@@ -9,8 +9,10 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
 
+import fakes  # noqa: E402
 import settings  # noqa: E402
 from test_automagic import PluginBase  # noqa: E402
+from test_review_fixes import call, make_service  # noqa: E402
 
 LAYOUT = {"v": 1, "active": 1, "layouts": [
     {"name": "Default", "items": [{"id": "job", "x": 0, "y": 0, "w": 12, "h": 3}, {"id": "console", "x": 0, "y": 3, "w": 12, "h": 7, "cfg": {"lines": 100}}]},
@@ -70,6 +72,22 @@ class PageMessageTests(PluginBase):
         self.assertEqual(page._config_message()["settings"]["dashboard"], LAYOUT)
         page.on_message({"type": "save_settings", "settings": {"host": "127.0.0.1:1"}})   # Settings' Save leaves it alone
         self.assertEqual(page._config_message()["settings"]["dashboard"], LAYOUT)
+
+
+class BedMeshTests(unittest.TestCase):
+    def test_reads_active_mesh_without_starting_calibration(self):
+        fake = fakes.FakePrinter()
+        self.addCleanup(fake.close)
+        svc, pub = make_service(self, fake)
+        base_status = fake.status
+        points = [[-0.15, 0, 0.1], [-0.05, 0.02, 0.2]]
+        mesh = {"probed_matrix": points, "mesh_min": [20, 10], "mesh_max": [180, 90]}
+        fake.status = lambda: dict(base_status(), bed_mesh=mesh)
+        self.assertEqual(call(self, svc, pub, "bed_mesh")["result"], {"points": points, "origin": [20, 10], "size": [160, 80]})
+        for invalid in ([[]], [[0, 1], [0]], [[0, 1], [0, "bad"]]):
+            mesh["probed_matrix"] = invalid
+            self.assertIsNone(call(self, svc, pub, "bed_mesh")["result"])
+        self.assertEqual(fake.scripts, [])
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // The page sits close to the size OrcaSlicer's WebView2 on Windows still shows (scripts/build.py PAGE_LIMIT), and every
 // translation repeats the 800-odd message keys of English. So the build keeps the keys once: each other language ships as
-// its texts in English's key order (null where it has none) plus any keys of its own (plural forms), and is rebuilt into
-// the same object when the page loads. The sources stay plain objects; this changes only the built page.
+// its texts in English’s key order (null where it has none) plus any keys of its own (plural forms). English
+// groups keys by prefix so the prefix is stored once. The sources stay plain objects.
 const MESSAGES = /[\\/]src[\\/]core[\\/]messages(-\w+)?\.ts$/;
 const isTexts = (v: unknown) => !!v && typeof v === 'object' && Object.values(v as object).every(x => typeof x === 'string');
 function compactMessages(): Plugin {
@@ -18,8 +18,13 @@ function compactMessages(): Plugin {
       const { en } = await import(pathToFileURL(english).href) as { en: Record<string, string> };
       const own = id === english;
       const mod = own ? await import(pathToFileURL(english).href) : await import(pathToFileURL(id).href);
-      const keys = Object.keys(en);
-      let out = (own ? `export const en = ${JSON.stringify(en)};\n` : `import { en } from './messages';\n`)
+      const groups: Record<string, Record<string, string>> = {};
+      for (const [key, text] of Object.entries(en)) {
+        const split = key.indexOf('.') + 1;
+        (groups[key.slice(0, split)] ??= {})[key.slice(split)] = text;
+      }
+      const keys = Object.entries(groups).flatMap(([prefix, texts]) => Object.keys(texts).map(key => prefix + key));
+      let out = (own ? `export const en = Object.fromEntries(Object.entries(${JSON.stringify(groups)}).flatMap(([p, d]) => Object.entries(d).map(([k, v]) => [p + k, v])));\n` : `import { en } from './messages';\n`)
         + 'const texts = (values, extra) => { const o = {}; Object.keys(en).forEach((k, i) => { if (values[i] !== null) o[k] = values[i]; }); return Object.assign(o, extra); };\n';
       for (const [name, dict] of Object.entries(mod as Record<string, unknown>)) {
         if (name === 'en') continue;

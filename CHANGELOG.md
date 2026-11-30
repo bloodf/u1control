@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Dashboard widget for the active bed mesh, with a rotatable 3D view aligned to the U1 build plate.
+
 ## [0.23.1] - 2026-11-28
 ### Fixed
 

@@ -5,12 +5,13 @@
 import { computed, markRaw, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import { OuiBanner, OuiDashboard, OuiEmpty, OuiHint, OuiIcon, OuiPageHeader, OuiPanel, validateLayout, replaceRetired, type OuiDashboardLabels, type OuiWidget } from '@orca-plugins/ui-foundation/src/components';
-import { ace, camera, check, files, fan, hand, play, printer, refresh, settings, terminal, thermometer, toolhead, trash, zap } from '@orca-plugins/ui-foundation/src/icons';
+import { ace, camera, check, files, fan, grid, hand, play, printer, refresh, settings, terminal, thermometer, toolhead, trash, zap } from '@orca-plugins/ui-foundation/src/icons';
 import JobCard from './JobCard.vue';
 import ControlsCard from './ControlsCard.vue';
 import TempsFansCard from './TempsFansCard.vue';
 import CameraCard from './CameraCard.vue';
 import ScreenCard from './ScreenCard.vue';
+import BedMeshCard from './BedMeshCard.vue';
 import ToolheadsCard from './ToolheadsCard.vue';
 import ConsoleCard from './ConsoleCard.vue';
 import FilesCard from './FilesCard.vue';
@@ -46,6 +47,7 @@ const widgets = computed<OuiWidget[]>(() => [
     settings: [{ key: 'lines', label: t('widget.lines'), default: 400, options: [100, 400, 1000].map(n) }] },
   { id: 'screen', narrowOrder: 6, title: t('scr.title'), icon: hand, component: markRaw(ScreenCard), w: 3, h: 7, minW: 3, minH: 4, fill: true },
   { id: 'files', title: t('nav.files'), icon: files, component: markRaw(FilesCard), w: 4, h: 3, minW: 3, minH: 3 },
+  { id: 'bed_mesh', narrowOrder: 8, title: t('cal.bed_mesh'), icon: grid, component: markRaw(BedMeshCard), w: 5, h: 8, minW: 3, minH: 4, fill: true },
   { id: 'ace', title: t('ace.title'), icon: ace, component: markRaw(AceCard), w: 6, h: 4, minW: 3, minH: 3 },
 ]);
 // The default gives every widget the rows its content takes, so none stretches its neighbours: the print over the
@@ -59,6 +61,7 @@ const defaults = computed(() => ({ name: t('layout.default'), items: [
   { id: 'temps', x: 5, y: 0, w: 3, h: 8 }, { id: 'controls', x: 8, y: 0, w: 4, h: 8 },
   ...(expert.value ? [{ id: 'camera', x: 5, y: 8, w: 4, h: 7 }, { id: 'screen', x: 9, y: 8, w: 3, h: 7 }, { id: 'console', x: 5, y: 15, w: 7, h: 10 }]
     : [{ id: 'camera', x: 5, y: 8, w: 7, h: 10 }, { id: 'screen', x: 5, y: 18, w: 4, h: 7 }]),
+  { id: 'bed_mesh', x: 5, y: 25, w: 5, h: 8 },
   ...(s.status?.ace ? [{ id: 'ace', x: 0, y: JOB_H + HEADS_H, w: 5, h: 6 }] : [])] }));
 // Earlier defaults: a layout still exactly as one of them is given today's.
 const RETIRED = [[{ id: 'job', x: 0, y: 0, w: 5, h: 4 }, { id: 'heads', x: 0, y: 4, w: 5, h: 14 }, { id: 'temps', x: 5, y: 0, w: 3, h: 7 }, { id: 'controls', x: 8, y: 0, w: 4, h: 7 },

@@ -2983,9 +2983,9 @@ const DASH_PLUGIN = `
 // The shared scenarios arrange every widget, the console too: an expert's dashboard (the console is on the default only in Expert mode).
 const STORE = dash => EXPERT(dash);
 async function READY(dash) { await connect(); await STORE(dash); await post({type: 'status', data: VIEW()}); }
-const DEFAULT_IDS = ['job', 'heads', 'temps', 'controls', 'camera', 'screen', 'console'];
-const DEFAULT_ORDER = ['job', 'heads', 'controls', 'temps', 'camera', 'screen', 'console'];
-const ALL_IDS = ['job', 'heads', 'temps', 'controls', 'camera', 'console', 'screen', 'files', 'ace'];
+const DEFAULT_IDS = ['job', 'heads', 'temps', 'controls', 'camera', 'screen', 'console', 'bed_mesh'];
+const DEFAULT_ORDER = ['job', 'heads', 'controls', 'temps', 'camera', 'screen', 'console', 'bed_mesh'];
+const ALL_IDS = ['job', 'heads', 'temps', 'controls', 'camera', 'console', 'screen', 'files', 'bed_mesh', 'ace'];
 const MOVER = 'camera', MOVER_FROM = '6 / span 4 | 9 / span 7', MOVE_COLS = -3, MOVER_TO = '9 / span 4 | 9 / span 7';
 const CAM_W = 4, CAM_H = 7, TEMPS = 'temps', CONSOLE_LEAST = 'span 3 | span 5';
 const OLD_DEFAULT = [{id: 'job', x: 0, y: 0, w: 12, h: 3}, {id: 'heads', x: 0, y: 3, w: 12, h: 10}, {id: 'controls', x: 0, y: 13, w: 8, h: 6},
@@ -3042,6 +3042,56 @@ test('dashboard: the console is a widget of the default layout and there is no C
   eq(shown(), DEFAULT_IDS, 'the default layout');
   assert(!q('.oui-dash-frame') && !q('.oui-dash-handle'), 'no frames or handles outside edit mode');
 ` + CONSOLE_CHECK);
+
+test('dashboard: bed mesh rotates by pointer and keyboard and fits a 3 by 4 widget', DASH_JS + `
+  const layout = {v: 1, active: 0, layouts: [{name: 'Mesh', items: [{id: 'bed_mesh', x: 0, y: 0, w: 3, h: 4}]}]};
+  await READY(layout);
+  await until(() => last('cmd', 'bed_mesh'), 'reads the printer mesh');
+  const mesh = {points: [[-0.15, 0, 0.1], [-0.05, 0.02, 0.2]], origin: [20, 10], size: [160, 80]};
+  await reply(last('cmd', 'bed_mesh'), mesh);
+  const plot = byTest('bed-mesh-plot');
+  const faces = () => qa('polygon', plot).map(p => p.getAttribute('points')).join(' ');
+  eq(qa('polygon', plot).length, 8, 'coarse cells are subdivided for a smoother surface');
+  eq(qa('.u1-mesh-axis-label', plot).map(text), ['X', 'Y', 'Z'], 'orientation axes');
+  const plate = () => byTest('bed-mesh-plate').getAttribute('d');
+  const framing = plot.getAttribute('viewBox');
+  const scale = plot.getScreenCTM().a;
+  const meshTop = () => Math.min(...qa('polygon', plot).map(p => p.getBBox().y));
+  const withRelief = meshTop();
+  await click(byTest('bed-mesh-refresh'));
+  await reply(last('cmd', 'bed_mesh'), {...mesh, points: [[0, 0, 0], [0, 0, 0]]});
+  const relief = Math.abs(meshTop() - withRelief);
+  assert(relief > 0.5 && relief < 3, 'the measured relief is visible and shallow');
+  await click(byTest('bed-mesh-refresh'));
+  await reply(last('cmd', 'bed_mesh'), mesh);
+  const footprint = plate(), sample = faces();
+  await click(byTest('bed-mesh-refresh'));
+  await reply(last('cmd', 'bed_mesh'), {...mesh, origin: [85, 40]});
+  eq(plate(), footprint, 'the U1 plate stays in the same position');
+  assert(faces() !== sample, 'the measured surface moves with its printer coordinates');
+  assert(text(q('figcaption', byTest('bed-mesh'))).includes('0.200 mm'), 'height scale in millimetres');
+  const before = faces();
+  plot.focus();
+  await cdp({op: 'key', key: 'ArrowRight'});
+  assert(faces() !== before && plate() !== footprint, 'arrow keys rotate the mesh and plate together');
+  const turned = faces();
+  await dragBy(q('.u1-mesh-axis-label', plot), 30, 12);
+  assert(faces() !== turned, 'dragging from an axis label rotates');
+  eq(window.getSelection().toString(), '', 'the axis labels are not selected');
+  eq(plot.getAttribute('viewBox'), framing, 'rotation keeps the camera framing');
+  eq(plot.getScreenCTM().a, scale, 'rotation keeps the scale on screen');
+  const ink = plot.getBBox(), svgBounds = plot.viewBox.baseVal;
+  assert(ink.x >= svgBounds.x && ink.y >= svgBounds.y && ink.x + ink.width <= svgBounds.x + svgBounds.width &&
+    ink.y + ink.height <= svgBounds.y + svgBounds.height, 'the plate, mesh and labels fit');
+  const body = q('.oui-panel-body', cell('bed_mesh'));
+  assert(body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1, 'the graph fits');
+  await edit();
+  eq(place('bed_mesh'), '1 / span 3 | 1 / span 4', 'a three-column, four-row layout is retained');
+  await click(byTest('dash-cancel'));
+  await click(byTest('bed-mesh-refresh'));
+  await reply(last('cmd', 'bed_mesh'), null);
+  assert(!byTest('bed-mesh-plot') && text(byTest('bed-mesh')).includes('No active bed mesh'), 'an empty reply clears the plot');
+`);
 
 test('dashboard: drag a widget with the pointer; the others make room; Escape puts it back', DASH_JS + `
   await READY();
@@ -3458,10 +3508,10 @@ test('default layout: every card is as tall as its rows; the console only in Exp
   await connect('extended');
   await post({type: 'status', data: VIEW()});
   await cfg('automagic');
-  eq(ids(), ['job', 'heads', 'temps', 'controls', 'camera', 'screen'], 'Automagic: no G-code console on the default');
+  eq(ids(), ['job', 'heads', 'temps', 'controls', 'camera', 'screen', 'bed_mesh'], 'Automagic: no G-code console on the default');
   eq([place('camera'), place('screen')], ['6 / span 7', '6 / span 4'], 'its rows go to the camera and the screen');
   await cfg('expert');
-  eq(ids(), ['job', 'heads', 'temps', 'controls', 'camera', 'screen', 'console'], 'Expert: the console is on the default');
+  eq(ids(), ['job', 'heads', 'temps', 'controls', 'camera', 'screen', 'console', 'bed_mesh'], 'Expert: the console is on the default');
   eq([place('job'), place('heads'), place('temps'), place('controls'), place('camera'), place('screen'), place('console')],
      ['1 / span 5', '1 / span 5', '6 / span 3', '9 / span 4', '6 / span 4', '10 / span 3', '6 / span 7'], 'the default places');
   // rows are 32 px with 12 px between them: a card of n rows is 44 n - 12 px high unless its content stretched it

@@ -27,6 +27,9 @@ Firmware), `filament_detect` (RFID tags), `filament_feed left|right` (feeder sta
 `machine_state_manager` (idle, printing, loading, calibrating, ...), `exception_manager`, `purifier`,
 `led cavity_led`, `heater_bed`, `extruder`…`extruder3`, `toolhead`, `gcode_move`, `fan`.
 
+The Bed mesh dashboard widget reads `bed_mesh` (`probed_matrix`, `mesh_min`, `mesh_max`) via
+`GET /printer/objects/query` when opened or refreshed. The measured points are positioned by their printer coordinates over the U1’s 270 × 270 mm printable area.
+
 ## Commands sent
 
 | Purpose | Command |

@@ -14,6 +14,7 @@ on their own thread, against the printer they were pressed for.
 import base64
 import contextlib
 import hashlib
+import math
 import queue
 import re
 import threading
@@ -45,7 +46,7 @@ SNAPSHOT_MAX_AGE = 10.0     # s: Save picture keeps only a camera frame this fre
 URGENT = ("emergency_stop", "pause", "cancel")   # never wait behind the command worker
 SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
-DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "snapshot")  # own short-lived thread
+DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "snapshot", "bed_mesh")  # own short-lived thread
 # ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman;
 # "snapshot" only writes the last camera picture to a local file)
 THUMB_QUEUE = 8             # thumbnails waiting at most; the page asks for a few at a time
@@ -394,6 +395,28 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             self._rfid_follow(view, gen)
             if self._current(gen):
                 self.publish({"type": "status", "data": view})
+
+    def cmd_bed_mesh(self):
+        """Read the active mesh's measured points without starting a calibration."""
+        status = self._client().query({"bed_mesh": ["probed_matrix", "mesh_min", "mesh_max"]})
+        self._ctx()   # a reply from the previously selected printer must not reach the page
+        mesh = status.get("bed_mesh") or {}
+        points = mesh.get("probed_matrix")
+        if not isinstance(points, list) or len(points) < 2 or not isinstance(points[0], list):
+            return None
+        width = len(points[0])
+        if width < 2 or not all(isinstance(row, list) and len(row) == width and
+                                all(type(z) in (int, float) and math.isfinite(z) for z in row)
+                                for row in points):
+            return None
+        lo, hi = mesh.get("mesh_min"), mesh.get("mesh_max")
+        if not all(isinstance(pair, list) and len(pair) == 2 and
+                   all(type(v) in (int, float) and math.isfinite(v) for v in pair) for pair in (lo, hi)):
+            return None
+        size = [end - start for start, end in zip(lo, hi)]
+        if not all(math.isfinite(v) and v > 0 for v in size):
+            return None
+        return {"points": points, "origin": lo, "size": size}
 
     def _estimate(self, client, filename):
         """The slicer's estimated_time of filename (file metadata), or None; asked once per file."""
