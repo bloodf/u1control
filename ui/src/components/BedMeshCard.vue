@@ -156,8 +156,8 @@ function stop(event: PointerEvent) {
 <template>
   <OuiPanel :icon="grid" :title="t('cal.bed_mesh')" flush data-test="bed-mesh">
     <template #actions>
-      <Button size="small" severity="secondary" text :aria-label="t('common.refresh')" :loading="loading"
-              :disabled="!connected" data-test="bed-mesh-refresh" @click="load">
+      <Button size="small" severity="secondary" text :aria-label="t('common.refresh')" :aria-busy="loading"
+              :disabled="!connected || loading" data-test="bed-mesh-refresh" @click="load">
         <template #icon><OuiIcon :icon="refresh" :size="14" /></template>
       </Button>
       <OuiWidgetMaximize />
