@@ -81,9 +81,9 @@ class BedMeshTests(unittest.TestCase):
         svc, pub = make_service(self, fake)
         base_status = fake.status
         points = [[-0.15, 0, 0.1], [-0.05, 0.02, 0.2]]
-        mesh = {"probed_matrix": points, "mesh_min": [20, 10], "mesh_max": [180, 90]}
+        mesh = {"probed_matrix": points, "mesh_min": [20, 10], "mesh_max": [180, 90], "profile_name": "default"}
         fake.status = lambda: dict(base_status(), bed_mesh=mesh)
-        self.assertEqual(call(self, svc, pub, "bed_mesh")["result"], {"points": points, "origin": [20, 10], "size": [160, 80]})
+        self.assertEqual(call(self, svc, pub, "bed_mesh")["result"], {"points": points, "origin": [20, 10], "size": [160, 80], "profile": "default"})
         for invalid in ([[]], [[0, 1], [0]], [[0, 1], [0, "bad"]]):
             mesh["probed_matrix"] = invalid
             self.assertIsNone(call(self, svc, pub, "bed_mesh")["result"])

@@ -398,7 +398,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def cmd_bed_mesh(self):
         """Read the active mesh's measured points without starting a calibration."""
-        status = self._client().query({"bed_mesh": ["probed_matrix", "mesh_min", "mesh_max"]})
+        status = self._client().query({"bed_mesh": ["probed_matrix", "mesh_min", "mesh_max", "profile_name"]})
         self._ctx()   # a reply from the previously selected printer must not reach the page
         mesh = status.get("bed_mesh") or {}
         points = mesh.get("probed_matrix")
@@ -416,7 +416,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         size = [end - start for start, end in zip(lo, hi)]
         if not all(math.isfinite(v) and v > 0 for v in size):
             return None
-        return {"points": points, "origin": lo, "size": size}
+        result = {"points": points, "origin": lo, "size": size}
+        if isinstance(mesh.get("profile_name"), str) and mesh["profile_name"]:
+            result["profile"] = mesh["profile_name"]
+        return result
 
     def _estimate(self, client, filename):
         """The slicer's estimated_time of filename (file metadata), or None; asked once per file."""

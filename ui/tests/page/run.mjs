@@ -3047,21 +3047,31 @@ test('dashboard: bed mesh rotates by pointer and keyboard and fits a 3 by 4 widg
   const layout = {v: 1, active: 0, layouts: [{name: 'Mesh', items: [{id: 'bed_mesh', x: 0, y: 0, w: 3, h: 4}]}]};
   await READY(layout);
   await until(() => last('cmd', 'bed_mesh'), 'reads the printer mesh');
-  const mesh = {points: [[-0.15, 0, 0.1], [-0.05, 0.02, 0.2]], origin: [20, 10], size: [160, 80]};
+  const mesh = {points: [[-0.15, 0, 0.1], [-0.05, 0.02, 0.2]], origin: [20, 10], size: [160, 80], profile: 'default'};
   await reply(last('cmd', 'bed_mesh'), mesh);
   const plot = byTest('bed-mesh-plot');
   const faces = () => qa('polygon', plot).map(p => p.getAttribute('points')).join(' ');
-  eq(qa('polygon', plot).length, 8, 'coarse cells are subdivided for a smoother surface');
-  eq(qa('.u1-mesh-axis-label', plot).map(text), ['X', 'Y', 'Z'], 'orientation axes');
+  eq(qa('polygon', plot).length, 18, 'coarse cells are subdivided for a smoother surface');
+  eq(text(q('.u1-mesh-front', plot)), 'Bed front', 'the front edge is labelled');
+  eq(qa('circle', plot).length, 6, 'each measured point has a marker');
+  eq(text(q('circle title', plot)), '-0.150 mm', 'a measured height appears on its marker');
+  assert(text(q('.u1-mesh-stats', cell('bed_mesh'))).includes('3 × 2 · default'), 'mesh size and profile');
+  assert(text(q('.u1-mesh-span strong', cell('bed_mesh'))).includes('0.350 mm'), 'the displayed range is peak to peak');
   const plate = () => byTest('bed-mesh-plate').getAttribute('d');
   const framing = plot.getAttribute('viewBox');
   const scale = plot.getScreenCTM().a;
   const meshTop = () => Math.min(...qa('polygon', plot).map(p => p.getBBox().y));
   const withRelief = meshTop();
+  const flatPlate = plate();
+  const vertices = () => plate().slice(1, -1).split(' ').map(pair => pair.split(',').map(Number));
+  const straight = vertices();
+  assert(Math.abs(straight[0][1] - straight[1][1]) < 0.001, 'the front is level in the starting view');
+  assert(Math.abs(straight[2][0] - straight[3][0]) < 0.001, 'no skew across the width of the bed');
   await click(byTest('bed-mesh-refresh'));
   await reply(last('cmd', 'bed_mesh'), {...mesh, points: [[0, 0, 0], [0, 0, 0]]});
   const relief = Math.abs(meshTop() - withRelief);
-  assert(relief > 0.5 && relief < 3, 'the measured relief is visible and shallow');
+  assert(relief > 0.5 && relief < 7, 'the measured relief is visible and shallow');
+  eq(plate(), flatPlate, 'the rigid base does not move with the height measurements');
   await click(byTest('bed-mesh-refresh'));
   await reply(last('cmd', 'bed_mesh'), mesh);
   const footprint = plate(), sample = faces();
@@ -3069,17 +3079,27 @@ test('dashboard: bed mesh rotates by pointer and keyboard and fits a 3 by 4 widg
   await reply(last('cmd', 'bed_mesh'), {...mesh, origin: [85, 40]});
   eq(plate(), footprint, 'the U1 plate stays in the same position');
   assert(faces() !== sample, 'the measured surface moves with its printer coordinates');
-  assert(text(q('figcaption', byTest('bed-mesh'))).includes('0.200 mm'), 'height scale in millimetres');
+  eq(qa('figcaption span', byTest('bed-mesh')).map(text).filter(Boolean), ['Lower', 'Higher'], 'the colour scale identifies low and high points');
   const before = faces();
   plot.focus();
   await cdp({op: 'key', key: 'ArrowRight'});
   assert(faces() !== before && plate() !== footprint, 'arrow keys rotate the mesh and plate together');
   const turned = faces();
-  await dragBy(q('.u1-mesh-axis-label', plot), 30, 12);
-  assert(faces() !== turned, 'dragging from an axis label rotates');
-  eq(window.getSelection().toString(), '', 'the axis labels are not selected');
+  await dragBy(q('.u1-mesh-front', plot), 30, 12);
+  assert(faces() !== turned, 'dragging from the front label rotates');
+  eq(window.getSelection().toString(), '', 'the front label is not selected');
   eq(plot.getAttribute('viewBox'), framing, 'rotation keeps the camera framing');
   eq(plot.getScreenCTM().a, scale, 'rotation keeps the scale on screen');
+  const rotated = vertices();
+  for (const [a, b, dimension] of [[0, 1, 0], [0, 1, 1], [2, 3, 0], [2, 3, 1]]) {
+    const count = rotated.length;
+    const opposite = (i) => (i + count / 2) % count;
+    assert(Math.abs(rotated[b][dimension] - rotated[a][dimension]
+      + rotated[opposite(b)][dimension] - rotated[opposite(a)][dimension]) < 0.001,
+      'opposite bed edges remain parallel and equal');
+  }
+  for (let i = 0; i < 10; i++) plot.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown'}));
+  await settle();
   const ink = plot.getBBox(), svgBounds = plot.viewBox.baseVal;
   assert(ink.x >= svgBounds.x && ink.y >= svgBounds.y && ink.x + ink.width <= svgBounds.x + svgBounds.width &&
     ink.y + ink.height <= svgBounds.y + svgBounds.height, 'the plate, mesh and labels fit');

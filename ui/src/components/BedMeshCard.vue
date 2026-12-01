@@ -7,14 +7,14 @@ import { s } from '../app/store';
 import { command } from '../core/bridge';
 import { fmt, t } from '../core/i18n';
 
-interface Mesh { points: number[][]; origin: [number, number]; size: [number, number] }
+interface Mesh { points: number[][]; origin: [number, number]; size: [number, number]; profile?: string }
 
 // Printable bounds from the Snapmaker U1 profile in OrcaSlicer, in printer millimetres.
 const BED_X = 0.5, BED_Y = 1, BED_SIZE = 270;
 const PLATE = [[0.025, 0], [0.975, 0], [1, 0.025], [1, 0.975],
   [0.975, 1], [0.025, 1], [0, 0.975], [0, 0.025]];
 
-const COLORS = [[61, 105, 203], [70, 159, 202], [132, 193, 174], [234, 181, 109], [216, 101, 75]];
+const COLORS = [[30, 134, 211], [43, 149, 123], [100, 147, 65], [176, 120, 55], [220, 65, 50]];
 const ramp = `linear-gradient(90deg, ${COLORS.map(rgb => `rgb(${rgb.join(',')})`).join(',')})`;
 function meshColor(level: number) {
   const index = Math.max(0, Math.min(1, level)) * (COLORS.length - 1);
@@ -26,8 +26,8 @@ function meshColor(level: number) {
 const mesh = ref<Mesh | null>(null);
 const loading = ref(false);
 const error = ref(false);
-const yaw = ref(-0.63);
-const pitch = ref(0.68);
+const yaw = ref(0);
+const pitch = ref(0.52);
 let read = 0;
 const connected = computed(() => s.phase === 'connected' && s.info != null);
 
@@ -66,7 +66,7 @@ const surface = computed(() => {
   const min = Math.min(...values), max = Math.max(...values);
   const range = max - min;
   // Amplify millimetres by a fixed factor, with a cap for unusually uneven meshes.
-  const zScale = Math.min(42 / BED_SIZE, range ? 0.08 / range : Infinity);
+  const zScale = Math.min(60 / BED_SIZE, range ? 0.07 / range : Infinity);
   const startX = (origin[0] - BED_X) / BED_SIZE;
   const startY = (origin[1] - BED_Y) / BED_SIZE;
   const meshW = size[0] / BED_SIZE, meshH = size[1] / BED_SIZE;
@@ -77,10 +77,11 @@ const surface = computed(() => {
     const dy = y - 0.5;
     const across = dx * cos - dy * sin;
     const away = dx * sin + dy * cos;
+    // Orthographic projection after yaw and tilt, with the same scale on both screen axes.
     return { x: across * 100, y: (-away * sp - z * cp) * 100, depth: away * cp - z * sp };
   }
   // Split coarser cells for a smoother color surface, keeping every measured point.
-  const steps = Math.max(width, height) <= 16 ? 2 : 1;
+  const steps = Math.max(width, height) <= 10 ? 3 : 1;
   const columns = (width - 1) * steps;
   const rows = (height - 1) * steps;
   const projected = Array.from({ length: rows + 1 }, (_, row) =>
@@ -94,27 +95,20 @@ const surface = computed(() => {
       const value = near * (1 - v) + far * v;
       const px = startX + meshW * column / columns;
       const py = startY + meshH * row / rows;
-      return { ...project(px, py, (value - min - range / 2) * zScale), value };
+      return { ...project(px, py, (value - min) * zScale + 0.005), value };
     }));
-  const floor = -range * zScale / 2 - 0.005;
   const xy = (p: { x: number; y: number }) => `${p.x},${p.y}`;
-  const base = (x: number, y: number) => xy(project(x, y, floor));
-  const plateTop = PLATE.map(([x, y]) => project(x, y, floor));
-  const plateBottom = PLATE.map(([x, y]) => project(x, y, floor - 0.025));
-  const sides = plateTop.map((top, i) => {
-    const next = (i + 1) % plateTop.length;
-    return [top, plateTop[next], plateBottom[next], plateBottom[i]];
-  }).filter(([a, b]) => b.x > a.x);
-  const outline = (vertices: typeof plateTop) => `M${vertices.map(xy).join(' ')}Z`;
-  const plate = outline(plateTop);
-  const rim = outline(PLATE.map(([x, y]) => project(0.025 + 0.95 * x, 0.025 + 0.95 * y, floor)));
+  const base = (x: number, y: number) => xy(project(x, y, 0));
+  const outline = (vertices: number[][]) => `M${vertices.map(([x, y]) => base(x, y)).join(' ')}Z`;
+  const plate = outline(PLATE);
+  const rim = outline(PLATE.map(([x, y]) => [0.025 + 0.95 * x, 0.025 + 0.95 * y]));
   const guides = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map(v =>
     `M${base(v, 0.025)}L${base(v, 0.975)}M${base(0.025, v)}L${base(0.975, v)}`).join('');
-  const axes = [
-    { label: 'X', end: project(1.08, 0, floor) },
-    { label: 'Y', end: project(0, 1.08, floor) },
-    { label: 'Z', end: project(0, 0, floor + 0.14) },
-  ].map(axis => ({ ...axis, line: `M${base(0, 0)}L${xy(axis.end)}` }));
+  const front = project(0.5, -0.035, 0);
+  const corners = [[startX, startY], [startX + meshW, startY],
+    [startX + meshW, startY + meshH], [startX, startY + meshH]];
+  const footprint = outline(corners);
+  const dots = points.flatMap((row, y) => row.map((_, x) => projected[y * steps][x * steps]));
   const faces = [];
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < columns; x++) {
@@ -128,12 +122,14 @@ const surface = computed(() => {
       });
     }
   }
-  return { min, max, plate, rim, sides: sides.map(outline), guides, axes, faces: faces.sort((a, b) => b.depth - a.depth) };
+  return { min, max, range, columns: width, rows: height, plate, rim, guides, front, footprint, dots, faces: faces.sort((a, b) => b.depth - a.depth) };
 });
+
+const signed = (z: number) => (z >= 0 ? '+' : '') + fmt.number(z, 3);
 
 function rotate(dx: number, dy: number) {
   yaw.value = (yaw.value + dx) % (2 * Math.PI);
-  pitch.value = Math.max(0.15, Math.min(1.5, pitch.value + dy));
+  pitch.value = Math.max(0.32, Math.min(0.64, pitch.value + dy));
 }
 
 let drag: { id: number; x: number; y: number } | null = null;
@@ -163,22 +159,31 @@ function stop(event: PointerEvent) {
       <OuiWidgetMaximize />
     </template>
     <figure v-if="surface" class="u1-mesh">
-      <svg class="u1-mesh-plot" viewBox="-78 -85 156 164" tabindex="0" :aria-label="t('mesh.rotate')"
+      <div class="u1-mesh-stats">
+        <div>
+          <div>{{ surface.columns }} × {{ surface.rows }}<template v-if="mesh?.profile"> · {{ mesh.profile }}</template></div>
+          <div>min <b>{{ signed(surface.min) }}</b> · max <b>{{ signed(surface.max) }}</b></div>
+        </div>
+        <div class="u1-mesh-span">{{ t('mesh.span') }}<strong>{{ fmt.number(surface.range, 3) }} <small>mm</small></strong></div>
+      </div>
+      <svg class="u1-mesh-plot" viewBox="-76 -51 152 97" tabindex="0" :aria-label="t('mesh.rotate')"
            data-test="bed-mesh-plot" @pointerdown="start" @pointermove="move" @lostpointercapture="stop"
            @keydown.left.prevent="rotate(-0.15, 0)" @keydown.right.prevent="rotate(0.15, 0)"
            @keydown.up.prevent="rotate(0, -0.15)" @keydown.down.prevent="rotate(0, 0.15)">
-        <path v-for="side in surface.sides" :key="side" class="u1-mesh-edge" :d="side" />
         <path class="u1-mesh-base" :d="surface.plate" data-test="bed-mesh-plate" />
         <path class="u1-mesh-rim" :d="surface.rim" />
         <path class="u1-mesh-guides" :d="surface.guides" />
-        <path v-for="axis in surface.axes" :key="axis.label" class="u1-mesh-axis" :d="axis.line" />
+        <path class="u1-mesh-footprint" :d="surface.footprint" />
         <polygon v-for="face in surface.faces" :key="face.id" :points="face.points" :fill="face.fill" />
-        <text v-for="axis in surface.axes" class="u1-mesh-axis-label" :key="axis.label" :x="axis.end.x" :y="axis.end.y - 2">{{ axis.label }}</text>
+        <circle v-for="(dot, i) in surface.dots" :key="i" :cx="dot.x" :cy="dot.y" r=".65" class="u1-mesh-point">
+          <title>{{ signed(dot.value) }} mm</title>
+        </circle>
+        <text class="u1-mesh-front" :x="surface.front.x" :y="surface.front.y + 5">{{ t('mesh.front') }}</text>
       </svg>
       <figcaption class="u1-mesh-range oui-meta" :title="t('mesh.rotate')">
-        <span>{{ fmt.number(surface.min, 3) }}</span>
+        <span>{{ t('mesh.lower') }}</span>
         <span class="u1-mesh-scale" :style="{ background: surface.min === surface.max ? meshColor(0.5) : ramp }" aria-hidden="true" />
-        <span>{{ fmt.number(surface.max, 3) }} mm</span>
+        <span>{{ t('mesh.higher') }}</span>
       </figcaption>
     </figure>
     <p v-else-if="!loading" class="u1-mesh-message oui-meta" role="status">
@@ -188,18 +193,24 @@ function stop(event: PointerEvent) {
 </template>
 
 <style scoped>
-.u1-mesh { margin: 0; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.u1-mesh-plot { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; background: radial-gradient(ellipse at 50% 38%, var(--oui-surface), var(--oui-inset) 85%); cursor: grab; }
+.u1-mesh { margin: 0; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(ellipse at 38% 16%, #1d222b, #101319 86%); color: #a7adb7; }
+.u1-mesh-stats { display: flex; justify-content: space-between; align-items: start; gap: 5px; padding: 6px 9px 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.u1-mesh-stats > div:first-child { min-width: 0; }
+.u1-mesh-stats > div:first-child > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u1-mesh-stats b { color: #f0f2f5; }
+.u1-mesh-span { text-align: right; text-transform: uppercase; }
+.u1-mesh-span strong { display: block; color: #ffb20e; font-size: 23px; line-height: 1; }
+.u1-mesh-span small { font-size: 11px; color: #a7adb7; text-transform: none; }
+.u1-mesh-plot { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .u1-mesh-plot:active { cursor: grabbing; }
-.u1-mesh-plot polygon { stroke: #121e34; stroke-opacity: .16; stroke-width: .35; }
-.u1-mesh-edge { fill: #10161d; stroke: #10161d; stroke-width: .4; }
-.u1-mesh-base { fill: #303944; stroke: #8995a1; stroke-width: .55; }
-.u1-mesh-rim { fill: none; stroke: #9ba9b6; opacity: .62; stroke-width: .35; }
-.u1-mesh-guides { fill: none; stroke: #bac8d5; opacity: .24; stroke-width: .32; }
-.u1-mesh-axis { fill: none; stroke: currentColor; opacity: .45; stroke-width: .65; }
-.u1-mesh-plot text { fill: currentColor; font-size: 6px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: var(--oui-surface); stroke-width: 1.5px; }
-.u1-mesh-range { display: flex; align-items: center; gap: var(--oui-s1); padding: var(--oui-s1) var(--oui-s2); font-variant-numeric: tabular-nums; }
+.u1-mesh-plot polygon { stroke: #181f26; stroke-opacity: .38; stroke-width: .32; }
+.u1-mesh-base { fill: #32373e; stroke: #565e67; stroke-width: .45; }
+.u1-mesh-rim, .u1-mesh-guides { fill: none; stroke: #77808c; opacity: .31; stroke-width: .34; }
+.u1-mesh-footprint { fill: none; stroke: #459cce; stroke-width: .42; stroke-dasharray: 1.6 1.2; }
+.u1-mesh-point { fill: #f0f3f5; }
+.u1-mesh-front { fill: #a7adb7; font-size: 3.6px; letter-spacing: .3px; text-anchor: middle; text-transform: uppercase; }
+.u1-mesh-range { display: flex; align-items: center; gap: 5px; padding: 3px 9px 7px; justify-self: end; width: min(100%, 190px); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .u1-mesh-scale { flex: 1; min-width: 8px; height: 5px; border-radius: 4px; }
 .u1-mesh-message { margin: 0; padding: var(--oui-s2); }
-.oui-dash-grid[data-narrow] .u1-mesh { height: 200px; }
+.oui-dash-grid[data-narrow] .u1-mesh { height: 220px; }
 </style>
