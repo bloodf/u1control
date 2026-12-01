@@ -3631,11 +3631,14 @@ const filter = process.argv[2];
 const chosen = scenarios.filter(s => !filter || s.name.includes(filter));
 const page = await builtPage();
 const dir = await mkdtemp(join(tmpdir(), 'u1-page-'));
-const browser = await launch();
+// One Chrome per worker. Headless Chrome shows only the newest tab of a window: the others are hidden, so their
+// requestAnimationFrame stops and Input.dispatchKeyEvent waits for a frame. Workers sharing one browser then stalled
+// each other's typing and clicks ("timed out: cdp type"). A worker's page is the only tab of its own browser.
+const browsers = await Promise.all(Array.from({ length: Math.min(workers, chosen.length) }, () => launch()));
 let failed = 0;
 const results = [];
 try {
-  await Promise.all(Array.from({ length: Math.min(workers, chosen.length) }, async (_, worker) => {
+  await Promise.all(browsers.map(async (browser, worker) => {
     for (let k = worker; k < chosen.length; k += workers) {
       const sc = chosen[k];
       const boot = sc.mode === 'setup' ? { mode: 'setup', version: 'test', lang: sc.lang ?? 'en', data: sc.data ?? SETUP_DATA }
@@ -3677,7 +3680,7 @@ try {
     }
   }));
 } finally {
-  await browser.close();
+  await Promise.all(browsers.map(b => b.close()));
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 if (process.env.RESULTS) await writeFile(process.env.RESULTS, JSON.stringify(results, null, 2));

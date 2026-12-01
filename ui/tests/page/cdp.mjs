@@ -140,6 +140,8 @@ window.addEventListener('unhandledrejection', e => __t.rejections.push(String(e.
 window.addEventListener('error', e => __t.errors.push(String(e.message)));
 `;
 
+const STALL_MS = Number(process.env.PAGE_STALL_MS) || 30000;   // PAGE_STALL_MS: a longer wait on a slow or busy machine
+
 /** Scenario helpers, evaluated in the page before each scenario body. */
 export const HELPERS = `
 const doc = document;
@@ -167,7 +169,9 @@ async function reveal(el) { const sec = el && el.closest && el.closest('.oui-set
   const tab = document.querySelector('.oui-settings-link[data-section="' + CSS.escape(sec.id) + '"]'); if (tab) { tab.click(); await settle(); } }
 async function click(el) { assert(el, 'element to click'); await reveal(el); el.click(); await settle(); }
 let __n = 0;
-async function cdp(req) { const id = 'r' + (++__n); __cdp(JSON.stringify({ ...req, id })); await until(() => __t.acks.has(id), 'cdp ' + req.op); await settle(); }
+// Trusted input is real work in Chrome (typing a word is two round trips a character), not a UI condition: it gets
+// PAGE_STALL_MS (default 30 s), the wait for a slow or busy machine, instead of until()'s 4 s.
+async function cdp(req) { const id = 'r' + (++__n); __cdp(JSON.stringify({ ...req, id })); await until(() => __t.acks.has(id), 'cdp ' + req.op, ${STALL_MS}); await settle(); }
 async function type(el, value) { assert(el, 'element to type into'); await reveal(el); el.focus(); if (el.select) el.select(); await cdp({ op: 'key', key: 'Backspace' }); if (value !== '') await cdp({ op: 'type', text: value }); }
 const press = (key, shift) => cdp({ op: 'key', key, shift: !!shift });
 // A drag with the real mouse: press on an element, move to others with the button held, release (each at the element's centre).
