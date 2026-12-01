@@ -669,12 +669,27 @@ test('setup: saved printers: pick one next to Send; Send waits for its toolheads
   await until(() => sent().some(m => m.printer === 1), 'pick posted');
   assert(text(q('.su-printer-name')).includes('Right') && text(byTest('printer')).includes('192.0.2.20'), 'header follows the pick');
   assert(byTest('send').disabled, 'Send waits for the picked printer');
+  await post({printer: 0, heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
+  assert(byTest('send').disabled, 'a late read of the first printer is ignored');
+  await post({printer_offline: 1});
+  assert(text(byTest('printer')).includes('Offline') && byTest('send').disabled, 'an unreachable pick is said, Send off');
   assert(!byTest('stored-pa'), "the first printer's stored PA is not offered");
-  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, map: {0: 2}});
+  await post({printer: 1, heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, map: {0: 2}});
   eq(q('.su-card[data-f="0"]').dataset.t, '2', 'cards mapped again for that printer');
   assert(byTest('busy') && byTest('send').disabled, 'that printer busy: said, Send off');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: ${JSON.stringify(SETUP_FULL.map)}});
   assert(!byTest('send').disabled, 'Send on once read and idle');
+  await click(byTest('send'));
+  eq(__t.submits[0].printer, 1, 'the answer names the printer shown');
+`, { mode: 'setup', data: { ...SETUP_FULL, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
+  printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
+
+test('setup: a printer that can\'t be picked puts the choice back', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  await post({printer_index: 0});
+  assert(text(q('.su-printer-name')).includes('Bench U1') && !byTest('send').disabled, 'back on the first printer, Send on');
 `, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
   printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
 

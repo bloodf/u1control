@@ -57,6 +57,7 @@ const printers = (D.printers ?? []).map((p, i) => ({ value: i, label: p.name || 
 const printerIndex = ref(D.printer_index ?? 0);
 const moved = computed(() => printerIndex.value !== (D.printer_index ?? 0));
 const switching = ref(false);   // until the picked printer's toolheads arrive
+const offline = ref(false);     // the picked printer didn't answer
 const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { label: D.printer.name, address: D.printer.address } : null));
 function pickPrinter(i: number) {
   printerIndex.value = i;
@@ -94,7 +95,7 @@ const warnText = (w: (typeof warnings.value)[number]) => (w.kind === 'material'
 // Pressure advance stored on the heads' spools (Spoolman), applied at print start only when ticked.
 const storedPa = ref(!!D.stored_pa);
 const paText = computed(() => moved.value ? '' : Object.entries(D.pa ?? {}).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
-const canSend = computed(() => !sent.value && !busy.value && !switching.value && (!warnings.value.length || acked.value));
+const canSend = computed(() => !sent.value && !busy.value && !switching.value && !offline.value && (!warnings.value.length || acked.value));
 // Busy is said once, by the banner; Apply points at it.
 const why = computed(() => sent.value || busy.value ? '' : !canSend.value ? t('setup.needAck') : '');
 const sendWhy = computed(() => busy.value && !sent.value ? 'su-busy' : why.value ? 'su-why' : undefined);
@@ -163,7 +164,7 @@ function send() {
   const out: Record<string, Pref> = { ...prefs };
   if (recirculating.value) delete out.exhaust_fan;   // the plugin drops it too (u1.exhaust_blocked)
   bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value,
-    stored_pa: !!paText.value && storedPa.value });
+    stored_pa: !!paText.value && storedPa.value, ...(printers.length ? { printer: printerIndex.value } : {}) });
 }
 const cancel = () => { if (!sent.value) bridge.submit({ cancelled: true }); };
 const openSettings = () => bridge.post({ open_settings: true });
@@ -181,9 +182,11 @@ onMounted(() => {
   bridge.attach();
   bridge.onMessage(m => {   // live toolheads: a spool changed on the touchscreen or in Heads settings shows up here
     if (m && 'preview' in m) { topView.value = m.preview && typeof m.preview === 'object' ? m.preview : null; topPending.value = false; }
-    if (!m || !Array.isArray(m.heads)) return;
+    if (m && typeof m.printer_index === 'number') { printerIndex.value = m.printer_index; switching.value = false; autoNext = false; }
+    if (m && m.printer_offline === printerIndex.value) offline.value = true;
+    if (!m || !Array.isArray(m.heads) || (typeof m.printer === 'number' && m.printer !== printerIndex.value)) return;
     heads.value = m.heads;
-    switching.value = false;
+    switching.value = offline.value = false;
     if (typeof m.busy === 'boolean') busy.value = m.busy;
     if (m.spools && typeof m.spools === 'object') spools.value = m.spools;
     if (Array.isArray(m.tags)) tags.value = m.tags;
@@ -211,7 +214,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
           <Button size="small" text severity="secondary" :aria-label="t('setup.menu')" :title="t('setup.menu')" aria-haspopup="menu" data-test="menu"
                   @click="menu?.open($event, menuItems())"><template #icon><OuiIcon :icon="more" :size="16" /></template></Button></p>
         <p v-if="shownPrinter" class="oui-meta oui-num su-printer-line">{{ shownPrinter.address }}
-          <OuiStatus :state="busy || switching ? 'busy' : 'ok'" variant="plain" role="status">{{ switching ? t('target.connecting') : busy ? t('bar.busy') : t('setup.ready') }}</OuiStatus></p>
+          <OuiStatus :state="offline ? 'offline' : busy || switching ? 'busy' : 'ok'" variant="plain" role="status">{{ offline ? t('status.state.offline') : switching ? t('target.connecting') : busy ? t('bar.busy') : t('setup.ready') }}</OuiStatus></p>
       </div>
     </header>
 

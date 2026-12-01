@@ -507,8 +507,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         cfg = self._config()
         cfg["api_key"] = "••••" if cfg.get("api_key") else ""
         try:   # the header's printer select: the saved printers and, first, the preset's when it isn't one of them
-            choices = self._choices(cfg)[2]
-        except ValueError:
+            choices = self._choices(cfg)[2] if cfg["printers"] else []
+        except Exception as e:
+            log("printer choices not read: %r" % e)
             choices = []
         active = settings.chosen_printer(cfg, choices)
         cfg["printer_choices"] = [{"name": p["name"] or settings.printer_label(cfg["printer_name"]), "address": p["host"],
@@ -812,7 +813,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         started = time.monotonic()
         sending = clean(ctx.host) not in ("", "File")
         preset_host = host = clean(ctx.config_value("print_host")) if sending else ""
-        key = clean(ctx.config_value("printhost_apikey")) if host else ""
+        preset_key = key = clean(ctx.config_value("printhost_apikey")) if host else ""
         store = self._settings()
         options = store.effective()
         printers = settings.printer_choices(options, host, key) if host else []
@@ -839,6 +840,11 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if u1.machine_busy(view) and not picking:   # picking: the window says so and another printer can be picked
             raise PrinterError(tr("the U1 is busy (%s); wait for it to finish first")
                                % (view["machine_state"] or view["state"]).lower())
+        if agent.setup_done(lines) and not settings.same_printer(host, preset_host):   # OrcaSlicer sends it to the preset's
+            busy_view = u1.summarize(run_off_thread(lambda: Moonraker(preset_host, preset_key, timeout=5).query(u1.STATUS_OBJECTS)))
+            if u1.machine_busy(busy_view):
+                raise PrinterError(tr("the U1 is busy (%s); wait for it to finish first")
+                                   % (busy_view["machine_state"] or busy_view["state"]).lower())
         if agent.setup_done(lines):   # this G-code went through print setup already: no second window or script
             return tr("U1 print setup already done for this G-code; nothing sent again")
         filaments = gcode.filaments(lines, cfg)
@@ -875,8 +881,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         script = u1.preprint_script(mapping, prefs, commands)
         if script:
             run_off_thread(lambda: client.gcode(script))
-        if not ace:   # marked done only once the script went
-            gcode.write(ctx.gcode_path, lines + [agent.SETUP_DONE], newline)
+        if not ace:   # marked done only once the script went; not for another printer, so a resend asks again
+            gcode.write(ctx.gcode_path, lines + ([] if elsewhere else [agent.SETUP_DONE]), newline)
         filename = clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself
             filename = agent.upload_name(filename, ctx.gcode_path)
@@ -1038,7 +1044,8 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
               "features": u1.features(commands), "tags": rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "stored_pa": bool(options.get("stored_pa")),
               "ui_theme": options["ui_theme"], "top_view": top,
-              # ponytail: the firmware commands (extra options) are the first printer's; a pick doesn't re-read them
+              # ponytail: the firmware commands (extra options) and multiACE are the first printer's; a pick doesn't
+              # re-read them (re-read in open_setup if mixed fleets need it)
               "printers": list(printers), "printer_index": printer_index}
     if pa_later is not None:
         try:
@@ -1184,11 +1191,13 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 fresh = view["heads"]
                 shown.append(fresh)
                 shown_on.append(asked["i"])
-                window_box[0].post({"heads": fresh, "busy": u1.machine_busy(view), "spools": setup_spools(asked["host"]),
+                window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "spools": setup_spools(asked["host"]),
                                     "tags": rfid_flags(view),
                                     "map": {str(k): v for k, v in u1.auto_map(filaments, fresh).items()}})
             except Exception as e:
                 log("refresh failed: %s" % e)
+                if printers:   # a picked printer that doesn't answer: the window says so, Send stays off
+                    window_box[0].post({"printer_offline": asked["i"]})
 
     def on_message(msg):
         if not isinstance(msg, dict):
@@ -1202,8 +1211,9 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
             p = printers[pick]
             try:
                 cur.update(i=pick, host=p["host"], client=Moonraker(p["host"], p["api_key"], timeout=5))
-            except Exception as e:   # an address it can't read: the window keeps showing the previous printer
+            except Exception as e:   # an address it can't read: the window goes back to the previous printer
                 log("print setup: printer %s not picked (%s)" % (p["host"], e))
+                window_box[0].post({"printer_index": cur["i"]})
             wanted.set()
         if msg.get("refresh") and window_box:
             wanted.set()
@@ -1249,6 +1259,8 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         stop.set()
     answer = _clean_answer(result.get("data"), filaments, mapping, shown[-1], prefs, purifier, data["remember"],
                            extras.get("multiace"))
+    if printers and isinstance(result.get("data"), dict) and result["data"].get("printer", cur["i"]) != cur["i"]:
+        raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
     if isinstance(result.get("data"), dict) and shown_on[-1] != cur["i"]:
         raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
     moved = cur["i"] != data["printer_index"]

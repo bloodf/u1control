@@ -19,6 +19,10 @@ from test_u1control import SAMPLE  # noqa: E402
 ANSWER = {"map": {}, "prefs": {}, "purifier": "auto", "acknowledged": ["material:1:1"]}
 
 
+def answer(pick):
+    return {**ANSWER, "printer": pick} if pick is not None else ANSWER
+
+
 class SettingsTests(unittest.TestCase):
     def test_list_is_cleaned_and_one_entry_per_address(self):
         out = settings.clean_printers([{"name": "  Left   U1 ", "host": "10.0.0.5"}, {"name": "dup", "host": "http://10.0.0.5/"},
@@ -96,7 +100,7 @@ class PipelineTests(unittest.TestCase):
 
     def window(self, pick=None):
         def create(html, on_message=None, on_submit=None, **kw):
-            w = PickerWindow(on_message, on_submit, ANSWER, pick)
+            w = PickerWindow(on_message, on_submit, answer(pick), pick)
             w.html = html
             self.windows.append(w)
             return w
@@ -127,7 +131,9 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(self.data()["printers"], [{"name": "", "address": self.a.host}, {"name": "Right", "address": self.b.host}])
         self.assertEqual(self.data()["printer_index"], 0)
         self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
-        self.assertTrue(self.b.uploads["part.gcode"].decode().rstrip().endswith("; u1control: print setup done"))
+        self.assertFalse(self.b.uploads["part.gcode"].decode().rstrip().endswith("; u1control: print setup done"))
+        with open(self.path) as f:   # unmarked: a resend shows the window again instead of OrcaSlicer's own upload
+            self.assertNotIn("; u1control: print setup done", f.read())
         self.assertEqual(self.b.started, ["part.gcode"])
         self.assertEqual((self.a.scripts, self.a.uploads), ([], {}))
         self.assertEqual(self.store.effective()["active_printer"], self.b.host)
@@ -187,6 +193,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(page._target().api_key, "k")   # a masked key keeps the stored one
         page.on_message({"type": "printers", "value": []})
         self.assertEqual(page._target().host, self.a.host)   # empty list: as before
+
+    def test_answer_for_another_printer_than_shown_sends_nothing(self):
+        self.store.update({"printers": [{"name": "Right", "host": self.b.host, "api_key": ""}]})
+
+        def create(html, on_message=None, on_submit=None, **kw):
+            w = PickerWindow(on_message, on_submit, {**ANSWER, "printer": 1})   # the page never picked it here
+            w.html = html
+            self.windows.append(w)
+            return w
+        self.orca.host.ui.create_window = create
+        result = self.run_setup()
+        self.assertEqual(result.status, "failure")
+        self.assertIn("weren't read yet", result.message)
+        self.assertEqual((self.a.scripts, self.b.scripts, self.b.uploads), ([], [], {}))
 
 
 if __name__ == "__main__":
