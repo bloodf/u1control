@@ -681,7 +681,7 @@ test('setup: saved printers: pick one next to Send; Send waits for its toolheads
   assert(!byTest('send').disabled, 'Send on once read and idle');
   await click(byTest('send'));
   eq(__t.submits[0].printer, 1, 'the answer names the printer shown');
-`, { mode: 'setup', data: { ...SETUP_FULL, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
+`, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
   printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
 
 test('setup: a printer that can\'t be picked puts the choice back', `
@@ -2913,7 +2913,7 @@ test('notices: dismissals are keyed on the condition, survive a remount and are 
 `);
 
 // ------------------------------------------------------------------ settings pages (one page per section)
-const PAGES = ['general', 'printing', 'connection', 'printer', 'about'];
+const PAGES = ['general', 'printing', 'connection', 'printers', 'printer', 'about'];
 const PAGES_JS = `
 const PAGES = ${JSON.stringify(PAGES)};
 const link = id => q('.oui-settings-link[data-section="' + id + '"]');
