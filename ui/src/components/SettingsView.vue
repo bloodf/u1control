@@ -7,7 +7,7 @@ import SelectButton from 'primevue/selectbutton';
 import Checkbox from 'primevue/checkbox';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { OuiBanner, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon, OuiRequirement, OuiRequirementList, OuiSettingsPages, OuiStatus, type OuiSettingsSection } from '@orca-plugins/ui-foundation/src/components';
-import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, plus, printer, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
+import { chart, circleCheck, clipboard, drop, edit, external, grid, info, languages, plug, plus, printer, trash, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
 import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
@@ -38,6 +38,10 @@ function rename(host: string) {
   if (!newName.value.trim()) return;
   setPrinters(saved.value.map(p => (p.host === host ? { ...p, name: newName.value.trim() } : p)));
   renaming.value = '';
+}
+async function removePrinter(p: Saved) {
+  if (!await ask({ title: t('conn.removePrinter', { name: p.name }), text: t('conn.removeAsk', { name: p.name }), yes: t('conn.remove'), no: t('common.goBack'), danger: true })) return;
+  setPrinters(saved.value.filter(o => o.host !== p.host));
 }
 const added = reactive({ name: '', host: '', key: '' });
 function addPrinter() {
@@ -247,12 +251,13 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
           </template>
           <template v-else>
             <span class="u1-printer-text"><span class="oui-strong">{{ p.name }}</span><span class="oui-meta oui-mono">{{ p.host }}</span></span>
-            <OuiStatus v-if="isActive(p.host)" state="ok" data-test="printer-active">{{ t('heads.activeChip') }}</OuiStatus>
+            <OuiStatus v-if="isActive(p.host)" state="ok" data-test="printer-active">{{ t('conn.inUse') }}</OuiStatus>
             <span class="oui-spacer" />
             <Button v-if="!isActive(p.host)" size="small" severity="secondary" :label="t('conn.use')" data-test="printer-use" @click="usePrinter(p.host)" />
-            <Button size="small" text severity="secondary" :label="t('files.rename')" data-test="printer-rename" @click="renaming = p.host; newName = p.name" />
-            <Button size="small" text severity="danger" :label="t('conn.remove')" :aria-label="t('conn.removePrinter', { name: p.name })" data-test="printer-remove"
-                    @click="setPrinters(saved.filter(o => o.host !== p.host))" />
+            <Button size="small" text severity="secondary" :aria-label="t('files.rename')" :title="t('files.rename')" data-test="printer-rename"
+                    @click="renaming = p.host; newName = p.name"><template #icon><OuiIcon :icon="edit" :size="14" /></template></Button>
+            <Button size="small" text severity="danger" :aria-label="t('conn.removePrinter', { name: p.name })" :title="t('conn.remove')" data-test="printer-remove"
+                    @click="removePrinter(p)"><template #icon><OuiIcon :icon="trash" :size="14" /></template></Button>
           </template>
         </li>
       </ul>

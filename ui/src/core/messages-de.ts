@@ -649,6 +649,8 @@ export const de: Record<MessageKey, string> = {
   'conn.addPrinter': 'Drucker hinzufügen',
   'conn.use': 'Verwenden',
   'conn.remove': 'Entfernen',
+  'conn.inUse': 'In Verwendung',
+  'conn.removeAsk': '{name} aus den gespeicherten Druckern entfernen? Drucke und Dateien bleiben auf dem Drucker.',
   'conn.removePrinter': '{name} entfernen',
   'lang.title': 'Sprache & Darstellung',
   'lang.label': 'Sprache der Seite',

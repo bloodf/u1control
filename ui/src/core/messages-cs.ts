@@ -638,6 +638,8 @@ export const cs: Record<CzechKey, string> = {
   'conn.addPrinter': 'Přidat tiskárnu',
   'conn.use': 'Použít',
   'conn.remove': 'Odebrat',
+  'conn.inUse': 'Používá se',
+  'conn.removeAsk': 'Odebrat {name} z uložených tiskáren? Tisky a soubory na tiskárně zůstanou.',
   'conn.removePrinter': 'Odebrat {name}',
   'lang.title': 'Jazyk a vzhled',
   'lang.label': 'Jazyk stránky',

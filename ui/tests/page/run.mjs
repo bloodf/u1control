@@ -1204,12 +1204,20 @@ test('settings: Printers page adds, renames, removes and picks the printer in us
   await type(byTest('printer-name'), 'Right side');
   await click(byTest('printer-rename-save'));
   eq(last('printers').value, [{name: 'Left', host: '192.0.2.10', api_key: '••••'}, {name: 'Right side', host: '192.0.2.20', api_key: ''}], 'renamed, key still masked');
+  assert(text(q('[data-printer="0"] [data-test="printer-active"]')).includes('In use'), 'In use chip');
+  const before = sent().filter(m => m.type === 'printers').length;
   await click(q('[data-printer="0"] [data-test="printer-remove"]'));
+  await until(() => q('.p-dialog'), 'Remove asks first');
+  eq(sent().filter(m => m.type === 'printers').length, before, 'nothing removed before the answer');
+  await click(qa('.p-dialog button').find(b => text(b) === 'Remove'));
+  await until(() => sent().filter(m => m.type === 'printers').length > before, 'removed after yes');
   eq(last('printers').value, [{name: 'Right', host: '192.0.2.20', api_key: ''}], 'removed');
+  await until(() => !q('.p-dialog'), 'dialog closed');
   const add = byTest('printer-add').querySelectorAll('input');
   await type(add[0], 'Third'); await type(add[1], '192.0.2.30');
   eq(add[2].type, 'password', 'key hidden');
   await click(byTest('printer-add').querySelector('button'));
+  await until(() => last('printers').value.length === 3, 'add sent');
   eq(last('printers').value.at(-1), {name: 'Third', host: '192.0.2.30', api_key: ''}, 'added');
 `);
 test('header: the printer select switches the printer every tab shows; hidden with one', `

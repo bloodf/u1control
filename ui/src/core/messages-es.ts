@@ -648,6 +648,8 @@ export const es: Record<MessageKey, string> = {
   'conn.addPrinter': 'Añadir impresora',
   'conn.use': 'Usar',
   'conn.remove': 'Quitar',
+  'conn.inUse': 'En uso',
+  'conn.removeAsk': '¿Quitar {name} de las impresoras guardadas? Sus impresiones y archivos siguen en la impresora.',
   'conn.removePrinter': 'Quitar {name}',
   'lang.title': 'Idioma y apariencia',
   'lang.label': 'Idioma de la página',

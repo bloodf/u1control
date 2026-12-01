@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Settings > Printers uses the same words as Kobra Control: the printer in use is marked **In use**, Rename and Remove are icon buttons, and Remove asks first.
+
 ## [0.26.0] - 2026-12-01
 
 ### Added

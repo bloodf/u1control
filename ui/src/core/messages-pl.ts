@@ -642,6 +642,8 @@ export const pl: Record<PolishKey, string> = {
   'conn.addPrinter': 'Dodaj drukarkę',
   'conn.use': 'Użyj',
   'conn.remove': 'Usuń',
+  'conn.inUse': 'W użyciu',
+  'conn.removeAsk': 'Usunąć {name} z zapisanych drukarek? Wydruki i pliki zostają na drukarce.',
   'conn.removePrinter': 'Usuń {name}',
   'lang.title': 'Język i wygląd',
   'lang.label': 'Język strony',

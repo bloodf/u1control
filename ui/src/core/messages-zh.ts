@@ -648,6 +648,8 @@ export const zhCN: Record<MessageKey, string> = {
   'conn.addPrinter': '添加打印机',
   'conn.use': '使用',
   'conn.remove': '移除',
+  'conn.inUse': '使用中',
+  'conn.removeAsk': '从已保存的打印机中移除 {name}？其打印任务和文件仍保留在打印机上。',
   'conn.removePrinter': '移除 {name}',
   'lang.title': '语言与外观',
   'lang.label': '页面语言',
