@@ -2,13 +2,15 @@
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-01
+
 ### Added
 
 - Dashboard widget for the active bed mesh, with a rotatable 3D view aligned to the U1 build plate.
 
 ### Changed
 
-- Shared UI foundation 5.14.2 (lucide icons 1.84).
+- Shared UI foundation 5.14.3 (lucide icons 1.84). Settings pages use the foundation's `OuiSettingsPages` (its `home` option) instead of a local copy.
 - The joint tests load Spooler's per-module layout (Spooler 0.32.2 and later) as well as the older single file; CI and releases test against Spooler `v0.36.0`.
 - Page tests: every worker drives its own headless Chrome, so the parallel run no longer times out at random on typed input. `PAGE_STALL_MS` lengthens the wait for input on a slow machine.
 

@@ -6,11 +6,10 @@ import Select from 'primevue/select';
 import SelectButton from 'primevue/selectbutton';
 import Checkbox from 'primevue/checkbox';
 import ToggleSwitch from 'primevue/toggleswitch';
-import { OuiBanner, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon, OuiRequirement, OuiRequirementList, OuiStatus, type OuiSettingsSection } from '@orca-plugins/ui-foundation/src/components';
+import { OuiBanner, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon, OuiRequirement, OuiRequirementList, OuiSettingsPages, OuiStatus, type OuiSettingsSection } from '@orca-plugins/ui-foundation/src/components';
 import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, printer, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
 import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
-import SettingsPages from './SettingsPages.vue';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
 import { config, form, dirty, saving, save, discard, valueOf } from '../app/settings';
 import { ask } from '../core/dialog';
@@ -121,7 +120,7 @@ const HOME: Record<string, string> = { mode: 'general', language: 'general', 'pr
 const SAVES = ['general', 'connection'];
 // A "Settings" link elsewhere (openSettings(page)) opens its page once Settings shows and the page is on it (some
 // wait for the plugin's config).
-const pages = ref<InstanceType<typeof SettingsPages>>();
+const pages = ref<InstanceType<typeof OuiSettingsPages>>();
 watch(() => [s.settingsPage, s.tab, !!config.value], () => {
   const id = s.settingsPage;
   if (!id || s.tab !== 'settings' || !document.getElementById(id)) return;
@@ -135,7 +134,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
 
 
 <template>
-  <SettingsPages ref="pages" :sections="sections" :home="HOME" :nav-label="t('settings.nav')" :back-label="t('settings.back')" :error-label="t('settings.hasError')">
+  <OuiSettingsPages ref="pages" :sections="sections" :home="HOME" :nav-label="t('settings.nav')" :back-label="t('settings.back')" :error-label="t('settings.hasError')">
     <div id="general" class="u1-page">
       <OuiFormSection id="mode" :icon="zap" :title="t('mode.title')" :aria-label="t('mode.title')"
                       :description="config ? (form.mode === 'expert' ? t('mode.help.expert') : t('mode.help.automagic')) : undefined">
@@ -253,7 +252,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
       <Button :label="saving ? t('mode.saving') : t('common.save')" :loading="saving" :disabled="!config || !dirty" :aria-describedby="dirty ? undefined : 'set-clean'"
               data-test="save" @click="save"><template #icon><OuiIcon :icon="saveIcon" :size="14" /></template></Button>
     </template>
-  </SettingsPages>
+  </OuiSettingsPages>
 </template>
 <style>
 /* A page holding several groups (General, Printing, Printer, About). */
