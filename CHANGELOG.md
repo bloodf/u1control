@@ -2,9 +2,11 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-01
+
 ### Changed
 
-- The rotatable bed mesh uses a flat build plate and a shallower view. The widget shows the measured points, profile, and height range.
+- **A clearer bed mesh view.** The rotatable bed mesh uses a flat build plate seen without perspective, a shallower height exaggeration and a limited tilt. The widget shows the mesh size, active profile, each measured point (hover for its height), the lowest and highest point and the height range. Thanks to @xtronets (#148).
 
 ## [0.24.0] - 2026-12-01
 
