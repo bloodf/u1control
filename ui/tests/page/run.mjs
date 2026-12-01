@@ -657,6 +657,32 @@ test('setup: the Print dialog\'s slots survive a toolhead refresh; Auto map stil
   eq(q('.su-card[data-f="0"]').dataset.t, '3', 'Auto map replaces them');
 `, { mode: 'setup', data: {...SETUP_FULL, keep_map: true} });
 
+test('setup: saved printers: pick one next to Send; Send waits for its toolheads, the stored PA hides', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  const pick = byTest('printer-pick');
+  assert(pick, 'printer picker shown');
+  assert(text(q('.su-printer-name')).includes('Bench U1'), 'the preset printer by the printer name: ' + text(q('.su-printer-name')));
+  assert(byTest('stored-pa'), 'stored PA offered for the first printer');
+  await click(pick); await until(() => q('.p-select-overlay'), 'options open');
+  eq(qa('.p-select-overlay [role="option"]').map(o => o.textContent.trim()), ['Bench U1', 'Right'], 'printers by name');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  await until(() => sent().some(m => m.printer === 1), 'pick posted');
+  assert(text(q('.su-printer-name')).includes('Right') && text(byTest('printer')).includes('192.0.2.20'), 'header follows the pick');
+  assert(byTest('send').disabled, 'Send waits for the picked printer');
+  assert(!byTest('stored-pa'), "the first printer's stored PA is not offered");
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, map: {0: 2}});
+  eq(q('.su-card[data-f="0"]').dataset.t, '2', 'cards mapped again for that printer');
+  assert(byTest('busy') && byTest('send').disabled, 'that printer busy: said, Send off');
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: ${JSON.stringify(SETUP_FULL.map)}});
+  assert(!byTest('send').disabled, 'Send on once read and idle');
+`, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
+  printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
+
+test('setup: no saved printers, no picker', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!byTest('printer-pick'), 'no picker');
+`, { mode: 'setup', data: SETUP_FULL });
+
 test('setup: a busy printer locks the settings and Apply', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   assert(text(byTest('busy')).includes('can’t change during a print'), 'busy notice: ' + text(byTest('busy')));
@@ -1145,6 +1171,42 @@ test('a toolhead being edited keeps its heater reading and Off', `
   await yes();
   eq(cmds('temperature').map(m => m.args), [{heater: '0', target: 0}], 'Off sent from the card being edited');
   assert(q('#hc-form-0'), 'the edit form stays open');
+`);
+
+const PRINTERS_CFG = `post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'automagic', host: '', api_key: '', printer_name: 'Bench U1', spoolman_url: '',
+      printers: [{name: 'Left', host: '192.0.2.10', api_key: '••••'}, {name: 'Right', host: '192.0.2.20', api_key: ''}],
+      printer_choices: [{name: 'Left', address: '192.0.2.10', active: true}, {name: 'Right', address: '192.0.2.20', active: false}]}})`;
+test('settings: Printers page adds, renames, removes and picks the printer in use; keys stay masked', `
+  await connect(); await ${PRINTERS_CFG};
+  await tab('settings');
+  eq(qa('[data-printer]').length, 2, 'two saved printers');
+  assert(q('[data-printer="0"] [data-test="printer-active"]') && !q('[data-printer="1"] [data-test="printer-active"]'), 'Active on the one in use');
+  assert(!q('[data-printer="0"] [data-test="printer-use"]'), 'no Use on the active one');
+  await click(q('[data-printer="1"] [data-test="printer-use"]'));
+  eq(last('active_printer').value, '192.0.2.20', 'Use switches the printer');
+  await click(q('[data-printer="1"] [data-test="printer-rename"]'));
+  await type(byTest('printer-name'), 'Right side');
+  await click(byTest('printer-rename-save'));
+  eq(last('printers').value, [{name: 'Left', host: '192.0.2.10', api_key: '••••'}, {name: 'Right side', host: '192.0.2.20', api_key: ''}], 'renamed, key still masked');
+  await click(q('[data-printer="0"] [data-test="printer-remove"]'));
+  eq(last('printers').value, [{name: 'Right', host: '192.0.2.20', api_key: ''}], 'removed');
+  const add = byTest('printer-add').querySelectorAll('input');
+  await type(add[0], 'Third'); await type(add[1], '192.0.2.30');
+  eq(add[2].type, 'password', 'key hidden');
+  await click(byTest('printer-add').querySelector('button'));
+  eq(last('printers').value.at(-1), {name: 'Third', host: '192.0.2.30', api_key: ''}, 'added');
+`);
+test('header: the printer select switches the printer every tab shows; hidden with one', `
+  await connect(); await ${PRINTERS_CFG};
+  const sel = byTest('printer-select');
+  assert(sel && text(sel).includes('Left'), 'shows the printer in use');
+  await click(sel); await until(() => q('.p-select-overlay'), 'options open');
+  eq(qa('.p-select-overlay [role="option"]').map(o => o.textContent.trim()), ['Left', 'Right'], 'printers by name');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  eq(last('active_printer').value, '192.0.2.20', 'switch asked for');
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', printers: [], printer_choices: []}});
+  assert(!byTest('printer-select'), 'no select without saved printers');
 `);
 
 test('settings: Discard drops what was typed and shows the saved values', `

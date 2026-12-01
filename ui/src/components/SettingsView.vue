@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
@@ -7,7 +7,7 @@ import SelectButton from 'primevue/selectbutton';
 import Checkbox from 'primevue/checkbox';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { OuiBanner, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon, OuiRequirement, OuiRequirementList, OuiSettingsPages, OuiStatus, type OuiSettingsSection } from '@orca-plugins/ui-foundation/src/components';
-import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, printer, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
+import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, plus, printer, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
 import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
@@ -25,6 +25,26 @@ import * as bridge from '../core/bridge';
 const REFRESH = computed(() => [0, 10, 15, 30, 60, 120, 300].map(n => ({ value: n, label: n ? t('sm.refreshOption', { n }) : t('sm.refreshOff') })));
 function setRefresh(n: number) { bridge.post({ type: 'spoolman_refresh', value: n }); }
 
+// Settings > Printers: each change is sent at once ({type: 'printers'}); keys come back masked and stay as stored.
+interface Saved { name: string; host: string; api_key: string }
+const saved = computed<Saved[]>(() => config.value?.settings.printers ?? []);
+const choices = computed<{ address: string; active: boolean }[]>(() => config.value?.settings.printer_choices ?? []);
+const isActive = (host: string) => choices.value.some(c => c.active && c.address === host);
+const setPrinters = (value: Saved[]) => bridge.post({ type: 'printers', value });
+const usePrinter = (host: string) => bridge.post({ type: 'active_printer', value: host });
+const renaming = ref(-1);
+const newName = ref('');
+function rename(i: number) {
+  if (!newName.value.trim()) return;
+  setPrinters(saved.value.map((p, j) => (j === i ? { ...p, name: newName.value.trim() } : p)));
+  renaming.value = -1;
+}
+const added = reactive({ name: '', host: '', key: '' });
+function addPrinter() {
+  if (!added.host.trim()) return;
+  setPrinters([...saved.value, { name: added.name.trim(), host: added.host.trim(), api_key: added.key.trim() }]);
+  Object.assign(added, { name: '', host: '', key: '' });
+}
 const autos = computed(() => config.value?.automations ?? []);
 const autoLabel = (a: Automation) => tMaybe(`auto.${a.key}`, a.label);
 const choiceLabel = (v: unknown) => (typeof v === 'boolean' ? t(v ? 'mode.on' : 'mode.off') : tMaybe(`choice.${v}`, String(v)));
@@ -109,6 +129,7 @@ const sections = computed<OuiSettingsSection[]>(() => [
   { id: 'general', label: t('settings.general'), icon: settingsIcon },
   { id: 'printing', label: t('settings.printing'), icon: printer, ...(pipe.value && !pipe.value.on ? { state: 'warn' as const } : {}) },
   { id: 'connection', label: t('conn.title'), icon: plug },
+  { id: 'printers', label: t('conn.printers'), icon: printer },
   { id: 'printer', label: t('settings.printer'), icon: target },
   { id: 'about', label: t('about.title'), icon: info },
 ]);
@@ -216,6 +237,33 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
       </OuiFormRow>
     </OuiFormSection>
 
+    <OuiFormSection id="printers" :icon="printer" :title="t('conn.printers')" :aria-label="t('conn.printers')" :description="t('conn.printersHelp')">
+      <ul v-if="saved.length" class="u1-printers" role="list" data-test="printers">
+        <li v-for="(p, i) in saved" :key="p.host" class="u1-printer" :data-printer="i">
+          <template v-if="renaming === i">
+            <InputText v-model="newName" :aria-label="t('conn.printerName')" data-test="printer-name" @keydown.enter.prevent="rename(i)" />
+            <Button size="small" :label="t('common.save')" :disabled="!newName.trim()" data-test="printer-rename-save" @click="rename(i)" />
+            <Button size="small" text severity="secondary" :label="t('common.cancel')" @click="renaming = -1" />
+          </template>
+          <template v-else>
+            <span class="u1-printer-text"><span class="oui-strong">{{ p.name }}</span><span class="oui-meta oui-mono">{{ p.host }}</span></span>
+            <OuiStatus v-if="isActive(p.host)" state="ok" data-test="printer-active">{{ t('heads.activeChip') }}</OuiStatus>
+            <span class="oui-spacer" />
+            <Button v-if="!isActive(p.host)" size="small" severity="secondary" :label="t('conn.use')" data-test="printer-use" @click="usePrinter(p.host)" />
+            <Button size="small" text severity="secondary" :label="t('files.rename')" data-test="printer-rename" @click="renaming = i; newName = p.name" />
+            <Button size="small" text severity="danger" :label="t('conn.remove')" :aria-label="t('conn.removePrinter', { name: p.name })" data-test="printer-remove"
+                    @click="setPrinters(saved.filter((_, j) => j !== i))" />
+          </template>
+        </li>
+      </ul>
+      <form class="u1-printer-add" data-test="printer-add" @submit.prevent="addPrinter">
+        <InputText v-model="added.name" :placeholder="t('conn.printerName')" :aria-label="t('conn.printerName')" />
+        <InputText v-model="added.host" class="oui-mono" placeholder="192.168.1.20" :aria-label="t('conn.host')" />
+        <InputText v-model="added.key" class="oui-mono" type="password" autocomplete="off" :placeholder="t('conn.keyPh')" :aria-label="t('conn.key')" />
+        <Button type="submit" severity="secondary" :label="t('conn.addPrinter')" :disabled="!added.host.trim()"><template #icon><OuiIcon :icon="plus" :size="14" /></template></Button>
+      </form>
+    </OuiFormSection>
+
     <div id="printer" class="u1-page">
       <OuiFormSection id="calibration" :icon="target" tone="cobalt" :title="t('cal.title')" :aria-label="t('cal.title')" :description="busy && !controlsOff ? t('cal.busy') : t('cal.help')">
         <OuiFormRow v-for="c in CAL" :key="c.kind" :label="t(c.label)" :hint="t(c.help)">
@@ -263,4 +311,9 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
 /* The install steps are one line each (per step, per OS). */
 .u1-reqs .oui-req-install > span { flex-basis: 100%; white-space: pre-line; }
 .u1-reqs .oui-req + .oui-req { border-top: 1px solid var(--oui-border); }
+.u1-printers { margin: 0; padding: 0; list-style: none; }
+.u1-printer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--oui-s2); min-height: 48px; padding: var(--oui-s2) var(--oui-s4); border-bottom: 1px solid var(--oui-border); }
+.u1-printer-text { display: grid; min-width: 0; }
+.u1-printer-add { display: flex; flex-wrap: wrap; gap: var(--oui-s2); padding: var(--oui-s3) var(--oui-s4); }
+.u1-printer-add > .p-inputtext { flex: 1 1 140px; min-width: 0; }
 </style>

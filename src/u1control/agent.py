@@ -552,14 +552,15 @@ def send_job(client, path, name, plate_index, options, version, work_dir, progre
 
 
 def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs, task, version, work_dir,
-            progress=None, cancelled=None, stage=None, choose=None):
+            progress=None, cancelled=None, stage=None, choose=None, switchable=False):
     """Print from the dialog: refuse a busy U1, map (and ask, see prepare_gcode's choose) and fix the G-code,
     upload, send the toolhead map and print options (u1.preprint_script), then start the print.
     task: {"bed_leveling", "flow_cali", "timelapse"}. offered_prefs(view) -> the prefs u1control offers for this
-    printer. Returns {"filename", "mapping", "filaments", "script"}. Raises JobError, Cancelled or
-    moonraker.PrinterError."""
+    printer. switchable: the print setup can pick another printer (its answer's "printer" has the client), so a
+    busy first printer is left to it. Returns {"filename", "mapping", "filaments", "script", "choice"}. Raises
+    JobError, Cancelled or moonraker.PrinterError."""
     view = u1.summarize(client.query(u1.STATUS_OBJECTS))
-    if u1.machine_busy(view):
+    if u1.machine_busy(view) and not switchable:
         raise JobError(_busy_reason(view))
     prefs = job_prefs(offered_prefs(view), task.get("bed_leveling"), task.get("flow_cali"), task.get("timelapse"))
     tmp, mapping, filaments, choice = prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir,
@@ -567,11 +568,14 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
     try:
         if choice:
             prefs, view = choice["prefs"], {**view, "heads": choice.get("heads") or view["heads"]}
+            client = (choice.get("printer") or {}).get("client") or client
             if cancelled and cancelled():
                 raise Cancelled()
             now = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the print setup may have stayed open a while
             if u1.machine_busy(now):
                 raise JobError(_busy_reason(now))
+        elif u1.machine_busy(view):   # switchable, but no print setup was shown
+            raise JobError(_busy_reason(view))
         script = u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)
         filename = upload_name(name, path)
         if stage:

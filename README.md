@@ -185,6 +185,12 @@ Not all of it. Still to be confirmed on a real printer: that OrcaSlicer's dialog
 </details>
 
 <details>
+<summary>I have several U1s. Do I need a printer preset for each one?</summary>
+
+No. Add each U1 under **Settings > Printers** in the U1 Control tab (a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. [Details](docs/settings.md#several-printers-both-modes).
+</details>
+
+<details>
 <summary>I use Spooler too. Is filament use recorded twice?</summary>
 
 No. The two plugins agree on which spool is in which toolhead and record filament use once. U1 Control steps aside while Spooler's "Keep Slots Synced" runs. OrcaSlicer can't hide a plugin's tab, so Spooler's own tab stays unless you turn its page off in the Plugins dialog. See [docs/spooler-contract.md](docs/spooler-contract.md).

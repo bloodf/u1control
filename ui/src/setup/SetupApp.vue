@@ -34,7 +34,9 @@ interface Data { job: { name?: string; time?: string; weight?: number | string; 
   printer?: { name: string; busy: boolean; address: string } | null; spools?: Record<string, Spool | string>; remember?: boolean; tags?: boolean[];
   /** The slots came from OrcaSlicer's Print dialog: a refresh keeps them (Auto map still re-picks every one). */ keep_map?: boolean;
   /** multiACE routes the filaments: no toolhead choice here. */ multiace?: boolean;
-  /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean }
+  /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean;
+  /** Saved printers to send to (Settings > Connection), the one shown first; none: no picker. Name '' = the preset's. */
+  printers?: { name: string; address: string }[]; printer_index?: number }
 const D = boot.data as Data;
 const heads = ref<SetupHead[]>(D.heads);
 const spools = ref<Record<string, Spool | string>>(D.spools ?? {});
@@ -50,6 +52,18 @@ const topView = ref<TopViewData | null>(D.job.preview || null);
 const topPending = ref(!D.job.preview && !!D.job.preview_pending);
 const remember = ref(D.remember !== false);
 const has = (k: string) => k in D.prefs;
+// ---------------------------------------------------------------- printer (saved printers only)
+const printers = (D.printers ?? []).map((p, i) => ({ value: i, label: p.name || D.printer?.name || p.address, address: p.address }));
+const printerIndex = ref(D.printer_index ?? 0);
+const moved = computed(() => printerIndex.value !== (D.printer_index ?? 0));
+const switching = ref(false);   // until the picked printer's toolheads arrive
+const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { label: D.printer.name, address: D.printer.address } : null));
+function pickPrinter(i: number) {
+  printerIndex.value = i;
+  switching.value = true;
+  autoNext = true;   // its toolheads hold other filaments: map every card again
+  bridge.post({ printer: i });
+}
 
 // ---------------------------------------------------------------- toolheads and spools
 const spoolOf = (h: number): Spool | null => { const v = spools.value[String(h)]; return !v ? null : typeof v === 'string' ? { name: v } : v; };
@@ -79,8 +93,8 @@ const warnText = (w: (typeof warnings.value)[number]) => (w.kind === 'material'
     : t(`setup.warn.${w.kind}`, { f: w.f + 1, n: w.h + 1 }));
 // Pressure advance stored on the heads' spools (Spoolman), applied at print start only when ticked.
 const storedPa = ref(!!D.stored_pa);
-const paText = computed(() => Object.entries(D.pa ?? {}).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
-const canSend = computed(() => !sent.value && !busy.value && (!warnings.value.length || acked.value));
+const paText = computed(() => moved.value ? '' : Object.entries(D.pa ?? {}).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
+const canSend = computed(() => !sent.value && !busy.value && !switching.value && (!warnings.value.length || acked.value));
 // Busy is said once, by the banner; Apply points at it.
 const why = computed(() => sent.value || busy.value ? '' : !canSend.value ? t('setup.needAck') : '');
 const sendWhy = computed(() => busy.value && !sent.value ? 'su-busy' : why.value ? 'su-why' : undefined);
@@ -169,6 +183,7 @@ onMounted(() => {
     if (m && 'preview' in m) { topView.value = m.preview && typeof m.preview === 'object' ? m.preview : null; topPending.value = false; }
     if (!m || !Array.isArray(m.heads)) return;
     heads.value = m.heads;
+    switching.value = false;
     if (typeof m.busy === 'boolean') busy.value = m.busy;
     if (m.spools && typeof m.spools === 'object') spools.value = m.spools;
     if (Array.isArray(m.tags)) tags.value = m.tags;
@@ -192,11 +207,11 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
         <p class="oui-meta oui-num" data-test="job-meta2">{{ meta2 }}</p>
       </div>
       <div class="su-printer" data-test="printer">
-        <p class="su-printer-name"><span v-if="D.printer">{{ D.printer.name }}</span>
+        <p class="su-printer-name"><span v-if="shownPrinter">{{ shownPrinter.label }}</span>
           <Button size="small" text severity="secondary" :aria-label="t('setup.menu')" :title="t('setup.menu')" aria-haspopup="menu" data-test="menu"
                   @click="menu?.open($event, menuItems())"><template #icon><OuiIcon :icon="more" :size="16" /></template></Button></p>
-        <p v-if="D.printer" class="oui-meta oui-num su-printer-line">{{ D.printer.address }}
-          <OuiStatus :state="busy ? 'busy' : 'ok'" variant="plain" role="status">{{ busy ? t('bar.busy') : t('setup.ready') }}</OuiStatus></p>
+        <p v-if="shownPrinter" class="oui-meta oui-num su-printer-line">{{ shownPrinter.address }}
+          <OuiStatus :state="busy || switching ? 'busy' : 'ok'" variant="plain" role="status">{{ switching ? t('target.connecting') : busy ? t('bar.busy') : t('setup.ready') }}</OuiStatus></p>
       </div>
     </header>
 
@@ -278,6 +293,8 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <p v-if="why" id="su-why" class="u1-note" data-tone="warn">{{ why }}</p>
       <OuiStatus v-if="sent" state="busy" role="status">{{ t('setup.sending') }}</OuiStatus>
       <div class="su-actions">
+        <Select v-if="printers.length > 1" :model-value="printerIndex" :options="printers" option-label="label" option-value="value" :aria-label="t('setup.printer')"
+                :disabled="sent" data-test="printer-pick" @update:model-value="pickPrinter($event as number)" />
         <Button severity="secondary" :label="t('setup.dontSend')" data-test="cancel" :disabled="sent" @click="cancel" />
         <Button size="large" class="su-apply" :severity="warnings.length ? 'warn' : undefined" :disabled="!canSend" :aria-describedby="sendWhy" data-test="send"
                 :label="warnings.length ? tn('setup.sendWarn', warnings.length) : t('setup.apply')" @click="send" />

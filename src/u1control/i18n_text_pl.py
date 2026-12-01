@@ -43,6 +43,8 @@ PL = {
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "ustawienia druku mają ostrzeżenia (%s), których nie potwierdzono dla tych głowic; niczego nie wysłano",
     "the printer address changed while the print setup was open; nothing was sent": "adres drukarki zmienił się, gdy ustawienia druku były otwarte; niczego nie wysłano",
     "the U1 became busy (%s); nothing was sent": "U1 stała się zajęta (%s); niczego nie wysłano",
+    "the picked printer's toolheads weren't read yet; nothing was sent": "głowice wybranej drukarki nie zostały jeszcze odczytane; niczego nie wysłano",
+    "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": "drukuje na %s. Własne wysyłanie OrcaSlicera zostało zatrzymane, więc pokazuje to jako błąd.",
     "T%d changed after you chose the toolheads; nothing was sent. Send again.": "T%d zmieniła się po wybraniu głowic; niczego nie wysłano. Wyślij ponownie.",
     "Filament %d → T%d: toolhead is empty": "Filament %d → T%d: głowica jest pusta",
     "Filament %d → T%d: the filament there is not named": "Filament %d → T%d: filament w głowicy nie ma nazwy",

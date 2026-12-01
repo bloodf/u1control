@@ -138,6 +138,16 @@ MESSAGES = {
     "the U1 became busy (%s); nothing was sent": _m(
         "a U1 ficou ocupada (%s); nada foi enviado", "la U1 pasó a estar ocupada (%s); no se envió nada",
         "der U1 ist inzwischen beschäftigt (%s); es wurde nichts gesendet", "U1 已变为忙碌（%s）；未发送任何内容"),
+    "the picked printer's toolheads weren't read yet; nothing was sent": _m(
+        "as cabeças da impressora escolhida ainda não foram lidas; nada foi enviado",
+        "aún no se leyeron los cabezales de la impresora elegida; no se envió nada",
+        "die Werkzeugköpfe des gewählten Druckers wurden noch nicht gelesen; es wurde nichts gesendet",
+        "尚未读取所选打印机的工具头；未发送任何内容"),
+    "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": _m(
+        "imprimindo em %s. O envio do próprio OrcaSlicer foi interrompido, por isso ele mostra isto como erro.",
+        "imprimiendo en %s. Se detuvo la subida propia de OrcaSlicer, por eso lo muestra como un error.",
+        "Druck läuft auf %s. Der eigene Upload von OrcaSlicer wurde gestoppt, daher meldet er dies als Fehler.",
+        "正在 %s 上打印。OrcaSlicer 自身的上传已被停止，因此它将此显示为错误。"),
     "T%d changed after you chose the toolheads; nothing was sent. Send again.": _m(
         "T%d mudou depois que você escolheu as cabeças; nada foi enviado. Envie de novo.",
         "T%d cambió después de elegir los cabezales; no se envió nada. Envíe de nuevo.",

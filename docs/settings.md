@@ -39,26 +39,30 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | `printer_name` | `Snapmaker U1` | Prefix of the Spoolman location that links a spool to a toolhead. Always ends in "U1". |
 | `spoolman_url` | `""` | Spoolman address. Blank uses the printer's own Spoolman link when it has one. |
 | `profile_overrides` | `{}` | Map from a tag to an exact OrcaSlicer filament preset, see below. |
+| `printers` | `[]` | Saved U1s (`name`, `host`, `api_key`), see below. Empty: everything works as above. |
+| `active_printer` | `""` | Address of the printer in use; the tab and the next print setup start on it. |
 
-## Camera (both modes)
+## Several printers (both modes)
 
-| Key | Default | Choices | Meaning |
-|---|---|---|---|
-| `camera_fps` | `5` | 2 / 5 / 10 / 15 | Most camera pictures a second U1 Control asks the printer for. Set it in the camera widget's settings (Dashboard > Edit layout). A stored 30, offered before 0.23, counts as 15. |
+One printer preset can print on any of several U1s. Add each one on **Settings > Printers**: a name, its address
+and the API key only when it needs one (keys are never sent back to the page). Each row has **Use**, **Rename** and
+**Remove**; the printer in use is marked **Active**. When the preset's own address (or `host`) isn't in the list, it
+is offered too, first, under the printer name.
 
-It is a ceiling, not a promise. U1 Control fetches the printer's camera picture one at a time and passes
-each one to OrcaSlicer's web view before asking for the next. On the official firmware the printer renews
-that picture (`/server/files/camera/monitor.jpg`) at its own pace, which U1 Control can't change; asking
-more often than that shows the same picture again. The Extended Firmware's `/webcam/snapshot.jpg` can
-change faster. The rate you see also depends on the Wi-Fi and the computer, so the chosen rate is not
-always reached. While nothing prints, U1 Control asks at most twice a second whatever the setting: little
-moves then, and every picture costs the printer and OrcaSlicer work.
-
-A picture that hasn't changed since the last one is not sent to the page again. After two unchanged
-pictures in a row U1 Control asks half as often, down to once a second, and asks twice as often again
-each time the picture changes, never faster than `camera_fps`. So the printer gets at most `camera_fps`
-requests a second, only while its picture really changes that fast, and about one a second while it
-stands still.
+- **The printer in use.** With two or more printers, a printer choice at the top of the U1 Control tab switches it.
+  Every tab follows: status, Dashboard, camera, toolheads and spools, files, controls and calibration.
+- **Print setup.** The window has a printer choice next to the send button, starting on the printer in use.
+  Picking another reads its toolheads, spools and state, maps the filaments again and leaves out the pressure
+  advance stored for the first printer's spools; the extra print options offered are the first printer's. The
+  printer a print went to becomes the printer in use. With **Show print setup before sending** off, prints go to
+  the printer in use.
+- **Print host (the default):** OrcaSlicer uploads only to the preset's address. For another printer, U1 Control
+  uploads the file and starts it itself, then stops OrcaSlicer's own upload, which OrcaSlicer shows as an error
+  message saying where the print went.
+- **Printer agent:** the print goes to the printer picked, with no message. A job OrcaSlicer's Multi-device tab
+  sends to a given printer goes there, without the choice. **Send** (upload only) and the Device tab stay on
+  OrcaSlicer's own printer.
+- Each saved printer is its own Spoolman location, named after it.
 
 ## Profile overrides
 

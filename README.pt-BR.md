@@ -153,6 +153,12 @@ Não. O preparo da impressão, a câmera, as cabeças, as etiquetas RFID da Snap
 </details>
 
 <details>
+<summary>Tenho várias U1. Preciso de um perfil de impressora para cada uma?</summary>
+
+Não. Adicione cada U1 em **Ajustes > Impressoras** na aba do U1 Control (um nome, o endereço e, se precisar, a chave de API). Uma escolha de impressora no topo da aba passa a trocar a impressora que todas as abas mostram, e a janela de preparo da impressão tem outra ao lado do botão de envio. [Detalhes](docs/settings.md#several-printers-both-modes).
+</details>
+
+<details>
 <summary>Por que aparecem duas janelas quando clico em Imprimir?</summary>
 
 O OrcaSlicer sempre abre a própria janela Imprimir primeiro, e nenhum plugin pode substituí-la. O preparo da impressão do U1 Control abre em seguida, já preenchido com o que você escolheu, para conferir as cabeças e as opções antes de enviar. Para pular, mude para Especialista e desligue **Mostrar o preparo antes de enviar**; um material diferente ou uma U1 ocupada continuam sendo recusados.

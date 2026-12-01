@@ -40,12 +40,15 @@ AUTOMATIONS = [
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
 ]
-CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {}}
+CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {},
+              "printers": []}   # saved U1s [{"name", "host", "api_key"}] offered in the print setup; [] = as before
+PRINTERS_MAX = 32
 EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, "stored_pa": False, "ui_language": "auto", "ui_theme": "auto", "ui_clock": "auto", "camera_fps": 5,
          "network_origins": [],   # scheme://host of printers and Spoolman used: the network grants asked for at load
          "spoolman_refresh_s": 30,
          "overrides_migrated": False,   # profile_overrides copied into matches.json once (filmatch); then read no more
          "show_preset_match": True,   # the toolhead cards show the preset each head gets (off: hidden, still used)
+         "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
 UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs")   # "auto": OrcaSlicer's language, then the system's
 UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then the system's light/dark mode
@@ -91,6 +94,44 @@ def clean_dashboard(value):
     active = value.get("active")
     clean = {"v": 1, "active": active if type(active) is int and 0 <= active < len(out) else 0, "layouts": out}
     return clean if len(json.dumps(clean)) <= DASHBOARD_MAX_BYTES else None
+
+
+def clean_printers(value):
+    """The saved printers as stored: [{"name", "host", "api_key"}] with a host each, one entry per address. None when
+    the value is not such a list (the stored one is kept)."""
+    if not isinstance(value, list) or len(value) > PRINTERS_MAX:
+        return None
+    out = []
+    for p in value:
+        if not isinstance(p, dict) or not all(isinstance(p.get(k, ""), str) for k in ("name", "host", "api_key")):
+            return None
+        host = p.get("host", "").strip().strip('"')[:200]
+        if host and not any(same_printer(o["host"], host) for o in out):
+            out.append({"name": " ".join(p.get("name", "").split())[:40] or host, "host": host,
+                        "api_key": p.get("api_key", "").strip()[:200]})
+    return out
+
+
+def same_printer(a, b):
+    """Two addresses name the same printer (scheme, case and a trailing / aside)."""
+    norm = lambda h: str(h or "").strip().strip('"').lower().split("://")[-1].rstrip("/")
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def printer_choices(cfg, default_host="", default_key=""):
+    """The printers the print setup offers: none without saved printers (everything as before), else the saved ones
+    and, first, the default printer (fixed host or the preset's) unless it is one of them (its name "")."""
+    saved = cfg.get("printers") or []
+    if not saved:
+        return []
+    if default_host and not any(same_printer(p["host"], default_host) for p in saved):
+        return [{"name": "", "host": default_host, "api_key": default_key}] + saved
+    return list(saved)
+
+
+def chosen_printer(cfg, choices):
+    """The printer last picked when it is still offered, else the first one; None without choices."""
+    return next((p for p in choices if same_printer(p["host"], cfg.get("active_printer"))), choices[0] if choices else None)
 
 
 def automagic_values():
@@ -158,6 +199,7 @@ class Store:
                 out["camera_fps"] = EXTRA["camera_fps"]
             if not valid_refresh(out["spoolman_refresh_s"]):
                 out["spoolman_refresh_s"] = EXTRA["spoolman_refresh_s"]
+            out["printers"] = clean_printers(out["printers"]) or []
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):
@@ -188,6 +230,14 @@ class Store:
                 elif key == "spoolman_refresh_s":
                     if valid_refresh(value):
                         data[key] = value
+                elif key == "printers":
+                    clean = clean_printers(value)
+                    if clean is not None:
+                        old = data.get("printers") or []
+                        for p in clean:   # "••••": the page was shown a masked key, keep the stored one
+                            if p["api_key"] == "••••":
+                                p["api_key"] = next((o.get("api_key", "") for o in old if same_printer(o.get("host"), p["host"])), "")
+                        data[key] = clean
                 elif key == "dashboard":
                     clean = clean_dashboard(value)
                     if clean is not None:
