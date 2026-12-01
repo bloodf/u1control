@@ -31,7 +31,12 @@ function compactMessages(): Plugin {
         if (!isTexts(dict)) throw new Error(`${id}: export ${name} is not a dictionary of texts`);
         const d = dict as Record<string, string>;
         const extra = Object.fromEntries(Object.entries(d).filter(([k]) => !(k in en)));
-        out += `export const ${name} = texts(${JSON.stringify(keys.map(k => (k in d ? d[k] : null)))}, ${JSON.stringify(extra)});\n`;
+        const values = keys.map(k => k in d ? d[k]! : null);
+        // Keep array encoding when a translation uses the separator or an empty string.
+        const packed = values.some(value => value === '' || value?.includes('|'))
+          ? JSON.stringify(values)
+          : `${JSON.stringify(values.join('|'))}.split('|').map(value => value || null)`;
+        out += `export const ${name} = texts(${packed}, ${JSON.stringify(extra)});\n`;
       }
       return { code: out, map: null };
     },
