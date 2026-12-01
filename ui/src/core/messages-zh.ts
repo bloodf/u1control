@@ -550,6 +550,8 @@ export const zhCN: Record<MessageKey, string> = {
   'cal.bed_mesh': '网床',
   'mesh.rotate': "拖动或使用方向键旋转。高度已放大。",
   'mesh.span': '高度差',
+  'mesh.min': '最低',
+  'mesh.max': '最高',
   'mesh.front': '热床前侧',
   'mesh.lower': '较低',
   'mesh.higher': '较高',

@@ -540,6 +540,8 @@ export const cs: Record<CzechKey, string> = {
   'cal.bed_mesh': 'Síť podložky (Bed mesh)',
   'mesh.rotate': "Otáčejte tažením nebo šipkami. Výška je zvětšená.",
   'mesh.span': 'Rozsah',
+  'mesh.min': 'min',
+  'mesh.max': 'max',
   'mesh.front': 'Přední strana podložky',
   'mesh.lower': 'níže',
   'mesh.higher': 'výše',

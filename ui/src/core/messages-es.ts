@@ -550,6 +550,8 @@ export const es: Record<MessageKey, string> = {
   'cal.bed_mesh': 'Malla de la cama',
   'mesh.rotate': "Arrastra o usa las flechas para girar. La altura está exagerada.",
   'mesh.span': 'Rango',
+  'mesh.min': 'mín',
+  'mesh.max': 'máx',
   'mesh.front': 'Frente de la cama',
   'mesh.lower': 'más bajo',
   'mesh.higher': 'más alto',

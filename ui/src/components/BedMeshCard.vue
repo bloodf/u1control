@@ -162,7 +162,7 @@ function stop(event: PointerEvent) {
       <div class="u1-mesh-stats">
         <div>
           <div>{{ surface.columns }} × {{ surface.rows }}<template v-if="mesh?.profile"> · {{ mesh.profile }}</template></div>
-          <div>min <b>{{ signed(surface.min) }}</b> · max <b>{{ signed(surface.max) }}</b></div>
+          <div>{{ t('mesh.min') }} <b>{{ signed(surface.min) }}</b> · {{ t('mesh.max') }} <b>{{ signed(surface.max) }}</b></div>
         </div>
         <div class="u1-mesh-span">{{ t('mesh.span') }}<strong>{{ fmt.number(surface.range, 3) }} <small>mm</small></strong></div>
       </div>
@@ -193,14 +193,14 @@ function stop(event: PointerEvent) {
 </template>
 
 <style scoped>
-.u1-mesh { margin: 0; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(ellipse at 38% 16%, #1d222b, #101319 86%); color: #a7adb7; }
+.u1-mesh { margin: 0; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(ellipse at 50% 38%, var(--oui-surface), var(--oui-inset) 85%); color: var(--oui-muted); }
 .u1-mesh-stats { display: flex; justify-content: space-between; align-items: start; gap: 5px; padding: 6px 9px 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .u1-mesh-stats > div:first-child { min-width: 0; }
 .u1-mesh-stats > div:first-child > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.u1-mesh-stats b { color: #f0f2f5; }
+.u1-mesh-stats b { color: var(--oui-text); }
 .u1-mesh-span { text-align: right; text-transform: uppercase; }
-.u1-mesh-span strong { display: block; color: #ffb20e; font-size: 23px; line-height: 1; }
-.u1-mesh-span small { font-size: 11px; color: #a7adb7; text-transform: none; }
+.u1-mesh-span strong { display: block; color: var(--oui-text); font-size: 23px; line-height: 1; }
+.u1-mesh-span small { font-size: 11px; color: var(--oui-muted); text-transform: none; }
 .u1-mesh-plot { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
 .u1-mesh-plot:active { cursor: grabbing; }
 .u1-mesh-plot polygon { stroke: #181f26; stroke-opacity: .38; stroke-width: .32; }
@@ -208,7 +208,7 @@ function stop(event: PointerEvent) {
 .u1-mesh-rim, .u1-mesh-guides { fill: none; stroke: #77808c; opacity: .31; stroke-width: .34; }
 .u1-mesh-footprint { fill: none; stroke: #459cce; stroke-width: .42; stroke-dasharray: 1.6 1.2; }
 .u1-mesh-point { fill: #f0f3f5; }
-.u1-mesh-front { fill: #a7adb7; font-size: 3.6px; letter-spacing: .3px; text-anchor: middle; text-transform: uppercase; }
+.u1-mesh-front { fill: var(--oui-muted); font-size: 3.6px; letter-spacing: .3px; text-anchor: middle; text-transform: uppercase; }
 .u1-mesh-range { display: flex; align-items: center; gap: 5px; padding: 3px 9px 7px; justify-self: end; width: min(100%, 190px); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .u1-mesh-scale { flex: 1; min-width: 8px; height: 5px; border-radius: 4px; }
 .u1-mesh-message { margin: 0; padding: var(--oui-s2); }

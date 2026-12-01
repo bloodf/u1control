@@ -544,6 +544,8 @@ export const pl: Record<PolishKey, string> = {
   'cal.bed_mesh': 'Siatka stołu',
   'mesh.rotate': "Przeciągnij lub użyj strzałek, aby obrócić. Różnice wysokości są powiększone.",
   'mesh.span': 'Zakres',
+  'mesh.min': 'min',
+  'mesh.max': 'maks',
   'mesh.front': 'Przód stołu',
   'mesh.lower': 'niżej',
   'mesh.higher': 'wyżej',

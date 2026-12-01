@@ -551,6 +551,8 @@ export const de: Record<MessageKey, string> = {
   'cal.bed_mesh': 'Druckbett-Mesh',
   'mesh.rotate': "Zum Drehen ziehen oder die Pfeiltasten verwenden. Die Höhe ist überhöht.",
   'mesh.span': 'Spanne',
+  'mesh.min': 'Min',
+  'mesh.max': 'Max',
   'mesh.front': 'Druckbett vorne',
   'mesh.lower': 'tiefer',
   'mesh.higher': 'höher',
