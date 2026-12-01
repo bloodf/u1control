@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: bloodf/spooler
-          ref: ${{ inputs.spooler_ref || vars.SPOOLER_REF || 'v0.21.0' }}
+          ref: ${{ inputs.spooler_ref || vars.SPOOLER_REF || 'v0.36.0' }}
           path: spooler
       - name: Spooler ref under test
         shell: bash

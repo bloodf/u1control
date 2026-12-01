@@ -37,11 +37,11 @@ jobs:
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
       # Spooler (the other OrcaSlicer plugin) for tests/test_spooler_joint.py and tests/test_unified.py: the release
-      # this version is tested against (the joint tests need its presence/stock-list API, first released in v0.21.0).
+      # this version is tested against (the joint tests need its presence/stock-list API, first released in v0.21.0, and run against the current release).
       - uses: actions/checkout@v7
         with:
           repository: bloodf/spooler
-          ref: v0.21.0
+          ref: v0.36.0
           path: spooler
       - name: Spooler ref under test
         run: git -C spooler log -1 --format='Spooler %H %s'

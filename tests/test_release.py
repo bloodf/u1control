@@ -17,7 +17,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = (WORKFLOWS / "publish-orcacloud.yml").read_text("utf-8")
 CI = (WORKFLOWS / "ci.yml").read_text("utf-8")
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text("utf-8")
-SPOOLER_RELEASE = "v0.21.0"
+SPOOLER_RELEASE = "v0.36.0"
 
 
 class ReleaseMetadata(unittest.TestCase):

@@ -1,7 +1,7 @@
 """Joint integration test: u1control and Spooler (github.com/bloodf/spooler) loaded in one process,
 on one fake OrcaSlicer, one fake U1 + Spoolman and one OrcaSlicer data folder.
 
-Spooler's source: env SPOOLER_SRC (repo root or the spooler_any.py file), else the sibling ../spooler.
+Spooler's source: env SPOOLER_SRC (repo root, plugin/spooler/ or spooler_any.py), else the sibling ../spooler.
 The shared contract under test:
   1. toolhead -> spool: print_task_config.filament_spool_id, else Spoolman location "<printer> T<n>"
   2. <data dir>/spooler/profiles.json (Spooler writes, u1control picks presets from it)
@@ -37,17 +37,47 @@ U1_TARGET = "Snapmaker U1 (0.4 nozzle)"
 
 
 def find_spooler():
-    """(repo root, spooler_any.py). Raises when Spooler can't be found: no silent skip."""
+    """(repo root, plugin source): the package folder plugin/spooler/ (Spooler 0.32.2+, one module per domain) or the
+    single file spooler_any.py (older releases). Raises when Spooler can't be found: no silent skip."""
     env = os.environ.get("SPOOLER_SRC", "").strip()
     candidates = [Path(env).expanduser()] if env else [ROOT.parent / "spooler"]
     for c in candidates:
-        plugin = c if c.is_file() else c / "plugin" / "spooler" / "spooler_any.py"
-        if plugin.is_file():
-            return plugin.parent.parent.parent if not c.is_file() else c.parent.parent.parent, plugin
+        if c.is_file():
+            return c.parent.parent.parent, c
+        if c.name == "spooler" and c.parent.name == "plugin":   # SPOOLER_SRC=<checkout>/plugin/spooler
+            c = c.parent.parent
+        package = c / "plugin" / "spooler"
+        if (package / "__init__.py").is_file():
+            return c, package
+        if (package / "spooler_any.py").is_file():
+            return c, package / "spooler_any.py"
     raise RuntimeError(
         "Spooler source not found (looked at %s). Set SPOOLER_SRC to a checkout of github.com/bloodf/spooler "
         "(release v0.21.0 or later: the joint tests need its presence/stock-list API) or put it next to this repo as ../spooler; "
-        "expected <checkout>/plugin/spooler/spooler_any.py." % ", ".join(str(c) for c in candidates))
+        "expected <checkout>/plugin/spooler/ (__init__.py, or spooler_any.py before 0.32.2)." % ", ".join(str(c) for c in candidates))
+
+
+def load_spooler_plugin(plugin_dir):
+    """Spooler copied into plugin_dir and imported as OrcaSlicer would. A package is wrapped in Spooler's own
+    tests/plugin_loader.Plugin: one namespace whose names read from and patch the module that defines them."""
+    if SPOOLER_FILE.is_file():
+        shutil.copy(SPOOLER_FILE, plugin_dir / "spooler_any.py")
+        spec = importlib.util.spec_from_file_location("spooler_plugin_joint", plugin_dir / "spooler_any.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    shutil.copytree(SPOOLER_FILE, plugin_dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    name = "spooler_plugin_joint"
+    for loaded in [n for n in sys.modules if n == name or n.startswith(name + ".")]:
+        del sys.modules[loaded]   # each test gets fresh module state, as the single file did
+    spec = importlib.util.spec_from_file_location(name, plugin_dir / "__init__.py", submodule_search_locations=[str(plugin_dir)])
+    package = importlib.util.module_from_spec(spec)
+    sys.modules[name] = package
+    spec.loader.exec_module(package)
+    loader_spec = importlib.util.spec_from_file_location("spooler_test_loader", SPOOLER_ROOT / "tests" / "plugin_loader.py")
+    loader = importlib.util.module_from_spec(loader_spec)
+    loader_spec.loader.exec_module(loader)
+    return loader.Plugin(package)
 
 
 SPOOLER_ROOT, SPOOLER_FILE = find_spooler()
@@ -110,7 +140,6 @@ class JointCase(unittest.TestCase):
         self.bridge = self.data / "spooler"
         plugin_dir = self.data / "orca_plugins" / "spooler"
         plugin_dir.mkdir()
-        shutil.copy(SPOOLER_FILE, plugin_dir / "spooler_any.py")
 
         self.orca = fakes.install_orca(preset={"name": U1_TARGET, "printer_model": PRINTER_NAME}, storage=str(self.storage))
         self.orca.host.preset.bundles.reload_local = lambda bundle: None
@@ -122,9 +151,7 @@ class JointCase(unittest.TestCase):
         self.addCleanup(sys.modules.pop, "orca.pages", None)
 
         self.u1ns = fakes.load_wheel(self.artifact)
-        spec = importlib.util.spec_from_file_location("spooler_plugin_joint", plugin_dir / "spooler_any.py")
-        self.sp = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.sp)
+        self.sp = load_spooler_plugin(plugin_dir)
         self.assertEqual(self.sp._orca_data_dir(), self.data)  # Spooler resolves the same data folder
         self.assertEqual(sb.data_dir(str(self.storage)), str(self.bridge))
         self.assertEqual(self.sp.bridge_dir(), self.bridge)
@@ -152,7 +179,12 @@ class JointCase(unittest.TestCase):
         return http_json("http://%s/api/v1/spool" % self.fake.host)
 
     def printer_status(self):
-        return http_json("http://%s/printer/objects/query" % self.fake.host)["result"]["status"]
+        status = http_json("http://%s/printer/objects/query" % self.fake.host)["result"]["status"]
+        # A U1 answers for its four extruders. The fake has only "extruder", and newer Spooler reports no more
+        # toolheads than the extruders that answered.
+        for name in ("extruder1", "extruder2", "extruder3"):
+            status.setdefault(name, dict(status["extruder"]))
+        return status
 
     def spooler_trays(self):
         doc, heads = self.sp.moon_report(self.printer_status(), None, self.spoolman(), U1_TARGET)
@@ -285,7 +317,8 @@ class ExtendedFirmwareTest(JointCase):
         self.assertEqual(svc.bindings, {0: 9, 1: 7, 2: 11, 3: 13})  # locations are not consulted
         trays = self.spooler_trays()
         self.assertEqual([t["spool_id"] for t in trays], [9, 7, 11, 13])
-        self.assertTrue(all("linked" not in t for t in trays))  # by id, not by location
+        # by the reported id, not by location: newer Spooler marks them "printer", v0.21.0 leaves them unmarked
+        self.assertTrue(all(t.get("linked") in (None, "printer") for t in trays))
         lookup = self.u1ns["bound_spool_lookup"](svc)
         self.assertEqual([lookup(h)["id"] for h in range(4)], [t["spool_id"] for t in trays])
 
@@ -446,6 +479,7 @@ class KeepSlotsMarkerTest(JointCase):
 
 class UsageTest(JointCase):
     def run_print(self):
+        """Spooler's bookings for one print that u1control also follows."""
         fake, svc = self.fake, self.svc
         svc.remember_job("a.gcode", {0: 0, 1: 3}, [{"index": 0, "weight": 3.5}, {"index": 1, "weight": 1.5}])
         events = []
@@ -461,7 +495,9 @@ class UsageTest(JointCase):
                 doc["print"].update(gcode_state=gcode_state, mc_percent=pct)
                 sp.live_apply("auto-u1", "U1", doc, link="auto-u1")  # Spooler's Moonraker poll of the same printer
         sp._live["printers"].clear()
-        return events
+        # What would reach Spoolman: an ended (or missed) run not marked "record". Newer Spooler follows a U1 print
+        # too, but only notes it in its history ("record": u1control books the U1's toolheads).
+        return [e for e in events if e[0] in ("end", "missed") and not e[2].get("record")]
 
     def test_one_booking_per_used_toolhead_from_u1control_none_from_spooler(self):
         self.start()
@@ -584,7 +620,8 @@ class DiscoveryTest(UsageTest):
             self.sp._peer["stock_at"] = 0.0
             self.sp.peer_tick()
             self.assertEqual(json.loads((self.bridge / "stock.json").read_text())["seq"], first)
-            self.assertIsNone(self.sp.u1control_wants())
+            wants = getattr(self.sp, "peer_wants", None)   # Spooler 0.33.1+ serves several peers
+            self.assertIsNone(wants("u1control") if wants else self.sp.u1control_wants())
             self.assertTrue(seq["rows"])
 
     def test_stock_link_then_print_books_once_from_u1control_only(self):

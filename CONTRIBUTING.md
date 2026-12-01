@@ -28,7 +28,7 @@ python3 -m unittest discover -s tests
 ```
 
 The joint tests look for Spooler in `SPOOLER_SRC` or in `../spooler`, and fail if they find neither. They need a
-Spooler with the presence/stock-list API (release v0.21.0 or newer); CI checks out `v0.21.0` unless the run input
+Spooler with the presence/stock-list API (release v0.21.0 or newer); CI checks out `v0.36.0` unless the run input
 `spooler_ref` or the repository variable `SPOOLER_REF` says otherwise. Page tests need Node 24 and Chrome or
 Chromium (`CHROME=...`); CI runs them with `WORKERS=1` (one scenario at a time). Releases: [docs/release.md](docs/release.md).
 
