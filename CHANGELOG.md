@@ -6,9 +6,11 @@
 
 - **Several U1s on one printer preset.** A new Settings page, **Printers**, lists your U1s: add each one with a name, its address and, if it needs one, its API key, then **Use**, **Rename** or **Remove** it. With two or more, a printer choice at the top of the U1 Control tab switches the printer every tab shows (Dashboard, camera, toolheads, files, controls), and the print setup window has the same choice next to the send button, starting on the printer in use. With OrcaSlicer's own print host, a print sent to a printer other than the preset's is uploaded and started by U1 Control, and OrcaSlicer reports its own upload as stopped. Each saved printer is its own Spoolman location (its name). With no printers saved, nothing changes. Requested by @XnIcRaM ([#109](https://github.com/bloodf/u1control/discussions/109)).
 
+## [0.25.0] - 2026-12-01
+
 ### Changed
 
-- The rotatable bed mesh uses a flat build plate and a shallower view. The widget shows the measured points, profile, and height range.
+- **A clearer bed mesh view.** The rotatable bed mesh uses a flat build plate seen without perspective, a shallower height exaggeration and a limited tilt. The widget shows the mesh size, active profile, each measured point (hover for its height), the lowest and highest point and the height range. Thanks to @xtronets (#148).
 
 ## [0.24.0] - 2026-12-01
 
