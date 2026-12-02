@@ -13,6 +13,17 @@
 
 - **Spooler:** U1 Control's presence lists every U1 it knows with its Spoolman location name (`"locations"`), so Spooler can tell several U1s' links apart. See [docs/spooler-contract.md](docs/spooler-contract.md).
 
+## [0.27.0] - 2026-12-01
+
+### Added
+
+- **Verifiable release wheels.** Each release wheel now carries a GitHub build provenance attestation, so you can check that a downloaded `u1control_any.whl` was built by this repository's release workflow: `gh attestation verify u1control_any.whl -R bloodf/u1control`.
+
+### Changed
+
+- **Settings > Printers and the printer choices use the shared Orca UI parts** (foundation 5.15.2), the same as Kobra Control: the printer in use is marked **In use**, the address field is **Printer address**, **Rename** edits the name in place (Enter saves, Escape cancels), **Remove** asks first, and an empty list says so.
+- **The page is about 13 kB smaller,** leaving more room under the size OrcaSlicer's Windows WebView still shows: PrimeVue's built-in styles are stored without their indentation (nothing else in the page changes).
+
 ## [0.26.0] - 2026-12-01
 
 ### Added

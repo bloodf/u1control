@@ -13,7 +13,7 @@ GitHub": `on: release: types: [published]`, `id-token: write`, audience `orcaclo
 - The tag is `vX.Y.Z` (numeric) and equals `version` in `pyproject.toml`; `scripts/build.py --release-tag` checks it again.
 - Node 24 and Chrome are provisioned (same setup as `ci.yml`); `ui/` is rebuilt with `npm ci --ignore-scripts &&
   npm run build` and the run fails if `src/u1control/ui/app.html` or `ui/build.json` differ from the commit.
-- The whole suite runs with `WORKERS=1` against Spooler **`v0.36.0`** (checked out into `spooler/`, passed as
+- The whole suite runs with `WORKERS=1` against Spooler **`v0.39.0`** (checked out into `spooler/`, passed as
   `SPOOLER_SRC`). The joint tests need the presence/stock-list API (Spooler v0.21.0 and later) and load either
   layout (`plugin/spooler/` as a package since v0.32.2, `spooler_any.py` before). The pinned release must
   exist as a tag in `bloodf/spooler` before a release here; raising the Spooler version means changing the `ref`
@@ -26,7 +26,7 @@ GitHub": `on: release: types: [published]`, `id-token: write`, audience `orcaclo
 
 ## Prerequisites (outside the repository)
 
-1. Spooler `v0.36.0` is published (tag in `bloodf/spooler`).
+1. Spooler `v0.39.0` is published (tag in `bloodf/spooler`).
 2. On Orca Cloud the u1control plugin is connected to this repository under Edit plugin > GitHub publishing (one
    repository publishes to exactly one plugin). A 401 from the publish step means this is missing.
 3. The version is higher than the one the hub lists (0.3.1 when last checked).
@@ -49,6 +49,7 @@ GitHub": `on: release: types: [published]`, `id-token: write`, audience `orcaclo
   published. Rebuilding the wheel on one machine is byte-identical (the build uses fixed zip timestamps and the
   committed page). The same commit built on another OS should match, since the wheel reads only committed files; a
   difference is something to explain.
+- `gh attestation verify u1control_any.whl -R bloodf/u1control` passes for the downloaded release wheel.
 - The hub page lists the new version and changelog.
 
 ## Orca Cloud listing
@@ -80,7 +81,7 @@ The Portuguese gallery, hero and README images that README.pt-BR.md shows are no
 ```bash
 (cd ui && npm ci --ignore-scripts && npm run build)    # must leave src/u1control/ui/app.html and ui/build.json unchanged
 git diff --exit-code -- src/u1control/ui/app.html ui/build.json
-export WORKERS=1 SPOOLER_SRC=/path/to/spooler          # a checkout at the v0.36.0 tag (v0.21.0 or later works)
+export WORKERS=1 SPOOLER_SRC=/path/to/spooler          # a checkout at the v0.39.0 tag (v0.21.0 or later works)
 python3 scripts/build.py --release-tag vX.Y.Z          # dist/u1control_any.whl, dist/SHA256SUMS
 python3 -m unittest discover -s tests                  # needs node on PATH and Chrome (or CHROME=...)
 ```

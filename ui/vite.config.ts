@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+// PrimeVue's component CSS ships indented inside JS strings; collapse it (shared with the other plugins).
+import { trimPrimeCss } from '@orca-plugins/ui-foundation/scripts/trim-prime-css.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // The page sits close to the size OrcaSlicer's WebView2 on Windows still shows (scripts/build.py PAGE_LIMIT), and every
@@ -46,7 +48,7 @@ function compactMessages(): Plugin {
 // One self-contained page (no CDN, no remote font, no eval). The plugin serves it for the tab and for the
 // print setup window; the boot JSON the plugin fills in picks the mode.
 export default defineConfig({
-  plugins: [compactMessages(), vue(), viteSingleFile({ removeViteModuleLoader: true })],
+  plugins: [trimPrimeCss(), compactMessages(), vue(), viteSingleFile({ removeViteModuleLoader: true })],
   // PrimeVue components use Vue's Options API, even when application SFCs use <script setup>.
   define: { __VUE_OPTIONS_API__: true, __VUE_PROD_DEVTOOLS__: false, __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false },
   build: { target: 'safari14', outDir: 'dist', emptyOutDir: true, reportCompressedSize: false },

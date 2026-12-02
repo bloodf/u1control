@@ -17,8 +17,8 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = (WORKFLOWS / "publish-orcacloud.yml").read_text("utf-8")
 CI = (WORKFLOWS / "ci.yml").read_text("utf-8")
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text("utf-8")
-SPOOLER_RELEASE = "v0.39.0"   # ci.yml default; the joint MultiPrinterTest needs it
-PUBLISH_SPOOLER_RELEASE = "v0.36.0"   # publish-orcacloud.yml ref: raise to SPOOLER_RELEASE once that Spooler is out
+SPOOLER_RELEASE = "v0.39.0"   # the joint MultiPrinterTest needs it
+ATTEST = "actions/attest@v4"  # publish only: CI builds nothing to attest
 
 
 class ReleaseMetadata(unittest.TestCase):
@@ -68,12 +68,19 @@ class Workflows(unittest.TestCase):
 
     def test_joint_tests_use_the_spooler_release(self):
         self.assertIn("|| '%s'" % SPOOLER_RELEASE, CI)
-        self.assertEqual(re.findall(r"(?m)^\s+ref: (v[\d.]+)$", PUBLISH), [PUBLISH_SPOOLER_RELEASE])
+        self.assertEqual(re.findall(r"(?m)^\s+ref: (v[\d.]+)$", PUBLISH), [SPOOLER_RELEASE])
         self.assertNotIn("ref: main", PUBLISH)
 
     def test_actions_are_the_ones_ci_uses(self):
         used = lambda text: set(re.findall(r"uses: (\S+)", text))
-        self.assertLessEqual(used(PUBLISH), used(CI))
+        self.assertLessEqual(used(PUBLISH) - {ATTEST}, used(CI))
+
+    def test_publish_attests_the_wheel_before_uploading_it(self):
+        for permission in ("id-token: write", "attestations: write", "artifact-metadata: write"):
+            self.assertRegex(PUBLISH, r"(?m)^  %s" % permission)
+        attest = PUBLISH.index("uses: %s\n        with:\n          subject-path: dist/u1control_any.whl\n" % ATTEST)
+        self.assertLess(PUBLISH.index("python scripts/build.py"), attest)
+        self.assertLess(attest, PUBLISH.index('gh release upload "$TAG"'))
 
 
 if __name__ == "__main__":

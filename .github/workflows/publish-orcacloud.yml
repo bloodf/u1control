@@ -17,6 +17,8 @@ on:
 permissions:
   id-token: write
   contents: write # gh release upload (the wheel and SHA256SUMS)
+  attestations: write # build provenance for the wheel
+  artifact-metadata: write
 
 env:
   TAG: ${{ github.event.release.tag_name }}
@@ -41,7 +43,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: bloodf/spooler
-          ref: v0.36.0
+          ref: v0.39.0
           path: spooler
       - name: Spooler ref under test
         run: git -C spooler log -1 --format='Spooler %H %s'
@@ -89,6 +91,11 @@ jobs:
           unzip -p dist/u1control_any.whl "u1control-$VERSION.dist-info/METADATA" | grep -Fx "Version: $VERSION"
           unzip -p dist/u1control_any.whl u1control/__init__.py | grep -F "VERSION = '$VERSION'"
           cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      # Users check a downloaded wheel with: gh attestation verify u1control_any.whl -R bloodf/u1control
+      - name: Attest the wheel's build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/u1control_any.whl
       - name: Changelog section for this version
         run: |
           release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"

@@ -12,7 +12,7 @@ import Select from 'primevue/select';
 import SelectButton from 'primevue/selectbutton';
 import Slider from 'primevue/slider';
 import ToggleSwitch from 'primevue/toggleswitch';
-import { OuiBanner, OuiIcon, OuiMenu, OuiSpool, OuiStatus, OuiSwatch, OuiThumb, type OuiMenuItem } from '@orca-plugins/ui-foundation/src/components';
+import { OuiBanner, OuiIcon, OuiMenu, OuiPrinterSelect, OuiSpool, OuiStatus, OuiSwatch, OuiThumb, type OuiMenuItem } from '@orca-plugins/ui-foundation/src/components';
 import { chevronDown, more, printer, refresh as refreshIcon, settings as settingsIcon, target, warning, wrench } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
 import { boot } from '../core/boot';
@@ -57,11 +57,11 @@ const offered = ref<Record<string, Pref>>(D.prefs);
 const pa = ref<Record<string, number>>(D.pa ?? {});
 const has = (k: string) => k in offered.value;
 // ---------------------------------------------------------------- printer (saved printers only)
-const printers = (D.printers ?? []).map((p, i) => ({ value: i, label: p.name || D.printer?.name || p.address, address: p.address }));
+const printers = (D.printers ?? []).map((p, i) => ({ id: i, name: p.name || D.printer?.name || p.address, address: p.address }));
 const printerIndex = ref(D.printer_index ?? 0);
 const switching = ref(false);   // until the picked printer's toolheads arrive
 const offline = ref(false);     // the picked printer didn't answer
-const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { label: D.printer.name, address: D.printer.address } : null));
+const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { name: D.printer.name, address: D.printer.address } : null));
 function pickPrinter(i: number) {
   printerIndex.value = i;
   switching.value = true;
@@ -220,7 +220,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
         <p class="oui-meta oui-num" data-test="job-meta2">{{ meta2 }}</p>
       </div>
       <div class="su-printer" data-test="printer">
-        <p class="su-printer-name"><span v-if="shownPrinter">{{ shownPrinter.label }}</span>
+        <p class="su-printer-name"><span v-if="shownPrinter">{{ shownPrinter.name }}</span>
           <Button size="small" text severity="secondary" :aria-label="t('setup.menu')" :title="t('setup.menu')" aria-haspopup="menu" data-test="menu"
                   @click="menu?.open($event, menuItems())"><template #icon><OuiIcon :icon="more" :size="16" /></template></Button></p>
         <p v-if="shownPrinter" class="oui-meta oui-num su-printer-line">{{ shownPrinter.address }}
@@ -306,8 +306,8 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <p v-if="why" id="su-why" class="u1-note" data-tone="warn">{{ why }}</p>
       <OuiStatus v-if="sent" state="busy" role="status">{{ t('setup.sending') }}</OuiStatus>
       <div class="su-actions">
-        <Select v-if="printers.length > 1" :model-value="printerIndex" :options="printers" option-label="label" option-value="value" :aria-label="t('setup.printer')"
-                :disabled="sent" data-test="printer-pick" @update:model-value="pickPrinter($event as number)" />
+        <OuiPrinterSelect :model-value="printerIndex" :printers="printers" :label="t('setup.printer')" :disabled="sent" data-test="printer-pick"
+                          @update:model-value="pickPrinter(Number($event))" />
         <Button severity="secondary" :label="t('setup.dontSend')" data-test="cancel" :disabled="sent" @click="cancel" />
         <Button size="large" class="su-apply" :severity="warnings.length ? 'warn' : undefined" :disabled="!canSend" :aria-describedby="sendWhy" data-test="send"
                 :label="warnings.length ? tn('setup.sendWarn', warnings.length) : t('setup.apply')" @click="send" />
