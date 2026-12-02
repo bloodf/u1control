@@ -41,9 +41,6 @@ function addPrinter(e: { name: string; address: string }) {
   setPrinters([...saved.value, { name: e.name, host: e.address, api_key: newKey.value.trim() }]);
   newKey.value = '';
 }
-const printerLabels = computed(() => ({ inUse: t('conn.inUse'), use: t('conn.use'), rename: t('files.rename'), remove: t('conn.remove'),
-  removeTitle: t('conn.removePrinter'), cancel: t('common.cancel'), none: t('conn.none'), name: t('conn.printerName'), namePlaceholder: t('setup.printer'),
-  address: t('conn.host'), addressPlaceholder: '192.168.1.20', add: t('conn.addPrinter') }));
 const autos = computed(() => config.value?.automations ?? []);
 const autoLabel = (a: Automation) => tMaybe(`auto.${a.key}`, a.label);
 const choiceLabel = (v: unknown) => (typeof v === 'boolean' ? t(v ? 'mode.on' : 'mode.off') : tMaybe(`choice.${v}`, String(v)));
@@ -242,9 +239,9 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
     </OuiFormSection>
 
     <OuiFormSection id="printers" :icon="printer" :title="t('conn.printers')" :aria-label="t('conn.printers')" :description="t('conn.printersHelp')">
-      <OuiPrinterList :printers="rows" :active="inUse" :labels="printerLabels" @use="id => bridge.post({ type: 'active_printer', value: id })"
+      <OuiPrinterList :printers="rows" :active="inUse" @use="id => bridge.post({ type: 'active_printer', value: id })"
         @rename="(id, name) => setPrinters(saved.map(p => (p.host === id ? { ...p, name } : p)))" @remove="id => setPrinters(saved.filter(p => p.host !== id))" @add="addPrinter">
-        <template #fields><OuiFormRow :label="t('conn.key')" for="pr-key"><InputText id="pr-key" v-model="newKey" class="oui-mono" type="password" autocomplete="off" :placeholder="t('conn.keyPh')" /></OuiFormRow></template>
+        <template #after><OuiFormRow :label="t('conn.key')" for="pr-key"><InputText id="pr-key" v-model="newKey" class="oui-mono" type="password" autocomplete="off" :placeholder="t('conn.keyPh')" /></OuiFormRow></template>
       </OuiPrinterList>
     </OuiFormSection>
 

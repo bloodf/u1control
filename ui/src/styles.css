@@ -38,9 +38,3 @@
    (OrcaSlicer doesn't tell the page it's hidden): about 30% of WindowServer's CPU. "Printing" and the progress already
    say it is live. The class is doubled to outrank the foundation rule, which loads later. */
 .oui-status[data-state=busy] .oui-status-dot.oui-status-dot, .oui-status[data-state=busy] .oui-status-dot.oui-status-dot::after { animation: none; }
-
-/* The app bar's state is the one word it must keep. In a stacked bar too narrow for brand, state and the stop button on
-   one line, the state keeps its full width and the stop button (and the printer choice) go to the next line, instead
-   of the state being cut to a dot (the foundation's size container, which would hide it instead, is dropped: a size
-   container has no content width to keep). */
-.oui-appbar-row[data-stacked] > .oui-appbar-status { container-type: normal; min-width: max-content; }

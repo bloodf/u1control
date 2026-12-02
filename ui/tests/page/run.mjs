@@ -664,7 +664,7 @@ test('setup: saved printers: pick one next to Send; Send waits for its toolheads
   assert(text(q('.su-printer-name')).includes('Bench U1'), 'the preset printer by the printer name: ' + text(q('.su-printer-name')));
   assert(byTest('stored-pa'), 'stored PA offered for the first printer');
   await click(pick); await until(() => q('.p-select-overlay'), 'options open');
-  eq(qa('.p-select-overlay [role="option"]').map(o => o.textContent.trim()), ['Bench U1', 'Right'], 'printers by name');
+  eq(qa('.p-select-overlay [role="option"] .oui-truncate:first-child').map(o => o.textContent.trim()), ['Bench U1', 'Right'], 'printers by name, each with its address under it');
   await click(qa('.p-select-overlay [role="option"]')[1]);
   await until(() => sent().some(m => m.printer === 1), 'pick posted');
   assert(text(q('.su-printer-name')).includes('Right') && text(byTest('printer')).includes('192.0.2.20'), 'header follows the pick');
@@ -1230,8 +1230,8 @@ test('settings: Printers page adds, renames, removes and picks the printer in us
   await click(q('.p-dialog [data-dlg="confirm"]'));
   eq(last('printers').value, [{name: 'Right', host: '192.0.2.20', api_key: ''}], 'removed');
   const add = byTest('printer-add').querySelectorAll('input');
-  await type(add[0], 'Third'); await type(add[2], '192.0.2.30');
-  eq(add[1].type, 'password', 'key hidden');
+  await type(add[0], 'Third'); await type(add[1], '192.0.2.30');
+  eq(add[2].type, 'password', 'the API key comes after the address, hidden');
   assert(text(byTest('printer-add')).includes('Printer address'), 'worded Printer address');
   await click(byTest('printer-add-btn'));
   eq(last('printers').value.at(-1), {name: 'Third', host: '192.0.2.30', api_key: ''}, 'added');
@@ -1257,7 +1257,7 @@ test('header: the printer select switches the printer every tab shows; hidden wi
   const sel = byTest('printer-select');
   assert(sel && text(sel).includes('Left'), 'shows the printer in use');
   await click(sel); await until(() => q('.p-select-overlay'), 'options open');
-  eq(qa('.p-select-overlay [role="option"]').map(o => o.textContent.trim()), ['Left', 'Right'], 'printers by name');
+  eq(qa('.p-select-overlay [role="option"] .oui-truncate:first-child').map(o => o.textContent.trim()), ['Left', 'Right'], 'printers by name, each with its address under it');
   await click(qa('.p-select-overlay [role="option"]')[1]);
   eq(last('active_printer').value, '192.0.2.20', 'switch asked for');
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', printers: [], printer_choices: []}});

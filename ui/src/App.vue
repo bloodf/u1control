@@ -40,9 +40,9 @@ const tabs = computed(() => [
   { value: 'settings', icon: settings, label: t('nav.settings') },
 ]);
 // Saved printers (Settings > Printers): the one every tab shows. Shown with two or more.
-// Names only: the picker shows no addresses (the foundation draws an `address` as a second line).
-const printers = computed<{ id: string; name: string; active: boolean }[]>(() => (config.value?.settings.printer_choices ?? [])
-  .map((p: { address: string; name: string; active: boolean }) => ({ id: p.address, name: p.name, active: p.active })));
+// The address is the picker's second line, and follows the name in the closed select when two printers share a name.
+const printers = computed<{ id: string; name: string; address: string; active: boolean }[]>(() => (config.value?.settings.printer_choices ?? [])
+  .map((p: { address: string; name: string; active: boolean }) => ({ id: p.address, name: p.name, address: p.address, active: p.active })));
 const activePrinter = computed(() => printers.value.find(p => p.active)?.id);
 const usePrinter = (address: string) => { if (address !== activePrinter.value) bridge.post({ type: 'active_printer', value: address }); };
 const VIEWS = [['dash', Dashboard], ['stock', StockView], ['files', FilesView]] as const;
@@ -58,7 +58,7 @@ const VIEWS = [['dash', Dashboard], ['stock', StockView], ['files', FilesView]] 
     <!-- Emergency stop: one press away on every tab, apart from every other control, with its own rule (a known
          printer, even one that is offline or late). It always asks first. -->
     <template v-if="s.phase !== 'noTarget' || printers.length > 1" #actions>
-      <OuiPrinterSelect :model-value="activePrinter" :printers="printers" size="small" :label="t('setup.printer')" data-test="printer-select"
+      <OuiPrinterSelect :model-value="activePrinter" :printers="printers" size="small" data-test="printer-select"
                         @update:model-value="usePrinter(String($event))" />
       <template v-if="s.phase !== 'noTarget'">
       <Button severity="danger" size="small" :label="t('act.estop')" :disabled="!!estopReason" :aria-describedby="estopReason && controlsOff ? 'heads-why' : undefined"

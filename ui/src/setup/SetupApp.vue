@@ -58,8 +58,6 @@ const pa = ref<Record<string, number>>(D.pa ?? {});
 const has = (k: string) => k in offered.value;
 // ---------------------------------------------------------------- printer (saved printers only)
 const printers = (D.printers ?? []).map((p, i) => ({ id: i, name: p.name || D.printer?.name || p.address, address: p.address }));
-// The picker by name only (the foundation draws an `address` as a second line); the header line under it has the address.
-const choices = printers.map(({ id, name }) => ({ id, name }));
 const printerIndex = ref(D.printer_index ?? 0);
 const switching = ref(false);   // until the picked printer's toolheads arrive
 const offline = ref(false);     // the picked printer didn't answer
@@ -308,7 +306,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <p v-if="why" id="su-why" class="u1-note" data-tone="warn">{{ why }}</p>
       <OuiStatus v-if="sent" state="busy" role="status">{{ t('setup.sending') }}</OuiStatus>
       <div class="su-actions">
-        <OuiPrinterSelect :model-value="printerIndex" :printers="choices" :label="t('setup.printer')" :disabled="sent" data-test="printer-pick"
+        <OuiPrinterSelect :model-value="printerIndex" :printers="printers" :disabled="sent" data-test="printer-pick"
                           @update:model-value="pickPrinter(Number($event))" />
         <Button severity="secondary" :label="t('setup.dontSend')" data-test="cancel" :disabled="sent" @click="cancel" />
         <Button size="large" class="su-apply" :severity="warnings.length ? 'warn' : undefined" :disabled="!canSend" :aria-describedby="sendWhy" data-test="send"

@@ -32,9 +32,11 @@ def closed_port():
 
 class ReachReasons(unittest.TestCase):
     def test_unreachable_printer_is_said_without_address_or_system_text(self):
-        port = closed_port()
-        with mock.patch("sys.stderr"), self.assertRaises(PrinterError) as e:
-            Moonraker("127.0.0.1:%d" % port, timeout=2).info()
+        port = closed_port()   # Windows retries a refused connect until the timeout: the refusal is given, not waited for
+        client = Moonraker("127.0.0.1:%d" % port, timeout=2)
+        with mock.patch.object(client, "raw", side_effect=ConnectionRefusedError(61, "Connection refused")), \
+                mock.patch("sys.stderr"), self.assertRaises(PrinterError) as e:
+            client.info()
         self.assertEqual(str(e.exception), REACH_REASONS["refused"])
         for leak in ("127.0.0.1", str(port), "Errno", "http"):
             self.assertNotIn(leak, str(e.exception))
