@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-02
+
 ### Fixed
 
 - **A printer that doesn't answer is said in words.** "U1 unreachable" and failed downloads and uploads now say what happened and what to check ("the connection timed out. Check that the printer is on and on the same network", "the connection was refused", "the printer address wasn't found on the network", "another device answers at the printer address") instead of the addresses, ports and system error numbers, which go to the log. Spoolman failures likewise ("Spoolman didn't answer in time", "Spoolman turned the request down").
