@@ -31,7 +31,7 @@ export interface StockView {
   same_spoolman: boolean | null; usage: string; bindings: Record<string, number>;
 }
 export interface UsageEntry { id: string; at: number | null; spool?: number | null; grams?: number; head?: number; file?: string;
-  error?: string; printer?: string; printer_name?: string; acknowledged_at?: number }
+  error?: string; printer?: string; printer_name?: string; acknowledged_at?: number; spool_name?: string }
 export interface UsageView { pending: { file: string; printer: string }[]; unconfirmed: UsageEntry[]; acknowledged: UsageEntry[];
   acknowledged_total: number; save_error: string; restore_notice: string }
 export interface Automation { key: string; label: string; help: string; automagic: unknown; choices: string[] | null }

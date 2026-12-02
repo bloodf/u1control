@@ -128,9 +128,10 @@ class SpoolmanAnswerTests(unittest.TestCase):
                 return {"error": "spoolman unreachable", "response": None}
         smc = sm.Spoolman("", Mr())
         smc.via_moonraker = True
-        with self.assertRaises(sm.SpoolmanError) as cm:
+        with mock.patch("sys.stderr") as err, self.assertRaises(sm.SpoolmanError) as cm:
             smc.spools()
-        self.assertIn("spoolman unreachable", str(cm.exception))
+        self.assertEqual((cm.exception.code, str(cm.exception)), ("rejected", sm.SPOOLMAN_REASONS["rejected"]))
+        self.assertIn("spoolman unreachable", "".join(str(c) for c in err.mock_calls))   # Spoolman's own words: the log
 
 
 class RfidParseTests(unittest.TestCase):

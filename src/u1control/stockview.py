@@ -2,6 +2,8 @@
 to a toolhead. Every printer command still goes through u1control's own queue (Service.submit), for
 the printer the page shows; Spooler only supplies the list. Free of the `orca` module."""
 
+import threading
+
 import peers
 import spoolman as sm
 from i18n import tr
@@ -19,7 +21,16 @@ def _assign_args(head, spool_id, key):
     return head, spool_id, key
 
 
-SPOOL_CACHE_VERSION = 1
+SPOOL_CACHE_VERSION = 2
+_CACHE_LOCK = threading.Lock()   # one read-merge-write of the saved list at a time (it holds every printer's)
+SPOOL_CACHE_MAX = 32   # Spoolman lists and printers' links kept (settings.PRINTERS_MAX); the oldest go first
+
+
+def _keep_last(entries, key, value):
+    """entries with key set to value as the newest one, at most SPOOL_CACHE_MAX of them."""
+    out = {k: v for k, v in entries.items() if k != key}
+    out[key] = value
+    return dict(list(out.items())[-SPOOL_CACHE_MAX:])
 
 
 class StockMixin:
@@ -33,18 +44,26 @@ class StockMixin:
             self.peers.links_changed()
 
     # The last Spoolman list (self.spools + bindings) is kept in memory for the printer's generation and saved to
-    # spool_cache_path: a fresh tab or a restart shows it at once; the next read replaces it (self.spools_fresh).
+    # spool_cache_path: a fresh tab, a restart or a switch back to a printer shows it at once; the next read
+    # replaces it (self.spools_fresh). The file keeps every printer's: {"spools": {list key: [...]}, "bindings":
+    # {printer ident: {head: spool id}}}. A Spoolman list is the same for every printer that uses it; one read
+    # through the printer (no Spoolman URL) is that printer's own.
 
     @staticmethod
-    def _cache_key(target):
-        return [target.ident, target.spoolman_url]
+    def _spools_key(target):
+        return target.spoolman_url or "printer:" + target.ident
+
+    def _read_spool_cache(self):
+        doc, _ = peers.read_json(self.spool_cache_path)
+        if not isinstance(doc, dict) or doc.get("version") != SPOOL_CACHE_VERSION \
+                or not isinstance(doc.get("spools"), dict) or not isinstance(doc.get("bindings"), dict):
+            return {"spools": {}, "bindings": {}}
+        return doc
 
     def load_spool_cache(self, target):
-        """Fill self.spools / self.bindings from the saved list when it is for this printer and Spoolman."""
-        doc, _ = peers.read_json(self.spool_cache_path)
-        if not doc or doc.get("version") != SPOOL_CACHE_VERSION or doc.get("key") != self._cache_key(target):
-            return
-        spools, bindings = doc.get("spools"), doc.get("bindings")
+        """Fill self.spools / self.bindings from the saved list of this printer's Spoolman and this printer's links."""
+        doc = self._read_spool_cache()
+        spools, bindings = doc["spools"].get(self._spools_key(target)), doc["bindings"].get(target.ident) or {}
         if not isinstance(spools, list) or not isinstance(bindings, dict):
             return
         try:
@@ -62,14 +81,18 @@ class StockMixin:
             target, spools, bindings = self.target, list(self.spools), {str(k): v for k, v in self.bindings.items()}
         if target is None:
             return
-        doc = {"version": SPOOL_CACHE_VERSION, "key": self._cache_key(target), "spools": spools, "bindings": bindings}
-        if doc == self._cache_saved:
-            return
-        try:
-            peers.write_json(self.spool_cache_path, doc)
-            self._cache_saved = doc
-        except OSError as e:
-            self.log("u1control: can't save the spool list (%s)" % e)
+        entry = (self._spools_key(target), spools, target.ident, bindings)
+        with _CACHE_LOCK:
+            if entry == self._cache_saved:
+                return
+            doc = self._read_spool_cache()   # the other printers' entries stay
+            doc = {"version": SPOOL_CACHE_VERSION, "spools": _keep_last(doc["spools"], entry[0], spools),
+                   "bindings": _keep_last(doc["bindings"], target.ident, bindings)}
+            try:
+                peers.write_json(self.spool_cache_path, doc)
+                self._cache_saved = entry
+            except OSError as e:
+                self.log("u1control: can't save the spool list (%s)" % e)
 
     def cached_spools(self):
         """What the page shows before Spoolman answers (no I/O): {"spools", "bindings", "stale"}."""

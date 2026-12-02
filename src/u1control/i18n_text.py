@@ -406,10 +406,39 @@ MESSAGES = {
         "der Drucker hat eine fehlerhafte Antwort gesendet (%s)", "打印机发来的应答已损坏（%s）"),
     "download incomplete: %d of %s bytes": _m("download incompleto: %d de %s bytes", "descarga incompleta: %d de %s bytes",
                                               "Download unvollständig: %d von %s Bytes", "下载不完整：%d / %s 字节"),
-    "download failed (%s)": _m("o download falhou (%s)", "la descarga falló (%s)", "Herunterladen fehlgeschlagen (%s)", "下载失败（%s）"),
-    "upload failed (%s)": _m("o envio falhou (%s)", "la subida falló (%s)", "Hochladen fehlgeschlagen (%s)", "上传失败（%s）"),
-    "can't reach the U1 at %s": _m("não foi possível alcançar a U1 em %s", "no se puede conectar con la U1 en %s",
-                                   "der U1 ist unter %s nicht erreichbar", "无法连接位于 %s 的 U1"),
+    "Saved as %s: another printer already uses the name %s": _m(
+        "Salva como %s: outra impressora já usa o nome %s", "Guardada como %s: otra impresora ya usa el nombre %s",
+        "Als %s gespeichert: ein anderer Drucker verwendet bereits den Namen %s", "已保存为 %s：另一台打印机已在使用名称 %s"),
+    "%s wasn't added: that address is already in the list": _m(
+        "%s não foi adicionada: esse endereço já está na lista", "%s no se añadió: esa dirección ya está en la lista",
+        "%s wurde nicht hinzugefügt: diese Adresse ist bereits in der Liste", "%s 未添加：该地址已在列表中"),
+    "download failed: %s": _m("o download falhou: %s", "la descarga falló: %s", "Herunterladen fehlgeschlagen: %s", "下载失败：%s"),
+    "upload failed: %s": _m("o envio falhou: %s", "la subida falló: %s", "Hochladen fehlgeschlagen: %s", "上传失败：%s"),
+    "another device answers at the printer address. Check the address": _m(
+        "outro aparelho responde no endereço da impressora. Confira o endereço",
+        "otro dispositivo responde en la dirección de la impresora. Revise la dirección",
+        "unter der Druckeradresse antwortet ein anderes Gerät. Prüfen Sie die Adresse",
+        "打印机地址上应答的是另一台设备。请检查地址"),
+    "the printer address wasn't found on the network. Check the address": _m(
+        "o endereço da impressora não foi encontrado na rede. Confira o endereço",
+        "la dirección de la impresora no se encontró en la red. Revise la dirección",
+        "die Druckeradresse wurde im Netzwerk nicht gefunden. Prüfen Sie die Adresse",
+        "在网络中找不到打印机地址。请检查地址"),
+    "the connection was refused. Check the address, or wait until the printer has started": _m(
+        "a conexão foi recusada. Confira o endereço ou espere a impressora terminar de ligar",
+        "se rechazó la conexión. Revise la dirección o espere a que la impresora termine de arrancar",
+        "die Verbindung wurde abgelehnt. Prüfen Sie die Adresse oder warten Sie, bis der Drucker gestartet ist",
+        "连接被拒绝。请检查地址，或等待打印机启动完成"),
+    "the connection timed out. Check that the printer is on and on the same network": _m(
+        "a conexão expirou. Confira se a impressora está ligada e na mesma rede",
+        "se agotó el tiempo de conexión. Compruebe que la impresora esté encendida y en la misma red",
+        "die Verbindung hat das Zeitlimit überschritten. Prüfen Sie, ob der Drucker eingeschaltet und im selben Netzwerk ist",
+        "连接超时。请确认打印机已开机并在同一网络中"),
+    "the connection failed. Check that the printer is on and on the same network": _m(
+        "a conexão falhou. Confira se a impressora está ligada e na mesma rede",
+        "la conexión falló. Compruebe que la impresora esté encendida y en la misma red",
+        "die Verbindung ist fehlgeschlagen. Prüfen Sie, ob der Drucker eingeschaltet und im selben Netzwerk ist",
+        "连接失败。请确认打印机已开机并在同一网络中"),
     "waiting for your answer to OrcaSlicer's network permission for %s": _m("aguardando sua resposta ao pedido de permissão de rede do OrcaSlicer para %s",
              "esperando tu respuesta al permiso de red de OrcaSlicer para %s",
              "warte auf deine Antwort zur Netzwerkberechtigung von OrcaSlicer für %s",
@@ -504,14 +533,20 @@ MESSAGES = {
         "Spoolman no está configurado: defina su URL en los ajustes de u1control",
         "Spoolman ist nicht eingerichtet: Tragen Sie die URL in den Einstellungen von u1control ein",
         "未配置 Spoolman：请在 u1control 的设置中填写其 URL"),
-    "Spoolman said HTTP %d": _m("o Spoolman respondeu HTTP %d", "Spoolman respondió HTTP %d",
-                                "Spoolman meldet HTTP %d", "Spoolman 返回 HTTP %d"),
-    "can't reach Spoolman at %s (%s)": _m(
-        "não foi possível alcançar o Spoolman em %s (%s)", "no se puede conectar con Spoolman en %s (%s)",
-        "Spoolman ist unter %s nicht erreichbar (%s)", "无法连接位于 %s 的 Spoolman（%s）"),
-    "%s didn't answer like Spoolman (%s)": _m(
-        "%s não respondeu como o Spoolman (%s)", "%s no respondió como Spoolman (%s)",
-        "%s hat nicht wie Spoolman geantwortet (%s)", "%s 的应答不像 Spoolman（%s）"),
+    "another service answers at Spoolman's address": _m(
+        "outro serviço responde no endereço do Spoolman", "otro servicio responde en la dirección de Spoolman",
+        "unter der Adresse von Spoolman antwortet ein anderer Dienst", "Spoolman 的地址上应答的是另一个服务"),
+    "Spoolman's address wasn't found on the network": _m(
+        "o endereço do Spoolman não foi encontrado na rede", "la dirección de Spoolman no se encontró en la red",
+        "die Adresse von Spoolman wurde im Netzwerk nicht gefunden", "在网络中找不到 Spoolman 的地址"),
+    "Spoolman refused the connection": _m("o Spoolman recusou a conexão", "Spoolman rechazó la conexión",
+                                          "Spoolman hat die Verbindung abgelehnt", "Spoolman 拒绝了连接"),
+    "Spoolman didn't answer in time": _m("o Spoolman não respondeu a tempo", "Spoolman no respondió a tiempo",
+                                         "Spoolman hat nicht rechtzeitig geantwortet", "Spoolman 未及时应答"),
+    "Spoolman turned the request down": _m("o Spoolman recusou o pedido", "Spoolman rechazó la solicitud",
+                                           "Spoolman hat die Anfrage abgelehnt", "Spoolman 拒绝了该请求"),
+    "can't reach Spoolman": _m("não foi possível alcançar o Spoolman", "no se puede conectar con Spoolman",
+                               "Spoolman ist nicht erreichbar", "无法连接 Spoolman"),
     "Spooler's stock list changed since this one was shown; nothing was written. Pick the spool again.": _m(
         "A lista de estoque do Spooler mudou desde que esta foi mostrada; nada foi gravado. Escolha a bobina de novo.",
         "La lista de inventario de Spooler cambió desde que se mostró esta; no se escribió nada. Elija la bobina de nuevo.",
@@ -639,9 +674,6 @@ MESSAGES = {
         "das Druckprotokoll war %s; es wurde als %s aufbewahrt und nicht verwendet. Prüfen Sie in Spoolman die "
         "Drucke, die inzwischen fertig wurden.",
         "打印记录%s；已另存为 %s，未使用。请在 Spoolman 中检查此期间完成的打印。"),
-    "OrcaSlicer closed while this was being recorded": _m(
-        "o OrcaSlicer fechou enquanto isto era lançado", "OrcaSlicer se cerró mientras esto se registraba",
-        "OrcaSlicer wurde geschlossen, während dies eingetragen wurde", "记录此项时 OrcaSlicer 已关闭"),
     "can't save the print ledger (%s); pending prints won't survive a restart": _m(
         "não consegue salvar o registro de impressões (%s); as impressões pendentes não sobrevivem a um reinício",
         "no se puede guardar el registro de impresiones (%s); las impresiones pendientes no sobrevivirán a un reinicio",
@@ -656,14 +688,6 @@ MESSAGES = {
     "Spoolman usage for %s not recorded: %s": _m(
         "Consumo de %s não lançado no Spoolman: %s", "Uso de %s no registrado en Spoolman: %s",
         "Verbrauch für %s nicht in Spoolman eingetragen: %s", "%s 的用量未记入 Spoolman：%s"),
-    "printing before OrcaSlicer closed; how it ended wasn't seen": _m(
-        "estava imprimindo antes de o OrcaSlicer fechar; não se viu como terminou",
-        "se estaba imprimiendo antes de cerrarse OrcaSlicer; no se vio cómo terminó",
-        "wurde noch gedruckt, als OrcaSlicer geschlossen wurde; das Ende wurde nicht beobachtet",
-        "OrcaSlicer 关闭前正在打印；未看到其结果"),
-    "finished without being seen printing": _m(
-        "terminou sem ter sido vista imprimindo", "terminó sin que se la viera imprimiendo",
-        "wurde fertig, ohne beim Drucken beobachtet worden zu sein", "已完成，但未曾看到它在打印"),
     "%s was printing before OrcaSlicer closed and u1control didn't see how it ended, so its filament use was not "
     "recorded. Check Spoolman.": _m(
         "%s estava imprimindo antes de o OrcaSlicer fechar e o u1control não viu como terminou, então o consumo de "
@@ -698,15 +722,15 @@ MESSAGES = {
     "Spoolman usage for %s waits: %s.": _m(
         "O lançamento de %s no Spoolman aguarda: %s.", "El registro de %s en Spoolman espera: %s.",
         "Der Spoolman-Eintrag für %s wartet: %s.", "%s 的 Spoolman 用量正在等待：%s。"),
-    "Spoolman may not have recorded %s g on spool #%d (T%d): %s. Check spool #%d before adding it by hand; "
+    "Spoolman may not have recorded %s g on %s (T%d): %s. Check that spool before adding it by hand; "
     "u1control won't repeat it.": _m(
-        "O Spoolman pode não ter lançado %s g na bobina #%d (T%d): %s. Confira a bobina #%d antes de lançar à mão; "
+        "O Spoolman pode não ter lançado %s g em %s (T%d): %s. Confira essa bobina antes de lançar à mão; "
         "o u1control não vai repetir.",
-        "Puede que Spoolman no haya registrado %s g en la bobina #%d (T%d): %s. Compruebe la bobina #%d antes de "
+        "Puede que Spoolman no haya registrado %s g en %s (T%d): %s. Compruebe esa bobina antes de "
         "añadirlo a mano; u1control no lo repetirá.",
-        "Spoolman hat %s g auf Spule #%d (T%d) möglicherweise nicht eingetragen: %s. Prüfen Sie Spule #%d, bevor "
+        "Spoolman hat %s g auf %s (T%d) möglicherweise nicht eingetragen: %s. Prüfen Sie diese Spule, bevor "
         "Sie es von Hand nachtragen; u1control wiederholt es nicht.",
-        "Spoolman 可能没有记录这 %s g（料盘 #%d，T%d）：%s。手动补记前请先检查料盘 #%d；u1control 不会重复记录。"),
+        "Spoolman 可能没有记录这 %s g（%s，T%d）：%s。手动补记前请先检查这个料盘；u1control 不会重复记录。"),
     "Spoolman updated with this print's filament use": _m(
         "Spoolman atualizado com o consumo de filamento desta impressão",
         "Spoolman actualizado con el uso de filamento de esta impresión",

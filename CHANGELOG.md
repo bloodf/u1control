@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A printer that doesn't answer is said in words.** "U1 unreachable" and failed downloads and uploads now say what happened and what to check ("the connection timed out. Check that the printer is on and on the same network", "the connection was refused", "the printer address wasn't found on the network", "another device answers at the printer address") instead of the addresses, ports and system error numbers, which go to the log. Spoolman failures likewise ("Spoolman didn't answer in time", "Spoolman turned the request down").
+- **Saved printers:** an unreachable printer is named by the printer picked in the header (not "U1"), in the page header, the banner and the Dashboard. Switching to another printer and back shows the first printer's spools and toolhead links at once again: the saved Spoolman list is kept per Spoolman and the links per printer (up to 32 of each), so a slow or stopped Spoolman no longer leaves a blank. A printer list edit that U1 Control changed is said: a name already used is saved as "Garage 2" with a message, and an address already in the list is not added, with a message.
+- **Settings > Connection** with saved printers shows the default printer as one line ("Snapmaker U1, at the selected U1 preset's address"), its fields behind **Change the default printer**, so the two places that define a printer no longer read as competing settings. "Printer name (Spoolman location)" is now "Printer name"; the API key's hint is "only if the printer asks for one"; "Restart Moonraker" is "Restart connection service"; Spoolman through the printer is "Through the printer".
+- **Unconfirmed filament use** names the spool (vendor and name) instead of its Spoolman number, and says why in the page's language (the reason is stored as a code, so it follows a language change). Link and unlink confirmations and their messages name the spool too.
+- The toolhead drawing in the print setup uses theme colours (a lighter body with an edge on a dark page).
+
+### Changed
+
+- The "more to read" sections (print setup in Settings, recently checked uses, the Spools tab's note) use the shared disclosure part.
+- @vitejs/plugin-vue 6.1.1. README, store and listing images re-rendered from the current page.
+
 ## [0.27.2] - 2026-12-02
 
 ### Fixed

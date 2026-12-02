@@ -97,10 +97,11 @@ def clean_dashboard(value):
     return clean if len(json.dumps(clean)) <= DASHBOARD_MAX_BYTES else None
 
 
-def clean_printers(value):
+def clean_printers(value, notes=None):
     """The saved printers as stored: [{"name", "host", "api_key"}] with a host each, one entry per address and one
     Spoolman location prefix (printer_label) per name: a later name with a taken prefix gets " 2", " 3"... None when
-    the value is not such a list (the stored one is kept)."""
+    the value is not such a list (the stored one is kept). `notes` (a list) gets what was changed, for the user:
+    ("renamed", typed name, stored name) and ("dropped", typed name) for an address already in the list."""
     if not isinstance(value, list) or len(value) > PRINTERS_MAX:
         return None
     out = []
@@ -108,13 +109,19 @@ def clean_printers(value):
         if not isinstance(p, dict) or not all(isinstance(p.get(k, ""), str) for k in ("name", "host", "api_key")):
             return None
         host = p.get("host", "").strip().strip('"')[:200]
-        if host and not any(same_printer(o["host"], host) for o in out):
-            name = " ".join(p.get("name", "").split())[:40] or host
+        typed = " ".join(p.get("name", "").split())[:40] or host
+        if host and any(same_printer(o["host"], host) for o in out):
+            if notes is not None:
+                notes.append(("dropped", typed))
+        elif host:
+            name = typed
             stem, n = re.sub(r"\s*u1$", "", name, flags=re.I) or name, 1
             taken = {printer_label(o["name"]).casefold() for o in out}
             while printer_label(name).casefold() in taken:   # "Garage U1" after "Garage": "Garage 2"
                 n += 1
                 name = "%s %d" % (stem[:37], n)
+            if name != typed and notes is not None:
+                notes.append(("renamed", typed, name))
             out.append({"name": name, "host": host, "api_key": p.get("api_key", "").strip()[:200]})
     return out
 

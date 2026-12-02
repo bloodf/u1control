@@ -184,8 +184,7 @@ class Ledger:
             jobs, self.unconfirmed, self.restore_notice, self.acknowledged = store.load()
             for job in jobs:
                 for head, grams in sorted(job.sending.items()):   # closed or crashed during this call
-                    self.unconfirmed.append(_unconfirmed(job, head, job.per_head.pop(head, grams),
-                                                         tr("OrcaSlicer closed while this was being recorded")))
+                    self.unconfirmed.append(_unconfirmed(job, head, job.per_head.pop(head, grams), "closed"))
                 job.sending = {}
                 key = ("retry", job.id) if job.retry_at is not None else ("restored", job.id) if job.booking else job.key
                 job.booking = False   # read back mid-booking: waits again, and restored + armed decides it
@@ -294,12 +293,12 @@ class Ledger:
             job.sending.pop(head, None)
             return False
 
-    def end_use(self, job, head, applied, error=""):
+    def end_use(self, job, head, applied, error="", spool_name=""):
         """After the Spoolman call: applied, or listed as unconfirmed (it may have been)."""
         with self.lock:
             grams = job.sending.pop(head, 0)
             if not applied:
-                self.unconfirmed = (self.unconfirmed + [_unconfirmed(job, head, grams, error)])[-MAX_UNCONFIRMED:]
+                self.unconfirmed = (self.unconfirmed + [_unconfirmed(job, head, grams, error, spool_name)])[-MAX_UNCONFIRMED:]
             self._save()
 
     def end_booking(self, job):
@@ -340,10 +339,23 @@ def _with_id(entry):
     return {**entry, "id": "%s:%s" % (entry.get("job") or "legacy", entry.get("head")), "at": entry.get("at")}
 
 
-def _unconfirmed(job, head, grams, error):
+def _unconfirmed(job, head, grams, error, spool_name=""):
+    """error: why it's unconfirmed, a code the page says in words (the SPOOLMAN_REASONS keys, "closed", "restart",
+    "unseen"); entries from older files hold English text instead. spool_name: how the page names the spool."""
     return {"id": uuid.uuid4().hex, "at": time.time(), "spool": (job.bindings or {}).get(head), "grams": grams,
             "head": head, "file": job.path, "error": error, "job": job.id, "printer": job.host,
-            "printer_name": job.printer_name, "spoolman": job.spoolman_url}
+            "printer_name": job.printer_name, "spoolman": job.spoolman_url, "spool_name": spool_name}
+
+
+def said(e):
+    """An error as the user reads it: the printer's and Spoolman's own are written for them; anything else (an OS or
+    parse error, with addresses and numbers) is said as "can't reach Spoolman" and logged by the caller."""
+    return str(e) if isinstance(e, (PrinterError, sm.SpoolmanError)) else tr(sm.SPOOLMAN_REASONS["failed"])
+
+
+def spool_name(view):
+    """A spool as the page names it: vendor and name (or material), "" when unknown."""
+    return " ".join(x for x in ((view or {}).get("vendor"), (view or {}).get("name") or (view or {}).get("material")) if x)
 
 
 def _step(job, state, path, now):
@@ -429,12 +441,11 @@ class UsageMixin:
                 self._book(job)
             except Exception as e:  # keep the tracker alive; the job was taken out, so say so
                 self.log("u1control: booking %s failed: %s\n%s" % (job.path, e, traceback.format_exc()))
-                self._notice(tr("Spoolman usage for %s not recorded: %s") % (job.path, e))
+                self._notice(tr("Spoolman usage for %s not recorded: %s") % (job.path, said(e)))
             finally:
                 self.ledger.end_booking(job)
         elif outcome in ("ambiguous", "restart"):
-            why = (tr("printing before OrcaSlicer closed; how it ended wasn't seen") if outcome == "restart"
-                   else tr("finished without being seen printing"))
+            why = "restart" if outcome == "restart" else "unseen"
             for head, grams in sorted(job.per_head.items()):
                 self.ledger.unconfirmed_use(_unconfirmed(job, head, grams, why))
             if outcome == "restart":
@@ -447,6 +458,14 @@ class UsageMixin:
             self._notice(tr("%s was cancelled or failed; its filament use was not recorded.") % job.path)
         elif outcome == "expired":
             self._notice(tr("u1control stopped waiting for %s to finish; its filament use was not recorded.") % job.path)
+
+    def _spool_name(self, job, sid, views):
+        """The spool's name from the list this booking read, else from the page's list when it is the same Spoolman."""
+        if views is None:
+            with self.lock:
+                same = self.target is not None and self.target.spoolman_url == job.spoolman_url
+            views = [self.cached_spool(sid)] if same else []
+        return spool_name(next((v for v in views if v and v.get("id") == sid), None))
 
     def _book(self, job):
         """Book one finished job, one Spoolman call per toolhead, each saved as "sending" first. A failed call
@@ -462,12 +481,14 @@ class UsageMixin:
             smc.connect()
             if smc.via_moonraker:
                 return   # Moonraker's spoolman books the active spool
-            bindings = job.bindings
+            bindings, views = job.bindings, None
             if bindings is None:
-                bindings = sm.bindings_from_locations([sm.spool_view(s) for s in smc.spools()], job.printer_name, job.others)
+                views = [sm.spool_view(s) for s in smc.spools()]
+                bindings = sm.bindings_from_locations(views, job.printer_name, job.others)
         except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
             self.ledger.retry_later(job)
-            self._notice(tr("Spoolman usage for %s waits for a retry: %s") % (job.path, e))
+            self.log("u1control: booking %s waits for a retry: %s" % (job.path, e))
+            self._notice(tr("Spoolman usage for %s waits for a retry: %s") % (job.path, said(e)))
             return
         job.bindings = bindings
         booked, unlinked = [], []
@@ -485,9 +506,14 @@ class UsageMixin:
             try:
                 smc.use_weight(sid, grams)
             except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
-                self.ledger.end_use(job, head, False, str(e))
-                self._notice(tr("Spoolman may not have recorded %s g on spool #%d (T%d): %s. Check spool #%d before adding it "
-                             "by hand; u1control won't repeat it.") % (round(grams, 2), sid, head + 1, e, sid))
+                code = getattr(e, "code", None)
+                code = code if code in sm.SPOOLMAN_REASONS else "failed"
+                name = self._spool_name(job, sid, views)
+                self.ledger.end_use(job, head, False, code, name)
+                self.log("u1control: booking %s g of T%d on spool %d failed: %s" % (round(grams, 2), head + 1, sid, e))
+                self._notice(tr("Spoolman may not have recorded %s g on %s (T%d): %s. Check that spool before adding it "
+                             "by hand; u1control won't repeat it.") % (round(grams, 2), name or "#%d" % sid, head + 1,
+                                                                        tr(sm.SPOOLMAN_REASONS[code])))
                 if job.per_head:
                     self.ledger.retry_later(job)
                 return

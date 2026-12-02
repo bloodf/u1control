@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 
 import u1
-from moonraker import PrinterError, _NO_PROXY
+from moonraker import PrinterError, _NO_PROXY, log_once, reach_kind
 from i18n import tr
 
 LOCATION_FMT = "%s T%d"
@@ -28,8 +28,27 @@ PRESET_FIELD = "orca_filament_preset"   # Spoolman extra field, spool then filam
 PA_FIELD = "pressure_advance_matrix"
 
 
+# Why a Spoolman call failed (SpoolmanError.code), in words; the usage ledger stores the code and the page says it in
+# the language it shows. Spoolman's own text, its address and the system's reason go to the log.
+SPOOLMAN_REASONS = {
+    "wrong": "another service answers at Spoolman's address",
+    "unknown": "Spoolman's address wasn't found on the network",
+    "refused": "Spoolman refused the connection",
+    "timeout": "Spoolman didn't answer in time",
+    "rejected": "Spoolman turned the request down",
+    "failed": "can't reach Spoolman",
+}
+
+
 class SpoolmanError(RuntimeError):
-    pass
+    code = None   # a SPOOLMAN_REASONS key when Spoolman itself couldn't be used
+
+
+def _failed(code, detail):
+    log_once("Spoolman: %s" % detail)
+    err = SpoolmanError(tr(SPOOLMAN_REASONS[code]))
+    err.code = code
+    return err
 
 
 class Spoolman:
@@ -70,7 +89,7 @@ class Spoolman:
                 "query": urllib.parse.urlencode(query or {}), "body": body})
             if isinstance(result, dict) and result.get("error"):
                 err = result["error"]
-                raise SpoolmanError("Spoolman: %s" % (err.get("message", err) if isinstance(err, dict) else err))
+                raise _failed("rejected", err.get("message", err) if isinstance(err, dict) else err)
             return result.get("response") if isinstance(result, dict) else result
         url = self.url + "/api" + path + ("?" + urllib.parse.urlencode(query) if query else "")
         data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -80,13 +99,13 @@ class Spoolman:
             with self._open(req, timeout=self.timeout) as resp:
                 raw = resp.read(32 * 1024 * 1024)
         except urllib.error.HTTPError as e:
-            raise SpoolmanError(tr("Spoolman said HTTP %d") % e.code)
+            raise _failed("rejected", "%s said HTTP %d" % (self.url, e.code))
         except (OSError, ValueError, http.client.HTTPException) as e:
-            raise SpoolmanError(tr("can't reach Spoolman at %s (%s)") % (self.url, getattr(e, "reason", e)))
+            raise _failed(reach_kind(e), "can't reach %s (%s)" % (self.url, getattr(e, "reason", e)))
         try:
             return json.loads(raw.decode("utf-8")) if raw else None
         except ValueError as e:   # a proxy's login page, or not Spoolman at that address
-            raise SpoolmanError(tr("%s didn't answer like Spoolman (%s)") % (self.url, e)) from e
+            raise _failed("wrong", "%s didn't answer like Spoolman (%s)" % (self.url, e)) from e
 
     # ------------------------------------------------------------------ api
 

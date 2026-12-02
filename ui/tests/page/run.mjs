@@ -996,7 +996,7 @@ test('stock: Link to on hover and focus, the row links too; empty spools last an
   eq(getComputedStyle(b).opacity, '1', 'ST2: Tab reaches it and shows it');
   b.blur(); await settle();
   await click(q('[data-row="11"] .sc-id'));
-  assert(dialogOpen() && dialogText().includes('#11'), 'ST2: the row itself links, asking first: ' + dialogText());
+  assert(dialogOpen() && dialogText().includes('Acme White') && !dialogText().includes('#11'), 'ST2: the row itself links, asking first, naming the spool: ' + dialogText());
   await yes();
   eq(cmds('stock_assign').map(m => m.args.spool_id), [11], 'linked from the row');
   await reply(last('cmd', 'stock_assign'), {bindings: {'0': 11}});
@@ -1236,6 +1236,22 @@ test('settings: Printers page adds, renames, removes and picks the printer in us
   await click(byTest('printer-add-btn'));
   eq(last('printers').value.at(-1), {name: 'Third', host: '192.0.2.30', api_key: ''}, 'added');
 `);
+test('printers: an unreachable pick is named, list edits are said, the default printer is one line', `
+  await until(() => last('hello'));
+  await ${PRINTERS_CFG};
+  await fail(last('hello'), 'the connection timed out. Check that the printer is on and on the same network');
+  const panel = byTest('unreachable');
+  assert(text(panel).includes('Left doesn’t answer') && !text(panel).includes('U1 doesn’t answer'), 'names the printer picked, not "U1": ' + text(panel));
+  await tab('settings');
+  assert(text(byTest('target-alert')).includes('Left doesn’t answer'), 'the banner names it too: ' + text(byTest('target-alert')));
+  eq(text(byTest('conn-default')), 'Bench U1, at the selected U1 preset’s address', 'the default printer is one line');
+  assert(!q('#c-host').checkVisibility(), 'its fields wait behind Change');
+  await click(q('summary', byTest('conn-default-edit')));
+  assert(q('#c-host').checkVisibility(), 'Change opens them');
+  eq(text(q('label[for="c-name"]')), 'Printer name', 'no internal wording');
+  await post({type: 'notice', text: 'Saved as Garage 2: another printer already uses the name Garage U1'});
+  await until(() => toasts().includes('Saved as Garage 2'), 'a changed name is said: ' + toasts());
+`);
 test('header: the printer select switches the printer every tab shows; hidden with one', `
   await connect(); await ${PRINTERS_CFG};
   const sel = byTest('printer-select');
@@ -1398,14 +1414,15 @@ test('B-01: focus and typed values survive 2 s status ticks; dialogs return focu
 test('U05: unconfirmed use listed with identity; marking checked is local and needs confirmation', `
   await connect();
   await until(() => last('cmd', 'usage'));
-  const entry = {id: 'abc', at: null, spool: 7, grams: 12.5, head: 1, file: 'gcodes/benchy.gcode', error: 'Spoolman timeout', printer: 'u1:80', printer_name: 'Bench U1'};
+  const entry = {id: 'abc', at: null, spool: 7, spool_name: 'Prusament Matte Black', grams: 12.5, head: 1, file: 'gcodes/benchy.gcode', error: 'timeout', printer: 'u1:80', printer_name: 'Bench U1'};
   await reply(last('cmd', 'usage'), {pending: [], unconfirmed: [entry], acknowledged: [], acknowledged_total: 0, save_error: '', restore_notice: '2 unreadable unconfirmed entries were skipped'});
   const card = byTest('usage-card');
   assert(card, 'card shown');
   assert(text(card).includes('1 filament use') || text(card).includes('benchy.gcode'), 'the banner names the use before Review: ' + text(card));
   await click(byTest('usage-review'));   // the list and "I checked it in Spoolman" are behind Review
   const t = text(card);
-  for (const s of ['1 unconfirmed use', 'benchy.gcode', 'T2', '12.5', '#7', 'time unknown', 'Spoolman timeout', 'never sends them again', 'unreadable'])
+  assert(!text(card).includes('#7'), 'the spool by its name, not its number: ' + text(card));
+  for (const s of ['1 unconfirmed use', 'benchy.gcode', 'T2', '12.5', 'Prusament Matte Black', 'time unknown', 'Spoolman didn’t answer in time', 'never sends them again', 'unreadable'])
     assert(t.includes(s), 'shows ' + s + ': ' + t);
   const before = __t.sent.length;
   await click(btn('Mark the use on T2 of benchy.gcode as checked'));
@@ -1671,7 +1688,7 @@ test('firmware settings that restart Klipper wait for the print; the others stay
   assert(btn('Apply Spoolman Integration').disabled, 'Spoolman restarts Klipper: waits');
   assert(!btn('Apply Remote Screen').disabled && !btn('Apply SSH Access').disabled, 'safe ones stay');
   assert(btn('Restart Klipper').disabled && btn('Reboot printer').disabled, 'print-ending actions wait');
-  assert(!btn('Restart Moonraker').disabled, 'Moonraker restart stays');
+  assert(!btn('Restart connection service').disabled, 'Moonraker restart stays');
   assert(text(byTest('ext-print-why')).includes('print'), 'says why: ' + text(byTest('ext-print-why')));
   await post({type: 'status', data: VIEW()});
   assert(!btn('Apply Spoolman Integration').disabled && !btn('Restart Klipper').disabled, 'idle again: all on');

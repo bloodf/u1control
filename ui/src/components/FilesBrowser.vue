@@ -170,8 +170,9 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
 .fv { --oui-files-height: clamp(360px, calc(100vh - 300px), 720px); min-width: 0; }
 @supports (height: 100dvh) { .fv { --oui-files-height: clamp(360px, calc(100dvh - 300px), 720px); } }
 /* A narrow tab stacks the folders, the list and the details: in a short window they need more than what is left under
-   the bars, so the browser keeps 560 px and the page scrolls to the time-lapses. */
-@container oui-page (max-width: 660px) { .fv { --oui-files-height: clamp(560px, calc(100vh - 300px), 720px); } }
-@supports (height: 100dvh) { @container oui-page (max-width: 660px) { .fv { --oui-files-height: clamp(560px, calc(100dvh - 300px), 720px); } } }
+   the bars, so the browser keeps 720 px (the details get 30 % of it: a file's facts and its Print / Save / Rename row
+   in full) and the page scrolls to the time-lapses. */
+@container oui-page (max-width: 660px) { .fv { --oui-files-height: clamp(720px, calc(100vh - 300px), 820px); } }
+@supports (height: 100dvh) { @container oui-page (max-width: 660px) { .fv { --oui-files-height: clamp(720px, calc(100dvh - 300px), 820px); } } }
 .fv-q { width: 220px; max-width: 100%; }
 </style>

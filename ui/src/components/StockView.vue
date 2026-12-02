@@ -7,12 +7,13 @@ import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
 import Checkbox from 'primevue/checkbox';
 import VirtualScroller from 'primevue/virtualscroller';
-import { longList, OuiBanner, OuiEmpty, OuiHint, OuiIcon, OuiLevel, OuiPageHeader, OuiPanel, OuiSpool, OuiStatus, OuiToolbar } from '@orca-plugins/ui-foundation/src/components';
+import { longList, OuiBanner, OuiDisclosure, OuiEmpty, OuiHint, OuiIcon, OuiLevel, OuiPageHeader, OuiPanel, OuiSpool, OuiStatus, OuiToolbar } from '@orca-plugins/ui-foundation/src/components';
 import { boxes, link as linkIcon, refresh, settings as settingsIcon } from '@orca-plugins/ui-foundation/src/icons';
 import { headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
 import { s, run, tracker, loadStock, loadSpools, busy, controlsOff, targetKnown, printerName, reqStatus, openSettings } from '../app/store';
 import { ask } from '../core/dialog';
 import { t, tn, tMaybe, fmt } from '../core/i18n';
+import { spoolName } from '../core/spool-name';
 import { family, boundHeads } from '../core/logic';
 import type { Spool } from '../app/types';
 
@@ -94,11 +95,11 @@ async function link(r: Spool) {
   if (!key || why.value) return;
   const force = !!(s.status?.heads[i]?.official || s.status?.rfid?.[i]);
   const name = `${r.vendor} ${r.name}`.trim();
-  if (!await ask({ title: t('act.stockLink'), text: force ? t('confirm.bind.force', { n, id: r.id })
-    : t('confirm.stockLink.text', { id: r.id, name, material: r.material, n, printer: printerName.value }),
+  if (!await ask({ title: t('act.stockLink'), text: force ? t('confirm.bind.force', { n, spool: name || spoolName([r], r.id) })
+    : t('confirm.stockLink.text', { name: name || spoolName([r], r.id), material: r.material, n, printer: printerName.value }),
     yes: t('stock.linkBtn', { n }), no: t('common.goBack'), danger: force })) return;
   const res = await run({ key: `bind:${i}`, label: t('act.stockLink'), cmd: 'stock_assign', args: { head: i, spool_id: r.id, key, force },
-    okText: t('ok.bind', { n, id: r.id }), timeoutMs: 60000 });
+    okText: t('ok.bind', { n, spool: name || spoolName([r], r.id) }), timeoutMs: 60000 });
   if (res.ok) { s.bindings = res.result.bindings; void loadSpools(true); }
   void loadStock(false);
 }
@@ -117,7 +118,7 @@ async function link(r: Spool) {
           <span v-if="isStale">{{ t('stock.stale', { age: fmt.ago(sk?.ts, s.now / 1000) }) }}</span>
           <span v-if="viaPrinter" data-test="stock-via">{{ t('stock.viaPrinter') }}</span>
           <span v-if="usable && s.stock?.usage && s.stock.usage !== 'unknown'">{{ tMaybe(`stock.usage.${s.stock.usage}`, '') }}</span>
-          <details class="u1-details"><summary>{{ t('stock.tabs.summary') }}</summary><span>{{ t('stock.tabs.body') }}</span></details>
+          <OuiDisclosure :title="t('stock.tabs.summary')"><span>{{ t('stock.tabs.body') }}</span></OuiDisclosure>
         </span></OuiHint>
         <Button severity="secondary" :label="t('common.refresh')" :aria-label="t('stock.refresh')" :loading="s.stockLoading" data-focus-key="stock-refresh" @click="loadStock(true)">
           <template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>

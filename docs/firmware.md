@@ -81,7 +81,7 @@ These stay available during a print, because their commands only restart nginx, 
 camera, the remote screen, VPN, cloud or metrics services, or the Firmware Config service itself:
 `web-frontend`, `firmware-config`, `remote-screen`, `ssh`, `camera-usb`, `camera-usb-resolution`,
 `camera-rtsp`, `vpn`, `cloud`, `object_processing`, `spoolman_tag_store`, `klipper-metrics`, and the
-Restart Moonraker action. Every other setting waits, including any setting a newer firmware release adds.
+Restart connection service action (it restarts Moonraker). Every other setting waits, including any setting a newer firmware release adds.
 The list (`extended.PRINT_SAFE`) comes from the option commands in the firmware's
 `firmware-config/functions/*.yaml` (main branch of 2026-11-07).
 

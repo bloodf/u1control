@@ -65,7 +65,8 @@ is offered too, first, under the printer name.
   sends to a given printer goes there, without the choice, and is booked under that printer's name. **Send**
   (upload only) and the Device tab stay on OrcaSlicer's own printer.
 - Each saved printer is its own Spoolman location, named after it (`<name> U1 T<n>`). Names are unique by that
-  location: a second "Garage" is saved as "Garage 2". A printer never shows, moves, clears or charges a spool
+  location: a second "Garage" is saved as "Garage 2", and the page says so (as it does for an address already in the
+  list, which is not added again). A printer never shows, moves, clears or charges a spool
   located on another known printer's toolhead.
 
 ## Profile overrides

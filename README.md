@@ -26,7 +26,7 @@ U1 Control is an OrcaSlicer 2.5 plugin for the Snapmaker U1. It adds a printer t
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/u1control-screenshot-dashboard-dark-en.png">
-    <img alt="The U1 Control Dashboard during a print: progress and times, the four toolheads with their spools, the controls, the camera and the printer screen" src="assets/readme/u1control-screenshot-dashboard-light-en.png" width="100%">
+    <img alt="The U1 Control Dashboard during a print, with the printer choice in the app bar: progress and times, the four toolheads with their spools, the controls, the camera and the printer screen" src="assets/readme/u1control-screenshot-dashboard-light-en.png" width="100%">
   </picture>
 </p>
 
@@ -93,7 +93,7 @@ From a file:
 | Plugins > Run | **Check U1 connection**, **Sync U1 toolheads to project filaments** and **Apply Snapmaker Orca U1 process tuning**. |
 | Nozzles and pressure advance | The print setup warns when a filament was sliced for a Standard nozzle and goes to a High Flow one, or the other way round (firmware 1.6.0+). Save a toolhead's pressure advance to its Spoolman spool and apply it at print start when you choose to. |
 | multiACE | With [multiACE](https://github.com/decay71/multiACE), U1 Control leaves the toolhead routing and the file to it, and a Dashboard widget shows the ACE units, slots, humidity and drying. |
-| Spooler | With [Spooler](https://github.com/bloodf/spooler) installed, each toolhead gets Spooler's filament profile and the **Stock** tab lists Spooler's stock. |
+| Spooler | With [Spooler](https://github.com/bloodf/spooler) installed, each toolhead gets Spooler's filament profile and the **Spools** tab lists Spooler's stock. |
 
 Most of it works on the stock firmware:
 

@@ -96,7 +96,7 @@ USES = {"tile": "store tile and plugin table icon", "square": "Orca Cloud square
         "hero": "README hero", "main": "Orca Cloud main image", "feature": "Orca Cloud gallery and README feature grid"}
 # README screenshots: name, screen, CSS viewport. Exported at 1.25x.
 # The viewports hold the whole page: every toolhead and the controls, and the setup window (900 px wide in OrcaSlicer) down to its buttons.
-PLAIN = [("dashboard", "wide", (1280, 1240)), ("print-setup", "setup", (900, 640))]
+PLAIN = [("dashboard", "wide", (1280, 1330)), ("print-setup", "setup", (900, 640))]
 PLAIN_SCALE = 1.25
 # The mock camera picture: the print inside the printer, cut from the cover photograph (x, y, width, height).
 CAMERA_CROP = ("u1control-workshop-cover-en.png", (372, 668, 208, 117))
@@ -200,7 +200,11 @@ def app_data(fakes, mods, scenario):
     view["left"] = u1.time_left(view)
     cfg = {**st.CONNECTION, **st.automagic_values(), "mode": "automagic", "host": "192.168.1.50",
            "spoolman_url": "http://192.168.1.10:7912", "spooler_hint_dismissed": False,
-           "rfid_auto_sync": True, "prefs": {}, "printed_before": True}
+           "rfid_auto_sync": True, "prefs": {}, "printed_before": True,
+           # two saved U1s: the app bar shows the printer choice
+           "printers": [{"name": "Snapmaker U1", "host": "192.168.1.50", "api_key": ""}, {"name": "Garage", "host": "192.168.1.51", "api_key": ""}],
+           "printer_choices": [{"name": "Snapmaker U1", "address": "192.168.1.50", "active": True},
+                               {"name": "Garage", "address": "192.168.1.51", "active": False}]}
     automations = [{"key": k, "label": label, "help": hint, "automagic": value, "choices": None if kind == "bool" else list(kind)}
                    for k, label, hint, value, kind in st.AUTOMATIONS if k != "mode"]
     fw = {"kind": "extended", "version": "2.0.0"}
@@ -210,6 +214,11 @@ def app_data(fakes, mods, scenario):
         "config": {"settings": cfg, "automations": automations, "mode": "automagic", "stored": {}, "version": mods["version"],
                    "spooler": {"installed": True, "presets": 12, "url": "https://github.com/bloodf/spooler", "dismissed": False}},
         "status": view,
+        # the OrcaSlicer preset each loaded toolhead's card shows (Apply to project filaments)
+        "matches": {"matches": [{"head": h, "name": n, "source": "auto", "score": 40, "reasons": [], "confident": True,
+                                 "candidates": [], "remembered_key": ""}
+                                for h, n in ((0, "Snapmaker PLA Basic @U1"), (1, "Generic PETG @U1"), (2, "Snapmaker PLA Basic @U1"),
+                                             (3, "Generic PLA Matte @U1"))]},
         "cmds": {
             "stock": {"spooler": {"state": "active", "text": "", "version": "0.20.1"},
                       "stock": {"state": "ok", "code": "ok", "text": "", "rows": spools}, "same_spoolman": True,
@@ -270,6 +279,7 @@ window.orca = {
   submit: () => {},
   postMessage: m => setTimeout(() => {
     if (m.type === "hello") { emit({type: "reply", id: m.id, result: DATA.hello}); emit({type: "config", ...DATA.config}); emit({type: "status", data: DATA.status}); }
+    else if (m.type === "preset_matches") emit({type: "reply", id: m.id, result: DATA.matches});
     else if (m.type === "cmd") emit({type: "reply", id: m.id, result: m.cmd in DATA.cmds ? DATA.cmds[m.cmd] : {}});
   }, 0)
 };

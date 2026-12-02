@@ -11,6 +11,7 @@ import { spoolFraction } from '../core/spool-level';
 import * as bridge from '../core/bridge';
 import { ask } from '../core/dialog';
 import { t } from '../core/i18n';
+import { spoolName } from '../core/spool-name';
 import type { SetupHead } from '../core/logic';
 
 interface Spool { id: number; vendor: string; name: string; material: string; colour?: string | null; colours?: string[]; remaining?: number | null; initial?: number | null }
@@ -47,10 +48,10 @@ async function save(i: number) {
 }
 async function link(i: number, id: number) {
   const n = i + 1, force = tagged(i);
-  if (id && !await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, id }) : t('confirm.bind.text', { n, id }),
+  if (id && !await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(spools.value, id) }) : t('confirm.bind.text', { n, spool: spoolName(spools.value, id) }),
     yes: t('confirm.bind.yes', { n }), no: t('common.goBack'), danger: force })) return;
   if (!id && bindings.value[String(i)] != null && !await ask({ title: t('act.unbind', { n }),
-    text: t('confirm.unbind.text', { id: bindings.value[String(i)], n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
+    text: t('confirm.unbind.text', { spool: spoolName(spools.value, bindings.value[String(i)]), n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
   say(i, true);
   try {
     const r = id ? await bridge.command('bind_spool', { head: i, spool_id: id, force })

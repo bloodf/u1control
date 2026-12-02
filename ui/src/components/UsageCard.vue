@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { OuiBanner, OuiIcon, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
+import { OuiBanner, OuiDisclosure, OuiIcon, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { check, eye, warning } from '@orca-plugins/ui-foundation/src/icons';
 import { s, run, tracker } from '../app/store';
 import { ask } from '../core/dialog';
-import { t, tn, fmt } from '../core/i18n';
+import { t, tn, tMaybe, fmt } from '../core/i18n';
 import type { UsageEntry } from '../app/types';
 
 // U05: prints whose Spoolman update wasn't confirmed stay listed with their identity until the user marks them
@@ -15,13 +15,17 @@ const u = computed(() => s.usage);
 const list = computed(() => u.value?.unconfirmed ?? []);
 const show = computed(() => !!(list.value.length || u.value?.save_error || u.value?.restore_notice || s.usageError));
 const fileName = (e: UsageEntry) => (e.file ? e.file.split('/').pop() : '') || t('common.unknown');
+// The spool by the name saved with the entry; older entries kept only its Spoolman number.
+const spool = (e: UsageEntry) => e.spool_name || (e.spool != null ? t('usage.spool', { id: e.spool }) : t('usage.noSpool'));
+// Why: a code said in the page's language; older entries kept the English text itself.
+const why = (e: UsageEntry) => (e.error ? tMaybe(`usage.why.${e.error}`, e.error) : '');
 const when = (e: UsageEntry) => (e.at ? fmt.dateTime(e.at) : t('usage.unknownTime'));
 const open = ref(false);
 watch(() => list.value.length, n => { if (!n) open.value = false; });
 const first = computed(() => {
   const e = list.value[0];
   if (!e) return '';
-  return [fileName(e), `T${(e.head ?? 0) + 1}`, `${fmt.number(e.grams ?? 0, 1)} g`, e.spool != null ? t('usage.spool', { id: e.spool }) : t('usage.noSpool'), e.error,
+  return [fileName(e), `T${(e.head ?? 0) + 1}`, `${fmt.number(e.grams ?? 0, 1)} g`, spool(e), why(e),
     list.value.length > 1 ? t('usage.more', { n: list.value.length - 1 }) : ''].filter(Boolean).join(' · ');
 });
 
@@ -62,9 +66,9 @@ async function ack(e: UsageEntry) {
               <td class="uc-file"><span class="oui-strong">{{ fileName(e) }}</span><div class="oui-meta">{{ e.printer_name || e.printer }}</div></td>
               <td><span class="oui-slot-badge oui-num" :data-tool="(e.head ?? 0) + 1">T{{ (e.head ?? 0) + 1 }}</span></td>
               <td class="oui-num">{{ fmt.number(e.grams ?? 0, 1) }} g</td>
-              <td :class="{ 'oui-muted': e.spool == null }">{{ e.spool != null ? '#' + e.spool : t('usage.noSpool') }}</td>
+              <td :class="{ 'oui-muted': e.spool == null }">{{ spool(e) }}</td>
               <td>{{ when(e) }}</td>
-              <td class="oui-meta uc-why">{{ e.error }}</td>
+              <td class="oui-meta uc-why">{{ why(e) }}</td>
               <td class="oui-end"><Button size="small" severity="secondary" :label="t('usage.ack')" :loading="tracker.isBusy(`ack:${e.id}`)"
                           :aria-label="t('usage.ackLabel', { n: (e.head ?? 0) + 1, file: fileName(e) })" :data-focus-key="`ack:${e.id}`" @click="ack(e)">
                 <template #icon><OuiIcon :icon="check" :size="14" /></template></Button></td>
@@ -75,9 +79,9 @@ async function ack(e: UsageEntry) {
     </OuiPanel>
     <div v-if="(open || !list.length) && (u?.pending.length || u?.acknowledged.length)" class="oui-stack uc-more">
       <p v-if="u?.pending.length" class="oui-meta">{{ tn('usage.tracking', u.pending.length) }}</p>
-      <details v-if="u?.acknowledged.length" class="u1-details"><summary>{{ t('usage.recent', { total: u.acknowledged_total }) }}</summary>
+      <OuiDisclosure v-if="u?.acknowledged.length" :title="t('usage.recent', { total: u.acknowledged_total })">
         <ul class="oui-meta uc-recent"><li v-for="e in u.acknowledged" :key="e.id">{{ fileName(e) }} · T{{ (e.head ?? 0) + 1 }} · {{ fmt.number(e.grams ?? 0, 1) }} g ·
-          {{ t('usage.checkedAt', { when: e.acknowledged_at ? fmt.dateTime(e.acknowledged_at) : t('usage.unknownTime') }) }}</li></ul></details>
+          {{ t('usage.checkedAt', { when: e.acknowledged_at ? fmt.dateTime(e.acknowledged_at) : t('usage.unknownTime') }) }}</li></ul></OuiDisclosure>
     </div>
   </div>
 </template>

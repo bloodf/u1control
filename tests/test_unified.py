@@ -18,6 +18,7 @@ sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "test
 import fakes  # noqa: E402
 import peers  # noqa: E402
 import service as service_mod  # noqa: E402
+import spoolman as sm  # noqa: E402
 import usage  # noqa: E402
 from service import Service, Target  # noqa: E402
 from test_corrections import FakeSpoolman, mem_service, reply  # noqa: E402
@@ -376,7 +377,7 @@ class LedgerFileTests(unittest.TestCase):
         self.observe(svc, ("complete", "part.gcode"))
         self.assertEqual(FakeSpoolman.uses, [])
         self.assertEqual([u["error"] for u in svc.ledger.unconfirmed],
-                         ["printing before OrcaSlicer closed; how it ended wasn't seen"] * 2)
+                         ["restart"] * 2)
         self.assertTrue(any("before OrcaSlicer closed" in m["text"] for m in self.pub if m.get("type") == "notice"))
         self.assertEqual(self.saved()["unconfirmed"][0]["job"], svc.ledger.unconfirmed[0]["job"])
 
@@ -434,7 +435,7 @@ class LedgerFileTests(unittest.TestCase):
         self.setUpSession()
         svc = self.start()
         self.assertEqual([(u["spool"], u["grams"], u["error"]) for u in svc.ledger.unconfirmed],
-                         [(7, 2.0, "OrcaSlicer closed while this was being recorded")])
+                         [(7, 2.0, "closed")])
         self.observe(svc, ("complete", "part.gcode"))         # T2 never sent; the end wasn't seen after restart
         self.assertEqual(FakeSpoolman.uses, [])
         self.assertEqual(len(svc.ledger.unconfirmed), 2)
@@ -452,6 +453,22 @@ class LedgerFileTests(unittest.TestCase):
         for job in svc.ledger.due(now=time.time() + usage.RETRY_AFTER + 1):   # T2 was never tried
             svc._settle(job, "book")
         self.assertEqual(FakeSpoolman.uses, [(9, 3.0)])                       # 7 is not retried
+
+    def test_unconfirmed_use_keeps_a_reason_code_and_the_spools_name(self):
+        self.setUpSession()
+        svc = self.start()
+        svc.spools = [{"id": 7, "vendor": "Elegoo", "name": "PLA Matte", "material": "PLA"}]
+        err = sm.SpoolmanError("Spoolman didn't answer in time")
+        err.code = "timeout"
+        self.remember(svc)
+        self.observe(svc, ("printing", "part.gcode"))
+        with mock.patch.object(FakeSpoolman, "use_weight", side_effect=err):
+            self.observe(svc, ("complete", "part.gcode"))
+        entry = svc.ledger.unconfirmed[0]
+        self.assertEqual((entry["error"], entry["spool_name"]), ("timeout", "Elegoo PLA Matte"))
+        said = [m["text"] for m in self.pub if m.get("type") == "notice" and "may not have recorded" in m["text"]]
+        self.assertIn("on Elegoo PLA Matte (T1)", said[0])
+        self.assertNotIn("#7", said[0])
 
     def test_intent_not_saved_means_nothing_sent(self):
         self.setUpSession()

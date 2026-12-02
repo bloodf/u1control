@@ -14,6 +14,7 @@ import os
 import socket
 import ssl
 import struct
+import sys
 import threading
 import time
 import urllib.error
@@ -31,6 +32,46 @@ MAX_DOWNLOAD = 4 * 1024 ** 3   # bytes: a saved printer file (time-lapses are te
 
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 FALLBACK_STATUSES = (404, 502, 503)   # "not Moonraker here": try the next candidate port
+
+
+# Why the printer couldn't be reached, in words the user can act on; the addresses and the system's own text go to the log.
+REACH_REASONS = {
+    "wrong": "another device answers at the printer address. Check the address",
+    "unknown": "the printer address wasn't found on the network. Check the address",
+    "refused": "the connection was refused. Check the address, or wait until the printer has started",
+    "timeout": "the connection timed out. Check that the printer is on and on the same network",
+    "failed": "the connection failed. Check that the printer is on and on the same network",
+}
+
+
+def reach_kind(e):
+    """The REACH_REASONS key for a failed connection (an OSError, its URLError reason, or a ValueError)."""
+    e = getattr(e, "reason", e)
+    if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)):   # something answered, but not Moonraker / Spoolman
+        return "wrong"
+    if isinstance(e, (ssl.SSLError, ValueError)):   # a TLS failure or an address urllib can't use
+        return "failed"
+    if isinstance(e, socket.gaierror):
+        return "unknown"
+    if isinstance(e, ConnectionRefusedError):
+        return "refused"
+    if isinstance(e, (TimeoutError, socket.timeout)):
+        return "timeout"
+    return "failed"
+
+
+_last_logged = [None]
+
+
+def log_once(msg):
+    """stderr (OrcaSlicer's python log), each failure once while it repeats: the status poll retries every few seconds."""
+    if msg == _last_logged[0]:
+        return
+    _last_logged[0] = msg
+    try:
+        print("[u1control] " + str(msg), file=sys.stderr, flush=True)
+    except Exception:   # logging never raises (a cp1252 console, a closed stream)
+        pass
 
 
 class PrinterError(RuntimeError):
@@ -187,7 +228,8 @@ class Moonraker:
         except urllib.error.HTTPError as e:
             raise _http_error(e)
         except (OSError, http.client.HTTPException) as e:
-            raise PrinterError(tr("download failed (%s)") % getattr(e, "reason", e))
+            log_once("download %s failed: %s" % (path, getattr(e, "reason", e)))
+            raise PrinterError(tr("download failed: %s") % tr(REACH_REASONS[reach_kind(e)]))
 
     def request(self, method, path, params=None, json_body=None, timeout=None):
         """JSON request; returns Moonraker's "result". Picks the working port on first use."""
@@ -198,7 +240,7 @@ class Moonraker:
             body = json.dumps(json_body).encode("utf-8")
             headers = {"Content-Type": "application/json"}
         bases = [self.base] if self.base else self.candidates
-        errors = []
+        errors, kinds = [], []
         for base in bases:
             try:
                 data, _ = self.raw(method, path, body, headers, timeout, base)
@@ -207,15 +249,20 @@ class Moonraker:
                 if self.base or e.status not in FALLBACK_STATUSES or base == bases[-1]:
                     raise
                 errors.append("%s (HTTP %d)" % (base, e.status))
+                kinds.append("wrong")
                 continue
             except (OSError, ValueError) as e:  # unreachable, or not Moonraker on this port
                 errors.append("%s (%s)" % (base, getattr(e, "reason", e)))
+                kinds.append(reach_kind(e))
                 if isinstance(getattr(e, "reason", e), (TimeoutError, socket.timeout)):
                     break  # host is down: the other port won't answer either
                 continue
             self.base = base
             return payload.get("result") if isinstance(payload, dict) else payload
-        raise PrinterError(tr("can't reach the U1 at %s") % "; ".join(errors))
+        log_once("can't reach the U1 at %s" % "; ".join(errors))
+        # The most telling one: a port that refused says the host is up, more than another port that timed out.
+        kind = next((k for k in ("refused", "unknown", "timeout", "wrong") if k in kinds), "failed")
+        raise PrinterError(tr(REACH_REASONS[kind]))
 
     @property
     def address(self):
@@ -280,7 +327,8 @@ class Moonraker:
         try:
             data, _ = self.raw("POST", "/server/files/upload", body(), headers, timeout)
         except OSError as e:
-            raise PrinterError(tr("upload failed (%s)") % getattr(e, "reason", e))
+            log_once("upload of %s failed: %s" % (name, getattr(e, "reason", e)))
+            raise PrinterError(tr("upload failed: %s") % tr(REACH_REASONS[reach_kind(e)]))
         try:
             return json.loads(data.decode("utf-8") or "{}")
         except ValueError:

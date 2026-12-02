@@ -12,6 +12,7 @@
 .u1-head .u1-live { gap: 0; }
 
 .u1-inline { display: inline-flex; align-items: center; gap: var(--oui-s2); font-size: var(--oui-text-sm); color: var(--oui-muted); white-space: nowrap; }
+.u1-contents { display: contents; }
 .u1-note { font-size: var(--oui-text-sm); color: var(--oui-muted); }
 .u1-note[data-tone] { color: var(--oui-tone); }
 .u1-pad { padding: var(--oui-s3) var(--oui-s4); }
@@ -19,10 +20,6 @@
 .u1-skel > .oui-skeleton:nth-child(1) { width: 60%; }
 .u1-skel > .oui-skeleton:nth-child(2) { width: 85%; }
 .u1-skel > .oui-skeleton:nth-child(3) { width: 45%; }
-/* More to read, on request: the question is a link in OrcaSlicer's teal. */
-.u1-details summary { cursor: pointer; font-size: var(--oui-text-sm); font-weight: 600; color: var(--oui-primary-text); }
-.u1-details > :not(summary) { display: block; margin-top: var(--oui-s1); max-width: 96ch; }
-
 /* Lists of spools, prints and time-lapses. Plain tables (rows keep keyboard focus across refreshes and can be 500 long)
    drawn with the same measures as the foundation's small data table. */
 .u1-table { width: 100%; border-collapse: collapse; }
@@ -41,3 +38,9 @@
    (OrcaSlicer doesn't tell the page it's hidden): about 30% of WindowServer's CPU. "Printing" and the progress already
    say it is live. The class is doubled to outrank the foundation rule, which loads later. */
 .oui-status[data-state=busy] .oui-status-dot.oui-status-dot, .oui-status[data-state=busy] .oui-status-dot.oui-status-dot::after { animation: none; }
+
+/* The app bar's state is the one word it must keep. In a stacked bar too narrow for brand, state and the stop button on
+   one line, the state keeps its full width and the stop button (and the printer choice) go to the next line, instead
+   of the state being cut to a dot (the foundation's size container, which would hide it instead, is dropped: a size
+   container has no content width to keep). */
+.oui-appbar-row[data-stacked] > .oui-appbar-status { container-type: normal; min-width: max-content; }

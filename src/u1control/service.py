@@ -27,7 +27,7 @@ import spoolman as sm
 import u1
 import usage
 from files import GCODE_ROOT, FilesMixin, _local_name, _new_file, _safe_path, download_folder  # noqa: F401  (_safe_path: used by tests and callers)
-from moonraker import Moonraker, PrinterError
+from moonraker import REACH_REASONS, Moonraker, PrinterError
 from stockview import StockMixin
 from usage import job_key, printer_ident  # noqa: F401  (job_key: used by tests)
 from i18n import tr
@@ -338,7 +338,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                         failing = True
                         self._status_failed(gen)
                         if self._current(gen):
-                            self.publish({"type": "offline", "error": str(e)})
+                            self.publish({"type": "offline", "error": str(e) if isinstance(e, PrinterError)
+                                          else tr(REACH_REASONS["failed"])})
                 if screen and now >= self.screen_at:
                     with self._bound(gen, client, target):
                         self._push_screen()
@@ -607,7 +608,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self.follow_wait = min(FOLLOW_RETRY_MAX, self.follow_wait * 2 or FOLLOW_RETRY)
                 self.follow_retry_at = time.monotonic() + self.follow_wait
             if first:   # said once; later failures of the same outage stay quiet until it works again
-                self._notice("Spoolman: %s" % e, gen)
+                self._notice(str(e), gen)
 
     def _is_own_write(self, head, state):   # caller holds self.lock
         """True once (and clears the mark) when the head now shows what _bind just wrote to it."""

@@ -121,6 +121,13 @@ def page_html(mode, data=None, language="auto", theme="auto", clock="auto"):
     return _asset("app.html").replace("__BOOT__", json_for_html(boot), 1)
 
 
+def printer_note(note):
+    """What clean_printers changed in the typed printer list, in words."""
+    if note[0] == "renamed":
+        return tr("Saved as %s: another printer already uses the name %s") % (note[2], note[1])
+    return tr("%s wasn't added: that address is already in the list") % note[1]
+
+
 def log(msg):
     # stderr: OrcaSlicer tees sys.stderr (not stdout) into <data dir>/log/python_*.log (PythonInterpreter.cpp,
     # install_python_stderr_redirect). Logging must never raise: a Windows console (cp1252) cannot encode "\u2192".
@@ -482,8 +489,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
                 if kind == "printers":
-                    if settings.clean_printers(data.get("value")) is None:
+                    notes = []
+                    if settings.clean_printers(data.get("value"), notes) is None:
                         raise ValueError(tr("the printer list was not saved: it is not a valid list of printers"))
+                    for note in notes:   # the list differs from what was typed: say how
+                        self.post_message({"type": "notice", "text": printer_note(note)})
                     for p in store.update({"printers": data.get("value")})["printers"]:   # restored jobs need their keys
                         svc.ledger.fill_api_key(usage.printer_ident(p["host"]), p["api_key"])
                     publish_locations(store.effective())

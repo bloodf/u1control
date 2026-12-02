@@ -19,15 +19,19 @@ defineProps<{ strand?: string | null }>();
 </template>
 
 <style>
-.hp { display: block; width: 72px; height: 108px; }
+/* The head's own colours as tokens: a dark device, a shade lighter with an edge on a dark page so it never sinks into the
+   surface. The band is the U1's yellow in both themes. */
+.hp { display: block; width: 72px; height: 108px;
+  --hp-body: #24242a; --hp-cap: #3a3a40; --hp-plate: #303037; --hp-edge: #45454d; --hp-band: #f2c94c; --hp-nozzle: #b9bbc3; }
+.orca-dark .hp { --hp-body: #2e2e35; --hp-cap: #45454d; --hp-plate: #3a3a42; --hp-edge: #5c5c66; }
 .hp-tube { stroke: color-mix(in srgb, var(--oui-text) 35%, transparent); stroke-width: 3; stroke-linecap: round; fill: none; }
-.hp-cap { fill: #3a3a40; }
-.hp-body { fill: #24242a; stroke: #45454d; stroke-width: 1.5; }
-.hp-plate { fill: #303037; }
-.hp-fan { fill: none; stroke: #6b6b75; stroke-width: 2; }
-.hp-hub { fill: #6b6b75; }
-.hp-band { fill: #f2c94c; }
-.hp-nozzle { fill: #b9bbc3; }
+.hp-cap { fill: var(--hp-cap); }
+.hp-body { fill: var(--hp-body); stroke: var(--hp-edge); stroke-width: 1.5; }
+.hp-plate { fill: var(--hp-plate); }
+.hp-fan { fill: none; stroke: var(--oui-muted); stroke-width: 2; }
+.hp-hub { fill: var(--oui-muted); }
+.hp-band { fill: var(--hp-band); }
+.hp-nozzle { fill: var(--hp-nozzle); }
 .hp-strand { stroke-width: 3; stroke-linecap: round; fill: none; }
 .hp-strand[data-empty] { stroke: var(--oui-border); stroke-dasharray: 2 4; }
 </style>

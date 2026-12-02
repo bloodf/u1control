@@ -40,7 +40,9 @@ const tabs = computed(() => [
   { value: 'settings', icon: settings, label: t('nav.settings') },
 ]);
 // Saved printers (Settings > Printers): the one every tab shows. Shown with two or more.
-const printers = computed<{ id: string; name: string; active: boolean }[]>(() => (config.value?.settings.printer_choices ?? []).map((p: { address: string }) => ({ ...p, id: p.address })));
+// Names only: the picker shows no addresses (the foundation draws an `address` as a second line).
+const printers = computed<{ id: string; name: string; active: boolean }[]>(() => (config.value?.settings.printer_choices ?? [])
+  .map((p: { address: string; name: string; active: boolean }) => ({ id: p.address, name: p.name, active: p.active })));
 const activePrinter = computed(() => printers.value.find(p => p.active)?.id);
 const usePrinter = (address: string) => { if (address !== activePrinter.value) bridge.post({ type: 'active_printer', value: address }); };
 const VIEWS = [['dash', Dashboard], ['stock', StockView], ['files', FilesView]] as const;

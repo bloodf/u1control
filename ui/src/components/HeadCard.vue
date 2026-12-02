@@ -11,6 +11,7 @@ import { s, run, tracker, busy, controlsOff, loadSpools, relink, guidedWhy, pick
 import { presetLabel } from '../core/match';
 import { ask } from '../core/dialog';
 import { t, fmt, tMaybe } from '../core/i18n';
+import { spoolName } from '../core/spool-name';
 import { family } from '../core/logic';
 import { AT_INLET, headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
 import type { Spool, Tag } from '../app/types';
@@ -148,14 +149,14 @@ async function choose(id: number | null) {
   if (!id) {
     const was = bound.value;
     if (was == null) return;
-    if (!await ask({ title: t('act.unbind', { n }), text: t('confirm.unbind.text', { id: was, n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
+    if (!await ask({ title: t('act.unbind', { n }), text: t('confirm.unbind.text', { spool: spoolName(s.spools, was), n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
     await relink(i, null, () => run({ key: `bind:${i}`, label: t('act.unbind', { n }), cmd: 'unbind_spool', args: { head: i }, okText: t('ok.unbind', { n }) }));
     return;
   }
   const force = tagged.value;
-  if (!await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, id }) : t('confirm.bind.text', { n, id }),
+  if (!await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(s.spools, id) }) : t('confirm.bind.text', { n, spool: spoolName(s.spools, id) }),
     yes: t('confirm.bind.yes', { n }), no: t('common.goBack'), danger: force })) return;
-  await relink(i, id, () => run({ key: `bind:${i}`, label: t('act.bind', { n }), cmd: 'bind_spool', args: { head: i, spool_id: id, force }, okText: t('ok.bind', { n, id }), timeoutMs: 60000 }));
+  await relink(i, id, () => run({ key: `bind:${i}`, label: t('act.bind', { n }), cmd: 'bind_spool', args: { head: i, spool_id: id, force }, okText: t('ok.bind', { n, spool: spoolName(s.spools, id) }), timeoutMs: 60000 }));
 }
 // The OrcaSlicer preset Apply to project filaments gives this head, and Change (remembered by the plugin). The card shows
 // only a clean name (presetLabel); scores and reasons stay with the plugin, a doubtful automatic pick gets a warning icon.
