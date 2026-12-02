@@ -658,5 +658,105 @@ class DiscoveryTest(UsageTest):
         self.assertEqual(json.loads((self.data / "u1control" / "presence.json").read_text())["state"], "stopped")
 
 
+class MultiPrinterTest(JointCase):
+    """Several U1s in U1 Control (the preset's printer plus saved "Garage" and "Office") sharing one Spoolman:
+    U1 Control publishes each printer's location prefix in its presence, Spooler reads it, and both plugins
+    bind, link and book every printer's toolheads alike, never another printer's spool. Spooler compares
+    addresses by host name only, so each printer gets its own: the preset's 127.0.0.1 (also Spoolman), Office
+    at localhost (a second fake U1, reachable for its booking), Garage at a documentation address never
+    contacted."""
+
+    def setUp(self):
+        super().setUp()
+        spools = stock_spools() + [
+            spoolman_spool(21, 41, "Generic", "PLA", "Garage Grey", "808080", "Garage U1 T1"),
+            spoolman_spool(22, 42, "Generic", "PLA", "Office Blue", "2040C0", "Office U1 T1"),
+            spoolman_spool(23, 43, "Generic", "PLA", "Old Green", "20A040", "U1 T2"),   # legacy: no printer named
+            spoolman_spool(25, 45, "Generic", "PETG", "Garage Orange", "F08020", "Garage U1 T3"),
+            spoolman_spool(24, 44, "Generic", "PLA", "New Pink", "F080C0")]
+        self.start(spools=spools)
+        self.office = fakes.FakePrinter()
+        self.addCleanup(self.office.close)
+        self.hosts = {"Snapmaker U1": self.fake.host, "Garage U1": "192.0.2.10:7125",
+                      "Office U1": "localhost:%d" % self.office.server.server_address[1]}
+        settings = self.u1ns["settings"]
+        self.cfg = {"host": self.fake.host, "printer_name": PRINTER_NAME, "printers": settings.clean_printers([
+            {"name": "Garage", "host": self.hosts["Garage U1"], "api_key": ""},
+            {"name": "Office", "host": self.hosts["Office U1"], "api_key": ""}])}
+        self.known = settings.printer_locations(self.cfg, self.fake.host)
+        # The tab's printer is the preset's, told about the other two as U1ControlPage._target does.
+        self.svc.target.others = settings.other_labels(self.known, self.fake.host)
+
+        sp = self.sp
+        sp._ui_snap.update(printers=[dict(SPOOLER_PRINTERS[0], hosts=["http://" + h for h in self.hosts.values()])])
+        self.cards = {name: "auto-" + name.split()[0].lower() for name in self.hosts}
+        sp._auto_printers[:] = [{"id": pid, "name": PRINTER_NAME, "ip": "http://" + self.hosts[name], "units": [],
+                                 "kind": "moonraker", "auto": True} for name, pid in self.cards.items()]
+        self.addCleanup(sp._auto_printers.clear)
+        with sp._live_lock:
+            for pid in self.cards.values():
+                sp._live["printers"][pid] = {"name": pid, "units": {}, "ext": {}, "time": 0.0, "bind": "T"}
+        self.addCleanup(sp._live["printers"].clear)
+
+        link = self.u1ns["start_link"]()            # U1 Control loaded, its presence written with the locations
+        self.addCleanup(self.u1ns["stop_link"])
+        self.u1ns["publish_locations"](self.cfg)
+        link.presence.write()
+        sp.watch_peer_links()                       # Spooler's beat reads it
+
+    def u1_bindings(self, name):
+        """U1 Control's toolhead -> spool for the printer with this location prefix, from Spoolman as it stands."""
+        spools = [self.u1ns["sm"].spool_view(s) for s in self.spoolman()]
+        others = self.u1ns["settings"].other_labels(self.known, self.hosts[name])
+        return self.u1ns["sm"].bindings_from_locations(spools, name, others)
+
+    def spooler_bindings(self, name):
+        """Spooler's toolhead -> spool linked by U1 Control, on the card at this printer's address."""
+        doc, heads = self.sp.moon_report(self.printer_status(), None, self.spoolman(), U1_TARGET,
+                                         None, "http://" + self.hosts[name])
+        self.assertTrue(heads)
+        return {i: t["spool_id"] for i, t in enumerate(doc["print"]["ams"]["ams"][0]["tray"])
+                if t.get("linked") == "u1control"}
+
+    def test_presence_lists_every_printer_and_spooler_reads_it(self):
+        presence = json.loads((self.data / "u1control" / "presence.json").read_text())
+        self.assertEqual(presence["locations"], [{"host": h, "name": n} for n, h in self.hosts.items()])
+        self.assertEqual(sorted(self.sp.peer_locations(presence, "u1control")),
+                         sorted((h.split(":")[0], n) for n, h in self.hosts.items()))
+        for name, host in self.hosts.items():
+            names = self.sp.location_names(U1_TARGET, "http://" + host)
+            self.assertEqual(names[0], name)          # the published name first...
+            self.assertFalse({n for n in self.hosts if n != name} & set(names), names)   # ...never another's
+            self.assertEqual(self.sp.location_write(U1_TARGET, "http://" + host), name)
+
+    def test_each_printer_binds_its_own_spools_in_both_plugins(self):
+        expected = {"Snapmaker U1": {1: 23}, "Garage U1": {0: 21, 1: 23, 2: 25}, "Office U1": {0: 22, 1: 23}}
+        for name in self.hosts:
+            self.assertEqual(self.u1_bindings(name), expected[name], name)
+            self.assertEqual(self.spooler_bindings(name), expected[name], name)
+        self.assertEqual(self.svc.cmd_spools()["bindings"], {"1": 23})   # the tab's own printer
+
+    def test_spooler_link_on_garage_stays_on_garage(self):
+        with mock.patch.object(self.sp, "get_settings", return_value={
+                "spool_source": "spoolman", "spoolman_url": "http://" + self.fake.host}), \
+                mock.patch.dict(self.sp._spool_cache, {"spools": self.spoolman()}):
+            self.assertTrue(self.sp.slot_bind(24, self.cards["Garage U1"], 0, True)["ok"])
+        self.assertEqual(self.fake.patches, [(24, {"location": "Garage U1 T1"}), (21, {"location": None})])
+        self.assertEqual(self.u1_bindings("Garage U1"), {0: 24, 1: 23, 2: 25})
+        self.assertEqual(self.u1_bindings("Office U1"), {0: 22, 1: 23})         # Office's link untouched
+        self.assertEqual(self.u1_bindings("Snapmaker U1"), {1: 23})
+        self.assertEqual(self.spooler_bindings("Garage U1"), {0: 24, 1: 23, 2: 25})
+
+    def test_finished_print_on_office_books_only_offices_spools(self):
+        office = self.hosts["Office U1"]
+        job = self.svc.remember_job("b.gcode", {0: 0, 1: 2}, [{"index": 0, "weight": 4.0}, {"index": 1, "weight": 1.5}],
+                                    host=office, options={
+                                        "printer_name": "Office U1", "spoolman_url": "http://" + self.fake.host,
+                                        "others": self.u1ns["settings"].other_labels(self.known, office)})
+        self.assertIsNone(job.bindings)   # another printer than the tab's: its links are read at the finish
+        self.svc._book(job)
+        self.assertEqual(self.fake.uses, [(22, {"use_weight": 4.0})])   # not Garage's spool 25 on T3
+
+
 if __name__ == "__main__":
     unittest.main()

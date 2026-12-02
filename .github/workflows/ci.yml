@@ -35,10 +35,11 @@ jobs:
       # version is tested against. The joint tests (DiscoveryTest) need Spooler's presence/stock-list API
       # (start_presence, peer_tick; first released in v0.21.0); a Spooler ref without it fails them, on purpose,
       # instead of skipping. Bump the default (and docs/release.md, tests/test_release.py) with a compatible release.
+      # Default v0.39.0: MultiPrinterTest needs the per-printer presence "locations" Spooler reads from that release on.
       - uses: actions/checkout@v7
         with:
           repository: bloodf/spooler
-          ref: ${{ inputs.spooler_ref || vars.SPOOLER_REF || 'v0.36.0' }}
+          ref: ${{ inputs.spooler_ref || vars.SPOOLER_REF || 'v0.39.0' }}
           path: spooler
       - name: Spooler ref under test
         shell: bash

@@ -17,7 +17,8 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = (WORKFLOWS / "publish-orcacloud.yml").read_text("utf-8")
 CI = (WORKFLOWS / "ci.yml").read_text("utf-8")
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text("utf-8")
-SPOOLER_RELEASE = "v0.36.0"
+SPOOLER_RELEASE = "v0.39.0"   # ci.yml default; the joint MultiPrinterTest needs it
+PUBLISH_SPOOLER_RELEASE = "v0.36.0"   # publish-orcacloud.yml ref: raise to SPOOLER_RELEASE once that Spooler is out
 
 
 class ReleaseMetadata(unittest.TestCase):
@@ -67,7 +68,7 @@ class Workflows(unittest.TestCase):
 
     def test_joint_tests_use_the_spooler_release(self):
         self.assertIn("|| '%s'" % SPOOLER_RELEASE, CI)
-        self.assertEqual(re.findall(r"(?m)^\s+ref: (v[\d.]+)$", PUBLISH), [SPOOLER_RELEASE])
+        self.assertEqual(re.findall(r"(?m)^\s+ref: (v[\d.]+)$", PUBLISH), [PUBLISH_SPOOLER_RELEASE])
         self.assertNotIn("ref: main", PUBLISH)
 
     def test_actions_are_the_ones_ci_uses(self):
