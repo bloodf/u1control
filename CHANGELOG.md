@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+### Changed
+- Shared Orca UI foundation 5.15.3 (dependency update; no visible change on the page).
 
 ## [0.27.0] - 2026-12-01
 
