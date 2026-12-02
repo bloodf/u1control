@@ -141,21 +141,23 @@ def _rgba(colour):
 
 def ams_block(heads, preferred=None):
     """The four toolheads as one four-tray unit (MRA build_ams_payload: id "0", info "0002"), tray id = toolhead.
-    tray_info_idx is what OrcaSlicer's AMS sync matches presets on (filament_id): preferred(head) first (the
-    Spooler preset of the head's Spoolman spool, or ""), then Snapmaker's own preset for a Snapmaker spool, else the
-    Generic preset of the head's material."""
+    tray_info_idx is what OrcaSlicer's AMS sync matches presets on (filament_id): preferred(head) first (the preset
+    the toolhead card shows: "" or its filament_id, or (filament_id, filament_type)), then Snapmaker's own preset for
+    a Snapmaker spool, else the Generic preset of the head's material. tray_type is the preferred preset's type when
+    it gives one, else the head's."""
     trays, bits = [], 0
     for h in heads[:u1.TOOLHEADS]:
         tray = {"id": str(h["index"]), "tag_uid": "0000000000000000"}
         if h.get("loaded"):
             bits |= 1 << h["index"]
             kind = str(h.get("type") or "").strip() or "PLA"
-            material = tray_type(kind, h.get("sub_type"))
+            pick = (preferred(h) if preferred else "") or ""
+            fid, ptype = (pick, "") if isinstance(pick, str) else (pick[0] or "", pick[1] or "")
+            material = ptype.upper() if fid and ptype else tray_type(kind, h.get("sub_type"))
             colour = _rgba(h.get("colour"))
             colours = [_rgba(c) for c in h.get("colours") or []] or [colour]
             tray.update(tray_type=material, tray_color=colour, cols=colours, ctype=1, remain=-1,
-                        tray_info_idx=(preferred(h) if preferred else "") or snapmaker_filament_id(h)
-                        or generic_filament_id(kind, h.get("sub_type")))
+                        tray_info_idx=fid or snapmaker_filament_id(h) or generic_filament_id(kind, h.get("sub_type")))
         else:
             tray.update(tray_info_idx="", tray_type="", tray_color="00000000", tray_slot_placeholder="1")
         trays.append(tray)

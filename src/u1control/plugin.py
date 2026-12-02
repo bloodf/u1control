@@ -27,6 +27,7 @@ import preview
 import u1
 import usage
 import filmatch
+import trays
 from filmatch import override_name, pick_filament_preset  # noqa: F401  (shared with Spooler and Kobra Control)
 from i18n import tr
 from moonraker import Moonraker, PrinterError, permission_origin
@@ -1488,6 +1489,8 @@ class U1Agent(pa.PrinterAgentBase):
         self._links = ([], {})               # (spools, {toolhead: spool id}) the agent read from Spoolman itself
         self._links_busy = threading.Lock()
         self._tray_log = {}                  # {toolhead: what the log last said about its tray preset}
+        self._index = {}                     # preset_index(): compatible filament presets by name, written on the UI thread
+        self._cards = (None, {}, 0.0)        # (what the heads hold, {toolhead: preset its card shows}, when read)
         self.base = ""
         self.camera_url = ""                 # the Device tab's camera (agent.camera_source), read at each connect
         self.camera_mode = "None_"
@@ -1668,6 +1671,10 @@ class U1Agent(pa.PrinterAgentBase):
             return
         self._mine = mine
         self._catalog = (presets, label)
+        try:
+            self._index = preset_index()
+        except Exception as e:   # the trays keep the Spooler, Snapmaker and Generic ids
+            log("agent: filament presets not indexed (%s)" % e)
         with self._lock:
             host = self.host
         known = settings.printer_locations(cfg, clean(cfg.get("host")) or host)
@@ -1735,17 +1742,41 @@ class U1Agent(pa.PrinterAgentBase):
                 if text:
                     on_main(lambda text=text: call_safely("notice", notify, text))
 
-        def preferred(head):   # a linked standalone user preset first, else the Spooler preset
+        cards, index = self._card_presets(bound), self._index
+
+        def preferred(head):   # a linked standalone user preset, the Spooler preset, else the preset the card shows
             spool = bound.get(head["index"])
             fid = linked_filament_id(spool, mine) or spooler_bridge.tray_filament_id(spool, presets, profiles, label)
+            card = trays.preset_filament(cards.get(head["index"]), index) if not fid else ("", "")
             seen = (spool and spool.get("id"), fid, bool(profiles), len(presets))
             if spool and self._tray_log.get(head["index"]) != seen:   # once per change: why a tray got its preset
                 self._tray_log[head["index"]] = seen
                 log("agent: T%d spool %s -> %s" % (head["index"] + 1, spool.get("id"), fid or
                     "no preset id (Spooler profiles %s, %d Spooler presets for %s)"
                     % ("read" if profiles else "not found", len(presets), label or "?")))
-            return fid
+            return fid or card
         return preferred
+
+    def _card_presets(self, bound):
+        """{toolhead: the preset its card shows} (preset_matches, a plugin thread), read again when what the heads
+        hold changes and every CATALOG_EVERY seconds (a remembered pick or a new preset)."""
+        view, (held, names, at) = self.view, self._cards
+        if not view:
+            return {}
+        now = (tuple((h["index"], h.get("loaded"), h.get("type"), h.get("sub_type"), h.get("vendor"), h.get("colour"),
+                      (bound.get(h["index"]) or {}).get("id")) for h in view.get("heads") or []),
+               json.dumps(view.get("rfid"), sort_keys=True, default=str))
+        if now == held and time.time() - at < CATALOG_EVERY:
+            return names
+        try:
+            names = {m["head"]: m["name"] for m in preset_matches(view, bound.get, migrated_overrides(self._settings()))}
+        except Exception as e:   # the trays keep the Spooler, Snapmaker and Generic ids
+            if "cards" not in _logged_once:
+                _logged_once.add("cards")
+                log("agent: toolhead presets not matched (%r); trays show generic presets" % e)
+            names = {}
+        self._cards = (now, names, time.time())
+        return names
 
     def _poll(self, stop, client):
         connected, thumb = False, (None, "", None)   # thumb: (file name, thumbnail URL, estimated_time), once per file
@@ -2205,6 +2236,19 @@ def filament_catalog():
         presets.append({"name": preset.name, "bundle_id": spooler_bridge.BUNDLE_ID, "vendor": first("filament_vendor"),
                         "colour": first("default_filament_colour") or first("filament_colour")})
     return presets, clean(printer.config_value("printer_model")) or printer.name
+
+
+def preset_index():
+    """UI thread, no I/O: the filament presets compatible with the selected printer, {name: {"file", "inherits",
+    "user"}}, for trays.preset_filament."""
+    collection = orca.host.preset_bundle().filaments
+    out = {}
+    for i in range(collection.size()):
+        preset = collection.preset(i)
+        if getattr(preset, "is_compatible", False):
+            out[preset.name] = {"file": getattr(preset, "file", "") or "", "inherits": clean(preset.config_value("inherits")),
+                                "user": bool(preset.is_user())}
+    return out
 
 
 def user_presets():

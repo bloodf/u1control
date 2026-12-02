@@ -294,6 +294,10 @@ toolhead reports, and only if that preset is its own base:
   parent's `filament_id`, and OrcaSlicer's sync always loads the parent, never the child. For such a link
   the toolhead reports what it would without it (Spooler's preset, else the Generic preset of its
   material); use **Apply to project filaments** to get your preset.
+- **Every other toolhead** reports the preset its card shows (**OrcaSlicer preset**: picked with Change, Spooler's,
+  or the best match for what it holds), with that preset's type. The id is read from the preset's file, following
+  `inherits`; for a user preset that inherits, its parent's (the one sync loads). Only when no preset is known does
+  a toolhead fall back to Snapmaker's own preset for a Snapmaker spool, else the Generic preset of its material.
 
 ## Plugins > Run
 

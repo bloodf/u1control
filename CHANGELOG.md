@@ -8,6 +8,11 @@
 - **Saved printers:** an unreachable printer is named by the printer picked in the header (not "U1"), in the page header, the banner and the Dashboard. Switching to another printer and back shows the first printer's spools and toolhead links at once again: the saved Spoolman list is kept per Spoolman and the links per printer (up to 32 of each), so a slow or stopped Spoolman no longer leaves a blank. A printer list edit that U1 Control changed is said: a name already used is saved as "Garage 2" with a message, and an address already in the list is not added, with a message.
 - **Settings > Connection** with saved printers shows the default printer as one line ("Snapmaker U1, at the selected U1 preset's address"), its fields behind **Change the default printer**, so the two places that define a printer no longer read as competing settings. "Printer name (Spoolman location)" is now "Printer name"; the API key's hint is "only if the printer asks for one"; "Restart Moonraker" is "Restart connection service"; Spoolman through the printer is "Through the printer".
 - **Unconfirmed filament use** names the spool (vendor and name) instead of its Spoolman number, and says why in the page's language (the reason is stored as a code, so it follows a language change). Link and unlink confirmations and their messages name the spool too.
+- **Printer agent: "Synchronize AMS filament information" loads the right presets.** Colours came through, but every
+  toolhead whose printer-side type was the default (no tag) synced as PLA with a Generic preset. Each tray now reports
+  the `filament_id` and type of the preset its toolhead card shows (picked with Change, Spooler's, or the best match
+  for its Spoolman spool), read from the preset's file; for a user preset that inherits, its parent's, which is the
+  one OrcaSlicer's sync loads. Snapmaker's and the Generic ids remain the fallback.
 - The toolhead drawing in the print setup uses theme colours (a lighter body with an edge on a dark page).
 
 ### Changed
