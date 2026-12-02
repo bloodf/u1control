@@ -4,8 +4,8 @@
 
 ### Changed
 
-- **Settings > Printers and the printer choices use the shared Orca UI parts** (foundation 5.15.1), the same as Kobra Control: the printer in use is marked **In use**, the address field is **Printer address**, **Rename** edits the name in place (Enter saves, Escape cancels), **Remove** asks first, and an empty list says so.
-- **The page is about 13 kB smaller,** leaving more room under the size OrcaSlicer's Windows WebView still shows: PrimeVue's built-in styles are stored without their indentation.
+- **Settings > Printers and the printer choices use the shared Orca UI parts** (foundation 5.15.2), the same as Kobra Control: the printer in use is marked **In use**, the address field is **Printer address**, **Rename** edits the name in place (Enter saves, Escape cancels), **Remove** asks first, and an empty list says so.
+- **The page is about 13 kB smaller,** leaving more room under the size OrcaSlicer's Windows WebView still shows: PrimeVue's built-in styles are stored without their indentation (nothing else in the page changes).
 
 ## [0.26.0] - 2026-12-01
 
