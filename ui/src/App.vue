@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from 'vue';
 import Button from 'primevue/button';
-import Select from 'primevue/select';
-import { OuiAppBar, OuiIcon, OuiStatus, OuiToastHost, type OuiState } from '@orca-plugins/ui-foundation/src/components';
+import { OuiAppBar, OuiIcon, OuiPrinterSelect, OuiStatus, OuiToastHost, type OuiState } from '@orca-plugins/ui-foundation/src/components';
 import { dashboard, files, power, settings, spool } from '@orca-plugins/ui-foundation/src/icons';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PageMessages from './components/PageMessages.vue';
@@ -41,8 +40,8 @@ const tabs = computed(() => [
   { value: 'settings', icon: settings, label: t('nav.settings') },
 ]);
 // Saved printers (Settings > Printers): the one every tab shows. Shown with two or more.
-const printers = computed<{ name: string; address: string; active: boolean }[]>(() => config.value?.settings.printer_choices ?? []);
-const activePrinter = computed(() => printers.value.find(p => p.active)?.address);
+const printers = computed<{ id: string; name: string; active: boolean }[]>(() => (config.value?.settings.printer_choices ?? []).map((p: { address: string }) => ({ ...p, id: p.address })));
+const activePrinter = computed(() => printers.value.find(p => p.active)?.id);
 const usePrinter = (address: string) => { if (address !== activePrinter.value) bridge.post({ type: 'active_printer', value: address }); };
 const VIEWS = [['dash', Dashboard], ['stock', StockView], ['files', FilesView]] as const;
 </script>
@@ -57,8 +56,8 @@ const VIEWS = [['dash', Dashboard], ['stock', StockView], ['files', FilesView]] 
     <!-- Emergency stop: one press away on every tab, apart from every other control, with its own rule (a known
          printer, even one that is offline or late). It always asks first. -->
     <template v-if="s.phase !== 'noTarget' || printers.length > 1" #actions>
-      <Select v-if="printers.length > 1" :model-value="activePrinter" :options="printers" option-label="name" option-value="address" size="small"
-              :aria-label="t('setup.printer')" data-test="printer-select" @update:model-value="usePrinter($event as string)" />
+      <OuiPrinterSelect :model-value="activePrinter" :printers="printers" size="small" :label="t('setup.printer')" data-test="printer-select"
+                        @update:model-value="usePrinter(String($event))" />
       <template v-if="s.phase !== 'noTarget'">
       <Button severity="danger" size="small" :label="t('act.estop')" :disabled="!!estopReason" :aria-describedby="estopReason && controlsOff ? 'heads-why' : undefined"
               data-focus-key="estop" data-test="estop" @click="estop"><template #icon><OuiIcon :icon="power" :size="14" /></template></Button>

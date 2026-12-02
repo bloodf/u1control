@@ -44,9 +44,9 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 
 ## Several printers (both modes)
 
-One printer preset can print on any of several U1s. Add each one on **Settings > Printers**: a name, its address
-and the API key only when it needs one (keys are never sent back to the page). Each row has **Use**, **Rename** and
-**Remove**; the printer in use is marked **Active**. When the preset's own address (or `host`) isn't in the list, it
+One printer preset can print on any of several U1s. Add each one on **Settings > Printers**: a name, its printer address
+and the API key only when it needs one (keys are never sent back to the page). Each row has **Use**, **Rename** (in
+place: Enter saves, Escape cancels) and **Remove**, which asks first; the printer in use is marked **In use**. When the preset's own address (or `host`) isn't in the list, it
 is offered too, first, under the printer name.
 
 - **The printer in use.** With two or more printers, a printer choice at the top of the U1 Control tab switches it.
