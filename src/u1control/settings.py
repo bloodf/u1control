@@ -256,8 +256,9 @@ class Store:
                         for i, p in enumerate(clean):   # "••••": the page was shown a masked key, keep the stored one
                             if p["api_key"] == "••••":
                                 was = next((o for o in old if same_printer(o.get("host"), p["host"])), None)
-                                if was is None and i < len(old) and not any(same_printer(old[i].get("host"), q["host"]) for q in clean):
-                                    was = old[i]   # the same row with its address edited
+                                if was is None and len(old) == len(clean) and all(
+                                        same_printer(o.get("host"), q["host"]) for j, (o, q) in enumerate(zip(old, clean)) if j != i):
+                                    was = old[i]   # only this row changed: its address edited in place
                                 p["api_key"] = (was or {}).get("api_key", "")
                         data[key] = clean
                 elif key == "dashboard":

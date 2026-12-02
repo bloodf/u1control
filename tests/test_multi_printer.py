@@ -80,6 +80,12 @@ class MaskedKey(unittest.TestCase):
         out = store.update({"printers": [{"name": "B", "host": "10.0.0.9", "api_key": "••••"}, {"name": "C", "host": "10.0.0.7", "api_key": "••••"}]})
         self.assertEqual([p["api_key"] for p in out["printers"]], ["kb", ""])   # a new address in another row: no key
 
+    def test_removing_a_row_and_editing_another_never_moves_a_key(self):
+        store = settings.Store(os.path.join(tempfile.mkdtemp(), "s.json"))
+        store.update({"printers": [{"name": "A", "host": "10.0.0.5", "api_key": "ka"}, {"name": "B", "host": "10.0.0.6", "api_key": "kb"}]})
+        out = store.update({"printers": [{"name": "B", "host": "10.0.0.9", "api_key": "••••"}]})
+        self.assertEqual(out["printers"][0]["api_key"], "")   # A's key never goes to another host
+
 
 class FollowAndLinks(unittest.TestCase):
     """X1/X2: Office (this printer) and Garage (another saved one) share one Spoolman."""
@@ -252,6 +258,27 @@ class PluginPaths(unittest.TestCase):
         out = ns["ask_setup"]({}, None, filaments, heads, {0: 0}, {}, "auto", ns["Moonraker"](self.a.host), extras)
         self.assertEqual(out["pa"], {0: 0.07})
         self.assertEqual(next(p["pa"] for p in posted if "heads" in p), {"0": 0.07})
+
+    def test_unreadable_extras_of_a_picked_printer_fall_back_to_the_first(self):
+        ns, posted = self.ns, []
+        filaments = [{"index": 0, "type": "PLA", "colour": "#111111", "weight": 1.0}]
+        printers = [{"name": "", "host": self.a.host, "api_key": ""}, {"name": "Garage", "host": self.b.host, "api_key": ""}]
+
+        def broken(client, host, view):
+            raise OSError("command list unreadable")
+        extras = {"printers": printers, "printer_index": 0, "pa": {0: 0.05}, "reread": broken}
+
+        def create(html, on_message=None, on_submit=None, **kw):
+            w = picker.PickerWindow(on_message, on_submit, {**picker.ANSWER, "printer": 1, "map": {"0": 0}, "stored_pa": True,
+                                                            "acknowledged": None}, 1)
+            w.posted = posted
+            return w
+        self.orca.host.ui.create_window = create
+        heads = ns["u1"].summarize(self.a.status())["heads"]
+        out = ns["ask_setup"]({}, None, filaments, heads, {0: 0}, {}, "auto", ns["Moonraker"](self.a.host), extras)
+        self.assertEqual(out["printer"]["host"], self.b.host)
+        self.assertEqual(out["pa"], {})   # the first printer's stored PA is never used for another
+        self.assertFalse(any("printer_offline" in p for p in posted))
 
     def test_agent_pick_from_stock_to_multiace(self):
         self.ns["U1Control"]().register_capabilities()

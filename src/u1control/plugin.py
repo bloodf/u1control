@@ -1226,8 +1226,11 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
             try:
                 view = u1.summarize(asked["client"].query(u1.STATUS_OBJECTS))
                 if asked["i"] not in info:
-                    info[asked["i"]] = extras["reread"](asked["client"], asked["host"], view) if extras.get("reread") \
-                        else {**info[first], "pa": {}}
+                    try:
+                        info[asked["i"]] = extras["reread"](asked["client"], asked["host"], view)
+                    except Exception as e:   # answers but its extras can't be read: the first printer's, no stored PA
+                        log("print setup: %s's commands and options not read (%r)" % (asked["host"], e))
+                        info[asked["i"]] = {**info[first], "pa": {}}
                 if asked["i"] != cur["i"]:   # picked another printer meanwhile: its own read follows
                     continue
                 fresh, own = view["heads"], info[asked["i"]]
@@ -1301,19 +1304,18 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 raise PrinterError(tr("the print setup window didn't open (OrcaSlicer was busy); nothing was sent"))
     finally:
         stop.set()
-    moved = cur["i"] != first
-    own = info.get(cur["i"], info[first])
+    reply = result.get("data")
+    if not isinstance(reply, dict) or reply.get("cancelled"):
+        raise Cancelled()
+    if (printers and reply.get("printer", cur["i"]) != cur["i"]) or shown_on[-1] != cur["i"]:
+        raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
+    moved, own = cur["i"] != first, info[cur["i"]]   # read with the heads shown last (shown_on)
     if moved:   # the picked printer's own toolheads (or multiACE) and options
         mapping = {} if own["multiace"] else u1.auto_map(filaments, shown[-1])
-    answer = _clean_answer(result.get("data"), filaments, mapping, shown[-1], own["prefs"], purifier, data["remember"],
-                           own["multiace"])
-    if printers and isinstance(result.get("data"), dict) and result["data"].get("printer", cur["i"]) != cur["i"]:
-        raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
-    if isinstance(result.get("data"), dict) and shown_on[-1] != cur["i"]:
-        raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
+    answer = _clean_answer(reply, filaments, mapping, shown[-1], own["prefs"], purifier, data["remember"], own["multiace"])
     if printers:   # where to send: the printer picked last
         answer["printer"] = {**printers[cur["i"]], "client": cur["client"]}
-    use_pa = isinstance(result.get("data"), dict) and result["data"].get("stored_pa") is True
+    use_pa = reply.get("stored_pa") is True
     stored = {int(t): v for t, v in own["pa"].items()} if use_pa else {}
     return {**answer, "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored},
             "multiace": own["multiace"], **({"commands": own["commands"]} if moved else {})}
