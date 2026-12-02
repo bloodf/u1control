@@ -2,10 +2,6 @@
 
 ## [Unreleased]
 
-## [0.27.1] - 2026-12-02
-### Changed
-- Shared Orca UI foundation 5.15.3 (dependency update; no visible change on the page).
-
 ### Fixed
 
 - **Saved printers keep their spools apart.** A spool located on another saved (or the preset's) printer's toolhead, such as "Garage U1 T3", no longer shows on this printer through the "ends in U1" rule, is never picked or moved by the automatic spool choice, never has its location cleared, and is never charged for this printer's print when its use is booked at the finish. Saved printer names are unique by their Spoolman location ("Garage" and "Garage U1" no longer share one: the second is saved as "Garage 2").
@@ -16,6 +12,10 @@
 ### Added
 
 - **Spooler:** U1 Control's presence lists every U1 it knows with its Spoolman location name (`"locations"`), so Spooler can tell several U1s' links apart. See [docs/spooler-contract.md](docs/spooler-contract.md).
+
+## [0.27.1] - 2026-12-02
+### Changed
+- Shared Orca UI foundation 5.15.3 (dependency update; no visible change on the page).
 
 ## [0.27.0] - 2026-12-01
 
