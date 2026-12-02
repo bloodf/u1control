@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-01
+
 ### Added
 
 - **Verifiable release wheels.** Each release wheel now carries a GitHub build provenance attestation, so you can check that a downloaded `u1control_any.whl` was built by this repository's release workflow: `gh attestation verify u1control_any.whl -R bloodf/u1control`.
