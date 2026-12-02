@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Verifiable release wheels.** Each release wheel now carries a GitHub build provenance attestation, so you can check that a downloaded `u1control_any.whl` was built by this repository's release workflow: `gh attestation verify u1control_any.whl -R bloodf/u1control`.
+
 ### Changed
 
 - **Settings > Printers and the printer choices use the shared Orca UI parts** (foundation 5.15.2), the same as Kobra Control: the printer in use is marked **In use**, the address field is **Printer address**, **Rename** edits the name in place (Enter saves, Escape cancels), **Remove** asks first, and an empty list says so.
