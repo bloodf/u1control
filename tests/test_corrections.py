@@ -512,7 +512,7 @@ class BindingTests(unittest.TestCase):
         with mock.patch.object(sm.Spoolman, "set_location", fail_clear):
             with self.assertRaises(sm.SpoolmanError) as e:
                 self.svc.cmd_bind_spool(1, 11)
-        self.assertIn("spool #7 still lists T2", str(e.exception))
+        self.assertIn("spool Generic Matte Black still lists T2", str(e.exception))
 
     def test_empty_inventory_clears_links_and_a_failed_read_keeps_them(self):
         with mock.patch.object(sm.Spoolman, "spools", side_effect=sm.SpoolmanError("down")):

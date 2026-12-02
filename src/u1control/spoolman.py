@@ -221,6 +221,17 @@ def _location_key(text):
     return " ".join(str(text or "").split()).lower()
 
 
+def relabel(client, old, new):
+    """A renamed printer keeps its links: spools at "<old> T<n>" move to "<new> T<n>". Returns how many moved."""
+    moved = 0
+    for sp in client.spools():
+        m = re.fullmatch(r"(.*\S)\s+[tT](\d+)", " ".join(str(sp.get("location") or "").split()))
+        if m and _location_key(m.group(1)) == _location_key(old):
+            client.set_location(sp["id"], "%s T%s" % (new, m.group(2)))
+            moved += 1
+    return moved
+
+
 def on_other_printer(location, others):
     """The location is a toolhead slot ("<name> T<n>") of one of `others` (other printers' location prefixes)."""
     m = re.fullmatch(r"(.*\S)\s+t\d+", _location_key(location))

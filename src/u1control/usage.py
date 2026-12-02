@@ -512,7 +512,7 @@ class UsageMixin:
                 self.ledger.end_use(job, head, False, code, name)
                 self.log("u1control: booking %s g of T%d on spool %d failed: %s" % (round(grams, 2), head + 1, sid, e))
                 self._notice(tr("Spoolman may not have recorded %s g on %s (T%d): %s. Check that spool before adding it "
-                             "by hand; u1control won't repeat it.") % (round(grams, 2), name or "#%d" % sid, head + 1,
+                             "by hand; u1control won't repeat it.") % (round(grams, 2), name or tr("the spool"), head + 1,
                                                                         tr(sm.SPOOLMAN_REASONS[code])))
                 if job.per_head:
                     self.ledger.retry_later(job)

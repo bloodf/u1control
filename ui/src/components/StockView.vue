@@ -56,7 +56,7 @@ const shown = computed(() => {
   const fam = fit.value && targetHead.value?.loaded ? family(targetHead.value.type) : '';
   // Empty spools (0 g) last; the rest keep Spoolman's order.
   return rows.value.filter(r => (!mat.value || r.material === mat.value) && (!fam || family(r.material) === fam)
-    && (!needle || [r.name, r.vendor, r.material, r.location, '#' + r.id].join(' ').toLowerCase().includes(needle)))
+    && (!needle || [r.name, r.vendor, r.material, r.location].join(' ').toLowerCase().includes(needle)))
     .sort((a, b) => Number(a.remaining === 0) - Number(b.remaining === 0));
 });
 // Past about 300 rows only the rows in view are drawn (the foundation's longList, as in the toolhead spool chooser); each row
@@ -96,11 +96,11 @@ async function link(r: Spool) {
   if (!key || why.value) return;
   const force = !!(s.status?.heads[i]?.official || s.status?.rfid?.[i]);
   const name = `${r.vendor} ${r.name}`.trim();
-  if (!await ask({ title: t('act.stockLink'), text: force ? t('confirm.bind.force', { n, spool: name || spoolName([r], r.id) })
-    : t('confirm.stockLink.text', { name: name || spoolName([r], r.id), material: r.material, n, printer: printerName.value }),
+  if (!await ask({ title: t('act.stockLink'), text: force ? t('confirm.bind.force', { n, spool: name || spoolName([r], r.id, t('usage.spool')) })
+    : t('confirm.stockLink.text', { name: name || spoolName([r], r.id, t('usage.spool')), material: r.material, n, printer: printerName.value }),
     yes: t('stock.linkBtn', { n }), no: t('common.goBack'), danger: force })) return;
   const res = await run({ key: `bind:${i}`, label: t('act.stockLink'), cmd: 'stock_assign', args: { head: i, spool_id: r.id, key, force },
-    okText: t('ok.bind', { n, spool: name || spoolName([r], r.id) }), timeoutMs: 60000 });
+    okText: t('ok.bind', { n, spool: name || spoolName([r], r.id, t('usage.spool')) }), timeoutMs: 60000 });
   if (res.ok) { s.bindings = res.result.bindings; void loadSpools(true); }
   void loadStock(false);
 }
@@ -172,7 +172,7 @@ useFill(listBox, 320, () => !!virt.value);
           <tbody>
             <tr v-for="r in (items as Spool[])" :key="r.id" class="sc-row" :data-row="r.id" @click="onRow(r, $event)">
               <td><div class="sc-nm"><OuiSpool :color="r.colour" :colors="r.colours" :fraction="spoolFraction(r.remaining, r.initial)" :size="40" />
-                <div class="sc-id"><p class="oui-truncate" :title="`${r.vendor} ${r.name}`"><span class="oui-strong">{{ r.name }}</span> <span class="oui-muted oui-num">#{{ r.id }}</span><span v-if="r.use_first" class="oui-chip sc-first" data-test="use-first">{{ t('stock.useFirst') }}</span></p>
+                <div class="sc-id"><p class="oui-truncate" :title="`${r.vendor} ${r.name}`"><span class="oui-strong">{{ r.name }}</span><span v-if="r.use_first" class="oui-chip sc-first" data-test="use-first">{{ t('stock.useFirst') }}</span></p>
                   <p class="oui-meta oui-truncate">{{ r.vendor }}</p></div></div></td>
               <td class="sc-mat"><span class="oui-chip">{{ r.material }}</span></td>
               <td class="sc-loc"><span class="sc-where"><span v-if="bound[r.id]" class="oui-slot-badge oui-num" :data-tool="bound[r.id].slice(1)" :title="t('stock.on', { n: bound[r.id].slice(1) })">{{ bound[r.id] }}</span>
@@ -182,7 +182,7 @@ useFill(listBox, 320, () => !!virt.value);
               <td class="sc-act oui-end">
                 <OuiStatus v-if="linkedHere(r)" state="ok" :data-linked="r.id">{{ t('stock.linked') }}</OuiStatus>
                 <Button v-else size="small" severity="secondary" class="sc-link" :label="t('stock.linkBtn', { n: head + 1 })" :disabled="!!why || tracker.isBusy(`bind:${head}`)" :aria-describedby="whyId"
-                        :data-focus-key="`stock:${r.id}`" :data-stock="r.id" :aria-label="t('stock.linkLabel', { id: r.id, name: `${r.vendor} ${r.name}`, n: head + 1 })" @click="link(r)">
+                        :data-focus-key="`stock:${r.id}`" :data-stock="r.id" :aria-label="t('stock.linkLabel', { name: `${r.vendor} ${r.name}`, n: head + 1 })" @click="link(r)">
                   <template #icon><OuiIcon :icon="linkIcon" :size="14" /></template></Button></td>
             </tr>
             <tr v-if="!shown.length"><td colspan="5" class="oui-muted">{{ t('stock.noMatch') }} <Button text size="small" severity="secondary" :label="t('stock.clearFilters')" @click="clear" /></td></tr>

@@ -18,11 +18,25 @@
   Files tab (folders, list and details stacked) the browser takes its content's height and the page is the one
   scroller, instead of three small panes each scrolling inside it. The page tests and the screenshot harness now
   fail on a scroll inside a scroll (1280x720, 1900x1000, 420x800).
+- **Settings > Printers: Edit changes the address, not only the name.** Each saved printer's **Edit** opens its name,
+  address and API key in place. The key survives an address change (it is kept unless a new one is typed), the printer in
+  use stays in use and connects at its new address at once, and a renamed printer's Spoolman links follow its new name.
+  A name or address another printer has, or an address that isn't one, is said under the field (Add checks the address
+  too), and nothing is saved.
+- **Project filaments** (**Apply to project filaments** and Plugins > Run > **Sync U1 toolheads to project filaments**)
+  use the shared project sync: one short line in a success tone when it worked, a warning when something is left to do
+  by hand (colours on OrcaSlicer 2.5, slots to add), an error only when a filament couldn't be set. No preset prefixes,
+  printer suffixes or raw OrcaSlicer errors in it. Where OrcaSlicer offers plugin tools, colours are set and missing
+  slots added too.
+- **No Spoolman numbers on the page.** Spool choices, the Spools list, link labels, unconfirmed uses and the messages
+  about linking a spool name it by vendor and name ("GTMax3D Speed+ Tan"), never "#57".
 - The toolhead drawing in the print setup uses theme colours (a lighter body with an edge on a dark page).
 
 ### Changed
 
 - The "more to read" sections (print setup in Settings, recently checked uses, the Spools tab's note) use the shared disclosure part.
+- Shared Orca UI foundation 5.17.1: Edit in the printer list, the spool chooser's search chip clear of the material
+  tabs, nested scroll fixes in the shared parts. The printer photo is stored smaller (no visible change).
 - @vitejs/plugin-vue 6.1.1. README, store and listing images re-rendered from the current page.
 
 ## [0.27.2] - 2026-12-02

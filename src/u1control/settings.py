@@ -126,6 +126,35 @@ def clean_printers(value, notes=None):
     return out
 
 
+_ADDRESS = re.compile(r"(https?://)?(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:\d{1,5})?/?", re.I)
+
+
+def valid_address(host):
+    """A printer address as typed: a host name or IP, an optional http(s):// and :port. No spaces or paths."""
+    return bool(_ADDRESS.fullmatch(str(host or "").strip().strip('"')))
+
+
+def edit_printer(printers, old_host, name, address, api_key=None):
+    """`printers` with the one at `old_host` given a new name and address in place (its order kept). `api_key` None
+    or the masked "••••" keeps the stored key, so an address edit never loses it; "" clears it. Raises ValueError
+    with a code: "unknown" (no printer at old_host), "address" (empty or not an address), "address_taken" (another
+    saved printer has it), "name_taken" (another saved printer has the same Spoolman location name)."""
+    old = next((p for p in printers if same_printer(p["host"], old_host)), None)
+    if old is None:
+        raise ValueError("unknown")
+    host = str(address or "").strip().strip('"')[:200]
+    if not valid_address(host):
+        raise ValueError("address")
+    others = [p for p in printers if p is not old]
+    if any(same_printer(p["host"], host) for p in others):
+        raise ValueError("address_taken")
+    name = " ".join(str(name or "").split())[:40] or host
+    if any(printer_label(p["name"]).casefold() == printer_label(name).casefold() for p in others):
+        raise ValueError("name_taken")
+    key = old["api_key"] if api_key is None or api_key == "••••" else str(api_key).strip()[:200]
+    return [{"name": name, "host": host, "api_key": key} if p is old else p for p in printers]
+
+
 def same_printer(a, b):
     """Two addresses name the same printer (scheme, case and a trailing / aside)."""
     norm = lambda h: str(h or "").strip().strip('"').lower().split("://")[-1].rstrip("/")

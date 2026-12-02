@@ -106,7 +106,7 @@ const colours = computed(() => headColours(linked.value, head.value));
 const fraction = computed(() => headFraction(has.value, linked.value));
 const grams = (v: number) => Math.round(v).toLocaleString(document.documentElement.lang || undefined);
 // The weight is on the bar right above: the line names the spool only.
-const label = (sp: Spool) => t('pick.option', { id: sp.id, vendor: sp.vendor, name: sp.name, material: sp.material });
+const label = (sp: Spool) => t('pick.option', { vendor: sp.vendor, name: sp.name, material: sp.material });
 // The compact line shows the linked spool; it opens the shared colour-first picker (OuiSpoolPick) under it, over the card.
 // One swatch per colour, drawn only while open: a colour with one spool picks it, with several a dialog lists them fullest
 // first. Material chips start at the head's material family; "No spool" unlinks.
@@ -149,14 +149,14 @@ async function choose(id: number | null) {
   if (!id) {
     const was = bound.value;
     if (was == null) return;
-    if (!await ask({ title: t('act.unbind', { n }), text: t('confirm.unbind.text', { spool: spoolName(s.spools, was), n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
+    if (!await ask({ title: t('act.unbind', { n }), text: t('confirm.unbind.text', { spool: spoolName(s.spools, was, t('usage.spool')), n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
     await relink(i, null, () => run({ key: `bind:${i}`, label: t('act.unbind', { n }), cmd: 'unbind_spool', args: { head: i }, okText: t('ok.unbind', { n }) }));
     return;
   }
   const force = tagged.value;
-  if (!await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(s.spools, id) }) : t('confirm.bind.text', { n, spool: spoolName(s.spools, id) }),
+  if (!await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(s.spools, id, t('usage.spool')) }) : t('confirm.bind.text', { n, spool: spoolName(s.spools, id, t('usage.spool')) }),
     yes: t('confirm.bind.yes', { n }), no: t('common.goBack'), danger: force })) return;
-  await relink(i, id, () => run({ key: `bind:${i}`, label: t('act.bind', { n }), cmd: 'bind_spool', args: { head: i, spool_id: id, force }, okText: t('ok.bind', { n, spool: spoolName(s.spools, id) }), timeoutMs: 60000 }));
+  await relink(i, id, () => run({ key: `bind:${i}`, label: t('act.bind', { n }), cmd: 'bind_spool', args: { head: i, spool_id: id, force }, okText: t('ok.bind', { n, spool: spoolName(s.spools, id, t('usage.spool')) }), timeoutMs: 60000 }));
 }
 // The OrcaSlicer preset Apply to project filaments gives this head, and Change (remembered by the plugin). The card shows
 // only a clean name (presetLabel); scores and reasons stay with the plugin, a doubtful automatic pick gets a warning icon.

@@ -152,7 +152,9 @@ export async function syncProject(): Promise<void> {
   const timer = setTimeout(() => { slow = tracker.notify('unknown', t('heads.syncSlow')); }, SYNC_SLOW_MS);
   try {
     const r = await bridge.request({ type: 'sync_project' });
-    tracker.notify(r?.problems ? 'error' : r?.done ? 'success' : 'info', String(r?.text ?? ''));
+    // the plugin's tone: a sync with something left to set by hand is a warning, never an error
+    const tone = ({ success: 'success', warn: 'unknown', info: 'info', error: 'error' } as const)[r?.tone as 'warn'] ?? 'error';
+    tracker.notify(tone, String(r?.text ?? ''));
   } catch (e) {
     tracker.notify('error', t('msg.failed', { action: t('heads.sync'), error: message(e) }));
   } finally {

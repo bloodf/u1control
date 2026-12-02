@@ -613,16 +613,18 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(len(orca.filament_calls), 3)
         self.assertEqual(ns["sync_project"](heads[:0], [], {}), ([], []))
 
-    def test_sync_project_message_shows_a_spooler_preset_as_spooler_slash_name(self):
+    def test_sync_project_message_names_a_spooler_preset_as_the_card_does(self):
         spooler = "_local/spooler/Acme PLA @U1"
         orca, ns = self.load(filament_names=["Generic PETG @U1", "Generic PLA @U1", spooler])
         heads = u1.summarize(self.fake.status())["heads"]
         tags = [{"vendor": "Acme", "type": "PLA", "sub_type": "", "sku": "S1", "colour": "#00FF00"}, None, None, None]
         done, problems = ns["sync_project"](heads, tags, {"SKU:S1": spooler})
         self.assertEqual(orca.filament_calls[0][:2], (1, spooler))   # the project gets the real preset
-        message = ns["sync_message"](done, problems)
-        self.assertIn("1: Spooler/Acme PLA @U1", message)   # the toast shows it as the card does
-        self.assertNotIn("_local/spooler/", message)
+        message, tone = ns["sync_result"](done, problems)
+        self.assertEqual(message, "Project filaments set from the printer.")   # one short line, no preset names
+        self.assertNotIn("Spooler/", message)
+        self.assertNotIn("@U1", message)
+        self.assertEqual(tone, "success")
 
     def test_sync_project_keeps_the_project_filament_of_an_unnamed_head(self):
         # T3 has filament nobody has named (all NONE): as OrcaSlicer's own U1 sync, its project filament stays.
@@ -651,9 +653,10 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(len(done), 3)
         self.assertEqual([(slot, values) for slot, _, values in orca.filament_calls], [(1, {}), (2, {}), (4, {})])
         # said once in the answer (the page's toast, the script's result), not only logged
-        self.assertEqual(problems, ["colours weren't changed: this OrcaSlicer doesn't let plugins set filament colours; "
-                                    "set them by hand"])
-        self.assertIn("colours weren't changed", ns["sync_message"](done, problems))
+        self.assertEqual(problems, [["colour_by_hand", None]])
+        message, tone = ns["sync_result"](done, problems)
+        self.assertIn("Set the colours by hand", message)
+        self.assertEqual(tone, "warn")   # the presets went in: a warning, never an error
 
     def test_sync_project_sets_colours_through_set_slot_color(self):
         # OrcaSlicer with set_slot_color (OrcaSlicer#17114): the preset goes in without a colour, then the slot's
@@ -673,7 +676,7 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(colours[0], (1, ["#00FF00"]))
         self.assertEqual(colours[1], (2, ["#FFFFFF"]))
         self.assertEqual(len(done), 3)
-        self.assertEqual(problems, ["filament 4: slot 4 does not resolve"])
+        self.assertEqual(problems, [["colour_by_hand", None]])   # the refusal is logged; the user sets it by hand
 
     def test_sync_project_takes_the_bound_spools_colour_first(self):
         # T2 reports white (its colour never set on the printer) but holds the black spool bound in Spoolman.
@@ -705,11 +708,11 @@ class PluginTests(unittest.TestCase):
         self.assertEqual([c[:2] for c in orca.filament_calls], [(1, "My PETG"), (2, "Generic PETG @U1"), (4, "Generic PLA @U1")])
         self.assertEqual(orca.filament_calls[0][2], {"filament_colour": heads[0]["colour"]})   # colour as before
         self.assertEqual(len(problems), 2)
-        self.assertIn('T2: no compatible user preset "Ghost"', problems[0])
-        self.assertIn('"Not mine"', problems[1])
+        self.assertIn('T2: no compatible user preset "Ghost"', problems[0][1])
+        self.assertIn('"Not mine"', problems[1][1])
         self.assertEqual(ns["sync_project"](heads, [], {}, bound=bound)[1], [])   # each name said once
         links[0] = "Other printer"   # not compatible with this printer: the usual preset, said once
-        self.assertIn('"Other printer"', ns["sync_project"](heads, [], {}, bound=bound)[1][0])
+        self.assertIn('"Other printer"', ns["sync_project"](heads, [], {}, bound=bound)[1][0][1])
         self.assertEqual(reads, [True] * 3)   # presets read through on_ui_thread only
         self.assertIsNone(ns["linked_preset"]("_local/spooler/Acme PLA @U1", ns["user_presets"]()))
 
@@ -720,7 +723,7 @@ class PluginTests(unittest.TestCase):
         heads = u1.summarize(self.fake.status())["heads"]
         bound = lambda i: {"id": i, "orca_preset": "my pla"} if i == 0 else None   # noqa: E731
         done, problems = ns["sync_project"](heads, [], {}, bound=bound)
-        self.assertIn('several user presets match "my pla"', problems[0])
+        self.assertIn('several user presets match "my pla"', problems[0][1])
         self.assertNotEqual(orca.filament_calls[0][1], "My PLA")
         logs = []
         ns["log"] = logs.append
@@ -780,7 +783,8 @@ class PluginTests(unittest.TestCase):
         self.assertIn("No printer status", page.posted[-1]["text"])
         ns["service"]().last_view = u1.summarize(self.fake.status())
         page.on_message({"type": "sync_project"})   # runs on a plugin thread, not the caller's
-        self.assertTrue(wait_for(lambda: "2: Generic PETG @U1" in page.posted[-1].get("text", "")))
+        self.assertTrue(wait_for(lambda: "Project filaments set" in page.posted[-1].get("text", "")))
+        self.assertNotIn("@U1", page.posted[-1]["text"])
         self.assertEqual(page.posted[-1]["type"], "notice")
         page.on_unload()
 

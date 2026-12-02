@@ -595,7 +595,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 pick = sm.best_spool(heads[t], spools, exclude=taken, others=target.others)
                 if pick:
                     self._bind(t, pick)
-                    self._notice(tr("T%d now uses Spoolman spool #%d (%s %s)") % (t + 1, pick["id"], pick["vendor"], pick["name"]), gen)
+                    self._notice(tr("T%d now uses Spoolman spool %s") % (t + 1, usage.spool_name(pick)), gen)
             with self.lock:
                 if gen == self.generation:
                     self.follow_wait, self.follow_retry_at = 0.0, 0.0   # works again: next failure is said again
@@ -648,10 +648,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         except (PrinterError, sm.SpoolmanError) as e:
             self._reconcile()
             raise sm.SpoolmanError(
-                tr("T%d now shows that filament, but Spoolman did not record spool #%d on T%d (%s); links reloaded "
-                   "from Spoolman") % (head + 1, spool["id"], head + 1, e) if wrote else
-                tr("Spoolman did not record spool #%d on T%d (%s); links reloaded from Spoolman")
-                % (spool["id"], head + 1, e)) from e
+                tr("T%d now shows that filament, but Spoolman did not record spool %s on T%d (%s); links reloaded "
+                   "from Spoolman") % (head + 1, usage.spool_name(spool), head + 1, e) if wrote else
+                tr("Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman")
+                % (usage.spool_name(spool), head + 1, e)) from e
         self._set_binding(gen, head, spool["id"])
         if previous and previous != spool["id"]:
             try:
@@ -659,8 +659,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 smc.set_location(previous, "")
             except (PrinterError, sm.SpoolmanError) as e:
                 self._reconcile()
-                raise sm.SpoolmanError(tr("spool #%d is linked to T%d, but spool #%d still lists T%d in Spoolman (%s); "
-                                       "clear its location there") % (spool["id"], head + 1, previous, head + 1, e)) from e
+                raise sm.SpoolmanError(tr("spool %s is linked to T%d, but spool %s still lists T%d in Spoolman (%s); "
+                                       "clear its location there") % (usage.spool_name(spool), head + 1,
+                                                                      usage.spool_name(self.cached_spool(previous)), head + 1, e)) from e
 
     def _set_binding(self, gen, head, spool_id):
         with self.lock:
@@ -1010,7 +1011,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             stock = self.firmware["kind"] != "extended"
         if spool is None:
-            raise ValueError(tr("spool #%s not found") % spool_id)
+            raise ValueError(tr("spool not found"))
         if stock and self._ctx()[2].spoolman_write_printer:
             _check_tag(self._require_idle(), head, force)   # re-read right before writing the head
         self._bind(head, spool, bool(force))

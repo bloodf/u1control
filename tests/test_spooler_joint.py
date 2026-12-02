@@ -444,13 +444,13 @@ class KeepSlotsMarkerTest(JointCase):
         asyncio.run(scenario())
         self.assertEqual(results["auto_active"], "Spooler is keeping slots synced")
         self.assertEqual(results["calls_blocked"], 0)  # auto sync touched no slot
-        self.assertTrue(results["manual_active"].startswith("Project filaments 1:"), results["manual_active"])
+        self.assertTrue(results["manual_active"].startswith("Project filaments set"), results["manual_active"])
         self.assertGreater(results["calls_manual"], 0)  # manual sync still works
 
         stopped = json.loads((self.bridge / "keep_slots.json").read_text(encoding="utf-8"))
         self.assertFalse(stopped["active"])
         before = len(orca.filament_calls)
-        self.assertTrue(self.sync(auto=True).startswith("Project filaments 1:"))  # stopped marker: auto runs
+        self.assertTrue(self.sync(auto=True).startswith("Project filaments set"))  # stopped marker: auto runs
         self.assertGreater(len(orca.filament_calls), before)
 
     def test_stale_marker_does_not_block_auto_sync(self):
@@ -460,7 +460,7 @@ class KeepSlotsMarkerTest(JointCase):
         self.assertEqual(self.sync(auto=True), "Spooler is keeping slots synced")
         marker["ts"] = time.time() - (sb.KEEP_SLOTS_FRESH + 5)
         (self.bridge / "keep_slots.json").write_text(json.dumps(marker), encoding="utf-8")
-        self.assertTrue(self.sync(auto=True).startswith("Project filaments 1:"))
+        self.assertTrue(self.sync(auto=True).startswith("Project filaments set"))
 
     def test_unload_while_running_releases_u1control(self):
         sp = self.sp
@@ -474,7 +474,7 @@ class KeepSlotsMarkerTest(JointCase):
             await asyncio.wait_for(run, 2)
 
         asyncio.run(scenario())
-        self.assertTrue(self.sync(auto=True).startswith("Project filaments 1:"))
+        self.assertTrue(self.sync(auto=True).startswith("Project filaments set"))
 
 
 class UsageTest(JointCase):

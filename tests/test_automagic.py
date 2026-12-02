@@ -452,11 +452,12 @@ class SpoolerTests(PluginBase):
         svc.last_view = {"heads": [], "rfid": []}
         answered = threading.Event()
         page.post_message = lambda m: (page.posted.append(m), answered.set())
-        ns["sync_project"] = lambda *a, **kw: (["1: Generic PLA"], [])
+        ns["sync_project"] = lambda *a, **kw: ([[1, "_local/spooler/Generic PLA @Snapmaker U1"]], [])
         page.on_message({"type": "sync_project", "id": 8})
         self.assertTrue(answered.wait(5))
         self.assertEqual(page.posted[-1]["id"], 8)
-        self.assertEqual(page.posted[-1]["result"], {"text": "Project filaments 1: Generic PLA", "done": 1, "problems": 0})
+        self.assertEqual(page.posted[-1]["result"], {"text": "Project filaments set from the printer.", "done": 1, "problems": 0,
+                                                     "tone": "success"})   # no "Spooler/" or "@printer" in the toast
 
 
 class StorageOutsideCallbackTests(PluginBase):

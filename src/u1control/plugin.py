@@ -27,6 +27,7 @@ import preview
 import u1
 import usage
 import filmatch
+import projectsync
 import trays
 from filmatch import override_name, pick_filament_preset  # noqa: F401  (shared with Spooler and Kobra Control)
 from i18n import tr
@@ -127,6 +128,14 @@ def printer_note(note):
     if note[0] == "renamed":
         return tr("Saved as %s: another printer already uses the name %s") % (note[2], note[1])
     return tr("%s wasn't added: that address is already in the list") % note[1]
+
+
+PRINTER_EDIT_ERRORS = {   # settings.edit_printer's codes (and a bad address on Add), in words
+    "unknown": lambda: tr("That printer is no longer in the list. Reopen Settings and try again"),
+    "address": lambda: tr("Type the printer's IP address or network name"),
+    "address_taken": lambda: tr("Another saved printer already has that address"),
+    "name_taken": lambda: tr("Another saved printer already has that name"),
+}
 
 
 def log(msg):
@@ -430,17 +439,17 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "sync_project":
                 rid = data.get("id")
 
-                def say(text, done=0, problems=0):
+                def say(text, done=0, problems=0, tone="error"):
                     # The header button asks with an id and waits for this answer (busy state, tone); the RFID
                     # auto-sync posts without one and gets a notice.
                     if rid is None:
                         self.post_message({"type": "notice", "text": text})
                     else:
                         self.post_message({"type": "reply", "id": rid,
-                                           "result": {"text": text, "done": done, "problems": problems}})
+                                           "result": {"text": text, "done": done, "problems": problems, "tone": tone}})
                 view = svc.last_view
                 if data.get("auto") and spooler_keeping_slots():
-                    say(tr("Spooler is keeping slots synced"))
+                    say(tr("Spooler is keeping slots synced"), tone="info")
                 elif not view:
                     say(tr("No printer status yet; try again in a moment."), problems=1)
                 else:
@@ -449,9 +458,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     def job():
                         try:
                             done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc))
-                            say(sync_message(done, problems), len(done), len(problems))
+                            text, tone = sync_result(done, problems)
+                            say(text, len(done), len(problems), tone)
                         except Exception as e:
-                            say(tr("Couldn't update the project filaments: %s") % e, problems=1)
+                            log("project sync failed: %r" % e)
+                            say(tr("Couldn't update the project filaments"), problems=1)
                     if not self._background(job):
                         say(tr("Another preset update is running; try again in a moment."), problems=1)
             elif kind in ("preset_matches", "preset_pick"):   # toolhead cards: each head's preset, why, and Change
@@ -487,12 +498,18 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "spoolman_refresh":   # Settings: how often the page re-reads Spoolman; invalid keeps the stored one
                 self._settings().update({"spoolman_refresh_s": data.get("value")})
                 self.post_message(self._config_message())
+            elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
+                self._edit_printer(svc, data)
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
                 if kind == "printers":
                     notes = []
                     if settings.clean_printers(data.get("value"), notes) is None:
                         raise ValueError(tr("the printer list was not saved: it is not a valid list of printers"))
+                    stored = store.effective()["printers"]
+                    if any(not settings.valid_address(p.get("host")) for p in data["value"]
+                           if not any(settings.same_printer(o["host"], p.get("host")) for o in stored)):
+                        raise ValueError(PRINTER_EDIT_ERRORS["address"]())
                     for note in notes:   # the list differs from what was typed: say how
                         self.post_message({"type": "notice", "text": printer_note(note)})
                     for p in store.update({"printers": data.get("value")})["printers"]:   # restored jobs need their keys
@@ -519,6 +536,37 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._auto_pipeline()
         except Exception as e:
             self.post_message({"type": "reply", "id": data.get("id"), "error": str(e)})
+
+    def _edit_printer(self, svc, data):
+        """One saved printer edited in place. Its API key stays unless a new one is typed; the printer in use stays in
+        use at its new address (the page says hello again and connects there); a new name moves its Spoolman links
+        ("<old> T<n>" -> "<new> T<n>") before the page reloads, so its toolheads keep their spools."""
+        store = self._settings()
+        printers = store.effective()["printers"]
+        try:
+            new = settings.edit_printer(printers, data.get("host"), data.get("name"), data.get("address"), data.get("api_key"))
+        except ValueError as e:
+            raise ValueError(PRINTER_EDIT_ERRORS.get(str(e), PRINTER_EDIT_ERRORS["unknown"])()) from None
+        was = next(p for p in printers if settings.same_printer(p["host"], data.get("host")))
+        now = new[printers.index(was)]
+        changes = {"printers": new}
+        if settings.same_printer(store.raw().get("active_printer"), was["host"]):
+            changes["active_printer"] = now["host"]
+        cfg = store.update(changes)
+        svc.ledger.fill_api_key(usage.printer_ident(now["host"]), now["api_key"])
+        publish_locations(cfg)
+        old_label, new_label = settings.printer_label(was["name"]), settings.printer_label(now["name"])
+
+        def finish():
+            if old_label.casefold() != new_label.casefold():
+                try:
+                    log("printer renamed: %d spool links moved" % sm.relabel(svc._spoolman(), old_label, new_label))
+                except Exception as e:   # Spoolman away: the links keep the old name until linked again
+                    log("printer renamed: spool links not moved (%r)" % e)
+            self.post_message(self._config_message())
+            self.post_message({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
+            self.post_message({"type": "selection_changed"})
+        threading.Thread(target=finish, name="u1control-printer-edit", daemon=True).start()
 
     def _select(self, svc):
         """Point the service at the selected U1; when there is none, stop controlling the previous one."""
@@ -2539,73 +2587,50 @@ def pick_preset(view, bound, index, name, overrides=None):
 
 
 def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None):
-    """Apply each loaded toolhead's best filament preset and colour to project slot n+1.
-    A bound spool's orca_filament_preset (a user preset) comes first, then the preset picked by hand (matches.json),
-    then Spooler's presets for heads with a bound spool (bound: head index -> spool). Returns (done, problems) as
-    lists of strings."""
+    """Each loaded toolhead's preset (head_match: the bound spool's linked user preset, the one picked by hand, Spooler's,
+    then the best match) and colour into project slot n+1, through the shared projectsync (the U1 prints by tool
+    number, so an empty head leaves its slot alone). Returns (done, problems): projectsync's [slot, preset] and
+    [code, value] pairs, with ["note", text] for a toolhead's linked preset that can't be used. Plugin thread."""
     ctx = _match_context(bound, preset_preference)
-    done, problems = [], []
-    slot_colour = _slot_colour_api()   # OrcaSlicer with set_slot_color (OrcaSlicer#17114) sets project colours
-    colour_ok = True   # OrcaSlicer 2.5 refuses filament_colour here: a project setting, not a filament preset one
+    notes, printer = [], [{"loaded": False} for _ in range(max((h["index"] + 1 for h in heads), default=0))]
     for head, tag in _loaded_heads(heads, tags):
-        slot = head["index"] + 1
         spool = bound(head["index"]) if bound else None
-        notice = link_notice(slot, (spool or {}).get("orca_preset"), ctx["mine"])
+        notice = link_notice(head["index"] + 1, (spool or {}).get("orca_preset"), ctx["mine"])
         if notice:
-            problems.append(notice)
-        preset_name = head_match(ctx, head, tag, spool, overrides)["name"]
+            notes.append(["note", notice])
         # the bound spool's colour first: it is the one the preset was picked for (a Spooler preset is per spool),
         # while a head whose colour was never set on the printer reports a default white
-        colour = (spool or {}).get("colour") or (tag or {}).get("colour") or head["colour"]
-        try:
-            if slot_colour:
-                _set_slot(slot, preset_name, "")
-                try:
-                    _set_slot_colour(slot_colour, slot, colour)
-                except Exception as e:   # the preset is in; only the colour is missing
-                    log("project sync: set_slot_color(%d, %r) failed: %s" % (slot, colour, e))
-                    problems.append(tr("filament %d: %s") % (slot, e))
-            else:
-                try:
-                    _set_slot(slot, preset_name, colour if colour_ok else "")
-                except Exception as e:
-                    if not (colour and colour_ok and "filament_colour" in str(e)):
-                        raise
-                    colour_ok = False   # the preset still counts; colours stay as they are for every slot
-                    log("project sync: this OrcaSlicer doesn't take filament_colour from a plugin (%s); colours left as they are" % e)
-                    problems.append(tr("colours weren't changed: this OrcaSlicer doesn't let plugins set filament colours; "
-                                       "set them by hand"))
-                    _set_slot(slot, preset_name, "")
-            done.append("%d: %s" % (slot, spooler_bridge.shown_name(preset_name) or (tag or head).get("type") or "?"))
-        except Exception as e:
-            problems.append(tr("filament %d: %s") % (slot, e))
-    return done, problems
+        printer[head["index"]] = {"loaded": True, "type": (tag or head).get("type") or "",
+                                  "preset": head_match(ctx, head, tag, spool, overrides)["name"],
+                                  "colour": (spool or {}).get("colour") or (tag or {}).get("colour") or head["colour"]}
+    project = on_ui_thread(_project_filaments) or [{} for _ in printer]
+    done, problems = projectsync.apply(projectsync.plan(printer, project, keep_positions=True), orca, log=log)
+    return done, notes + problems
 
 
-def _set_slot(slot, preset_name, colour):
-    """Project slot `slot`'s filament preset, and its colour when given (accepted by OrcaSlicer before 2.5)."""
-    tx = orca.host.preset.filament.begin_update(slot, preset_name)
-    if colour:
-        tx.set("filament_colour", colour)
-    tx.commit()
+def _project_filaments():
+    """UI thread: the project's filaments [{"preset", "colour"}], slot 1 first; None when this OrcaSlicer can't say
+    (then every loaded toolhead's slot is set)."""
+    try:
+        bundle = orca.host.preset_bundle()
+        names = list(bundle.current_filament_preset_names())
+        colours = spooler_bridge.as_list(bundle.full_config_value("filament_colour"))
+    except Exception as e:
+        log("project sync: project filaments not read (%r)" % e)
+        return None
+    return [{"preset": n, "colour": colours[i] if i < len(colours) else ""} for i, n in enumerate(names)]
 
 
-def _slot_colour_api():
-    """orca.host.preset.filament.set_slot_color when this OrcaSlicer has it (OrcaSlicer#17114), else None."""
-    return getattr(getattr(getattr(orca.host, "preset", None), "filament", None), "set_slot_color", None)
-
-
-def _set_slot_colour(api, slot, colour):
-    """Project slot `slot`'s colour through set_slot_color, which takes #RRGGBB (no alpha). Nothing to set is a no-op."""
-    rgb = str(colour or "").strip().upper()
-    if not re.fullmatch(r"#[0-9A-F]{6}([0-9A-F]{2})?", rgb):
-        return
-    api(slot, [rgb[:7]])
-
-
-def sync_message(done, problems):
-    message = tr("Project filaments %s") % (", ".join(done) or tr("unchanged"))
-    return message + (tr(". Problems: %s") % "; ".join(problems) if problems else "")
+def sync_result(done, problems):
+    """(one short line for the toast or Plugins > Run, its tone): projectsync's summary (no preset names, no raw errors),
+    then a toolhead's unusable linked preset. success when it all went in, warn when something is left to do by hand,
+    error only when a filament couldn't be set, info when nothing needed changing."""
+    said = projectsync.summary(done, [p for p in problems if p[0] != "note"], i18n.language())
+    notes = [p[1] for p in problems if p[0] == "note"]
+    tone = {"ok": "success" if done else "info", "warn": "warn", "error": "error"}[said["severity"]]
+    if notes and tone in ("success", "info"):
+        tone = "warn"
+    return " ".join([said["text"]] + notes), tone
 
 
 class SyncHeadsToProject(orca.script.ScriptPluginCapabilityBase):
@@ -2621,7 +2646,7 @@ class SyncHeadsToProject(orca.script.ScriptPluginCapabilityBase):
             return orca.ExecutionResult.skipped(tr("Couldn't reach the U1: %s") % e)
         overrides = migrated_overrides(get_store(self))
         done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(_service))
-        return orca.ExecutionResult.success(sync_message(done, problems))
+        return orca.ExecutionResult.success(sync_result(done, problems)[0])
 
 
 # Snapmaker Orca's U1 process values that upstream 2.5 sets differently (fork profiles, 2026-10).
@@ -2691,10 +2716,13 @@ class U1Control(orca.base):
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
         _storage()
         network = network_grants(self)
-        try:
-            orca.request_permissions(**grants, network_http=network)
-        except TypeError:   # an OrcaSlicer without network targets: each URL is asked for when first used
-            orca.request_permissions(**grants)
+        try:   # tools: the project sync sets colours and adds slots where OrcaSlicer offers plugin tools
+            orca.request_permissions(**grants, network_http=network, tools=True)
+        except TypeError:   # an OrcaSlicer without plugin tools, or without network targets
+            try:
+                orca.request_permissions(**grants, network_http=network)
+            except TypeError:   # without network targets: each URL is asked for when first used
+                orca.request_permissions(**grants)
         orca.register_capability(U1ControlPage)
         orca.register_capability(U1PrintSetup)
         orca.register_capability(CheckConnection)

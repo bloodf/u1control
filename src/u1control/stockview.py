@@ -6,6 +6,7 @@ import threading
 
 import peers
 import spoolman as sm
+import usage
 from i18n import tr
 from moonraker import PrinterError
 
@@ -205,7 +206,7 @@ class StockMixin:
             raise ValueError(tr(STOCK_CHANGED))
         row = next((r for r in stock["rows"] if r["id"] == spool_id), None)
         if row is None:
-            raise ValueError(tr("Spool #%d is no longer in Spooler's stock list; nothing was written.") % spool_id)
+            raise ValueError(tr("That spool is no longer in Spooler's stock list; nothing was written."))
         return spooler, row
 
     def cmd_stock_assign(self, head, spool_id, key, force=False):
@@ -228,10 +229,10 @@ class StockMixin:
             self.cmd_spools()   # not in the list we hold, or another filament there: U1 Control's own fresh read
             mine = self.cached_spool(spool_id)
         if mine is None:
-            raise ValueError(tr("Spool #%d isn't in the Spoolman U1 Control reaches; nothing was written. "
-                             "Do both plugins use the same Spoolman?") % spool_id)
+            raise ValueError(tr("Spool %s isn't in the Spoolman U1 Control reaches; nothing was written. "
+                             "Do both plugins use the same Spoolman?") % usage.spool_name(row))
         if row["filament_id"] is not None and mine.get("filament_id") != row["filament_id"]:
-            raise ValueError(tr("Spool #%d holds another filament in the Spoolman U1 Control reaches than in Spooler's "
-                             "list; nothing was written. Do both plugins use the same Spoolman?") % spool_id)
+            raise ValueError(tr("Spool %s holds another filament in the Spoolman U1 Control reaches than in Spooler's "
+                             "list; nothing was written. Do both plugins use the same Spoolman?") % usage.spool_name(row))
         self._current_row(key, spool_id)   # Spooler didn't restart or change source during the read
         return self.cmd_bind_spool(head, spool_id, bool(force))
