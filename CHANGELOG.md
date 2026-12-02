@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.27.2] - 2026-12-02
+
 ### Fixed
 
 - **Saved printers keep their spools apart.** A spool located on another saved (or the preset's) printer's toolhead, such as "Garage U1 T3", no longer shows on this printer through the "ends in U1" rule, is never picked or moved by the automatic spool choice, never has its location cleared, and is never charged for this printer's print when its use is booked at the finish. Saved printer names are unique by their Spoolman location ("Garage" and "Garage U1" no longer share one: the second is saved as "Garage 2").
