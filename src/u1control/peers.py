@@ -10,6 +10,11 @@ writes a small presence file, refreshed every HEARTBEAT seconds while it is load
      "session": "<random per load>", "pid": <process id>, "started": <unix s>, "ts": <unix s>,
      "state": "active" | "stopped", ...plugin fields}
 
+U1 Control's own fields while active: "links" (unix ms of its last spool link change), "wants" (stock requests) and
+"locations": [{"host": <printer address as configured>, "name": <Spoolman location prefix>}], every U1 it knows (the
+default printer and the saved ones; [] when none has an address). A spool at "<name> T<n>" sits on that printer's
+toolhead n; Spooler names a U1's links after the entry for its address and never binds another entry's name loosely.
+
 A peer counts as running only when its file says "active", was refreshed within FRESH seconds and
 names this process: a file left on disk by an uninstalled, disabled, crashed or other OrcaSlicer
 never does. Spooler also writes <data folder>/spooler/stock.json (parse_stock).
@@ -233,11 +238,13 @@ class Presence:
         self._thread = None
         self._failed = False
         self.links = 0   # unix ms of this plugin's last spool link change: peers re-read Spoolman when it moves
+        self.locations = []   # [{"host", "name"}]: every known printer's Spoolman location prefix (plugin.publish_locations)
 
     def doc(self, state="active"):
         return {"schema": SCHEMA, "version": VERSION, "plugin": self.plugin, "plugin_version": self.version,
                 "session": self.session, "pid": os.getpid(), "started": int(self.started), "ts": self.clock(),
-                "state": state, "links": self.links, **({"wants": self.wants()} if state == "active" else {})}
+                "state": state, "links": self.links,
+                **({"wants": self.wants(), "locations": list(self.locations)} if state == "active" else {})}
 
     def write(self, state="active"):
         if not self.path:

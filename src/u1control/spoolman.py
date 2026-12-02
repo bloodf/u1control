@@ -189,9 +189,11 @@ def match_score(head, spool):
     return score
 
 
-def best_spool(head, spools, exclude=(), max_score=120.0):
-    """Closest compatible spool for a toolhead, or None when nothing is close enough."""
-    ranked = sorted((s for s in ((match_score(head, sp), sp) for sp in spools if sp["id"] not in exclude)
+def best_spool(head, spools, exclude=(), max_score=120.0, others=()):
+    """Closest compatible spool for a toolhead, or None when nothing is close enough. others: the Spoolman location
+    prefixes of the other known printers; a spool located on one of their slots is theirs, never picked."""
+    ranked = sorted((s for s in ((match_score(head, sp), sp) for sp in spools
+                                 if sp["id"] not in exclude and not on_other_printer(sp.get("location"), others))
                      if s[0] is not None), key=lambda x: x[0])
     return ranked[0][1] if ranked and ranked[0][0] <= max_score else None
 
@@ -200,27 +202,35 @@ def _location_key(text):
     return " ".join(str(text or "").split()).lower()
 
 
-def location_score(location, printer_name, head):
+def on_other_printer(location, others):
+    """The location is a toolhead slot ("<name> T<n>") of one of `others` (other printers' location prefixes)."""
+    m = re.fullmatch(r"(.*\S)\s+t\d+", _location_key(location))
+    return bool(m and others) and m.group(1) in {_location_key(o) for o in others}
+
+
+def location_score(location, printer_name, head, others=()):
     """How surely a Spoolman location binds toolhead index `head` (0-based) of this printer, the same
     rule Spooler uses: 2 for "<printer name> T<n>", 1 for any name ending in the word "U1" (the old
-    "U1 T<n>" included), 0 for none."""
+    "U1 T<n>" included) unless it is exactly one of `others` (the other known printers' prefixes), 0 for none."""
     key, suffix = _location_key(location), " t%d" % (head + 1)
     if not key.endswith(suffix):
         return 0
     name = key[:-len(suffix)].strip()
     if name == _location_key(printer_name):
         return 2
+    if name in {_location_key(o) for o in others}:
+        return 0
     return 1 if re.fullmatch(r"(?:.*\s)?u1", name) else 0
 
 
-def bindings_from_locations(spools, printer_name):
+def bindings_from_locations(spools, printer_name, others=()):
     """{toolhead: spool_id} from spool locations like "Snapmaker U1 T2" (1-based in the UI). Matches
     Spooler (github.com/bloodf/spooler) so both plugins see the same spool on each head: archived
-    spools never bind; this printer's exact name beats a name that only ends in "U1"; between equals
-    the spool used last wins."""
+    spools never bind; this printer's exact name beats a name that only ends in "U1"; another known
+    printer's name (others) never binds; between equals the spool used last wins."""
     out = {}
     for t in range(u1.TOOLHEADS):
-        scored = [(location_score(sp.get("location"), printer_name, t), sp) for sp in spools
+        scored = [(location_score(sp.get("location"), printer_name, t, others), sp) for sp in spools
                   if not sp.get("archived")]
         best = max((score for score, _ in scored), default=0)
         found = [sp for score, sp in scored if score and score == best]

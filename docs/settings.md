@@ -52,17 +52,21 @@ is offered too, first, under the printer name.
 - **The printer in use.** With two or more printers, a printer choice at the top of the U1 Control tab switches it.
   Every tab follows: status, Dashboard, camera, toolheads and spools, files, controls and calibration.
 - **Print setup.** The window has a printer choice next to the send button, starting on the printer in use.
-  Picking another reads its toolheads, spools and state, maps the filaments again and leaves out the pressure
-  advance stored for the first printer's spools; the extra print options offered are the first printer's. The
-  printer a print went to becomes the printer in use. With **Show print setup before sending** off, prints go to
-  the printer in use.
+  Picking another reads its toolheads, spools and state, maps the filaments again, and reads that printer's own
+  firmware command list (the extra print options offered), multiACE mode and the pressure advance stored on its
+  spools (offered when the U1 Control tab follows that printer). The printer a print went to becomes the printer
+  in use. With **Show print setup before sending** off, prints go to the printer in use.
 - **Print host (the default):** OrcaSlicer uploads only to the preset's address. For another printer, U1 Control
   uploads the file and starts it itself, then stops OrcaSlicer's own upload, which OrcaSlicer shows as an error
-  message saying where the print went.
+  message saying where the print went. A plugin can't avoid that message: OrcaSlicer's pipeline has no "done, skip
+  the upload" answer, and any success makes it upload and start the print on the preset's printer too. To print on
+  several U1s without it, use the printer agent.
 - **Printer agent:** the print goes to the printer picked, with no message. A job OrcaSlicer's Multi-device tab
-  sends to a given printer goes there, without the choice. **Send** (upload only) and the Device tab stay on
-  OrcaSlicer's own printer.
-- Each saved printer is its own Spoolman location, named after it.
+  sends to a given printer goes there, without the choice, and is booked under that printer's name. **Send**
+  (upload only) and the Device tab stay on OrcaSlicer's own printer.
+- Each saved printer is its own Spoolman location, named after it (`<name> U1 T<n>`). Names are unique by that
+  location: a second "Garage" is saved as "Garage 2". A printer never shows, moves, clears or charges a spool
+  located on another known printer's toolhead.
 
 ## Profile overrides
 

@@ -202,6 +202,19 @@ def stop_link():
         link.presence.stop()
 
 
+def publish_locations(cfg, link=None):
+    """Spooler's map from printer address to Spoolman location prefix (presence "locations", docs/spooler-contract.md):
+    every printer U1 Control knows, from the settings and the selected preset only. Call when either changes."""
+    link = link or _link
+    if link is None:
+        return
+    try:
+        default = clean(cfg.get("host")) or preset_address()[0]
+    except Exception:   # no U1 preset or no address: only the saved printers
+        default = ""
+    link.presence.locations = settings.printer_locations(cfg, default)
+
+
 def get_store(cap):
     """The shared settings store. The file lives in the plugin's storage folder; without one
     (cloud plugin, nobody signed in) it falls back to `cap`'s config."""
@@ -366,12 +379,14 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def _target(self):
         cfg = self._config()
         host, key, choices = self._choices(cfg)
+        known = settings.printer_locations(cfg, host)
         name = cfg.get("printer_name")
         picked = settings.chosen_printer(cfg, choices)
         if picked:
             host, key, name = picked["host"], picked["api_key"], picked["name"] or name
         return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
-                      bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]))
+                      bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
+                      settings.other_labels(known, host))
 
     def on_message(self, data):
         if not isinstance(data, dict):
@@ -467,7 +482,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
                 if kind == "printers":
-                    store.update({"printers": data.get("value")})
+                    if settings.clean_printers(data.get("value")) is None:
+                        raise ValueError(tr("the printer list was not saved: it is not a valid list of printers"))
+                    for p in store.update({"printers": data.get("value")})["printers"]:   # restored jobs need their keys
+                        svc.ledger.fill_api_key(usage.printer_ident(p["host"]), p["api_key"])
+                    publish_locations(store.effective())
                 else:
                     address = data.get("value")
                     if isinstance(address, str) and address.strip():
@@ -498,6 +517,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             svc.clear_target()
             raise
         svc.set_target(target)
+        cfg = self._config()
+        for p in cfg["printers"]:   # jobs restored from disk for every saved printer get its key
+            svc.ledger.fill_api_key(usage.printer_ident(p["host"]), p["api_key"])
+        publish_locations(cfg)
         try:
             remember_origins(self._settings(), target.host, target.spoolman_url)
         except Exception as e:   # only the next load's permission request misses it
@@ -588,6 +611,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         kind = getattr(ctx, "msg", "")
         if event == orca.LifecycleEvent.DeviceSelected or (
                 event == orca.LifecycleEvent.PresetSelected and kind == "printer"):
+            publish_locations(self._config())
             self.post_message({"type": "selection_changed"})
         if (event == orca.LifecycleEvent.PresetSelected and kind in ("print", "process", "printer")) or (
                 event == getattr(orca.LifecycleEvent, "ProjectOpened", None)):
@@ -604,6 +628,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         use_language()
         try:
             start_link()
+            publish_locations(self._config())
         except Exception as e:   # never fail the plugin load over discovery
             log("Spooler discovery not started: %r" % e)
 
@@ -865,7 +890,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
                                 clean(getattr(ctx, "output_name", "")), slicing_cancelled, printers=printers,
                                 printer_index=index)
             mapping, prefs, purifier, commands = choice["map"], choice["prefs"], choice["purifier"], choice["commands"]
-            heads = choice.get("heads") or heads
+            heads, ace = choice.get("heads") or heads, choice.get("multiace", ace)
             if choice.get("printer"):
                 host, key, client = choice["printer"]["host"], choice["printer"]["api_key"], choice["printer"]["client"]
         else:
@@ -894,6 +919,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         name = remember_printer(store, options, printers, host)
         service().remember_job(filename, mapping, filaments, host=host, api_key=key, options={
             "printer_name": settings.printer_label(clean(name)),
+            "others": settings.other_labels(settings.printer_locations(options, preset_host), host),
             "spoolman_url": clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         if elsewhere:
@@ -927,8 +953,9 @@ def remember_printer(store, options, printers, host):
     """Keep the printer a print went to as the next default, and point the U1 Control tab at it. Returns its name
     for the Spoolman location ("" = the printer name setting). Nothing changes without saved printers."""
     picked = next((p for p in printers if settings.same_printer(p["host"], host)), None)
-    if picked is None:
-        return options.get("printer_name")
+    if picked is None:   # not offered (a Multi-device job to a saved printer): still its own name when it is saved
+        return next((p["name"] for p in options.get("printers") or [] if settings.same_printer(p["host"], host) and p["name"]),
+                    options.get("printer_name"))
     if not settings.same_printer(options.get("active_printer"), host):
         store.update({"active_printer": picked["host"]})
         page = _page_ref()
@@ -1043,10 +1070,19 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
               "spools": spools, "remember": bool(options["remember_print_options"]),
               "features": u1.features(commands), "tags": rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "stored_pa": bool(options.get("stored_pa")),
-              "ui_theme": options["ui_theme"], "top_view": top,
-              # ponytail: the firmware commands (extra options) and multiACE are the first printer's; a pick doesn't
-              # re-read them (re-read in open_setup if mixed fleets need it)
+              "ui_theme": options["ui_theme"], "top_view": top, "commands": commands,
               "printers": list(printers), "printer_index": printer_index}
+    basic = {p[0] for p in u1.PREFERENCES if p[4]}
+
+    def reread(picked_client, picked_host, picked_view):
+        """A printer picked in the window: its own command list, options, multiACE mode and stored pressure advance."""
+        cmds = known_commands(picked_host)
+        cmds = printer_commands(picked_client) if cmds is None else cmds
+        ace = u1.multiace(picked_view)
+        own = {**U1PrintSetup._offered_prefs(options, picked_view["options"]), **{k: v for k, v in prefs.items() if k in basic}}
+        return {"commands": cmds, "multiace": ace, "prefs": {**own, **u1.offered_extras(saved, picked_view, cmds)},
+                "pa": {} if ace else setup_pa(picked_view["heads"], setup_spools(picked_host), picked_client)}
+    extras["reread"] = reread
     if pa_later is not None:
         try:
             extras["pa"] = pa_later.result(timeout=15)
@@ -1057,7 +1093,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
         % (time.monotonic() - started, "from the tab" if known is not None else "asked"))
     choice = ask_setup(job, cancelled, filaments, view["heads"], mapping, offered,
                        options["purifier"], client, extras, options["ui_language"], host)
-    return {**choice, "commands": commands}   # remembered by the caller once the print was accepted
+    return {"commands": commands, **choice}   # remembered by the caller once the print was accepted
 
 
 def _run_setup_command(window, host, msg, refresh, stop):
@@ -1177,6 +1213,9 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     window_box = []
     shown = [heads]   # the toolheads the window shows now; the choice is checked against them
     shown_on = [cur["i"]]   # the printer each of them came from
+    # Per printer: its command list, multiACE mode, offered options and stored PA; a picked one's are read with its heads.
+    first = data["printer_index"]
+    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "prefs": prefs, "pa": extras.get("pa") or {}}}
 
     def refresher():   # one long-lived thread; refresh requests that arrive while it is busy coalesce
         while not stop.is_set():
@@ -1186,14 +1225,19 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
             asked = dict(cur)
             try:
                 view = u1.summarize(asked["client"].query(u1.STATUS_OBJECTS))
+                if asked["i"] not in info:
+                    info[asked["i"]] = extras["reread"](asked["client"], asked["host"], view) if extras.get("reread") \
+                        else {**info[first], "pa": {}}
                 if asked["i"] != cur["i"]:   # picked another printer meanwhile: its own read follows
                     continue
-                fresh = view["heads"]
+                fresh, own = view["heads"], info[asked["i"]]
                 shown.append(fresh)
                 shown_on.append(asked["i"])
                 window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "spools": setup_spools(asked["host"]),
                                     "tags": rfid_flags(view),
-                                    "map": {str(k): v for k, v in u1.auto_map(filaments, fresh).items()}})
+                                    "map": {str(k): v for k, v in u1.auto_map(filaments, fresh).items()},
+                                    **({"multiace": own["multiace"], "prefs": own["prefs"],
+                                        "pa": {str(t): v for t, v in own["pa"].items()}} if printers else {})})
             except Exception as e:
                 log("refresh failed: %s" % e)
                 if printers:   # a picked printer that doesn't answer: the window says so, Send stays off
@@ -1257,18 +1301,22 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 raise PrinterError(tr("the print setup window didn't open (OrcaSlicer was busy); nothing was sent"))
     finally:
         stop.set()
-    answer = _clean_answer(result.get("data"), filaments, mapping, shown[-1], prefs, purifier, data["remember"],
-                           extras.get("multiace"))
+    moved = cur["i"] != first
+    own = info.get(cur["i"], info[first])
+    if moved:   # the picked printer's own toolheads (or multiACE) and options
+        mapping = {} if own["multiace"] else u1.auto_map(filaments, shown[-1])
+    answer = _clean_answer(result.get("data"), filaments, mapping, shown[-1], own["prefs"], purifier, data["remember"],
+                           own["multiace"])
     if printers and isinstance(result.get("data"), dict) and result["data"].get("printer", cur["i"]) != cur["i"]:
         raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
     if isinstance(result.get("data"), dict) and shown_on[-1] != cur["i"]:
         raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
-    moved = cur["i"] != data["printer_index"]
-    if printers:   # where to send: the printer picked last; the stored PA was read for the first one only
+    if printers:   # where to send: the printer picked last
         answer["printer"] = {**printers[cur["i"]], "client": cur["client"]}
-    use_pa = isinstance(result.get("data"), dict) and result["data"].get("stored_pa") is True and not moved
-    stored = {int(t): v for t, v in data["pa"].items()} if use_pa else {}
-    return {**answer, "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored}}
+    use_pa = isinstance(result.get("data"), dict) and result["data"].get("stored_pa") is True
+    stored = {int(t): v for t, v in own["pa"].items()} if use_pa else {}
+    return {**answer, "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored},
+            "multiace": own["multiace"], **({"commands": own["commands"]} if moved else {})}
 
 
 def _post_top_view(window, later, page_ready, stop):
@@ -1608,10 +1656,15 @@ class U1Agent(pa.PrinterAgentBase):
             return
         self._mine = mine
         self._catalog = (presets, label)
-        args = (clean(cfg.get("spoolman_url")), settings.printer_label(clean(cfg.get("printer_name"))))
+        with self._lock:
+            host = self.host
+        known = settings.printer_locations(cfg, clean(cfg.get("host")) or host)
+        name = next((p["name"] for p in known if settings.same_printer(p["host"], host)),
+                    settings.printer_label(clean(cfg.get("printer_name"))))
+        args = (clean(cfg.get("spoolman_url")), name, settings.other_labels(known, host))
         threading.Thread(target=self._load_links, args=args, name="u1control-links", daemon=True).start()
 
-    def _load_links(self, url, printer_name):
+    def _load_links(self, url, printer_name, others=()):
         """Spools and links by Spoolman location ("<printer name> T<n>"), through the U1's own Spoolman link
         when it has one, else url."""
         with self._lock:
@@ -1622,7 +1675,7 @@ class U1Agent(pa.PrinterAgentBase):
             smc = sm.Spoolman(url, client)
             smc.connect()
             spools = [sm.spool_view(s) for s in smc.spools()]
-            self._links = (spools, sm.bindings_from_locations(spools, printer_name))
+            self._links = (spools, sm.bindings_from_locations(spools, printer_name, others))
         except Exception as e:   # no Spoolman, or it is down: keep the last links
             log("agent: Spoolman links for the Device tab not read (%s)" % e)
         finally:
@@ -1966,9 +2019,10 @@ class U1Agent(pa.PrinterAgentBase):
             remember_choice(self._settings(), options, job["choice"])
         self._settings().update({"printed_before": True})
         printer_name = remember_printer(self._settings(), options, printers, host)
+        others = settings.other_labels(settings.printer_locations(options, clean(options.get("host")) or connected), host)
         try:
             service().remember_job(job["filename"], job["mapping"], job["filaments"], host=host, api_key=key, options={
-                "printer_name": settings.printer_label(clean(printer_name)),
+                "printer_name": settings.printer_label(clean(printer_name)), "others": others,
                 "spoolman_url": clean(options.get("spoolman_url")),
                 "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         except Exception as e:   # the print runs; only the filament booking is lost

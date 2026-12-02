@@ -489,7 +489,7 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
     Returns (temp path, mapping, filaments, choice). Raises JobError: not a U1 print, or the mapping has warnings.
     view=None (Send, no print starts): fixes only, no toolhead check.
     choose(view, filaments, mapping, prefs, lines, cfg) -> None (no print setup shown) or the print setup's answer
-    {"map", "prefs", "purifier", "heads", "commands"} (its warnings already acknowledged and checked; the top-cover
+    {"map", "prefs", "purifier", "heads", "commands", "multiace"} (its warnings already acknowledged and checked; the top-cover
     fan speeds in prefs go into the G-code); raises Cancelled."""
     tmp = _copy_job(path, plate_index, work_dir)
     try:
@@ -505,7 +505,7 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
             mapping = {} if ace else job_mapping(ams_mapping, filaments, heads)
             choice = choose(view, filaments, mapping, prefs, lines, cfg) if choose and not done else None
             if choice:
-                mapping, heads = choice["map"], choice.get("heads") or heads
+                mapping, heads, ace = choice["map"], choice.get("heads") or heads, choice.get("multiace", ace)
                 fans = {k: choice["prefs"][k] for k in u1.COVER_FANS if k in choice["prefs"]}
                 options = {**options, **fans, "purifier": choice["purifier"]}
             else:

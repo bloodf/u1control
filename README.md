@@ -187,7 +187,7 @@ Not all of it. Still to be confirmed on a real printer: that OrcaSlicer's dialog
 <details>
 <summary>I have several U1s. Do I need a printer preset for each one?</summary>
 
-No. Add each U1 under **Settings > Printers** in the U1 Control tab (a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. [Details](docs/settings.md#several-printers-both-modes).
+No. Add each U1 under **Settings > Printers** in the U1 Control tab (a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. On the default print host path, a print sent to a printer other than the preset's ends with an OrcaSlicer error message saying where it went: OrcaSlicer gives plugins no way to skip its own upload. Make u1control the printer agent ([steps](docs/features.md#printer-agent)) to print on any of them without that message. [Details](docs/settings.md#several-printers-both-modes).
 </details>
 
 <details>

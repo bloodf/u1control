@@ -7,6 +7,7 @@ Connection keys (printer address, Spoolman URL, ...) are the same in both modes.
 
 import json
 import os
+import re
 import threading
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
@@ -97,7 +98,8 @@ def clean_dashboard(value):
 
 
 def clean_printers(value):
-    """The saved printers as stored: [{"name", "host", "api_key"}] with a host each, one entry per address. None when
+    """The saved printers as stored: [{"name", "host", "api_key"}] with a host each, one entry per address and one
+    Spoolman location prefix (printer_label) per name: a later name with a taken prefix gets " 2", " 3"... None when
     the value is not such a list (the stored one is kept)."""
     if not isinstance(value, list) or len(value) > PRINTERS_MAX:
         return None
@@ -107,8 +109,13 @@ def clean_printers(value):
             return None
         host = p.get("host", "").strip().strip('"')[:200]
         if host and not any(same_printer(o["host"], host) for o in out):
-            out.append({"name": " ".join(p.get("name", "").split())[:40] or host, "host": host,
-                        "api_key": p.get("api_key", "").strip()[:200]})
+            name = " ".join(p.get("name", "").split())[:40] or host
+            stem, n = re.sub(r"\s*u1$", "", name, flags=re.I) or name, 1
+            taken = {printer_label(o["name"]).casefold() for o in out}
+            while printer_label(name).casefold() in taken:   # "Garage U1" after "Garage": "Garage 2"
+                n += 1
+                name = "%s %d" % (stem[:37], n)
+            out.append({"name": name, "host": host, "api_key": p.get("api_key", "").strip()[:200]})
     return out
 
 
@@ -127,6 +134,18 @@ def printer_choices(cfg, default_host="", default_key=""):
     if default_host and not any(same_printer(p["host"], default_host) for p in saved):
         return [{"name": "", "host": default_host, "api_key": default_key}] + saved
     return list(saved)
+
+
+def printer_locations(cfg, default_host=""):
+    """[{"host", "name"}]: every printer U1 Control knows (printer_choices; without saved printers the default one,
+    none when its address is unknown) with the Spoolman location prefix its links use (printer_label)."""
+    choices = printer_choices(cfg, default_host) or ([{"name": "", "host": default_host}] if default_host else [])
+    return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices]
+
+
+def other_labels(locations, host):
+    """The location prefixes of the known printers (printer_locations) other than the one at `host`."""
+    return tuple(p["name"] for p in locations if not same_printer(p["host"], host))
 
 
 def chosen_printer(cfg, choices):
@@ -234,9 +253,12 @@ class Store:
                     clean = clean_printers(value)
                     if clean is not None:
                         old = data.get("printers") or []
-                        for p in clean:   # "••••": the page was shown a masked key, keep the stored one
+                        for i, p in enumerate(clean):   # "••••": the page was shown a masked key, keep the stored one
                             if p["api_key"] == "••••":
-                                p["api_key"] = next((o.get("api_key", "") for o in old if same_printer(o.get("host"), p["host"])), "")
+                                was = next((o for o in old if same_printer(o.get("host"), p["host"])), None)
+                                if was is None and i < len(old) and not any(same_printer(old[i].get("host"), q["host"]) for q in clean):
+                                    was = old[i]   # the same row with its address edited
+                                p["api_key"] = (was or {}).get("api_key", "")
                         data[key] = clean
                 elif key == "dashboard":
                     clean = clean_dashboard(value)

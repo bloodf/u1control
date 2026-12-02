@@ -51,11 +51,14 @@ const busy = ref(!!D.printer?.busy);
 const topView = ref<TopViewData | null>(D.job.preview || null);
 const topPending = ref(!D.job.preview && !!D.job.preview_pending);
 const remember = ref(D.remember !== false);
-const has = (k: string) => k in D.prefs;
+// A printer picked here brings its own multiACE mode, options and stored pressure advance with its toolheads.
+const multiace = ref(!!D.multiace);
+const offered = ref<Record<string, Pref>>(D.prefs);
+const pa = ref<Record<string, number>>(D.pa ?? {});
+const has = (k: string) => k in offered.value;
 // ---------------------------------------------------------------- printer (saved printers only)
 const printers = (D.printers ?? []).map((p, i) => ({ value: i, label: p.name || D.printer?.name || p.address, address: p.address }));
 const printerIndex = ref(D.printer_index ?? 0);
-const moved = computed(() => printerIndex.value !== (D.printer_index ?? 0));
 const switching = ref(false);   // until the picked printer's toolheads arrive
 const offline = ref(false);     // the picked printer didn't answer
 const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { label: D.printer.name, address: D.printer.address } : null));
@@ -76,7 +79,7 @@ const headFill = (h: number) => headFraction(present(heads.value[h]), spoolOf(h)
 /** What is in a head, in words: its filament, "unnamed" for filament nobody has named, '' when it is empty. */
 const headName = (h: SetupHead | undefined) => (h?.loaded ? [h.type, h.sub_type].filter(Boolean).join(' ') : h?.unnamed ? t('setup.unnamed') : '');
 const headOf = (f: SetupFilament) => heads.value[map[String(f.index)]];
-const warnings = computed(() => (D.multiace ? [] : setupWarnings(D.filaments, heads.value, map)));
+const warnings = computed(() => (multiace.value ? [] : setupWarnings(D.filaments, heads.value, map)));
 const warnFor = (f: SetupFilament) => warnings.value.find(w => w.f === f.index);
 const colourHint = (f: SetupFilament) => { const h = headOf(f);
   return !!h && h.loaded && family(h.type) === family(f.type) && colourFar(f.colour, headColour(h.index)); };
@@ -94,7 +97,7 @@ const warnText = (w: (typeof warnings.value)[number]) => (w.kind === 'material'
     : t(`setup.warn.${w.kind}`, { f: w.f + 1, n: w.h + 1 }));
 // Pressure advance stored on the heads' spools (Spoolman), applied at print start only when ticked.
 const storedPa = ref(!!D.stored_pa);
-const paText = computed(() => moved.value ? '' : Object.entries(D.pa ?? {}).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
+const paText = computed(() => switching.value || offline.value ? '' : Object.entries(pa.value).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
 const canSend = computed(() => !sent.value && !busy.value && !switching.value && !offline.value && (!warnings.value.length || acked.value));
 // Busy is said once, by the banner; Apply points at it.
 const why = computed(() => sent.value || busy.value ? '' : !canSend.value ? t('setup.needAck') : '');
@@ -190,6 +193,13 @@ onMounted(() => {
     if (typeof m.busy === 'boolean') busy.value = m.busy;
     if (m.spools && typeof m.spools === 'object') spools.value = m.spools;
     if (Array.isArray(m.tags)) tags.value = m.tags;
+    if (typeof m.multiace === 'boolean') multiace.value = m.multiace;
+    if (m.pa && typeof m.pa === 'object') pa.value = m.pa;
+    if (m.prefs && typeof m.prefs === 'object') {   // keep the choices made for options both printers offer
+      offered.value = m.prefs;
+      for (const k of Object.keys(prefs)) if (!(k in m.prefs)) delete prefs[k];
+      for (const [k, v] of Object.entries(m.prefs)) if (!(k in prefs)) prefs[k] = v as Pref;
+    }
     for (const [f, h] of Object.entries(m.map || {})) if (autoNext || !touched.has(f)) map[f] = h as number;
     if (autoNext) { touched.clear(); autoNext = false; }
   });
@@ -220,7 +230,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
 
     <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="t('setup.busyTitle')" data-test="busy">{{ t('setup.busyText') }}</OuiBanner>
 
-    <OuiBanner v-if="D.multiace" tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
+    <OuiBanner v-if="multiace" tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
     <section v-else class="su-map" aria-labelledby="su-map-h">
       <h2 id="su-map-h" class="su-section">{{ t('setup.mappingTitle') }}</h2>
       <div class="su-body">

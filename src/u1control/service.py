@@ -73,8 +73,9 @@ class Target:
     """Where to connect, resolved by the plugin on the UI thread."""
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
-                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True):
+                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=()):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
+        self.others = tuple(others)   # the other known printers' Spoolman location prefixes (settings.other_labels)
         self.spoolman_url = spoolman_url
         self.spoolman_auto = spoolman_auto
         self.spoolman_report_usage = spoolman_report_usage
@@ -590,7 +591,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     continue  # removed: keep the binding until a new spool shows up
                 if bound and sm.match_score(heads[t], bound) is not None and sm.match_score(heads[t], bound) < 60:
                     continue  # still the same spool
-                pick = sm.best_spool(heads[t], spools, exclude=taken)
+                pick = sm.best_spool(heads[t], spools, exclude=taken, others=target.others)
                 if pick:
                     self._bind(t, pick)
                     self._notice(tr("T%d now uses Spoolman spool #%d (%s %s)") % (t + 1, pick["id"], pick["vendor"], pick["name"]), gen)
@@ -627,6 +628,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             extended = self.firmware["kind"] == "extended"
             previous = self.bindings.get(head)
+            if any(s["id"] == previous and sm.on_other_printer(s.get("location"), target.others) for s in self.spools):
+                previous = None   # another printer took it meanwhile: its location is not ours to clear
         if extended:
             self._client().gcode(sm.filament_command_for(head, spool, True, force))
             self._set_binding(gen, head, spool["id"])
@@ -977,7 +980,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 raise PrinterError(tr(STALE))
             self.spools, self.spools_fresh = spools, True
             if self.firmware["kind"] != "extended":
-                self.bindings = sm.bindings_from_locations(spools, target.name)
+                self.bindings = sm.bindings_from_locations(spools, target.name, target.others)
             bindings = {str(k): v for k, v in self.bindings.items()}
         self.save_spool_cache()
         return {"spools": spools, "bindings": bindings, "via": "moonraker" if smc.via_moonraker else "direct"}

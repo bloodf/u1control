@@ -684,6 +684,20 @@ test('setup: saved printers: pick one next to Send; Send waits for its toolheads
 `, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
   printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
 
+test('setup: a picked printer brings its own multiACE, options and stored PA', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(byTest('stored-pa') && !byTest('multiace') && q('#su-p-bed_level'), 'the first printer: its PA, toolhead cards, its options');
+  await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  await post({printer: 1, heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}, multiace: true, prefs: {flow_calibrate: true}, pa: {1: 0.06}});
+  assert(byTest('multiace') && !q('.su-card'), 'multiACE on the picked printer: no toolhead choice');
+  assert(!q('#su-p-bed_level') && q('#su-p-flow_calibrate'), 'only the options the picked printer offers');
+  assert(text(q('label[for="su-pa"]')).includes('T2 0.06'), "the picked printer's stored PA: " + text(q('label[for="su-pa"]')));
+  await click(byTest('send'));
+  eq(Object.keys(__t.submits[0].prefs), ['flow_calibrate'], 'the answer holds the picked printer options only');
+`, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
+  printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
+
 test('setup: a printer that can\'t be picked puts the choice back', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');

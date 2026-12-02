@@ -155,7 +155,7 @@ Não. O preparo da impressão, a câmera, as cabeças, as etiquetas RFID da Snap
 <details>
 <summary>Tenho várias U1. Preciso de um perfil de impressora para cada uma?</summary>
 
-Não. Adicione cada U1 em **Ajustes > Impressoras** na aba do U1 Control (um nome, o endereço e, se precisar, a chave de API). Uma escolha de impressora no topo da aba passa a trocar a impressora que todas as abas mostram, e a janela de preparo da impressão tem outra ao lado do botão de envio. [Detalhes](docs/settings.md#several-printers-both-modes).
+Não. Adicione cada U1 em **Ajustes > Impressoras** na aba do U1 Control (um nome, o endereço e, se precisar, a chave de API). Uma escolha de impressora no topo da aba passa a trocar a impressora que todas as abas mostram, e a janela de preparo da impressão tem outra ao lado do botão de envio. No caminho padrão (host de impressão), uma impressão enviada a uma impressora que não é a do perfil termina com uma mensagem de erro do OrcaSlicer dizendo para onde ela foi: o OrcaSlicer não deixa plugins pularem o próprio envio. Use o u1control como agente de impressora ([passos](docs/features.md#printer-agent)) para imprimir em qualquer uma delas sem essa mensagem. [Detalhes](docs/settings.md#several-printers-both-modes).
 </details>
 
 <details>

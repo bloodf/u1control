@@ -54,12 +54,13 @@ def printer_ident(host):
 
 class Job:
     def __init__(self, host, api_key, path, per_head, bindings=None, printer_name="", spoolman_url="", report=True,
-                 now=None, job_id=None):
+                 now=None, job_id=None, others=()):
         self.id = job_id or uuid.uuid4().hex
         self.host, self.api_key, self.path = host, api_key, job_key(path)
         self.per_head = dict(per_head)             # toolhead -> grams still to book
         self.bindings = dict(bindings) if bindings else None   # toolhead -> spool id when sent, if known
         self.printer_name, self.spoolman_url, self.report = printer_name, spoolman_url, report
+        self.others = tuple(others)   # the other printers' Spoolman location prefixes when it was sent
         self.created = time.time() if now is None else now
         self.armed = False        # seen printing this file after it was registered
         self.saw_other = False    # seen any other state or file after it was registered
@@ -77,6 +78,7 @@ class Job:
                 "per_head": {str(h): g for h, g in self.per_head.items()},
                 "bindings": None if self.bindings is None else {str(h): s for h, s in self.bindings.items()},
                 "printer_name": self.printer_name, "spoolman_url": self.spoolman_url, "report": self.report,
+                "others": list(self.others),
                 "created": self.created, "armed": self.armed, "saw_other": self.saw_other, "retry_at": self.retry_at,
                 "sending": {str(h): g for h, g in self.sending.items()}, "booking": self.booking}
 
@@ -88,7 +90,8 @@ class Job:
         job = cls(str(d["host"]), "", str(d["path"]), heads(d["per_head"]),
                   {int(h): int(s) for h, s in bindings.items()} if isinstance(bindings, dict) else None,
                   str(d.get("printer_name") or ""), str(d.get("spoolman_url") or ""), bool(d.get("report", True)),
-                  float(d["created"]), str(d["id"]))
+                  float(d["created"]), str(d["id"]),
+                  [o for o in d["others"] if isinstance(o, str)] if isinstance(d.get("others"), list) else ())
         job.armed, job.saw_other = bool(d.get("armed")), bool(d.get("saw_other"))
         job.retry_at = float(d["retry_at"]) if d.get("retry_at") is not None else None
         job.sending = heads(d.get("sending"))
@@ -375,7 +378,7 @@ class UsageMixin:
     def remember_job(self, filename, mapping, filaments, host=None, api_key="", options=None):
         """Called by the print setup step before Orca uploads the job: per-toolhead grams to book once this
         printer reports the file printed. host: the printer it goes to (default: the selected one).
-        options: {"printer_name", "spoolman_url", "spoolman_report_usage"} (default: the selected target's)."""
+        options: {"printer_name", "others", "spoolman_url", "spoolman_report_usage"} (default: the selected target's)."""
         per_head = {}
         for f in filaments:
             t = mapping.get(f["index"])
@@ -389,12 +392,13 @@ class UsageMixin:
         same = target is not None and target.ident == ident
         opts = options or {}
         name = opts.get("printer_name") or (target.name if target else settings.CONNECTION["printer_name"])
+        others = opts["others"] if "others" in opts else (target.others if same else ())
         url = opts["spoolman_url"] if "spoolman_url" in opts else (target.spoolman_url if target else "")
         report = opts.get("spoolman_report_usage", target.spoolman_report_usage if target else True)
         if not report or not url or (same and kind == "extended"):
             return None   # nothing to book: usage is off, no Spoolman URL, or SpoolLink books it
         job = Job(ident, api_key or (target.api_key if same else ""), filename, per_head,
-                        bindings if same and kind == "stock" and bindings else None, name, url, report)
+                        bindings if same and kind == "stock" and bindings else None, name, url, report, others=others)
         if self.ledger.add(job):
             self.log("u1control: %s was sent again before the earlier copy finished; only the new one is tracked" % job.path)
         if self.ledger.save_error:
@@ -460,7 +464,7 @@ class UsageMixin:
                 return   # Moonraker's spoolman books the active spool
             bindings = job.bindings
             if bindings is None:
-                bindings = sm.bindings_from_locations([sm.spool_view(s) for s in smc.spools()], job.printer_name)
+                bindings = sm.bindings_from_locations([sm.spool_view(s) for s in smc.spools()], job.printer_name, job.others)
         except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
             self.ledger.retry_later(job)
             self._notice(tr("Spoolman usage for %s waits for a retry: %s") % (job.path, e))

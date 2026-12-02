@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saved printers keep their spools apart.** A spool located on another saved (or the preset's) printer's toolhead, such as "Garage U1 T3", no longer shows on this printer through the "ends in U1" rule, is never picked or moved by the automatic spool choice, never has its location cleared, and is never charged for this printer's print when its use is booked at the finish. Saved printer names are unique by their Spoolman location ("Garage" and "Garage U1" no longer share one: the second is saved as "Garage 2").
+- **A printer picked in the print setup brings its own settings.** Its multiACE mode, firmware command list (the extra print options) and the pressure advance stored on its spools are read with its toolheads, so a print from a stock U1 to a multiACE one (or back) is mapped and fixed for the printer it goes to, and options its firmware lacks are not sent.
+- **Printer agent:** a Multi-device job to a saved printer OrcaSlicer isn't connected to is booked under that printer's name and Spoolman links.
+- Print jobs restored after a restart get the API key of every saved printer, not only the one in use, so their filament use is booked. A printer list the page sends that isn't valid is answered with an error instead of being dropped silently.
+
+### Added
+
+- **Spooler:** U1 Control's presence lists every U1 it knows with its Spoolman location name (`"locations"`), so Spooler can tell several U1s' links apart. See [docs/spooler-contract.md](docs/spooler-contract.md).
+
 ## [0.26.0] - 2026-12-01
 
 ### Added

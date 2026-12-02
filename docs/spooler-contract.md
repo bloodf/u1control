@@ -16,6 +16,14 @@ bindings, but the Stock tab shows no Spooler stock.
    A location naming this printer exactly wins over one that only ends in "U1"; among equals, the
    spool used last wins. u1control's `location_score` uses the same rule.
 
+   **Several U1s (saved printers).** Each known U1 has its own prefix: the saved printer's name, or the
+   printer name setting for the preset's printer, as `printer_label` keeps it (ending in "U1"; saved names
+   are unique by that label, ignoring case). A location whose name is exactly another known printer's prefix
+   never binds through the "ends in U1" rule. u1control's automatic spool choice never picks a spool located
+   on another known printer's toolhead, never clears such a spool's location, and books filament use at a
+   print's finish only against the printer's own links. U1 Control publishes the prefixes in its presence as
+   `"locations"` (below), so Spooler can name each U1's links the same way and exclude the others.
+
    Spooler (newer than 0.29.1) writes this location in one case only: when you press **Assign
    spool**, **Change spool** or **Unassign** on a U1 toolhead in its Printer tab. On its own it never
    writes one. Assign writes `"<printer model> T<n>"`, for example `Snapmaker U1 T1`, the form
@@ -158,6 +166,18 @@ shared and writable by every plugin, so the two plugins use presence files there
  "session": "9f2c41d07a6b3e85", "pid": 4242, "started": 1794300000, "ts": 1794300125.4, "state": "active",
  "provides": {"stock": 1}, "spoolman": {"source": "spoolman", "origin": "http://raspberrypi:7912"}}
 ```
+
+U1 Control's own presence adds, while active, `"links"` (above), `"wants"` (Stock below) and `"locations"`:
+every U1 it knows with the Spoolman location prefix its links use, from its settings and the selected printer
+preset (the preset's or default printer first, then the saved ones; with no saved printers the one configured
+printer, or `[]` while its address is unknown). It changes only when those do.
+
+```json
+"locations": [{"host": "192.168.1.40", "name": "Snapmaker U1"}, {"host": "http://192.168.1.41:7125", "name": "Garage U1"}]
+```
+
+`host` is the address as configured (scheme and port as typed; compare without scheme, case and trailing `/`).
+A spool at `"<name> T<n>"` sits on toolhead n of the printer at `host`.
 
 `session` is new on every load, so a reloaded plugin is a different run. Any other `schema`, `version`
 or `provides.stock` counts as incompatible and is said so in the tab. The Spoolman address is written

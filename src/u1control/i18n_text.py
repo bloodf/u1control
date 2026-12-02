@@ -138,6 +138,11 @@ MESSAGES = {
     "the U1 became busy (%s); nothing was sent": _m(
         "a U1 ficou ocupada (%s); nada foi enviado", "la U1 pasó a estar ocupada (%s); no se envió nada",
         "der U1 ist inzwischen beschäftigt (%s); es wurde nichts gesendet", "U1 已变为忙碌（%s）；未发送任何内容"),
+    "the printer list was not saved: it is not a valid list of printers": _m(
+        "a lista de impressoras não foi salva: não é uma lista de impressoras válida",
+        "la lista de impresoras no se guardó: no es una lista de impresoras válida",
+        "die Druckerliste wurde nicht gespeichert: sie ist keine gültige Liste von Druckern",
+        "打印机列表未保存：不是有效的打印机列表"),
     "the picked printer's toolheads weren't read yet; nothing was sent": _m(
         "as cabeças da impressora escolhida ainda não foram lidas; nada foi enviado",
         "aún no se leyeron los cabezales de la impresora elegida; no se envió nada",
