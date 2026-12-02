@@ -45,6 +45,19 @@ async function pick(root, label) {
 // Command results are toasts (bottom-left, shared OuiToastHost); the print setup pop-up's warnings are banners.
 // A toast that was closed stays in the page for its leave transition: it no longer counts.
 const toastText = t => [q('strong', t), q('.oui-toast-body', t)].filter(Boolean).map(text).join(' ');
+// One scroll owner per view: boxes that scroll inside another scrolling box or inside a page that scrolls itself (a
+// position: fixed popover or dialog, and a box marked data-scroll-ok, are left out). Also in shots.mjs.
+const nestedScrolls = () => {
+  const scrolls = e => { const s = getComputedStyle(e); return /auto|scroll/.test(s.overflowY) && e.clientHeight > 0 && e.scrollHeight > e.clientHeight + 1; };
+  const fixed = e => { for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return true; return false; };
+  const all = [...document.querySelectorAll('body *')].filter(scrolls);
+  const page = document.documentElement.scrollHeight > innerHeight + 1;
+  const name = x => x.tagName.toLowerCase() + '.' + String(x.className).split(' ')[0];
+  return all.filter(e => !e.closest('[data-scroll-ok]') && !fixed(e)).flatMap(e => {
+    const up = all.filter(a => a !== e && a.contains(e));
+    return up.length ? [name(e) + ' in ' + up.map(name).join(' > ')] : page ? [name(e) + ' in the scrolling page'] : [];
+  });
+};
 const toasts = () => qa('.oui-toast:not(.oui-toast-leave-active)').map(toastText).join(' | ');
 const alerts = () => [...qa('[role=alert] .oui-banner').map(text), toasts()].filter(Boolean).join(' | ');
 const ROWS = [{id: 7, filament_id: 70, name: 'Matte Black', vendor: 'Generic', material: 'PLA', colour: '#111111', colours: [], remaining: 500, low: false, use_first: false, location: 'Shelf A'},
@@ -900,6 +913,19 @@ test('stock lists, filters and links with the list key and printer generation', 
   eq(text(q('[data-stock="7"]')), 'Link to T1', 'another target: the link is offered again');
 `);
 
+for (const size of [[420, 800], [1280, 720], [1900, 1000]]) test(`stock: at ${size.join('x')} a long list is the tab's one scroller`, `
+  await connect('stock', 4);
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'stock'));
+  const rows = Array.from({length: 60}, (_, i) => ({...ROWS[0], id: 100 + i, name: 'Spool ' + i}));
+  await reply(last('cmd', 'stock'), STOCK({stock: {...STOCK().stock, rows}}));
+  await tab('stock');
+  await until(() => stockRows().length > 5, 'the list is drawn');
+  await sleep(100); await settle();
+  eq(nestedScrolls(), [], 'no scroll in a scroll');
+  const list = q('.sv-list').getBoundingClientRect();
+  assert(list.bottom <= innerHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1, 'the list ends in the window and the page does not scroll: ' + list.bottom + ' / ' + innerHeight);
+`, { size });
 test('stock: a tagged head needs FORCE confirmation', `
   await connect();
   await post({type: 'status', data: VIEW({rfid: [{uid: 'AA'}, null, null, null]})});
@@ -2218,9 +2244,8 @@ for (const size of [[420, 900], [600, 720]]) test(`files: at ${size.join('x')} t
   for (const n of ['a', 'b']) { const r = row(n).getBoundingClientRect(); assert(r.top >= rows.top - 1 && r.bottom <= rows.bottom + 1, n + '.gcode is in sight: ' + r.top + '..' + r.bottom + ' in ' + rows.top + '..' + rows.bottom); }
   assert(tools.bottom <= bulk.top + 1 && box('#files-filter').bottom <= tools.bottom + 1, 'the path, New folder and the filter keep their own lines: ' + tools.bottom + ' / ' + bulk.top);
   assert(bulk.bottom <= rows.top + 1 && box('.oui-files-bar .p-button-danger').bottom <= bulk.bottom + 1, 'Move to and Delete are whole, over the rows');
-  assert(detail.top >= rows.bottom - 1 && detail.height <= all.height * 0.42, 'the details sit under the list and take no more than their share: ' + detail.height + ' of ' + all.height);
-  const pane = q('.oui-files-detail');
-  assert(pane.scrollHeight <= pane.clientHeight + 1 || getComputedStyle(pane).overflowY === 'auto', 'details that do not fit scroll inside their pane');
+  assert(detail.top >= rows.bottom - 1, 'the details sit under the list: ' + detail.top + ' / ' + rows.bottom);
+  eq(nestedScrolls(), [], 'stacked, the browser takes its content height: the page is the one scroller');
   assert(document.documentElement.scrollWidth <= innerWidth, 'no sideways scrolling');
 `, { size });
 

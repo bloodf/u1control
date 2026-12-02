@@ -71,6 +71,8 @@ const SCENES = [
   ['stock', 'light', 'en', 1280, 1], ['stock', 'dark', 'pt_BR', 720, 1], ['console', 'dark', 'en', 1280, 1], ['edit', 'light', 'en', 1280, 1], ['edit', 'dark', 'en', 1280, 1], ['dash', 'light', 'en', 380, 1], ['dash', 'dark', 'en', 380, 1],
   ['idle', 'light', 'en', 1280, 1], ['idle', 'dark', 'en', 1280, 1], ['idle', 'light', 'pt_BR', 380, 1], ['idle', 'dark', 'en', 380, 1], ['setup', 'light', 'pt_BR', 720, 1], ['setup', 'dark', 'en', 1280, 1], ['setup', 'light', 'en', 360, 2],
   ['setup', 'light', 'en', 1280, 1], ['setup', 'dark', 'en', 380, 1], ['setup', 'light', 'en', 380, 1],
+  // One scroll owner per view (nested below): the window sizes the owner checks, and a docked tab.
+  ...['dash', 'stock', 'files', 'settings', 'setup'].flatMap(scn => [[scn, 'light', 'en', 1280, 1, 720], [scn, 'dark', 'en', 1900, 1, 1000], [scn, 'light', 'en', 420, 1, 800]]),
 ];
 // LANGS=de_DE,zh_CN,...: every scene in those languages instead, wide light and narrow dark (and the reverse).
 // SCENES=<json>: these scenes only, [scene, theme, lang, width, scale, height (900 when left out)].
@@ -105,17 +107,25 @@ try {
         const bottom = Math.max(...[...b.children].map(k => k.getBoundingClientRect().bottom), b.getBoundingClientRect().top + pad);
         return [c.dataset.widget, Math.round(c.getBoundingClientRect().width), Math.round(c.getBoundingClientRect().height), Math.round(bottom - pr.top + pad), b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1]; });
       const b = document.querySelector('.p-button'); const cs = b ? getComputedStyle(b) : null;
-      return { overflowX: document.documentElement.scrollWidth > innerWidth, scrollWidth: document.documentElement.scrollWidth, innerWidth, overflowing: over,
+      // Scroll in a scroll: a box that scrolls inside another scrolling box, or inside a page that scrolls itself
+      // (popovers and dialogs, position: fixed, and boxes marked data-scroll-ok are left out).
+      const scrolls = e => { const s = getComputedStyle(e); return /auto|scroll/.test(s.overflowY) && e.clientHeight > 0 && e.scrollHeight > e.clientHeight + 1; };
+      const fixed = e => { for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return true; return false; };
+      const scrollers = [...document.querySelectorAll('body *')].filter(scrolls), pageScrolls = document.documentElement.scrollHeight > innerHeight + 1;
+      const tag = e => e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0];
+      const nested = scrollers.filter(e => !e.closest('[data-scroll-ok]') && !fixed(e)).flatMap(e => { const up = scrollers.filter(a => a !== e && a.contains(e));
+        return up.length ? [tag(e) + ' in ' + up.map(tag).join(' > ')] : pageScrolls ? [tag(e) + ' in the scrolling page'] : []; });
+      return { nested, overflowX: document.documentElement.scrollWidth > innerWidth, scrollWidth: document.documentElement.scrollWidth, innerWidth, overflowing: over,
         dom: document.getElementsByTagName('*').length, lang: document.documentElement.lang, dark: document.documentElement.classList.contains('orca-dark'),
         bodyFont: getComputedStyle(document.body).fontSize, buttonRadius: cs && cs.borderRadius, buttonFont: cs && cs.fontSize,
         natural, violations: __t.violations, errors: __t.errors, rejections: __t.rejections }; })()`);
     const name = `MOCK-u1-${scn}-${theme}-${lang}-${width}${height === 900 ? '' : 'x' + height}${scale > 1 ? '-zoom200' : ''}.png`;
     await writeFile(join(OUT, name), await p.screenshot());
     metrics.push({ name, ...m });
-    console.log(name, JSON.stringify({ overflowX: m.overflowX, dom: m.dom, lang: m.lang, dark: m.dark }));
+    console.log(name, JSON.stringify({ nested: m.nested, overflowX: m.overflowX, dom: m.dom, lang: m.lang, dark: m.dark }));
     await p.close();
   }
 } finally { await browser.close(); await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 await writeFile(join(OUT, 'metrics-u1control.json'), JSON.stringify(metrics, null, 2));
-if (metrics.some(m => m.overflowX || m.violations.length || m.errors.length || m.rejections.length)) { console.log('PROBLEMS'); process.exit(1); }
+if (metrics.some(m => m.overflowX || m.nested.length || m.violations.length || m.errors.length || m.rejections.length)) { console.log('PROBLEMS'); process.exit(1); }
 console.log('OK');

@@ -13,6 +13,11 @@
   the `filament_id` and type of the preset its toolhead card shows (picked with Change, Spooler's, or the best match
   for its Spoolman spool), read from the preset's file; for a user preset that inherits, its parent's, which is the
   one OrcaSlicer's sync loads. Snapmaker's and the Generic ids remain the fallback.
+- **One scroll per page.** The Spools list takes what is left of the window under the "Link to" toolheads, measured
+  rather than guessed, so on a narrow window the page no longer scrolls around a list that scrolls too. On a narrow
+  Files tab (folders, list and details stacked) the browser takes its content's height and the page is the one
+  scroller, instead of three small panes each scrolling inside it. The page tests and the screenshot harness now
+  fail on a scroll inside a scroll (1280x720, 1900x1000, 420x800).
 - The toolhead drawing in the print setup uses theme colours (a lighter body with an edge on a dark page).
 
 ### Changed

@@ -14,6 +14,7 @@ import { s, run, tracker, loadStock, loadSpools, busy, controlsOff, targetKnown,
 import { ask } from '../core/dialog';
 import { t, tn, tMaybe, fmt } from '../core/i18n';
 import { spoolName } from '../core/spool-name';
+import { useFill } from '../core/fill';
 import { family, boundHeads } from '../core/logic';
 import type { Spool } from '../app/types';
 
@@ -103,6 +104,9 @@ async function link(r: Spool) {
   if (res.ok) { s.bindings = res.result.bindings; void loadSpools(true); }
   void loadStock(false);
 }
+// The spool list is the tab's one scroller: it gets the window's height under what is above it.
+const listBox = ref<{ $el: HTMLElement } | null>(null);
+useFill(listBox, 320, () => !!virt.value);
 </script>
 
 <template>
@@ -152,7 +156,7 @@ async function link(r: Spool) {
       </div>
     </OuiPanel>
 
-    <OuiPanel flush class="sv-list" :aria-label="t('stock.title')">
+    <OuiPanel ref="listBox" flush class="sv-list" :aria-label="t('stock.title')">
       <OuiToolbar :summary="t('stock.count', { shown: shown.length, n: rows.length })" :label="t('stock.searchLabel')">
         <InputText v-model="q" type="search" size="small" :placeholder="t('stock.search')" :aria-label="t('stock.searchLabel')" />
         <Select v-model="mat" :options="materials" option-label="label" option-value="value" show-clear size="small" :placeholder="t('stock.allMaterials')" :aria-label="t('stock.material')" />
@@ -201,10 +205,9 @@ async function link(r: Spool) {
 .sv-target[aria-checked='true'] { background: var(--oui-primary-soft); box-shadow: inset 0 0 0 2px var(--oui-primary-mark); }
 .sv-target-id { display: grid; min-width: 0; }
 .sv-about { display: grid; gap: var(--oui-s2); }
-/* The list fills the window under the bars (app bar, page header, one banner) and scrolls inside, so the toolbar and
-   the rail stay in view. */
-.sv-list { max-height: calc(100vh - 172px); min-height: 320px; }
-@supports (height: 100dvh) { .sv-list { max-height: calc(100dvh - 172px); } }
+/* The list takes what is left of the window (useFill) and scrolls inside, so the toolbar and the rail stay in view and
+   the page itself doesn't scroll. */
+.sv-list { min-height: 0; }
 .sv-list > .oui-panel-body { display: flex; flex-direction: column; min-height: 0; }
 .sc-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; border-top: 1px solid var(--oui-border); }
 /* Fixed layout: a long spool name is cut, never widens the table. */

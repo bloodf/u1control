@@ -137,7 +137,7 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
   { label: t('files.save'), icon: downloadIcon, run: () => void download(ids[0]) }];
 </script>
 <template>
-  <div ref="wrap" class="fv" data-test="files">
+  <div ref="wrap" class="fv" data-test="files" data-scroll-ok>
     <!-- The printer lists its files newest first; any column can still be sorted. -->
     <OuiFileBrowser ref="browser" v-bind="files.props" :files="shown" :ranked="ranked" :labels="labels" :sort="{ key: 'modified', down: true }" :describedby="root === 'camera' ? 'files-ro' : undefined"
       :file-menu="fileMenu" view-key="u1control" v-on="files.on" @open="onOpen" @update:view="onView">
@@ -169,9 +169,9 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
 /* The browser fills the window under the bars and leaves the time-lapses' header in sight below it. */
 .fv { --oui-files-height: clamp(360px, calc(100vh - 300px), 720px); min-width: 0; }
 @supports (height: 100dvh) { .fv { --oui-files-height: clamp(360px, calc(100dvh - 300px), 720px); } }
-/* A narrow tab stacks the folders, the list and the details: in a short window they need more than what is left under
-   the bars, so the browser keeps 560 px and the page scrolls to the time-lapses. */
-@container oui-page (max-width: 660px) { .fv { --oui-files-height: clamp(560px, calc(100vh - 300px), 720px); } }
-@supports (height: 100dvh) { @container oui-page (max-width: 660px) { .fv { --oui-files-height: clamp(560px, calc(100dvh - 300px), 720px); } } }
+/* Side by side (wide), the browser is a bounded box whose list scrolls on its own (data-scroll-ok), as a file manager's
+   does. Stacked (the foundation puts the details under the list at 980 px and less), its panes would each scroll inside
+   a box inside the scrolling page: there it takes its content's height and the page is the one scroller. */
+@container oui-page (max-width: 1012px) { .fv .oui-files { height: auto; min-height: 0; } }
 .fv-q { width: 220px; max-width: 100%; }
 </style>

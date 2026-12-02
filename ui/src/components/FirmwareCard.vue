@@ -119,7 +119,7 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
           </OuiFormRow>
         </template>
       </div>
-      <pre v-if="log" class="oui-error-detail oui-well fw-log" :aria-label="t('ext.log')" tabindex="0">{{ log }}</pre>
+      <pre v-if="log" class="oui-error-detail oui-well fw-log" data-scroll-ok :aria-label="t('ext.log')" tabindex="0">{{ log }}</pre>
     </template>
     <!-- Restarts and the reboot: apart from the settings, the reboot in red, and each asks first. -->
     <template v-if="state === 'ok' && targetKnown && s.info?.firmware.kind === 'extended'" #footer>

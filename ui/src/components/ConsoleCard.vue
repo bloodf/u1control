@@ -68,7 +68,7 @@ async function send() {
         <InputText id="console-cmd" v-model="cmd" class="cv-in oui-mono" :aria-label="t('console.title')" aria-describedby="console-help" :placeholder="t('console.placeholder')" :disabled="!targetKnown" />
         <Button type="submit" :label="t('console.send')" :disabled="!targetKnown || !cmd.trim()" :loading="sending"><template #icon><OuiIcon :icon="terminal" :size="14" /></template></Button>
       </form>
-      <div ref="box" class="cv-log oui-well" role="log" aria-live="polite" :aria-label="t('console.log')" tabindex="0" data-test="console-log">
+      <div ref="box" class="cv-log oui-well" role="log" data-scroll-ok aria-live="polite" :aria-label="t('console.log')" tabindex="0" data-test="console-log">
         <p v-if="!lines.length" class="oui-muted">{{ t('console.empty') }}</p>
         <div v-for="l in lines" :key="l.id" :class="['cv-line', l.kind]">{{ l.text }}</div>
       </div>
