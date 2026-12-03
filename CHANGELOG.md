@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-03
+
 ### Changed
 
 - **Smaller download.** The build drops docstrings and trailing comments from the plugin's Python (every line keeps its
