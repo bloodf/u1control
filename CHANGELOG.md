@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-03
+
 ### Added
 
 - **Several U1s without OrcaSlicer's printer agents.** With two or more printers under Settings > Printers, Automagic
