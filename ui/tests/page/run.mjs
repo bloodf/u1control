@@ -2582,7 +2582,7 @@ test('settings: says whether the process preset runs the toolhead choice and whe
   assert(text(byTest('ps-agent')).includes('Printer Agent to u1control'), 'says how to pick U1 Control as the printer agent: ' + text(byTest('ps-agent')));
   assert(text(byTest('ps-agent')).includes('start ticked'), 'says the dialog boxes start ticked and the settings decide');
   assert(text(byTest('ps-agent')).includes('OrcaSlicer remembers the box'), 'says OrcaSlicer keeps an unticked box');
-  eq(qa('details', byTest('print-setup')).map(d => [text(q('summary', d)), d.open]), [['When it runs', false], ['With printer agents', false]], 'the long texts sit behind two closed disclosures');
+  eq(qa('details', byTest('print-setup')).map(d => [text(q('summary', d)), d.open]), [['When it runs', false], ['With printer agents (optional)', false]], 'the long texts sit behind two closed disclosures');
   assert(!byTest('ps-rule').checkVisibility() && !byTest('ps-agent').checkVisibility(), 'closed: not on screen');
   await cfg({preset: '0.20 Standard @U1', on: true}, 'always');
   assert(!byTest('ps-off') && text(byTest('ps-on')).includes('runs for the process preset'), 'running: a status line');
@@ -2625,12 +2625,11 @@ test('requirements: one section; each row says status, why and how; Check again 
   eq(last('requirements').recheck, false, 'a plain ask, not a recheck');
   await post({type: 'requirements', items: REQS('unknown', 'missing', 'missing', 'missing')});
   eq(qa('[data-test="requirements"]').length, 1, 'one Requirements section');
-  eq(qa('[data-test="requirements"] .oui-req').map(r => r.dataset.test), ['req-agents', 'req-ext', 'req-spoolman', 'req-spooler'], 'four rows');
-  eq(reqStatus('agents'), 'Missing', 'agents: not detected');
-  assert(text(reqRow('agents')).includes('Not detected'), 'the detail says not detected');
-  eq(q('.oui-status', reqRow('agents')).dataset.state, 'warn', 'a warning, not an error');
-  assert(reqSteps('agents').some(x => x.includes('Developer tab > Experimental Features') && x.includes('Use printer agents instead of print hosts')), 'names the exact preference: ' + reqSteps('agents'));
-  assert(reqSteps('agents').some(x => x.includes('Restart OrcaSlicer')), 'says to restart');
+  eq(qa('[data-test="requirements"] .oui-req').map(r => r.dataset.test), ['req-ext', 'req-spoolman', 'req-spooler', 'req-agents'], 'four rows, the optional one last');
+  eq(reqStatus('agents'), 'Optional', 'agents off: optional, never missing');
+  assert(text(reqRow('agents')).includes('Not in use') && text(reqRow('agents')).includes('work without it'), 'says nothing is needed: ' + text(reqRow('agents')));
+  eq(q('.oui-status', reqRow('agents')).dataset.state, 'idle', 'neutral: no warning, no error');
+  eq(reqSteps('agents').length, 0, 'no steps to turn it on: it is not required');
   eq(reqStatus('ext'), 'Missing', 'stock firmware');
   assert(text(reqRow('ext')).includes('Official firmware'), 'the detail says it is the official firmware');
   assert(reqSteps('ext').some(x => x.includes('firmware_config: true')), 'how to install the Extended Firmware');
@@ -2644,7 +2643,7 @@ test('requirements: one section; each row says status, why and how; Check again 
   await post({type: 'requirements', items: REQS('ok', 'ok', 'ok')});
   eq(reqStatus('agents'), 'Ready', 'agents on');
   eq(reqStatus('spoolman'), 'Ready', 'Spoolman set');
-  eq(['agents', 'ext', 'spoolman', 'spooler'].map(reqStatus), ['Ready', 'Ready', 'Ready', 'Ready'], 'one chip word for every row');
+  eq(['ext', 'spoolman', 'spooler', 'agents'].map(reqStatus), ['Ready', 'Ready', 'Ready', 'Ready'], 'one chip word for every row');
   assert(text(reqRow('spoolman')).includes('http://box:7912'), 'shows the address');
   eq(qa('[data-test="requirements"] .oui-req-install').length, 0, 'nothing to install: no steps');
   const before = cmds('spools').length;

@@ -108,10 +108,6 @@ const reqs = computed(() => {
     : sm.status === 'missing' ? t('req.sm.missing') : sm.status === 'unknown' ? t('req.sm.unknown') : '';
   const lines = (...keys: string[]) => keys.map(k => t(k as any)).join('\n');
   return [
-    // Plugins can't read the preference: "not detected" is shown as missing (a warning) with the steps, never an error.
-    { key: 'agents', test: 'req-agents', name: t('req.agents.name'), why: t('req.agents.why'), status: asked(agents.status === 'ok' ? 'found' : 'missing'),
-      detail: agents.status === 'ok' ? '' : t('req.agents.note'), install: lines('req.agents.step1', 'req.agents.step2', 'req.agents.step3', 'req.agents.step4'),
-      url: AGENT_DOCS, urlLabel: t('req.agents.link') },
     { key: 'ext', test: 'req-ext', name: t('req.ext.name'), why: t('req.ext.why'), status: asked(FOUND[ext.status]),
       detail: ext.status === 'unknown' ? t('req.ext.unknown') : ext.status === 'missing' ? t('req.ext.missing') : ext.details.version ? t('req.ext.version', { version: ext.details.version }) : '',
       install: lines('req.ext.step1', 'req.ext.step2', 'req.ext.step3', 'req.ext.step4'), url: EXT_URL, urlLabel: t('ext.link') },
@@ -120,7 +116,11 @@ const reqs = computed(() => {
       install: lines('req.sm.step1', 'req.sm.step2', 'req.sm.step3'), url: SPOOLMAN_URL, urlLabel: t('req.sm.link') },
     { key: 'spooler', test: 'req-spooler', name: t('spooler.title'), why: t('req.spooler.why'), status: asked(FOUND[sp.status]),
       detail: sp.status === 'ok' ? t('spooler.installed') : '', install: t('spooler.suggest'), url: sp.details.url, urlLabel: undefined },
-  ].map(r => ({ ...r, label: t(CHIP[r.status]) }));
+    // Optional, last: everything works without OrcaSlicer's printer agents. Plugins can't read the preference, so
+    // "not seen" is a neutral Optional chip (never missing or an error); the steps live in the documentation.
+    { key: 'agents', test: 'req-agents', name: t('req.agents.name'), why: t('req.agents.why'), status: asked(agents.status === 'ok' ? 'found' : 'unknown'),
+      detail: agents.status === 'ok' ? '' : t('req.agents.note'), install: '', url: AGENT_DOCS, urlLabel: t('req.agents.link'), optional: true },
+  ].map(r => ({ ...r, label: t(r.optional && r.status === 'unknown' ? 'req.optional' : CHIP[r.status]) }));
 });
 // One Check again for the list: the plugin looks again and, with a printer that answers, the spools are read again
 // (checkRequirements), which is what says whether Spoolman is reachable. Off only while the plugin looks.

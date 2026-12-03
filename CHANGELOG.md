@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Several U1s without OrcaSlicer's printer agents.** With two or more printers under Settings > Printers, Automagic
+  points the selected U1 printer preset at U1 Control's print bridge on your own computer (127.0.0.1, an
+  OctoPrint-style upload address with its own key). OrcaSlicer's own **Print** and **Send** then upload to U1 Control,
+  which sends the file to the U1 picked in the print setup window and starts it for **Print**: no more OrcaSlicer error
+  message after printing on a printer other than the preset's. Spoolman usage is booked against the U1 that prints.
+  The bridge only accepts its own key from OrcaSlicer on this computer, refuses web pages, refuses to start a print on
+  a busy U1 and only sends to saved printers. OrcaSlicer's system presets are never changed (U1 Control says to save a
+  copy); with one U1 the preset keeps, or gets back, that U1's own address and no bridge runs. Expert mode writes
+  nothing.
+
+### Changed
+
+- **OrcaSlicer's printer agents are optional.** Settings > Requirements lists them last with a neutral **Optional**
+  chip ("Not in use. Nothing to do") instead of a "Missing" warning with steps to turn them on; the print setup's agent
+  section, the README and the docs say that Print, Send, several U1s, the project filament sync and Spoolman usage all
+  work without them.
+- Shared UI foundation 5.17.2.
+
 ## [0.28.0] - 2026-12-02
 
 ### Fixed

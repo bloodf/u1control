@@ -1,0 +1,332 @@
+"""OrcaSlicer's "Use printer agents" preference OFF (print-host mode), with several U1s: Automagic points the U1
+printer preset at the print bridge on 127.0.0.1, the print setup's printer pick names the U1 in the G-code, and the
+bridge sends OrcaSlicer's own upload there. Never contacts a printer: FakePrinter is a local HTTP server, the bridge
+listens on 127.0.0.1 on a free port."""
+
+import http.client
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+import time
+import types
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
+
+import bridge  # noqa: E402
+import fakes  # noqa: E402
+import requirements  # noqa: E402
+from test_printer_picker import PickerWindow, answer  # noqa: E402
+from test_u1control import SAMPLE, wait_for  # noqa: E402
+
+
+def post(port, key, data, start, name="part.gcode", host=None, headers=None):
+    """OrcaSlicer's OctoPrint upload (src/slic3r/Utils/OctoPrint.cpp): multipart with print, path and file."""
+    boundary = "----orcaslicer"
+    parts = []
+    for field, value in (("print", "true" if start else "false"), ("path", "")):
+        parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (boundary, field, value)).encode())
+    parts.append(('--%s\r\nContent-Disposition: form-data; name="file"; filename="%s"\r\n'
+                  'Content-Type: application/octet-stream\r\n\r\n' % (boundary, name)).encode() + data + b"\r\n")
+    body = b"".join(parts) + ("--%s--\r\n" % boundary).encode()
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("POST", "/api/files/local", body, {
+        "Host": host or "127.0.0.1:%d" % port, "X-Api-Key": key,
+        "Content-Type": "multipart/form-data; boundary=%s" % boundary, **(headers or {})})
+    reply = conn.getresponse()
+    out = (reply.status, json.loads(reply.read() or b"{}"))
+    conn.close()
+    return out
+
+
+class BridgeModule(unittest.TestCase):
+    def test_bridge_address_is_recognised_in_every_form(self):
+        for host in ("127.0.0.1:8766", "http://127.0.0.1:8766", "localhost:8766/", '"127.0.0.1:8766"'):
+            self.assertTrue(bridge.is_bridge(host), host)
+        self.assertTrue(bridge.is_bridge("127.0.0.1:9000", 9000))
+        for host in ("192.168.1.5", "127.0.0.1", "10.0.0.5:7125", "127.0.0.1:7125", ""):
+            self.assertFalse(bridge.is_bridge(host), host)   # a U1 tunnelled to this computer is not the bridge
+
+    def test_route_is_read_from_the_last_lines(self):
+        fd, path = tempfile.mkstemp(suffix=".gcode")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        with open(path, "w") as f:
+            f.write("G1 X1\n" * 5000 + bridge.route_line("10.0.0.6") + "\n")
+        self.assertEqual(bridge.routed_host(path), "10.0.0.6")
+        with open(path, "w") as f:
+            f.write("G1 X1\n")
+        self.assertEqual(bridge.routed_host(path), "")
+
+    def test_key_file_is_private_and_kept(self):
+        folder = tempfile.mkdtemp()
+        key = bridge.key_for(folder)
+        self.assertGreaterEqual(len(key), 20)
+        self.assertEqual(bridge.key_for(folder), key)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(folder, bridge.KEY_FILE)).st_mode), 0o600)
+
+
+class BridgeServer(unittest.TestCase):
+    def setUp(self):
+        self.calls, self.folder = [], tempfile.mkdtemp()
+
+        def on_upload(path, filename, plate, start):
+            with open(path, "rb") as f:
+                self.calls.append((f.read(), filename, plate, start))
+            return {"name": filename}
+        self.server = bridge.Bridge(0, lambda: "k" * 24, on_upload, self.folder, log=lambda m: None).start()
+        self.addCleanup(self.server.stop)
+
+    def test_upload_and_print_reach_the_handler(self):
+        self.assertEqual(post(self.server.port, "k" * 24, b"G1 X1\n", True)[0], 201)
+        self.assertEqual(self.calls, [(b"G1 X1\n", "part.gcode", 1, True)])
+        self.assertEqual(post(self.server.port, "k" * 24, b"G1 X2\n", False)[0], 201)
+        self.assertFalse(self.calls[-1][3])
+        self.assertEqual(os.listdir(self.folder), [])   # the upload's temporary file is gone
+
+    def test_wrong_key_web_pages_and_other_hosts_are_refused(self):
+        self.assertEqual(post(self.server.port, "nope", b"x", True)[0], 403)
+        self.assertEqual(post(self.server.port, "k" * 24, b"x", True, headers={"Origin": "http://evil.test"})[0], 403)
+        self.assertEqual(post(self.server.port, "k" * 24, b"x", True, host="evil.test:%d" % self.server.port)[0], 403)
+        self.assertEqual(self.calls, [])
+
+    def test_version_answers_like_octoprint(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
+        conn.request("GET", "/api/version", headers={"Host": "127.0.0.1:%d" % self.server.port, "X-Api-Key": "k" * 24})
+        reply = conn.getresponse()
+        self.assertEqual(reply.status, 200)
+        self.assertTrue(json.loads(reply.read())["text"].startswith("OctoPrint"))
+        conn.close()
+
+
+class PrintHostMode(unittest.TestCase):
+    """Print / Send through OrcaSlicer's print host with two saved U1s, the preset on the bridge."""
+
+    @classmethod
+    def setUpClass(cls):
+        import build
+        cls.artifact = str(build.build(out_dir=__import__("pathlib").Path(tempfile.mkdtemp())))
+
+    def setUp(self):
+        self.a, self.b = fakes.FakePrinter(), fakes.FakePrinter()
+        self.addCleanup(self.a.close)
+        self.addCleanup(self.b.close)
+        fd, self.path = tempfile.mkstemp(suffix=".gcode")
+        os.close(fd)
+        self.addCleanup(os.remove, self.path)
+        with open(self.path, "w") as f:
+            f.write(SAMPLE)
+        self.orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1",
+                                               "slicing_pipeline_plugin": '"U1 print setup"'})
+        self.ns = fakes.load_wheel(self.artifact)
+        self.ns["bridge"].DEFAULT_PORT = 0   # a free port: never the real one an OrcaSlicer may hold
+        self.cap = self.ns["U1PrintSetup"]()
+        self.store = self.ns["get_store"](self.cap)
+        self.store.update({"printers": [{"name": "Left", "host": self.a.host, "api_key": ""},
+                                        {"name": "Right", "host": self.b.host, "api_key": ""}],
+                           "spoolman_url": "http://spoolman.test:7912"})
+        self.ns["sync_bridge"]()
+        self.addCleanup(self.ns["stop_bridge"])
+        self.port, self.key = self.ns["_bridge"].port, self.ns["bridge_key"]()
+        self.windows = []
+
+    def window(self, pick=None, cancel=False):
+        def create(html, on_message=None, on_submit=None, **kw):
+            w = (fakes.FakeWindow(on_message, on_submit, {"cancelled": True}) if cancel
+                 else PickerWindow(on_message, on_submit, answer(pick), pick))
+            w.html = html
+            self.windows.append(w)
+            if cancel:
+                on_submit({"cancelled": True})
+            return w
+        self.orca.host.ui.create_window = create
+
+    def run_setup(self, host="OctoPrint"):
+        ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host=host, output_name="part.gcode",
+                                    config_value=lambda k: {"print_host": "127.0.0.1:%d" % self.port,
+                                                            "printhost_apikey": self.key}.get(k, ""))
+        return self.cap.execute(ctx)
+
+    def orca_uploads(self, start=True):
+        """What OrcaSlicer does after the print setup: its own upload to the preset's print host (the bridge)."""
+        with open(self.path, "rb") as f:
+            return post(self.port, self.key, f.read(), start)
+
+    def test_print_to_the_second_u1_goes_there_with_no_error(self):
+        self.window(pick=1)
+        result = self.run_setup()
+        self.assertEqual(result.status, "success", result.message)   # no "sent elsewhere" error any more
+        self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
+        self.assertEqual((self.a.scripts, self.a.uploads, self.b.uploads), ([], {}, {}))   # OrcaSlicer uploads next
+        with open(self.path) as f:
+            self.assertTrue(f.read().rstrip().endswith(bridge.route_line(self.b.host)))
+        self.assertEqual(self.orca_uploads()[0], 201)
+        self.assertIn("part.gcode", self.b.uploads)
+        self.assertEqual(self.b.started, ["part.gcode"])
+        self.assertEqual((self.a.uploads, self.a.started), ({}, []))
+        self.assertEqual(self.store.effective()["active_printer"], self.b.host)
+        job, = self.ns["service"]().ledger.jobs.values()   # Spoolman usage booked against the U1 that prints it
+        self.assertEqual((job.host, job.path, job.printer_name), (self.ns["usage"].printer_ident(self.b.host),
+                                                                 "part.gcode", "Right U1"))
+        self.assertEqual(job.others, ("Left U1",))
+
+    def test_print_to_the_first_u1(self):
+        self.store.update({"active_printer": self.b.host})
+        self.window(pick=0)
+        self.assertEqual(self.run_setup().status, "success")
+        self.assertEqual(self.data()["printers"], [{"name": "Left", "address": self.a.host},
+                                                   {"name": "Right", "address": self.b.host}])   # never the bridge
+        self.assertEqual(self.orca_uploads()[0], 201)
+        self.assertEqual((self.a.started, self.b.started, self.b.uploads), (["part.gcode"], [], {}))
+        job, = self.ns["service"]().ledger.jobs.values()
+        self.assertEqual(job.host, self.ns["usage"].printer_ident(self.a.host))
+
+    def test_send_uploads_without_starting(self):
+        self.window(pick=1)
+        self.assertEqual(self.run_setup().status, "success")
+        self.assertEqual(self.orca_uploads(start=False)[0], 201)
+        self.assertIn("part.gcode", self.b.uploads)
+        self.assertEqual(self.b.started, [])
+
+    def test_export_is_left_alone(self):
+        self.window(pick=1)
+        result = self.run_setup(host="File")
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(self.windows, [])
+        with open(self.path) as f:
+            self.assertNotIn("send to", f.read())
+        self.assertEqual((self.a.scripts, self.b.scripts), ([], []))
+
+    def test_cancel_sends_nothing(self):
+        self.window(cancel=True)
+        result = self.run_setup()
+        self.assertEqual(result.status, "failure")
+        self.assertIn("cancelled", result.message)
+        with open(self.path) as f:
+            self.assertNotIn("send to", f.read())
+        self.assertEqual((self.a.scripts, self.b.scripts, self.a.uploads, self.b.uploads), ([], [], {}, {}))
+
+    def test_busy_u1_refuses_the_start(self):
+        self.window(pick=1)
+        self.assertEqual(self.run_setup().status, "success")
+        self.b.state = "printing"
+        status, body = self.orca_uploads()
+        self.assertEqual(status, 409)
+        self.assertIn("Right is busy", body["error"])
+        self.assertEqual((self.b.uploads, self.b.started), ({}, []))
+
+    def test_unknown_route_is_refused(self):
+        with open(self.path, "a") as f:
+            f.write("\n" + bridge.route_line("10.9.9.9:7125") + "\n")
+        status, body = self.orca_uploads()
+        self.assertEqual(status, 409)
+        self.assertIn("no longer in Settings", body["error"])
+
+    def test_a_file_without_a_route_goes_to_the_u1_in_use(self):
+        self.store.update({"active_printer": self.b.host})
+        self.assertEqual(self.orca_uploads()[0], 201)
+        self.assertEqual((self.b.started, self.a.uploads), (["part.gcode"], {}))
+
+    def test_tab_never_targets_the_bridge(self):
+        self.orca.host.preset_bundle().full_config_value = lambda k: {"print_host": "127.0.0.1:%d" % self.port}.get(k)
+        self.store.update({"active_printer": self.a.host})
+        page = self.ns["U1ControlPage"]()
+        self.assertEqual(page._target().host, self.a.host)
+        self.assertEqual(self.ns["preset_address"]()[0], self.a.host)
+
+    def data(self):
+        return json.loads(re.search(r'id="u1-boot">(.*?)</script>', self.windows[0].html, re.S).group(1))["data"]
+
+
+class AutomagicBridge(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import build
+        cls.artifact = str(build.build(out_dir=__import__("pathlib").Path(tempfile.mkdtemp())))
+
+    def page(self, preset, printers, system=False):
+        orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1", "host_type": "octoprint",
+                                          "slicing_pipeline_plugin": '"U1 print setup"', **preset})
+        ns = fakes.load_wheel(self.artifact)
+        ns["bridge"].DEFAULT_PORT = 0
+        bundle = orca.host.preset_bundle()
+        real = bundle.current_printer_preset
+        if system:
+            def current():
+                p = real()
+                p.is_system = True
+                return p
+            bundle.current_printer_preset = current
+        page = ns["U1ControlPage"]()
+        page._settings().update({"printers": printers})
+        ns["sync_bridge"]()
+        self.addCleanup(ns["stop_bridge"])
+        return orca, ns, page
+
+    TWO = [{"name": "Left", "host": "10.0.0.5", "api_key": "a"}, {"name": "Right", "host": "10.0.0.6", "api_key": "b"}]
+
+    def test_several_u1s_point_the_preset_at_the_bridge(self):
+        orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO)
+        page._auto_pipeline()
+        self.assertTrue(wait_for(lambda: orca.printer_calls))
+        port = ns["_bridge"].port
+        self.assertEqual(orca.printer_calls, [{"print_host": "127.0.0.1:%d" % port, "printhost_apikey": ns["bridge_key"]()}])
+        self.assertTrue(page._settings().effective()["bridge_used"])
+        self.assertTrue(any("Print and Send go to the U1 you pick" in n for n in orca.notifications))
+        page._auto_pipeline()   # on the bridge now: nothing more
+        time.sleep(0.2)
+        self.assertEqual(len(orca.printer_calls), 1)
+
+    def test_system_preset_is_never_changed(self):
+        orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO, system=True)
+        page._auto_pipeline()
+        self.assertTrue(wait_for(lambda: any("save a copy" in m.get("text", "") for m in getattr(page, "posted", []))))
+        time.sleep(0.2)
+        self.assertEqual(orca.printer_calls, [])
+
+    def test_one_u1_keeps_the_direct_address_and_no_bridge(self):
+        orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO[:1])
+        self.assertIsNone(ns["_bridge"])
+        page._auto_pipeline()
+        time.sleep(0.3)
+        self.assertEqual(orca.printer_calls, [])
+
+    def test_back_to_one_u1_restores_its_address(self):
+        orca, ns, page = self.page({"print_host": "127.0.0.1:8766"}, self.TWO[1:])
+        ns["bridge"].DEFAULT_PORT = 8766   # not running with one U1: the preset still names the default port
+        page._auto_pipeline()
+        self.assertTrue(wait_for(lambda: orca.printer_calls))
+        self.assertEqual(orca.printer_calls, [{"print_host": "10.0.0.6", "printhost_apikey": "b"}])
+
+    def test_expert_mode_writes_no_bridge(self):
+        orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO)
+        page._settings().update({"mode": "expert", "auto_add_pipeline": False})
+        page._auto_pipeline()
+        time.sleep(0.3)
+        self.assertEqual(orca.printer_calls, [])
+
+    def test_bridge_is_asked_for_at_load_only_when_it_runs(self):
+        orca, ns, page = self.page({}, self.TWO)
+        ns["U1Control"]().register_capabilities()
+        self.assertIn("http://127.0.0.1", orca.permission_requests[-1]["network_http"])
+        orca, ns, page = self.page({}, self.TWO[:1])
+        ns["U1Control"]().register_capabilities()
+        self.assertNotIn("http://127.0.0.1", orca.permission_requests[-1]["network_http"])
+
+
+class RequirementsModeOff(unittest.TestCase):
+    def test_printer_agents_off_is_never_missing(self):
+        items = requirements.check(False, {"kind": "stock"}, "", "none", {"installed": False})
+        agents = next(i for i in items if i["id"] == requirements.PRINTER_AGENTS)
+        self.assertEqual(agents["status"], "unknown")   # shown as Optional, never as missing or an error
+        self.assertEqual(next(i for i in requirements.check(True, {}, "", "")
+                              if i["id"] == requirements.PRINTER_AGENTS)["status"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

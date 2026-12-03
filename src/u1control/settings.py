@@ -49,6 +49,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "spoolman_refresh_s": 30,
          "overrides_migrated": False,   # profile_overrides copied into matches.json once (filmatch); then read no more
          "show_preset_match": True,   # the toolhead cards show the preset each head gets (off: hidden, still used)
+         "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
 UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs")   # "auto": OrcaSlicer's language, then the system's

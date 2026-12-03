@@ -15,6 +15,7 @@ import weakref
 import orca
 
 import agent
+import bridge
 import extended as ext
 import gcode
 import i18n
@@ -281,10 +282,10 @@ def preset_address():
     preset = selected_u1_preset(bundle)
     if preset is None:
         raise ValueError(tr("Select a Snapmaker U1 printer, or set \"host\" in U1 Control's plugin config."))
-    host = preset_value(bundle, preset, "print_host")
+    host, key = direct_address(preset_value(bundle, preset, "print_host"), preset_value(bundle, preset, "printhost_apikey"))
     if not host:
         raise ValueError(tr("The selected U1 has no address: click the Wi-Fi icon next to the printer and enter its IP."))
-    return host, preset_value(bundle, preset, "printhost_apikey")
+    return host, key
 
 
 def run_off_thread(fn, timeout=20):
@@ -515,6 +516,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     for p in store.update({"printers": data.get("value")})["printers"]:   # restored jobs need their keys
                         svc.ledger.fill_api_key(usage.printer_ident(p["host"]), p["api_key"])
                     publish_locations(store.effective())
+                    sync_bridge()
+                    self._auto_pipeline()   # several U1s: the preset sends through the bridge (Automagic)
                 else:
                     address = data.get("value")
                     if isinstance(address, str) and address.strip():
@@ -638,8 +641,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         except Exception as e:
             log("printer preset address not checked: %r" % e)
             hplan = None
-        if hplan is not None and not cfg.get("auto_add_pipeline"):   # Expert, adding off: say how, write nothing
+        if hplan is not None and hplan[2] == HOST_ADDED and not cfg.get("auto_add_pipeline"):   # Expert: say how, write nothing
             self.post_message({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
+            hplan = None
+        elif hplan is not None and not hplan[1]:   # a system preset: say how, never change it
+            self.post_message({"type": "notice", "text": tr(hplan[2])})
             hplan = None
         message = self._config_message()   # the Settings page says whether this preset runs it
 
@@ -654,16 +660,17 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             try:
                 name = apply_host(hplan)
                 if name:
-                    self.post_message({"type": "notice", "text": tr(HOST_ADDED) % name})
+                    self.post_message({"type": "notice", "text": tr(hplan[2]) % name})
             except Exception as e:
                 log("printer preset address not set: %r" % e)
-                self.post_message({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
+                if hplan[2] == HOST_ADDED:
+                    self.post_message({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
             self.post_message(message)
         if not self._background(job):   # another preset edit is running: still say which preset is selected now
             if plan is not None:
                 _pipeline_done.discard(plan[0])   # not written: offered again on the next event
             if hplan is not None:
-                _host_done.discard(hplan[0])
+                _host_done.discard((hplan[0], hplan[1].get("print_host", ""), hplan[2]))
             self.post_message(message)
 
     def on_lifecycle_event(self, event, ctx):
@@ -690,10 +697,15 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             publish_locations(self._config())
         except Exception as e:   # never fail the plugin load over discovery
             log("Spooler discovery not started: %r" % e)
+        try:
+            sync_bridge()
+        except Exception as e:   # never fail the plugin load over the bridge
+            log("print bridge not started: %r" % e)
 
     def on_unload(self):
         global _service
         stop_link()
+        stop_bridge()
         with _service_lock:
             if _service is not None:
                 _service.close()
@@ -794,51 +806,166 @@ def apply_pipeline(plan):
 HOST_ADDED = "U1 Control's printer address added to %s, so OrcaSlicer's Print button can send to the U1; save the preset to keep it"
 NO_PRESET_HOST = ("OrcaSlicer's Print button stays greyed out (only Export G-code) until the U1 printer preset has an "
                   "address: click the Wi-Fi icon next to the printer and enter %s")
+BRIDGE_ADDED = ("%s now sends through U1 Control, so Print and Send go to the U1 you pick in the print setup; save the "
+                "preset to keep it")
+BRIDGE_REMOVED = "%s sends straight to your U1 again; save the preset to keep it"
+BRIDGE_SYSTEM = ("To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: "
+                 "U1 Control leaves OrcaSlicer's own presets as they are")
 
 
 def host_plan(cfg):
-    """UI thread: (printer preset name, {setting: value}) when the selected U1 printer preset has no address but
-    U1 Control has one (Settings > Printer address). Without print_host OrcaSlicer greys out Print and offers only
-    Export G-code (MainFrame::can_send_gcode), so U1 print setup never runs. Once per preset name per session;
-    None when there is nothing to fill."""
-    host = clean(cfg.get("host"))
-    if not host:
-        return None
+    """UI thread: (printer preset name, {setting: value}, notice) for the selected U1 printer preset, else None.
+    - Several saved U1s (Automagic): the preset sends through the print bridge, so OrcaSlicer's own upload reaches
+      the U1 picked in the print setup. Never a system preset: those get a notice instead (values {}).
+    - The preset on the bridge but at most one saved U1: back to that U1's own address.
+    - No address at all: U1 Control's (Settings > Printer address). Without print_host OrcaSlicer greys out Print and
+      offers only Export G-code (MainFrame::can_send_gcode), so U1 print setup never runs.
+    Once per preset and wanted address per session; None when there is nothing to do."""
     bundle = orca.host.preset_bundle()
     printer = bundle.current_printer_preset()
     if not is_u1_name(printer.config_value("printer_model"), printer.name, printer.config_value("inherits")):
         return None
-    if clean(printer.config_value("print_host")) or clean(bundle.full_config_value("print_host")):
+    current = preset_value(bundle, printer, "print_host")
+    plan = None
+    if cfg.get("auto_add_pipeline") and len(cfg.get("printers") or []) >= 2 and _bridge is not None:
+        key = bridge_key()
+        values = {"print_host": bridge.address(_bridge.port), "printhost_apikey": key}
+        if clean(preset_value(bundle, printer, "host_type")) != "octoprint":
+            values["host_type"] = "octoprint"
+        if not (current == values["print_host"] and preset_value(bundle, printer, "printhost_apikey") == key):
+            plan = (printer.name, {} if getattr(printer, "is_system", False) else values,
+                    BRIDGE_SYSTEM if getattr(printer, "is_system", False) else BRIDGE_ADDED)
+    elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1:
+        direct = bridge_target(cfg)
+        if direct and not getattr(printer, "is_system", False):
+            plan = (printer.name, {"print_host": direct["host"], "printhost_apikey": direct["api_key"]}, BRIDGE_REMOVED)
+    elif not current and clean(cfg.get("host")):
+        values = {"print_host": clean(cfg.get("host"))}
+        key = clean(cfg.get("api_key"))
+        if key and not clean(printer.config_value("printhost_apikey")):
+            values["printhost_apikey"] = key
+        plan = (printer.name, values, HOST_ADDED)
+    if plan is None:
         return None
-    if printer.name in _host_done:
+    done = (plan[0], plan[1].get("print_host", ""), plan[2])
+    if done in _host_done:
         return None
-    _host_done.add(printer.name)
-    values = {"print_host": host}
-    key = clean(cfg.get("api_key"))
-    if key and not clean(printer.config_value("printhost_apikey")):
-        values["printhost_apikey"] = key
-    return printer.name, values
+    _host_done.add(done)  # before trying: a failure must not retry on every event
+    return plan
 
 
 def apply_host(plan):
     """Plugin thread (begin_update blocks until the UI thread applied it): write a host_plan into the selected
     printer preset, unsaved like a hand edit. Returns the preset name when written."""
-    if plan is None:
+    if plan is None or not plan[1]:
         return None
-    name, values = plan
+    name, values, notice = plan
     tx = orca.host.preset.printer.begin_update("")
     if tx.target_name != name:   # the user switched printer meanwhile: leave the other preset alone
-        _host_done.discard(name)
+        _host_done.discard((name, values.get("print_host", ""), notice))
         return None
     for k, v in values.items():
         tx.set(k, v)
     tx.commit()
+    if notice == BRIDGE_ADDED:
+        get_store(None).update({"bridge_used": True})   # the bridge runs from now on, even with one U1 left
     try:
         ui = orca.host.ui
-        ui.push_notification(ui.NotificationLevel.RegularNotificationLevel, tr(HOST_ADDED) % name)
+        ui.push_notification(ui.NotificationLevel.RegularNotificationLevel, tr(notice) % name)
     except Exception as e:
         log("notification failed: %r" % e)
     return name
+
+
+# ====================================================================== print bridge (several U1s, print-host mode)
+
+_bridge = None        # bridge.Bridge while it runs
+_bridge_error = ""    # why it isn't running, for the log and the tests
+
+
+def bridge_wanted(cfg):
+    """Several saved U1s, or a preset already sent through the bridge (bridge_used): uploads must find it."""
+    return len(cfg.get("printers") or []) >= 2 or bool(cfg.get("bridge_used"))
+
+
+def on_bridge(print_host):
+    """A preset address that points at the print bridge (its running port, else the default one)."""
+    return bridge.is_bridge(print_host, _bridge.port if _bridge is not None else None)
+
+
+def bridge_key():
+    folder = _storage()
+    return bridge.key_for(folder) if folder else ""
+
+
+def bridge_target(cfg, routed=""):
+    """{"name", "host", "api_key"} of the U1 an upload goes to: the one the print setup named (routed), else the one
+    picked last, else Settings > Printer address. None when routed names a U1 U1 Control doesn't know (never sent to
+    an address taken from a file alone) or none is known."""
+    host, key = clean(cfg.get("host")), clean(cfg.get("api_key"))
+    choices = settings.printer_choices(cfg, host, key) or ([{"name": "", "host": host, "api_key": key}] if host else [])
+    if routed:
+        return next((p for p in choices if settings.same_printer(p["host"], routed)), None)
+    return settings.chosen_printer(cfg, choices)
+
+
+def direct_address(host, key):
+    """A preset's (print_host, key), with the bridge's address standing for the U1 it sends to by default."""
+    if not on_bridge(host):
+        return host, key
+    try:
+        picked = bridge_target(get_store(None).effective())
+    except Exception as e:
+        log("print bridge: no default U1 (%r)" % e)
+        picked = None
+    return (picked["host"], picked["api_key"]) if picked else ("", "")
+
+
+def _bridge_upload(path, filename, plate_index, start):
+    """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
+    picked = bridge_target(get_store(None).effective(), bridge.routed_host(path))
+    if picked is None:
+        raise bridge.Refused(409, tr("the U1 picked in the print setup is no longer in Settings > Printers; send again"))
+    client = Moonraker(picked["host"], picked["api_key"], timeout=10)
+    name = agent.upload_name(filename, path)
+    label = picked["name"] or client.address
+    try:
+        if start:
+            view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+            if u1.machine_busy(view):
+                raise bridge.Refused(409, tr("%s is busy; wait for it to finish, then send again") % label)
+        client.upload(path, name, timeout=UPLOAD_TIMEOUT)
+        if start:
+            client.print_start(name)
+    except PrinterError as e:
+        log("print bridge: %s did not take %s: %s" % (client.address, name, e))
+        raise bridge.Refused(502, tr("%s did not answer; check that it is on, then send again") % label) from None
+    log("print bridge: %s %s on %s" % (name, "printing" if start else "uploaded", client.address))
+    return {"name": name}
+
+
+def sync_bridge():
+    """Start or stop the bridge as the settings want. Binds on the caller's thread (a plugin callback or a page
+    message): OrcaSlicer asks for the 127.0.0.1 network permission there when it was not granted at load."""
+    global _bridge, _bridge_error
+    want, folder = bridge_wanted(get_store(None).effective()), _storage()
+    if _bridge is not None and not want:
+        running, _bridge = _bridge, None
+        threading.Thread(target=running.stop, name="u1control-bridge-stop", daemon=True).start()   # waits for a request
+    elif want and _bridge is None and folder:
+        try:
+            bridge_key()
+            _bridge, _bridge_error = bridge.Bridge(bridge.DEFAULT_PORT, bridge_key, _bridge_upload, folder, log).start(), ""
+        except OSError as e:
+            _bridge_error = "port %d not opened (%s)" % (bridge.DEFAULT_PORT, e.strerror or e)
+            log("print bridge not started: " + _bridge_error)
+
+
+def stop_bridge():
+    global _bridge
+    running, _bridge = _bridge, None
+    if running is not None:
+        running.stop()
 
 
 def pipeline_state():
@@ -900,6 +1027,10 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         preset_key = key = clean(ctx.config_value("printhost_apikey")) if host else ""
         store = self._settings()
         options = store.effective()
+        bridged = on_bridge(preset_host)   # OrcaSlicer uploads to U1 Control, which sends to the U1 picked here
+        if bridged:
+            default = bridge_target(options)
+            host, key = (default["host"], default["api_key"]) if default else ("", "")
         printers = settings.printer_choices(options, host, key) if host else []
         index = printers.index(settings.chosen_printer(options, printers)) if printers else 0
         if printers:
@@ -924,7 +1055,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if u1.machine_busy(view) and not picking:   # picking: the window says so and another printer can be picked
             raise PrinterError(tr("the U1 is busy (%s); wait for it to finish first")
                                % (view["machine_state"] or view["state"]).lower())
-        if agent.setup_done(lines) and not settings.same_printer(host, preset_host):   # OrcaSlicer sends it to the preset's
+        if agent.setup_done(lines) and not bridged and not settings.same_printer(host, preset_host):   # OrcaSlicer sends it to the preset's
             busy_view = u1.summarize(run_off_thread(lambda: Moonraker(preset_host, preset_key, timeout=5).query(u1.STATUS_OBJECTS)))
             if u1.machine_busy(busy_view):
                 raise PrinterError(tr("the U1 is busy (%s); wait for it to finish first")
@@ -961,13 +1092,18 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
                                         heads, VERSION)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
         _still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: checked right before the send
-        elsewhere = not settings.same_printer(host, preset_host)
+        elsewhere = not bridged and not settings.same_printer(host, preset_host)
         script = u1.preprint_script(mapping, prefs, commands)
         if script:
             run_off_thread(lambda: client.gcode(script))
-        if not ace:   # marked done only once the script went; not for another printer, so a resend asks again
-            gcode.write(ctx.gcode_path, lines + ([] if elsewhere else [agent.SETUP_DONE]), newline)
+        # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
+        # the last line names the U1 picked, and the bridge sends it there.
+        if not ace or bridged:
+            gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace else [agent.SETUP_DONE])
+                        + ([bridge.route_line(host)] if bridged else []), newline)
         filename = clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
+        if bridged:
+            filename = agent.upload_name(filename, ctx.gcode_path)   # the name the bridge stores it under
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself
             filename = agent.upload_name(filename, ctx.gcode_path)
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
@@ -978,7 +1114,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         name = remember_printer(store, options, printers, host)
         service().remember_job(filename, mapping, filaments, host=host, api_key=key, options={
             "printer_name": settings.printer_label(clean(name)),
-            "others": settings.other_labels(settings.printer_locations(options, preset_host), host),
+            "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), host),
             "spoolman_url": clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         if elsewhere:
@@ -1613,7 +1749,7 @@ class U1Agent(pa.PrinterAgentBase):
         def read():
             bundle = orca.host.preset_bundle()
             preset = selected_u1_preset(bundle)
-            return None if preset is None else host_of(preset_value(bundle, preset, "print_host"))
+            return None if preset is None else host_of(direct_address(preset_value(bundle, preset, "print_host"), "")[0])
         try:
             host = on_ui_thread(read)
         except Exception as e:
@@ -1651,14 +1787,16 @@ class U1Agent(pa.PrinterAgentBase):
     # connection -------------------------------------------------------------------------------------------
     def connect_printer(self, params):
         """UI thread: remember the printer and start the status thread (which does all the I/O)."""
-        host = host_of(getattr(params, "host", ""))
+        given, key, port = clean(getattr(params, "host", "")), clean(getattr(params, "password", "")), getattr(params, "port", "")
+        if on_bridge(given):   # a preset sending through the print bridge: the U1 it sends to by default
+            (given, key), port = direct_address(given, key), ""
+        host = host_of(given)
         if not host or not getattr(params, "dev_id", ""):
             return ERR_INVALID_HANDLE
         self.disconnect_printer()
         _agent_seen()   # OrcaSlicer uses us as the printer agent: its "Use printer agents" preference is on
-        key = clean(getattr(params, "password", ""))
         # the address as given: an https scheme or a reverse-proxy path prefix is part of how the U1 is reached
-        base = base_url(getattr(params, "host", ""), getattr(params, "port", ""), bool(getattr(params, "use_ssl", False)))
+        base = base_url(given, port, bool(getattr(params, "use_ssl", False)))
         client = Moonraker(base, key, timeout=5)
         try:
             remember_origins(self._settings(), base)
@@ -2008,6 +2146,7 @@ class U1Agent(pa.PrinterAgentBase):
         """The printer the job names (PrintParams.dev_ip, as OrcaSlicer's Multi-device tab sends it), else the
         connected one. Never the connected U1 for a job that names another."""
         address = clean(getattr(params, "dev_ip", ""))
+        address = "" if on_bridge(address) else address   # the bridge stands for the connected U1
         asked = host_of(address)
         with self._lock:
             connected, key, base = self.host, self.api_key, self.base
@@ -2181,6 +2320,7 @@ def _selected_u1():
     preset = bundle.current_printer_preset()
     host = clean(preset.config_value("print_host")) or clean(bundle.full_config_value("print_host"))
     key = clean(preset.config_value("printhost_apikey")) or clean(bundle.full_config_value("printhost_apikey"))
+    host, key = direct_address(host, key)
     if not host:
         raise ValueError(tr("Select your Snapmaker U1 printer and set its IP (Wi-Fi icon next to the printer)."))
     return Moonraker(host, key, timeout=5)
@@ -2716,6 +2856,10 @@ class U1Control(orca.base):
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
         _storage()
         network = network_grants(self)
+        try:   # the print bridge listens on 127.0.0.1: asked for at load only when it will run
+            network += ["http://" + bridge.HOST] if bridge_wanted(get_store(self).effective()) else []
+        except Exception as e:
+            log("network permission: print bridge not asked for (%r)" % e)
         try:   # tools: the project sync sets colours and adds slots where OrcaSlicer offers plugin tools
             orca.request_permissions(**grants, network_http=network, tools=True)
         except TypeError:   # an OrcaSlicer without plugin tools, or without network targets

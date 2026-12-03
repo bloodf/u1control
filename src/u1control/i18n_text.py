@@ -748,6 +748,67 @@ MESSAGES = {
         "ainda não dá para saber se a impressora usa o Extended Firmware",
         "aún no se puede saber si la impresora usa el Extended Firmware",
         "noch ist unklar, ob auf dem Drucker die Extended Firmware läuft", "尚无法判断打印机是否运行 Extended Firmware"),
+    # ------------------------------------------------------------ print bridge (several U1s without printer agents)
+    "OrcaSlicer's upload was not understood; send it again": _m(
+        'o envio do OrcaSlicer não foi entendido; envie de novo',
+        'no se entendió el envío de OrcaSlicer; envíelo de nuevo',
+        'der Upload von OrcaSlicer wurde nicht verstanden; senden Sie erneut',
+        '无法识别 OrcaSlicer 的上传；请重新发送'),
+    'the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again': _m(
+        'o perfil de impressora da U1 não aponta para o U1 Control: selecione a impressora U1 de novo e envie outra vez',
+        'el perfil de impresora de la U1 no apunta a U1 Control: vuelva a seleccionar la impresora U1 y envíe de nuevo',
+        'das U1-Druckerprofil verweist nicht auf U1 Control: wählen Sie den U1-Drucker erneut und senden Sie noch einmal',
+        'U1 打印机预设未指向 U1 Control：请重新选择 U1 打印机，然后再次发送'),
+    'the file is too large to send': _m(
+        'o arquivo é grande demais para enviar',
+        'el archivo es demasiado grande para enviarlo',
+        'die Datei ist zu groß zum Senden',
+        '文件太大，无法发送'),
+    'requests from web pages are not accepted': _m(
+        'pedidos de páginas web não são aceitos',
+        'no se aceptan peticiones de páginas web',
+        'Anfragen von Webseiten werden nicht angenommen',
+        '不接受来自网页的请求'),
+    'too many uploads at once; wait a minute and send again': _m(
+        'envios demais de uma vez; espere um minuto e envie de novo',
+        'demasiados envíos a la vez; espere un minuto y envíe de nuevo',
+        'zu viele Uploads auf einmal; warten Sie eine Minute und senden Sie erneut',
+        '同时上传过多；请等一分钟再发送'),
+    'sending failed; the OrcaSlicer log says why': _m(
+        'o envio falhou; o log do OrcaSlicer diz por quê',
+        'el envío falló; el registro de OrcaSlicer dice por qué',
+        'das Senden ist fehlgeschlagen; das OrcaSlicer-Protokoll nennt den Grund',
+        '发送失败；原因见 OrcaSlicer 日志'),
+    '%s now sends through U1 Control, so Print and Send go to the U1 you pick in the print setup; save the preset to keep it': _m(
+        '%s agora envia pelo U1 Control, então Imprimir e Enviar vão para a U1 que você escolher no preparo da impressão; salve o perfil para manter',
+        '%s ahora envía a través de U1 Control, así que Imprimir y Enviar van a la U1 que elija en la preparación de la impresión; guarde el perfil para conservarlo',
+        '%s sendet jetzt über U1 Control, daher gehen Drucken und Senden an den U1, den Sie in der Druckvorbereitung wählen; speichern Sie das Profil, um es zu behalten',
+        '%s 现在通过 U1 Control 发送，打印和发送会送到您在打印准备中选择的 U1；保存预设以保留此设置'),
+    '%s sends straight to your U1 again; save the preset to keep it': _m(
+        '%s volta a enviar direto para a sua U1; salve o perfil para manter',
+        '%s vuelve a enviar directamente a su U1; guarde el perfil para conservarlo',
+        '%s sendet wieder direkt an Ihren U1; speichern Sie das Profil, um es zu behalten',
+        '%s 重新直接发送到您的 U1；保存预设以保留此设置'),
+    "To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: U1 Control leaves OrcaSlicer's own presets as they are": _m(
+        'Para enviar a qualquer uma das suas U1 pelo OrcaSlicer, salve uma cópia do perfil de impressora da U1 e selecione-a: o U1 Control não altera os perfis do próprio OrcaSlicer',
+        'Para enviar a cualquiera de sus U1 desde OrcaSlicer, guarde una copia del perfil de impresora de la U1 y selecciónela: U1 Control no cambia los perfiles propios de OrcaSlicer',
+        'Um aus OrcaSlicer an jeden Ihrer U1 zu senden, speichern Sie eine Kopie des U1-Druckerprofils und wählen Sie sie aus: U1 Control lässt die eigenen Profile von OrcaSlicer unverändert',
+        '要从 OrcaSlicer 发送到任意一台 U1，请保存 U1 打印机预设的副本并选择它：U1 Control 不会改动 OrcaSlicer 自带的预设'),
+    'the U1 picked in the print setup is no longer in Settings > Printers; send again': _m(
+        'a U1 escolhida no preparo da impressão não está mais em Configurações > Impressoras; envie de novo',
+        'la U1 elegida en la preparación de la impresión ya no está en Ajustes > Impresoras; envíe de nuevo',
+        'der in der Druckvorbereitung gewählte U1 ist nicht mehr unter Einstellungen > Drucker; senden Sie erneut',
+        '打印准备中选择的 U1 已不在 设置 > 打印机 中；请重新发送'),
+    '%s is busy; wait for it to finish, then send again': _m(
+        '%s está ocupada; espere terminar e envie de novo',
+        '%s está ocupada; espere a que termine y envíe de nuevo',
+        '%s ist beschäftigt; warten Sie, bis er fertig ist, und senden Sie dann erneut',
+        '%s 正忙；请等它完成后再发送'),
+    '%s did not answer; check that it is on, then send again': _m(
+        '%s não respondeu; confira se está ligada e envie de novo',
+        '%s no respondió; compruebe que esté encendida y envíe de nuevo',
+        '%s hat nicht geantwortet; prüfen Sie, ob er eingeschaltet ist, und senden Sie erneut',
+        '%s 没有响应；请确认它已开机，然后再发送'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

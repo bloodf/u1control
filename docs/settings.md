@@ -59,11 +59,16 @@ is offered too, first, under the printer name.
   firmware command list (the extra print options offered), multiACE mode and the pressure advance stored on its
   spools (offered when the U1 Control tab follows that printer). The printer a print went to becomes the printer
   in use. With **Show print setup before sending** off, prints go to the printer in use.
-- **Print host (the default):** OrcaSlicer uploads only to the preset's address. For another printer, U1 Control
-  uploads the file and starts it itself, then stops OrcaSlicer's own upload, which OrcaSlicer shows as an error
-  message saying where the print went. A plugin can't avoid that message: OrcaSlicer's pipeline has no "done, skip
-  the upload" answer, and any success makes it upload and start the print on the preset's printer too. To print on
-  several U1s without it, use the printer agent.
+- **Print host (the default, no printer agents needed):** with two or more saved printers, Automagic points the
+  selected U1 printer preset at U1 Control's upload address on your own computer (`127.0.0.1`, OctoPrint-style,
+  with its own key). OrcaSlicer's **Print** and **Send** then upload to U1 Control, which sends the file to the
+  printer picked in the print setup (and starts it for **Print**), with no error message. The preset change is
+  unsaved until you save it. OrcaSlicer's own system presets are never changed: U1 Control says to save a copy and
+  select it. With one saved printer the preset keeps (or gets back) that printer's own address. In Expert mode, or
+  on a system preset, a print to a printer other than the preset's is sent by U1 Control itself and OrcaSlicer
+  shows an error message saying where it went. Before removing or turning off U1 Control, set the preset's address
+  back to the U1's own (the Wi-Fi icon next to the printer), or delete all but one saved printer first and let
+  Automagic do it.
 - **Printer agent:** the print goes to the printer picked, with no message. A job OrcaSlicer's Multi-device tab
   sends to a given printer goes there, without the choice, and is booked under that printer's name. **Send**
   (upload only) and the Device tab stay on OrcaSlicer's own printer.

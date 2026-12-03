@@ -218,6 +218,18 @@ CS = {
     "that preset doesn't fit what T%d holds": "tento profil neodpovídá tomu, co je v T%d",
     "open the U1 Control tab for this printer to change its toolheads": "otevři kartu U1 Control pro tuto tiskárnu a změň její hlavy",
     "The exhaust fan stays off while the top cover recirculates (keep warm)": "Odsávací ventilátor zůstává vypnutý, dokud horní kryt recirkuluje vzduch (udržovat teplo)",
+    "OrcaSlicer's upload was not understood; send it again": 'odeslání z OrcaSliceru nebylo srozumitelné; pošli ho znovu',
+    'the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again': 'profil tiskárny U1 neukazuje na U1 Control: vyber tiskárnu U1 znovu a pošli to ještě jednou',
+    'the file is too large to send': 'soubor je příliš velký na odeslání',
+    'requests from web pages are not accepted': 'požadavky z webových stránek se nepřijímají',
+    'too many uploads at once; wait a minute and send again': 'příliš mnoho odeslání najednou; počkej minutu a pošli znovu',
+    'sending failed; the OrcaSlicer log says why': 'odeslání selhalo; důvod je v logu OrcaSliceru',
+    '%s now sends through U1 Control, so Print and Send go to the U1 you pick in the print setup; save the preset to keep it': '%s teď posílá přes U1 Control, takže Tisk a Odeslat jdou na U1, kterou vybereš v přípravě tisku; ulož profil, aby to zůstalo',
+    '%s sends straight to your U1 again; save the preset to keep it': '%s zase posílá přímo na tvou U1; ulož profil, aby to zůstalo',
+    "To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: U1 Control leaves OrcaSlicer's own presets as they are": 'Aby šlo z OrcaSliceru posílat na kteroukoli z tvých U1, ulož kopii profilu tiskárny U1 a vyber ji: U1 Control vlastní profily OrcaSliceru nemění',
+    'the U1 picked in the print setup is no longer in Settings > Printers; send again': 'U1 vybraná v přípravě tisku už není v Nastavení > Tiskárny; pošli znovu',
+    '%s is busy; wait for it to finish, then send again': '%s je zaneprázdněná; počkej, až skončí, a pošli znovu',
+    '%s did not answer; check that it is on, then send again': '%s neodpověděla; zkontroluj, že je zapnutá, a pošli znovu',
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these

@@ -56,8 +56,9 @@ Control tab says whether your process preset runs it.
 
 ## Printer agent
 
-With OrcaSlicer's printer agents, u1control can be the U1's agent instead, so OrcaSlicer's own Print
-dialog and Device tab work with the U1:
+Optional. Print, Send, several U1s, the project filament sync and Spoolman usage all work without it, through
+U1 print setup. With OrcaSlicer's printer agents, u1control can be the U1's agent instead, so OrcaSlicer's own
+Print dialog and Device tab work with the U1:
 
 1. In OrcaSlicer, open **Preferences** (macOS: the OrcaSlicer menu; Windows and Linux: the small **▾** arrow next to **File** at the top left of the window),
    go to the **Developer** tab, and under **Experimental Features** tick **Use printer agents instead of
@@ -106,6 +107,9 @@ When the plugin loads, OrcaSlicer asks once to let u1control read the sliced job
 
 <details>
 <summary>Em português: usar o u1control como agente de impressora</summary>
+
+Opcional: imprimir, enviar, várias U1, a sincronização dos filamentos do projeto e o consumo no Spoolman
+funcionam sem isso, pelo preparo da impressão da U1.
 
 1. No OrcaSlicer, abra **Preferências** (macOS: menu OrcaSlicer; Windows e Linux: o menu principal),
    vá à aba **Developer** e, em **Experimental Features**, marque **Use printer agents instead of print
@@ -228,7 +232,7 @@ Automagic is on. See [settings.md](settings.md) for every setting.
 
 OrcaSlicer 2.5 doesn't let plugins set a project filament's colour. **Apply to project filaments** in the
 U1 Control tab sets each slot's preset and says that the colours weren't changed. To get presets and colours
-in one click, let OrcaSlicer sync them through the printer agent:
+in one click, you can optionally let OrcaSlicer sync them through the printer agent:
 
 1. Make u1control the U1's printer agent ([Printer agent](#printer-agent), steps 1 to 3). Turning OrcaSlicer's developer
    mode off later keeps the agent in use.

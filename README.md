@@ -129,7 +129,7 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
 
 Automagic is the default mode: everything that can run by itself does, and the window opens only for the first print, an empty toolhead, another material, two filaments for one toolhead, or no exact material match. Expert turns each step into a setting, and your Expert choices are kept while Automagic is on.
 
-To use OrcaSlicer's own Print dialog instead, tick **Use printer agents instead of print hosts** in **Preferences > Developer > Experimental Features**, restart OrcaSlicer, then set **Printer Agent** to `u1control` in a copy of your U1 printer preset. **Settings > Requirements** in the U1 Control tab shows whether OrcaSlicer uses the agent. The U1 Control print setup window then opens after OrcaSlicer's dialog, starting from the slots you picked there. [The steps and what each box does](docs/features.md#printer-agent).
+Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's printer agents. They are optional. To use OrcaSlicer's own Print dialog instead, tick **Use printer agents instead of print hosts** in **Preferences > Developer > Experimental Features**, restart OrcaSlicer, then set **Printer Agent** to `u1control` in a copy of your U1 printer preset. **Settings > Requirements** in the U1 Control tab shows whether OrcaSlicer uses the agent. The U1 Control print setup window then opens after OrcaSlicer's dialog, starting from the slots you picked there. [The steps and what each box does](docs/features.md#printer-agent).
 
 ## 🔒 Privacy and safety
 
@@ -187,7 +187,7 @@ Not all of it. Still to be confirmed on a real printer: that OrcaSlicer's dialog
 <details>
 <summary>I have several U1s. Do I need a printer preset for each one?</summary>
 
-No. Add each U1 under **Settings > Printers** in the U1 Control tab (a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. On the default print host path, a print sent to a printer other than the preset's ends with an OrcaSlicer error message saying where it went: OrcaSlicer gives plugins no way to skip its own upload. Make u1control the printer agent ([steps](docs/features.md#printer-agent)) to print on any of them without that message. [Details](docs/settings.md#several-printers-both-modes).
+No. Add each U1 under **Settings > Printers** in the U1 Control tab (a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. With two or more saved, Automagic points your U1 printer preset at U1 Control (an upload address on your own computer, `127.0.0.1`), so OrcaSlicer's own **Print** and **Send** go to the U1 you pick, with no error message. Save the preset when OrcaSlicer asks. It never changes OrcaSlicer's own system presets: select a saved copy of the U1 preset. With one U1 the preset keeps its own address. OrcaSlicer's printer agents are not needed. [Details](docs/settings.md#several-printers-both-modes).
 </details>
 
 <details>
@@ -207,7 +207,7 @@ For an RFID tag, in Expert mode `profile_overrides` picks an exact filament pres
 <details>
 <summary>Apply to project filaments picks the right presets but not the colours. How do I get both?</summary>
 
-OrcaSlicer 2.5 doesn't let plugins set filament colours, so **Apply to project filaments** changes the presets only and says so. OrcaSlicer's own sync does both. Make u1control the U1's printer agent ([steps](docs/features.md#printer-agent)), then press the **sync** button next to the project's filaments in the sidebar (or **Sync filaments** in the Device tab). Each slot gets the toolhead's colour and the preset of what it holds: the Spooler (or your own standalone) preset of the spool linked to the toolhead, Snapmaker's own preset for a Snapmaker spool, or else the Generic one. [Details](docs/features.md#filament-colours-in-the-project).
+OrcaSlicer 2.5 doesn't let plugins set filament colours, so **Apply to project filaments** changes the presets only and says so. Set the colours by hand, or, optionally, let OrcaSlicer's own sync do both: make u1control the U1's printer agent ([steps](docs/features.md#printer-agent)), then press the **sync** button next to the project's filaments in the sidebar (or **Sync filaments** in the Device tab). Each slot gets the toolhead's colour and the preset of what it holds: the Spooler (or your own standalone) preset of the spool linked to the toolhead, Snapmaker's own preset for a Snapmaker spool, or else the Generic one. [Details](docs/features.md#filament-colours-in-the-project).
 </details>
 
 <details>
