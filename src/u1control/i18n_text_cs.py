@@ -83,6 +83,7 @@ CS = {
     "Select your Snapmaker U1 printer and set its IP (Wi-Fi icon next to the printer).": "Vyber svou tiskárnu Snapmaker U1 a nastav její IP (ikona Wi-Fi vedle tiskárny).",
     "Couldn't reach the U1: %s": "Nepodařilo se spojit s U1: %s",
     "OrcaSlicer did not answer in time; try again": "OrcaSlicer neodpověděl včas; zkus to znovu",
+    "Works only in the U1 Control tab.": "Funguje jen na kartě U1 Control.",
     "U1 at %s (official firmware %s)": "U1 na %s (oficiální firmware %s)",
     "U1 at %s (Extended Firmware %s)": "U1 na %s (Extended Firmware %s)",
     "empty": "prázdná",

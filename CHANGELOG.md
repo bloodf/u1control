@@ -1,6 +1,24 @@
 # Changelog
 
 ## [Unreleased]
+### Added
+- **The full U1 Control page in OrcaSlicer's Device tab.** With printer agents off and two or more saved U1s, the
+  U1 printer preset points at U1 Control's print bridge, and OrcaSlicer's Device tab now shows the U1 Control page
+  there (it showed nothing before). The Dashboard, camera, toolheads, files, controls and Settings work as in the
+  tab. Apply to project filaments and editing the printer list say "Works only in the U1 Control tab."; the
+  toolheads' preset lines show only when OrcaSlicer's printer agents are on. Outside OrcaSlicer, or without the
+  bridge's key, the page says it only works in OrcaSlicer. With one U1 the preset keeps the U1's own address, and
+  the Device tab shows the U1's own web page as before.
+- The bridge serves the page on 127.0.0.1 only: the Host must be 127.0.0.1 or localhost on its port, the Origin and
+  Referer the bridge itself, Sec-Fetch-Site same-origin; messages need the bridge's key, which OrcaSlicer's Device
+  tab adds to the page's requests (the page itself never holds it); a strict Content-Security-Policy with a new
+  script nonce on every load. At most 8 connections and one upload at a time, so a waiting page never holds up an
+  upload.
+### Changed
+- ui-foundation 5.19.0: the page host for the Device tab, and the clearer colour note after Apply to project
+  filaments (5.18.3).
+- The page ships a translation that reads the same as English once, and the printer photo's transparency is stored
+  smaller (same pixels).
 
 ## [0.29.1] - 2026-12-03
 

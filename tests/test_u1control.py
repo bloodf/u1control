@@ -655,7 +655,7 @@ class PluginTests(unittest.TestCase):
         # said once in the answer (the page's toast, the script's result), not only logged
         self.assertEqual(problems, [["colour_by_hand", None]])
         message, tone = ns["sync_result"](done, problems)
-        self.assertIn("Set the colours by hand", message)
+        self.assertIn("Only the colours are left to you", message)
         self.assertEqual(tone, "warn")   # the presets went in: a warning, never an error
 
     def test_sync_project_sets_colours_through_set_slot_color(self):

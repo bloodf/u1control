@@ -21,6 +21,7 @@ import type { Automation, Requirement } from '../app/types';
 import type { LangPref } from '../core/i18n-core';
 import { boot } from '../core/boot';
 import * as bridge from '../core/bridge';
+import { deviceTab } from '../core/host';
 
 // Settings > Connection: how often the page re-reads Spoolman (stored by the plugin as spoolman_refresh_s; 0 = off).
 const REFRESH = computed(() => [0, 10, 15, 30, 60, 120, 300].map(n => ({ value: n, label: n ? t('sm.refreshOption', { n }) : t('sm.refreshOff') })));
@@ -251,7 +252,8 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
     </OuiFormSection>
 
     <OuiFormSection id="printers" :icon="printer" :title="t('conn.printers')" :aria-label="t('conn.printers')" :description="t('conn.printersHelp')">
-      <OuiPrinterList :printers="rows" :active="inUse" :validate="checkAddress" @use="id => bridge.post({ type: 'active_printer', value: id })"
+      <p v-if="deviceTab" class="oui-meta" data-test="printers-tab-only">{{ t('devicetab.tabOnly') }}</p>
+      <OuiPrinterList v-else :printers="rows" :active="inUse" :validate="checkAddress" @use="id => bridge.post({ type: 'active_printer', value: id })"
         @edit="editPrinter" @remove="id => setPrinters(saved.filter(p => p.host !== id))" @add="addPrinter">
         <template #after="{ printer, values }"><OuiFormRow :label="t('conn.key')" :for="printer ? 'pr-key-edit' : 'pr-key'">
           <InputText :id="printer ? 'pr-key-edit' : 'pr-key'" :model-value="String(values.api_key ?? '')" class="oui-mono" type="password" autocomplete="off"

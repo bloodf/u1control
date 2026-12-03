@@ -58,6 +58,9 @@ class FilmatchParityTest(unittest.TestCase):
         self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", "projectsync.py")),
                          _read(SHARED.replace("filmatch.py", "projectsync.py")),
                          "src/u1control/projectsync.py differs from ui-foundation's; run `npm run build` in ui/")
+        self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", "pagehost.py")),
+                         _read(SHARED.replace("filmatch.py", "pagehost.py")),
+                         "src/u1control/pagehost.py differs from ui-foundation's; run `npm run build` in ui/")
 
 
 if __name__ == "__main__":

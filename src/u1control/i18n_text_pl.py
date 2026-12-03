@@ -82,6 +82,7 @@ PL = {
     "Select your Snapmaker U1 printer and set its IP (Wi-Fi icon next to the printer).": "Wybierz swoją drukarkę Snapmaker U1 i ustaw jej IP (ikona Wi-Fi obok drukarki).",
     "Couldn't reach the U1: %s": "Nie udało się połączyć z U1: %s",
     "OrcaSlicer did not answer in time; try again": "OrcaSlicer nie odpowiedział na czas; spróbuj ponownie",
+    "Works only in the U1 Control tab.": "Działa tylko w karcie U1 Control.",
     "U1 at %s (official firmware %s)": "U1 pod adresem %s (oficjalny firmware %s)",
     "U1 at %s (Extended Firmware %s)": "U1 pod adresem %s (Extended Firmware %s)",
     "empty": "pusta",

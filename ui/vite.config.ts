@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // The page sits close to the size OrcaSlicer's WebView2 on Windows still shows (scripts/build.py PAGE_LIMIT), and every
 // translation repeats the 800-odd message keys of English. So the build keeps the keys once: each other language ships as
-// its texts in English’s key order (null where it has none) plus any keys of its own (plural forms). English
+// its texts in English’s key order (null where it has none or has English’s own) plus any keys of its own (plural forms). English
 // groups keys by prefix so the prefix is stored once. The sources stay plain objects.
 const MESSAGES = /[\\/]src[\\/]core[\\/]messages(-\w+)?\.ts$/;
 const isTexts = (v: unknown) => !!v && typeof v === 'object' && Object.values(v as object).every(x => typeof x === 'string');
@@ -33,7 +33,8 @@ function compactMessages(): Plugin {
         if (!isTexts(dict)) throw new Error(`${id}: export ${name} is not a dictionary of texts`);
         const d = dict as Record<string, string>;
         const extra = Object.fromEntries(Object.entries(d).filter(([k]) => !(k in en)));
-        const values = keys.map(k => k in d ? d[k]! : null);
+        // A text the same as English ships once: t() falls back to English (null here).
+        const values = keys.map(k => k in d && d[k] !== en[k] ? d[k]! : null);
         // Keep array encoding when a translation uses the separator or an empty string.
         const packed = values.some(value => value === '' || value?.includes('|'))
           ? JSON.stringify(values)

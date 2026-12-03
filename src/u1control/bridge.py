@@ -11,8 +11,12 @@ body is shown to the user, so refusals say why in plain words.
 
 Guards: bound to 127.0.0.1 (never all interfaces); every request needs the key (compared in constant time) and a
 Host header naming 127.0.0.1 or localhost (DNS rebinding); no CORS headers, so a web page can't send the key;
-one request at a time, a request budget per minute and a lockout after repeated wrong keys; uploads capped at
-UPLOAD_MAX. The log names files and outcomes only, never the key or headers."""
+at most CONNECTIONS_MAX connections and one upload at a time, a request budget per minute and a lockout after
+repeated wrong keys; uploads capped at UPLOAD_MAX. The log names files and outcomes only, never the key or headers.
+
+OrcaSlicer's Device tab (printer agents off) opens the preset's host URL, this server: GET / is the U1 Control page,
+and its messages use /orca/message and /orca/poll (pagehost.py, shared with Kobra Control: same-origin only, the key
+OrcaSlicer adds to the page's fetch()). Those paths are not counted in the request budget: the page talks often."""
 
 import collections
 import glob
@@ -29,6 +33,7 @@ import tempfile
 import threading
 import time
 
+import pagehost
 from i18n import tr
 
 HOST = "127.0.0.1"
@@ -45,6 +50,7 @@ DRAIN_MAX = 64 * 1024           # bytes of a refused request's body read before 
 PARTS_MAX = 16
 VERSION = {"api": "0.1", "server": "1.0.0", "text": "OctoPrint 1.0.0 (U1 Control bridge)"}
 CHUNK = 64 * 1024
+CONNECTIONS_MAX = 8             # the page's long poll holds one; OrcaSlicer's requests and a reload the others
 NOT_UNDERSTOOD = "OrcaSlicer's upload was not understood; send it again"
 NOT_OURS = "the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again"
 ROUTE = "; u1control: send to "   # the print setup's pick, the G-code's last lines (route_line, routed_host)
@@ -223,6 +229,7 @@ def parse_upload(rfile, length, boundary, open_file):
 class _Limiter:
     def __init__(self, clock=time.monotonic):
         self.clock, self.requests, self.wrong = clock, collections.deque(), collections.deque()
+        self.lock = threading.Lock()
 
     def _recent(self, events):
         while events and self.clock() - events[0] > 60.0:
@@ -230,17 +237,46 @@ class _Limiter:
         return events
 
     def allow(self):
-        if len(self._recent(self.wrong)) >= WRONG_KEYS_PER_MINUTE or len(self._recent(self.requests)) >= REQUESTS_PER_MINUTE:
-            return False
-        self.requests.append(self.clock())
-        return True
+        with self.lock:
+            if len(self._recent(self.wrong)) >= WRONG_KEYS_PER_MINUTE or len(self._recent(self.requests)) >= REQUESTS_PER_MINUTE:
+                return False
+            self.requests.append(self.clock())
+            return True
+
+    def locked(self):
+        """Too many wrong keys this minute."""
+        with self.lock:
+            return len(self._recent(self.wrong)) >= WRONG_KEYS_PER_MINUTE
 
     def wrong_key(self):
-        self.wrong.append(self.clock())
+        with self.lock:
+            self.wrong.append(self.clock())
 
 
-class _Server(http.server.HTTPServer):
+class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = os.name != "nt"   # on Windows SO_REUSEADDR would let another program take the port
+    daemon_threads = True
+    block_on_close = False
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(CONNECTIONS_MAX)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):   # a connection over the cap is closed at once
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
     log = print
 
@@ -255,11 +291,15 @@ class _Server(http.server.HTTPServer):
 class Bridge:
     """The server. on_upload(path, filename, plate_index, start) stores the file on the printer and returns a
     message for OrcaSlicer, or raises Refused. key() returns the current key. start() binds on the caller's
-    thread (OrcaSlicer asks for the network permission there) and serves on a thread of its own."""
+    thread (OrcaSlicer asks for the network permission there) and serves on a thread of its own. page() and
+    on_message(message) serve the page in OrcaSlicer's Device tab (pagehost.PageHost; self.pages.channel.push()
+    sends to it); without them GET / is refused."""
 
-    def __init__(self, port, key, on_upload, work_dir, log=print):
+    def __init__(self, port, key, on_upload, work_dir, log=print, page=None, on_message=None):
         self.port, self.key, self.on_upload, self.work_dir, self.log = port, key, on_upload, work_dir, log
         self.limiter = _Limiter()
+        self.pages = pagehost.PageHost(page, on_message, key, self.limiter, log) if page is not None else None
+        self.uploading = threading.Lock()
         self.server = None
         self.thread = None
 
@@ -273,7 +313,7 @@ class Bridge:
 
         class Handler(_Handler):
             owner = bridge
-        self.server = _Server((HOST, self.port), Handler)   # one request at a time
+        self.server = _Server((HOST, self.port), Handler)   # a thread per connection, at most CONNECTIONS_MAX
         self.server.log = self.log
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, name="u1control-bridge", daemon=True)
@@ -285,6 +325,8 @@ class Bridge:
         server, self.server = self.server, None
         if server is None:
             return
+        if self.pages is not None:
+            self.pages.channel.close()   # a waiting poll answers now
         server.shutdown()
         server.server_close()
         self.log("u1control: print bridge stopped")
@@ -302,7 +344,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         # one deadline for the whole request line and headers: a client sending a byte every few seconds can't hold
-        # the only slot; cancelled once the request is admitted
+        # a slot; cancelled once the request is admitted
         self._deadline = threading.Timer(HEADER_DEADLINE, self._expire)
         self._deadline.daemon = True
         self._deadline.start()
@@ -368,8 +410,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.connection.settimeout(SOCKET_TIMEOUT)
         return True
 
+    def _page(self):
+        """The Device tab's page and its messages: True when this request was one (pagehost answered it)."""
+        pages = self.owner.pages
+        if pages is None or not pages.handles(self.command, self.path):
+            return False
+        self._deadline.cancel()
+        self.connection.settimeout(SOCKET_TIMEOUT)
+        pages.handle(self, self.owner.port)
+        return True
+
     def do_GET(self):
-        if not self._admitted():
+        if self._page() or not self._admitted():
             return
         if self.path.split("?", 1)[0] == "/api/version":
             self._answer(200, VERSION)
@@ -377,13 +429,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._refuse(404, tr(NOT_UNDERSTOOD))
 
     def do_POST(self):
-        if not self._admitted():
+        if self._page() or not self._admitted():
             return
         if self.path.split("?", 1)[0] != "/api/files/local":
             self._refuse(404, tr(NOT_UNDERSTOOD))
             return
         try:
-            self._answer(201, self._upload())
+            with self.owner.uploading:
+                self._answer(201, self._upload())
         except Refused as e:
             self.owner.log("u1control: print bridge refused an upload (%d): %s" % (e.status, e))
             self._refuse(e.status, str(e))

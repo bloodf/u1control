@@ -238,6 +238,8 @@ MESSAGES = {
                                                        "OrcaSlicer no respondió a tiempo; inténtelo de nuevo",
                                                        "OrcaSlicer hat nicht rechtzeitig geantwortet; versuchen Sie es erneut",
                                                        "OrcaSlicer 未及时响应；请重试"),
+    "Works only in the U1 Control tab.": _m("Funciona só na aba U1 Control.", "Solo funciona en la pestaña U1 Control.",
+                                            "Funktioniert nur im Tab U1 Control.", "仅在 U1 Control 标签页中可用。"),
     "U1 at %s (official firmware %s)": _m("U1 em %s (firmware oficial %s)", "U1 en %s (firmware oficial %s)",
                                           "U1 unter %s (offizielle Firmware %s)", "U1 位于 %s（官方固件 %s）"),
     "U1 at %s (Extended Firmware %s)": _m("U1 em %s (Extended Firmware %s)", "U1 en %s (Extended Firmware %s)",

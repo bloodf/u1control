@@ -46,6 +46,28 @@ same bytes. It also writes `dist/SHA256SUMS`.
 | Sync U1 toolheads to project filaments | Script | Plugins > Run |
 | Apply Snapmaker Orca U1 process tuning | Script | Plugins > Run |
 
+## Device tab page
+
+With printer agents off, OrcaSlicer's Device tab loads the printer preset's host URL in a web view
+(`MainFrame::load_printer_url`). With two or more saved U1s that URL is the print bridge (`bridge.py`, Automagic), so
+the bridge serves the U1 Control page there: `GET /` is `app.html` with a fresh script nonce and a strict CSP, and
+the page's messages go over `POST /orca/message` and a long `POST /orca/poll` (ui-foundation's `pagehost.py`,
+copied in at build; the page side is the foundation's `browserHost.ts`, installed first by `ui/src/core/host.ts`).
+
+- **Checks:** 127.0.0.1 only; Host `127.0.0.1:<port>` or `localhost:<port>`; Origin and Referer the bridge itself;
+  Sec-Fetch-Site `same-origin` (`none` too for the page load); the bridge key on every message and poll, which
+  OrcaSlicer's web view adds to the page's `fetch()` (`PrinterWebView::SendAPIKey`). A missing key is refused
+  without counting (OrcaSlicer's first load); a wrong one counts towards the bridge's lockout. The OctoPrint upload
+  API keeps refusing anything a browser sends.
+- **Threads:** the bridge is threaded, at most `CONNECTIONS_MAX` (8) connections and one upload at a time, so a
+  waiting poll never holds up OrcaSlicer's upload.
+- **Messages:** run through the tab's own handler (`U1ControlPage.handle(data, browser=True)`) on the bridge thread,
+  with no host call: what the plugin reads from OrcaSlicer (the preset's address, Spooler, the print setup preset,
+  the printer agent, OrcaSlicer's language) is the value the UI thread last read (`ui_read`). The project sync and
+  the printer list raise `TabOnly` ("Works only in the U1 Control tab."); the toolheads' preset matches go through
+  `queue_on_main` when OrcaSlicer gave it, else `TabOnly`. Automagic never runs for that page.
+- **Replies** reach only the page that asked (`pagehost` rewrites the ids); status and notices go to both.
+
 ## Threads
 
 OrcaSlicer runs the print setup on its slicing thread, page messages on its UI thread and scripts on

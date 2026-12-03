@@ -16,6 +16,7 @@ import orca
 
 import agent
 import bridge
+import pagehost
 import extended as ext
 import gcode
 import i18n
@@ -82,11 +83,87 @@ def _asset(name):
 _host_lang = None   # OrcaSlicer's UI language as last read
 
 
+# ---------------------------------------------------------------------- the page in OrcaSlicer's Device tab
+# With printer agents off the Device tab shows the printer preset's host URL. With several U1s Automagic points the
+# preset at the print bridge, which then serves this page there too (bridge.py, pagehost.py). Its messages run on a
+# bridge thread, never OrcaSlicer's UI thread, so no host call is made for them: what OrcaSlicer was last asked on the
+# UI thread is used (ui_read), and what can only be done there says it works in the U1 Control tab (TabOnly).
+
+_device = threading.local()   # .page: this thread handles a message of the page in the Device tab
+_ui_reads = {}                # name -> (value,) or the exception, as last read on the UI thread
+_device_html = {}             # the Device tab's page, built once per language, theme and clock
+
+
+class TabOnly(Exception):
+    """Needs OrcaSlicer's UI thread, asked by the page in the Device tab."""
+
+    def __init__(self):
+        super().__init__(tr("Works only in the U1 Control tab."))
+
+
+def in_device():
+    return getattr(_device, "page", False)
+
+
+def ui_read(name, fn, fallback):
+    """fn(), remembered; on a Device tab message's thread the value last read instead (fallback() before any)."""
+    if not in_device():
+        try:
+            value = fn()
+        except Exception as e:
+            _ui_reads[name] = e
+            raise
+        _ui_reads[name] = (value,)
+        return value
+    kept = _ui_reads.get(name)
+    if kept is None:
+        return fallback()
+    if isinstance(kept, Exception):
+        raise type(kept)(*kept.args)
+    return kept[0]
+
+
+def device_page():
+    """Bridge thread: the U1 Control page for OrcaSlicer's Device tab (GET / on the bridge)."""
+    cfg = get_store(None).effective()
+    key = (cfg["ui_language"], cfg["ui_theme"], cfg["ui_clock"], _host_lang)
+    html = _device_html.get(key)
+    if html is None:
+        _device_html.clear()
+        html = _device_html[key] = page_html("app", language=key[0], theme=key[1], clock=key[2])
+    return html
+
+
+def device_message(data):
+    """Bridge thread: a message of the page in the Device tab, handled as the tab's own (U1ControlPage.handle)."""
+    page = _page_ref()
+    if page is not None:
+        page.handle(data, browser=True)
+    elif isinstance(data, dict) and data.get("id") is not None:   # unloading: the page is not left waiting
+        to_pages({"type": "reply", "id": data["id"], "error": str(TabOnly())})
+
+
+def to_pages(message, tab=None):
+    """A reply to the page in the Device tab reaches only that page; anything else goes to it and to the tab (tab: its
+    post_message)."""
+    running = _bridge
+    pages = running.pages if running is not None else None
+    if pages is not None and pages.channel.push(message):
+        return
+    rid = message.get("id") if message.get("type") == "reply" else None
+    if isinstance(rid, str) and rid.startswith(pagehost.REPLY_PREFIX):   # the bridge stopped: that page is gone
+        return
+    if tab is not None:
+        tab(message)
+
+
 def _host_language():
     """OrcaSlicer's UI language (`orca.host.app_language()`, e.g. "pt_BR"), or None when the host doesn't offer it.
     The page maps it to a language it has and falls back to the browser's; an explicit choice on the page wins.
     The last answer is kept for the threads where OrcaSlicer doesn't give one (it only changes with a restart)."""
     global _host_lang
+    if in_device():
+        return _host_lang
     try:
         attr = orca.host.app_language
         lang = attr() if callable(attr) else attr
@@ -278,6 +355,14 @@ def preset_value(bundle, preset, key):
 
 def preset_address():
     """(print_host, printhost_apikey) of the selected U1 printer preset. Raises ValueError (shown to the user)."""
+    return ui_read("address", _preset_address, _no_u1)
+
+
+def _no_u1():
+    raise ValueError(tr("Select a Snapmaker U1 printer, or set \"host\" in U1 Control's plugin config."))
+
+
+def _preset_address():
     bundle = orca.host.preset_bundle()
     preset = selected_u1_preset(bundle)
     if preset is None:
@@ -339,6 +424,11 @@ def json_for_html(data):
 
 # ====================================================================== U1 Control tab
 
+# What the page in the Device tab can't do: write the project's presets, and change the saved printers (Automagic
+# points the presets at them, and with fewer than two the bridge serving that page stops).
+BROWSER_REFUSED = ("sync_project", "printers", "printer_edit")
+
+
 class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def get_name(self):
         return "U1 Control"
@@ -373,6 +463,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def get_ui(self):
         use_language(self)
+        _remember_reads()   # UI thread: for the page in the Device tab, which can't read them
         cfg = self._config()
         return page_html("app", language=cfg["ui_language"], theme=cfg["ui_theme"], clock=cfg["ui_clock"])
 
@@ -406,12 +497,31 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
                       settings.other_labels(known, host))
 
+    def _post(self, message):
+        to_pages(message, self.post_message)
+
     def on_message(self, data):
+        self.handle(data)
+
+    def handle(self, data, browser=False):
+        """A page message: the tab's (UI thread), or with browser=True the Device tab page's (a bridge thread: host
+        reads give what the UI thread last read, ui_read; what needs OrcaSlicer itself raises TabOnly)."""
         if not isinstance(data, dict):
             return
-        kind = data.get("type")
-        svc = service(self.post_message)
+        _device.page = browser
         try:
+            self._handle(data, browser)
+        finally:
+            _device.page = False
+
+    def _handle(self, data, browser):
+        kind = data.get("type")
+        svc = service(self._post)
+        try:
+            if browser and kind in BROWSER_REFUSED:
+                if kind == "sync_project" and data.get("auto"):   # RFID auto-sync: the tab does it
+                    return
+                raise TabOnly()
             if kind == "hello":
                 use_language(self)
                 try:
@@ -419,15 +529,16 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 except Exception as e:   # no U1 selected (or no address): the page disables every printer control
                     # Settings still needs the config: its form (and Save) stays off without it, and that is where
                     # the empty state sends the user to enter the printer address.
-                    self.post_message(self._config_message())
-                    self.post_message({"type": "reply", "id": data.get("id"), "error": str(e), "no_target": True})
+                    self._post(self._config_message())
+                    self._post({"type": "reply", "id": data.get("id"), "error": str(e), "no_target": True})
                     return
-                self.post_message({"type": "spools_cached", **svc.cached_spools()})   # before the printer answers
+                self._post({"type": "spools_cached", **svc.cached_spools()})   # before the printer answers
                 svc.touch(camera=False)
                 svc.set_camera_fps(self._config()["camera_fps"])
                 svc.submit(data.get("id"), "connect", {})
-                self.post_message(self._config_message())
-                self._auto_pipeline()
+                self._post(self._config_message())
+                if not browser:
+                    self._auto_pipeline()
             elif kind == "lease":
                 svc.touch(camera=data.get("camera"), screen=data.get("screen"), stock=data.get("stock") is True)
             elif kind == "frame_ack":
@@ -444,9 +555,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     # The header button asks with an id and waits for this answer (busy state, tone); the RFID
                     # auto-sync posts without one and gets a notice.
                     if rid is None:
-                        self.post_message({"type": "notice", "text": text})
+                        self._post({"type": "notice", "text": text})
                     else:
-                        self.post_message({"type": "reply", "id": rid,
+                        self._post({"type": "reply", "id": rid,
                                            "result": {"text": text, "done": done, "problems": problems, "tone": tone}})
                 view = svc.last_view
                 if data.get("auto") and spooler_keeping_slots():
@@ -467,6 +578,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     if not self._background(job):
                         say(tr("Another preset update is running; try again in a moment."), problems=1)
             elif kind in ("preset_matches", "preset_pick"):   # toolhead cards: each head's preset, why, and Change
+                if browser and _queue_on_main is None:   # the presets are read on the UI thread: no way there
+                    raise TabOnly()
                 rid, view, store = data.get("id"), svc.last_view, self._settings()
 
                 def matches_job():
@@ -476,15 +589,15 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                             name = data.get("name")
                             pick_preset(view, bound_spool_lookup(svc), data.get("head"), name if name is None else str(name), overrides)
                         result = {"matches": preset_matches(view, bound_spool_lookup(svc), overrides)}
-                        self.post_message({"type": "reply", "id": rid, "result": result})
+                        self._post({"type": "reply", "id": rid, "result": result})
                     except Exception as e:
-                        self.post_message({"type": "reply", "id": rid, "error": str(e)})
+                        self._post({"type": "reply", "id": rid, "error": str(e)})
                 threading.Thread(target=matches_job, name="u1control-matches", daemon=True).start()
             elif kind == "requirements":   # Settings > Requirements; recheck: its "Check again" (also looks for Spooler again)
                 recheck = bool(data.get("recheck"))
-                self.post_message({"type": "requirements", "items": requirements_state(svc, self._config(), recheck)})
+                self._post({"type": "requirements", "items": requirements_state(svc, self._config(), recheck)})
                 if recheck:   # the Spooler hints elsewhere on the page read the config message
-                    self.post_message(self._config_message())
+                    self._post(self._config_message())
             elif kind == "ui_language":   # the page's language choice; nothing else is touched
                 self._settings().update({"ui_language": data.get("value")})
                 use_language(self)
@@ -498,7 +611,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._settings().update({"dashboard": data.get("value")})
             elif kind == "spoolman_refresh":   # Settings: how often the page re-reads Spoolman; invalid keeps the stored one
                 self._settings().update({"spoolman_refresh_s": data.get("value")})
-                self.post_message(self._config_message())
+                self._post(self._config_message())
             elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
                 self._edit_printer(svc, data)
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
@@ -512,7 +625,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                            if not any(settings.same_printer(o["host"], p.get("host")) for o in stored)):
                         raise ValueError(PRINTER_EDIT_ERRORS["address"]())
                     for note in notes:   # the list differs from what was typed: say how
-                        self.post_message({"type": "notice", "text": printer_note(note)})
+                        self._post({"type": "notice", "text": printer_note(note)})
                     for p in store.update({"printers": data.get("value")})["printers"]:   # restored jobs need their keys
                         svc.ledger.fill_api_key(usage.printer_ident(p["host"]), p["api_key"])
                     publish_locations(store.effective())
@@ -522,23 +635,26 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     address = data.get("value")
                     if isinstance(address, str) and address.strip():
                         store.update({"active_printer": address.strip()})
-                self.post_message(self._config_message())
-                self.post_message({"type": "selection_changed"})   # the page says hello again: the new printer
+                self._post(self._config_message())
+                self._post({"type": "selection_changed"})   # the page says hello again: the new printer
             elif kind == "save_settings":
                 changes = dict(data.get("settings") or {})
                 if changes.get("api_key") == "••••":
                     del changes["api_key"]  # the masked value the page was shown
+                if browser and set(changes) & {"printers", "bridge_used"}:
+                    raise TabOnly()
                 self._settings().update(changes)
                 result = {"saved": True}
                 try:
                     self._select(svc)
                 except Exception as e:   # saved, but the new settings name no usable U1
                     result["connect_error"] = str(e)
-                self.post_message(self._config_message())
-                self.post_message({"type": "reply", "id": data.get("id"), "result": result})
-                self._auto_pipeline()
+                self._post(self._config_message())
+                self._post({"type": "reply", "id": data.get("id"), "result": result})
+                if not browser:
+                    self._auto_pipeline()
         except Exception as e:
-            self.post_message({"type": "reply", "id": data.get("id"), "error": str(e)})
+            self._post({"type": "reply", "id": data.get("id"), "error": str(e)})
 
     def _edit_printer(self, svc, data):
         """One saved printer edited in place. Its API key stays unless a new one is typed; the printer in use stays in
@@ -566,9 +682,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     log("printer renamed: %d spool links moved" % sm.relabel(svc._spoolman(), old_label, new_label))
                 except Exception as e:   # Spoolman away: the links keep the old name until linked again
                     log("printer renamed: spool links not moved (%r)" % e)
-            self.post_message(self._config_message())
-            self.post_message({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
-            self.post_message({"type": "selection_changed"})
+            self._post(self._config_message())
+            self._post({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
+            self._post({"type": "selection_changed"})
         threading.Thread(target=finish, name="u1control-printer-edit", daemon=True).start()
 
     def _select(self, svc):
@@ -642,10 +758,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             log("printer preset address not checked: %r" % e)
             hplan = None
         if hplan is not None and hplan[2] == HOST_ADDED and not cfg.get("auto_add_pipeline"):   # Expert: say how, write nothing
-            self.post_message({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
+            self._post({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
             hplan = None
         elif hplan is not None and not hplan[1]:   # a system preset: say how, never change it
-            self.post_message({"type": "notice", "text": tr(hplan[2])})
+            self._post({"type": "notice", "text": tr(hplan[2])})
             hplan = None
         message = self._config_message()   # the Settings page says whether this preset runs it
 
@@ -654,31 +770,32 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 name = apply_pipeline(plan)
                 if name:
                     message["pipeline"] = {"preset": name, "on": True}
-                    self.post_message({"type": "notice", "text": tr("U1 print setup added to %s; save the preset to keep it") % name})
+                    self._post({"type": "notice", "text": tr("U1 print setup added to %s; save the preset to keep it") % name})
             except Exception as e:
                 log("auto-add U1 print setup failed: %r" % e)
             try:
                 name = apply_host(hplan)
                 if name:
-                    self.post_message({"type": "notice", "text": tr(hplan[2]) % name})
+                    self._post({"type": "notice", "text": tr(hplan[2]) % name})
             except Exception as e:
                 log("printer preset address not set: %r" % e)
                 if hplan[2] == HOST_ADDED:
-                    self.post_message({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
-            self.post_message(message)
+                    self._post({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
+            self._post(message)
         if not self._background(job):   # another preset edit is running: still say which preset is selected now
             if plan is not None:
                 _pipeline_done.discard(plan[0])   # not written: offered again on the next event
             if hplan is not None:
                 _host_done.discard((hplan[0], hplan[1].get("print_host", ""), hplan[2]))
-            self.post_message(message)
+            self._post(message)
 
     def on_lifecycle_event(self, event, ctx):
         kind = getattr(ctx, "msg", "")
         if event == orca.LifecycleEvent.DeviceSelected or (
                 event == orca.LifecycleEvent.PresetSelected and kind == "printer"):
+            _remember_reads()
             publish_locations(self._config())
-            self.post_message({"type": "selection_changed"})
+            self._post({"type": "selection_changed"})
         if (event == orca.LifecycleEvent.PresetSelected and kind in ("print", "process", "printer")) or (
                 event == getattr(orca.LifecycleEvent, "ProjectOpened", None)):
             self._auto_pipeline()
@@ -745,6 +862,8 @@ def printer_agents_on(recheck=False):
     global _agent_selected
     if _agent_used:
         return True
+    if in_device():   # no host call off the UI thread: as the tab last saw it
+        return bool(_agent_selected)
     if recheck or _agent_selected is None:
         _agent_selected = _selected_agent_is_ours()
     return _agent_selected
@@ -955,7 +1074,8 @@ def sync_bridge():
     elif want and _bridge is None and folder:
         try:
             bridge_key()
-            _bridge, _bridge_error = bridge.Bridge(bridge.DEFAULT_PORT, bridge_key, _bridge_upload, folder, log).start(), ""
+            _bridge, _bridge_error = bridge.Bridge(bridge.DEFAULT_PORT, bridge_key, _bridge_upload, folder, log,
+                                                   page=device_page, on_message=device_message).start(), ""
         except OSError as e:
             _bridge_error = "port %d not opened (%s)" % (bridge.DEFAULT_PORT, e.strerror or e)
             log("print bridge not started: " + _bridge_error)
@@ -971,6 +1091,10 @@ def stop_bridge():
 def pipeline_state():
     """{"preset", "on"}: whether the selected U1 process preset runs "U1 print setup" (the toolhead choice);
     None when no U1 printer preset is selected or OrcaSlicer can't tell."""
+    return ui_read("pipeline", _pipeline_state, lambda: None)
+
+
+def _pipeline_state():
     try:
         bundle = orca.host.preset_bundle()
         printer = bundle.current_printer_preset()
@@ -1153,9 +1277,8 @@ def remember_printer(store, options, printers, host):
                     options.get("printer_name"))
     if not settings.same_printer(options.get("active_printer"), host):
         store.update({"active_printer": picked["host"]})
-        page = _page_ref()
-        if page is not None:   # the tab follows the printer picked last (its "hello" selects it again)
-            page.post_message({"type": "selection_changed"})
+        page = _page_ref()   # the tab and the Device tab's page follow the printer picked last ("hello" selects it again)
+        to_pages({"type": "selection_changed"}, page.post_message if page is not None else None)
     return picked["name"] or options.get("printer_name")
 
 
@@ -2529,14 +2652,29 @@ _logged_once = set()
 
 def spooler_state():
     """{"installed", "presets", "url"}: is the Spooler plugin around (its bundle, presets or settings file)?"""
+    return dict(ui_read("spooler", _spooler_state, lambda: _spooler_state(host=False)))
+
+
+def _remember_reads():
+    """UI thread: what the page in the Device tab shows from OrcaSlicer, read now (ui_read keeps it)."""
+    for read in (preset_address, spooler_state, pipeline_state):
+        try:
+            read()
+        except Exception:   # kept as the answer too
+            pass
+
+
+def _spooler_state(host=True):
+    """host=False: from Spooler's settings file only (the Device tab's page before the UI thread read the presets)."""
+    ids, meta = [], []
     try:
-        ids = list(orca.host.preset.bundles.list_ids())
+        ids = list(orca.host.preset.bundles.list_ids()) if host else []
     except Exception:
-        ids = []
+        pass
     try:
-        meta = filament_meta(full=False)
+        meta = filament_meta(full=False) if host else []
     except Exception:
-        meta = []
+        pass
     try:
         has_file = os.path.exists(os.path.join(spooler_dir(), spooler_bridge.SETTINGS_FILE))
     except Exception:

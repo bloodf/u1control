@@ -5,6 +5,7 @@ import { OuiBanner, OuiIcon } from '@orca-plugins/ui-foundation/src/components';
 import { refresh, settings } from '@orca-plugins/ui-foundation/src/icons';
 import { s, openSettings, tracker, hello, printerName, printing, statusAge, controlsOff, busy, STALE_STATUS_S } from '../app/store';
 import { t, fmt } from '../core/i18n';
+import { deviceTab, hostState } from '../core/host';
 
 // What the whole page has to say, once, under the page header of the open tab (App.vue moves it there): why the printer's controls are off (no
 // printer, offline, still connecting, busy) and which commands are still waiting for an answer. What a command
@@ -68,6 +69,12 @@ const close = computed(() => t('common.close'));
         <div :class="{ 'oui-sr': printing }" :inert="printing || undefined" data-test="busy-wrap">
           <OuiBanner :show="show.busy" id="heads-why" role="none" data-test="heads-why" tone="info" dismissible :dismiss-key="`busy:${addr}`" :close-label="close" :title="t('reason.busy') + t('common.period')">{{ t('busy.body') }}</OuiBanner>
         </div>
+    </div>
+    <!-- OrcaSlicer's Device tab (core/host.ts): the bridge refused the page (no key) or stopped answering. What works only in
+         the U1 Control tab says so where it is. -->
+    <div v-if="deviceTab" class="u1-live" aria-live="polite">
+      <OuiBanner :show="hostState === 'refused'" role="none" tone="error" :title="t('devicetab.refusedTitle')" data-test="devicetab-refused">{{ t('devicetab.refusedBody') }}</OuiBanner>
+      <OuiBanner :show="hostState === 'offline'" role="none" tone="error" :title="t('devicetab.offline')" data-test="devicetab-offline" />
     </div>
     <section class="notices" :aria-label="t('msg.region')">
       <!-- Commands still waiting for the printer: announced, never drawn in the page flow. A box that appeared and

@@ -1,3 +1,4 @@
+import './core/host';
 import { createApp, watch } from 'vue';
 import { installOrcaUI } from '@orca-plugins/ui-foundation/src';
 import { boot } from './core/boot';

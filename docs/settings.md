@@ -69,6 +69,14 @@ is offered too, first, under the printer name.
   shows an error message saying where it went. Before removing or turning off U1 Control, set the preset's address
   back to the U1's own (the Wi-Fi icon next to the printer), or delete all but one saved printer first and let
   Automagic do it.
+- **OrcaSlicer's Device tab (print host):** with the preset on U1 Control's upload address, OrcaSlicer's Device tab
+  shows the U1 Control page, served by U1 Control on your own computer. Dashboard, camera, toolheads, files,
+  controls and Settings work as in the U1 Control tab and follow the same printer in use. **Apply to project
+  filaments** and editing the printer list say "Works only in the U1 Control tab." (OrcaSlicer only lets the tab
+  change the project's presets, and the printer list decides where the preset sends); the toolheads' preset lines
+  show only with printer agents on. With one saved printer the preset keeps the U1's own address, and the Device
+  tab shows the U1's own web page. The page only works inside OrcaSlicer: OrcaSlicer adds U1 Control's key to its
+  requests, and another browser or web page is refused.
 - **Printer agent:** the print goes to the printer picked, with no message. A job OrcaSlicer's Multi-device tab
   sends to a given printer goes there, without the choice, and is booked under that printer's name. **Send**
   (upload only) and the Device tab stay on OrcaSlicer's own printer.
