@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.30.0] - 2026-12-03
+
 ### Added
 - **The full U1 Control page in OrcaSlicer's Device tab.** With printer agents off and two or more saved U1s, the
   U1 printer preset points at U1 Control's print bridge, and OrcaSlicer's Device tab now shows the U1 Control page
