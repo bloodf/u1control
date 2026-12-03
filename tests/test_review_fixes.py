@@ -615,10 +615,14 @@ class PluginFixTests(unittest.TestCase):
 
     def test_comment_lines_dropped_line_numbers_kept(self):
         import build
-        src = '# head\nx = 1  # kept\n    # gone\ns = """\n# inside a string\n"""\n'
+        src = '# head\nx = 1  # cut\n    # gone\ns = """\n# inside a string\n"""\n'
         out = build.strip_comments(src)
-        self.assertEqual(out, '\nx = 1  # kept\n\ns = """\n# inside a string\n"""\n')
+        self.assertEqual(out, '\nx = 1\n\ns = """\n# inside a string\n"""\n')
         self.assertEqual(out.count("\n"), src.count("\n"))
+        src = '"""Module\ntext."""\nclass A:\n    """One."""\n    def f(self):\n        """Two\n        lines."""\n\n\ndef g():\n    """Only."""\n'
+        out = build.strip_comments(src)   # docstrings blanked to "", every line kept, still valid
+        self.assertEqual(out, '""\n\nclass A:\n    ""\n    def f(self):\n        ""\n\n\n\ndef g():\n    ""\n')
+        compile(out, "x.py", "exec")
 
     def test_json_for_html(self):
         _, ns = self.load()

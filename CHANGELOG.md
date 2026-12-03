@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Smaller download.** The build drops docstrings and trailing comments from the plugin's Python (every line keeps its
+  number, so error reports still point at the source line): the wheel is about 664 kB, back under its 704 kB budget.
+- **Page tests use the shared headless Chrome launcher** (ui-foundation 5.18.1): one browser per run, its workers as
+  pages of it, at most 4 browsers on the machine, cleaned up on any exit.
+
 ## [0.29.0] - 2026-12-03
 
 ### Added

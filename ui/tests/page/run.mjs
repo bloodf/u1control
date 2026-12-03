@@ -9,7 +9,7 @@ import { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, MOCK_HOST, HELPERS, preparePage } from './cdp.mjs';
+import { launch, workers as workerCount, MOCK_HOST, HELPERS, preparePage } from './cdp.mjs';
 import { SETUP_FULL } from './setup-data.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -3810,20 +3810,18 @@ test('unreachable, busy, connecting, plugin errors and the Spooler suggestion ar
 `);
 
 // ------------------------------------------------------------------ runner
-const workers = Number(process.env.WORKERS ?? 4);
-if (!Number.isSafeInteger(workers) || workers < 1) throw new Error('WORKERS must be a positive integer');
+const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];
 const chosen = scenarios.filter(s => !filter || s.name.includes(filter));
 const page = await builtPage();
 const dir = await mkdtemp(join(tmpdir(), 'u1-page-'));
-// One Chrome per worker. Headless Chrome shows only the newest tab of a window: the others are hidden, so their
-// requestAnimationFrame stops and Input.dispatchKeyEvent waits for a frame. Workers sharing one browser then stalled
-// each other's typing and clicks ("timed out: cdp type"). A worker's page is the only tab of its own browser.
-const browsers = await Promise.all(Array.from({ length: Math.min(workers, chosen.length) }, () => launch()));
+// One browser for the run; each worker is a page in its own browser context and window (never a hidden tab).
+const browser = await launch();
+const lanes = Array.from({ length: Math.min(workers, chosen.length) }, (_, worker) => worker);
 let failed = 0;
 const results = [];
 try {
-  await Promise.all(browsers.map(async (browser, worker) => {
+  await Promise.all(lanes.map(async worker => {
     for (let k = worker; k < chosen.length; k += workers) {
       const sc = chosen[k];
       const boot = sc.mode === 'setup' ? { mode: 'setup', version: 'test', lang: sc.lang ?? 'en', data: sc.data ?? SETUP_DATA }
@@ -3865,7 +3863,7 @@ try {
     }
   }));
 } finally {
-  await Promise.all(browsers.map(b => b.close()));
+  await browser.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 if (process.env.RESULTS) await writeFile(process.env.RESULTS, JSON.stringify(results, null, 2));

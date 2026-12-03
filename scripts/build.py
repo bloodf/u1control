@@ -42,13 +42,24 @@ def relative_imports(source):
 
 
 def strip_comments(text):
-    """Blank the lines that hold only a comment (tokenize, so a '#' inside a string stays): the wheel is ~6 kB
-    smaller, and every line keeps its number, so a traceback from OrcaSlicer still points at the source line."""
+    """Drop comments (whole-line ones blanked, trailing ones cut) and blank docstrings to "" (tokenize and ast, so a
+    '#' inside a string stays): the wheel stays within its budget, and every line keeps its number, so a traceback
+    from OrcaSlicer still points at the source line."""
     lines = text.split("\n")
     for tok in tokenize.generate_tokens(io.StringIO(text).readline):
-        row = tok.start[0] - 1
-        if tok.type == tokenize.COMMENT and lines[row].lstrip().startswith("#"):
-            lines[row] = ""
+        row, col = tok.start[0] - 1, tok.start[1]
+        if tok.type == tokenize.COMMENT:   # one token per line; a comment is the line's last token
+            lines[row] = "" if lines[row].lstrip().startswith("#") else lines[row][:col].rstrip()
+    lines = "\n".join(lines).split("\n")
+    for node in ast.walk(ast.parse("\n".join(lines))):
+        body = getattr(node, "body", None)
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body \
+                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            doc = body[0].value
+            first, last = doc.lineno - 1, doc.end_lineno - 1
+            head, tail = lines[first][:doc.col_offset], lines[last][doc.end_col_offset:]
+            lines[first:last + 1] = [head + '""' + tail] + [""] * (last - first)
     return "\n".join(lines)
 
 
