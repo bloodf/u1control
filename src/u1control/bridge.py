@@ -50,10 +50,12 @@ DRAIN_MAX = 64 * 1024           # bytes of a refused request's body read before 
 PARTS_MAX = 16
 VERSION = {"api": "0.1", "server": "1.0.0", "text": "OctoPrint 1.0.0 (U1 Control bridge)"}
 CHUNK = 64 * 1024
+STALE_PART_S = 3600.0          # an upload's temp file older than this was left by a crash
 CONNECTIONS_MAX = 8             # the page's long poll holds one; OrcaSlicer's requests and a reload the others
 NOT_UNDERSTOOD = "OrcaSlicer's upload was not understood; send it again"
 NOT_OURS = "the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again"
 LOCKED = "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again"
+KEY_UNREADABLE = "U1 Control can't read the print bridge's key right now; send again in a moment"
 SERVED = {("GET", "/api/version"), ("POST", "/api/files/local")}
 ROUTE = "; u1control: send to "   # the print setup's pick, the G-code's last lines (route_line, routed_host)
 
@@ -98,13 +100,17 @@ def new_key():
     return secrets.token_urlsafe(24)
 
 
-def read_key(folder):
+def read_key(folder, missing=""):
+    """The saved key; `missing` when there is no key file or what it holds is no key, "" when it can't be read (a
+    passing error: kept, never replaced)."""
     try:
         with open(os.path.join(folder, KEY_FILE), encoding="ascii") as f:
             key = f.read().strip()
+    except FileNotFoundError:
+        return missing
     except (OSError, ValueError):
         return ""
-    return key if re.fullmatch(r"[\w-]{20,}", key) else ""
+    return key if re.fullmatch(r"[\w-]{20,}", key) else missing
 
 
 def write_key(folder, key):
@@ -123,8 +129,9 @@ def write_key(folder, key):
 
 
 def key_for(folder):
-    """The saved key, a new saved one when there is none."""
-    return read_key(folder) or write_key(folder, new_key())
+    """The saved key, a new saved one when there is no key file ("" when it is there but unreadable: kept)."""
+    key = read_key(folder, missing=None)
+    return write_key(folder, new_key()) if key is None else key
 
 
 # ---------------------------------------------------------------------- multipart, streamed
@@ -139,13 +146,17 @@ class _Body:
         self.back, self.at = data + self.back[self.at:], 0
 
     def read(self, n):
-        if self.at < len(self.back):
-            out = self.back[self.at:self.at + n]
-            self.at += len(out)
-            return out
-        data = self.rfile.read(min(n, self.left)) if self.left > 0 else b""
-        self.left -= len(data)
-        return data
+        """n bytes, fewer only at the body's end: pushed-back bytes first, the rest from the stream (a read that
+        returned only what was pushed back split the closing "--" when a delimiter ended 1 byte before a chunk)."""
+        out = self.back[self.at:self.at + n]
+        self.at += len(out)
+        while len(out) < n and self.left > 0:
+            data = self.rfile.read(min(n - len(out), self.left))
+            if not data:
+                break
+            self.left -= len(data)
+            out += data
+        return out
 
     def readline(self, limit):
         out = b""
@@ -308,7 +319,8 @@ class Bridge:
     def start(self):
         for stale in glob.glob(os.path.join(glob.escape(self.work_dir), "bridge-*.part")):   # left by a crash
             try:
-                os.remove(stale)
+                if time.time() - os.path.getmtime(stale) > STALE_PART_S:   # not a bridge restarted mid-upload
+                    os.remove(stale)
             except OSError:
                 pass
         bridge = self
@@ -416,7 +428,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._refuse(429, tr("too many uploads at once; wait a minute and send again"))
             return False
         expected = (owner.key() or "").encode()
-        if not expected or not hmac.compare_digest(key, expected):
+        if not expected:   # U1 Control can't read its own key right now: not the client's fault, not counted
+            self._refuse(503, tr(KEY_UNREADABLE))
+            return False
+        if not hmac.compare_digest(key, expected):
             owner.limiter.wrong_key()
             self._refuse(403, tr(NOT_OURS))
             return False

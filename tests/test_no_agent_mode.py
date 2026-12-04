@@ -13,6 +13,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
@@ -24,15 +25,19 @@ from test_printer_picker import PickerWindow, answer  # noqa: E402
 from test_u1control import SAMPLE, wait_for  # noqa: E402
 
 
-def post(port, key, data, start, name="part.gcode", host=None, headers=None):
-    """OrcaSlicer's OctoPrint upload (src/slic3r/Utils/OctoPrint.cpp): multipart with print, path and file."""
-    boundary = "----orcaslicer"
+def upload_body(data, start=True, name="part.gcode", boundary="----orcaslicer"):
     parts = []
     for field, value in (("print", "true" if start else "false"), ("path", "")):
         parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (boundary, field, value)).encode())
     parts.append(('--%s\r\nContent-Disposition: form-data; name="file"; filename="%s"\r\n'
                   'Content-Type: application/octet-stream\r\n\r\n' % (boundary, name)).encode() + data + b"\r\n")
-    body = b"".join(parts) + ("--%s--\r\n" % boundary).encode()
+    return b"".join(parts) + ("--%s--\r\n" % boundary).encode()
+
+
+def post(port, key, data, start, name="part.gcode", host=None, headers=None):
+    """OrcaSlicer's OctoPrint upload (src/slic3r/Utils/OctoPrint.cpp): multipart with print, path and file."""
+    boundary = "----orcaslicer"
+    body = upload_body(data, start, name, boundary)
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.request("POST", "/api/files/local", body, {
         "Host": host or "127.0.0.1:%d" % port, "X-Api-Key": key,
@@ -61,6 +66,13 @@ class BridgeModule(unittest.TestCase):
         with open(path, "w") as f:
             f.write("G1 X1\n")
         self.assertEqual(bridge.routed_host(path), "")
+
+    def test_an_unreadable_key_file_is_kept(self):   # only a missing file makes a new key
+        folder = tempfile.mkdtemp()
+        key = bridge.key_for(folder)
+        with mock.patch("builtins.open", side_effect=PermissionError("busy")):
+            self.assertEqual(bridge.key_for(folder), "")
+        self.assertEqual(bridge.key_for(folder), key)
 
     def test_key_file_is_private_and_kept(self):
         folder = tempfile.mkdtemp()
@@ -142,6 +154,45 @@ class BridgeServer(unittest.TestCase):
         status, body = self.get("/api/version", "k" * 24)
         self.assertEqual(status, 429)
         self.assertIn("too many uploads", body["error"])
+
+    def test_a_read_spanning_pushed_back_bytes_and_the_stream_is_whole(self):
+        import io
+        body = bridge._Body(io.BufferedReader(io.BytesIO(b"-\r\nrest")), 7)
+        body.push(b"-")   # one byte left over from the previous chunk
+        self.assertEqual(body.read(2), b"--")
+        self.assertEqual(body.read(100), b"\r\nrest")
+
+    def test_a_65526_byte_part_is_accepted(self):   # the size review-u1 reproduced the short read with
+        self.assertEqual(post(self.server.port, "k" * 24, b"G" * 65526, False)[0], 201)
+        self.assertEqual(len(self.calls[-1][0]), 65526)
+
+    def test_every_size_near_a_chunk_boundary_is_accepted(self):
+        """The closing "--" may straddle two reads when the delimiter ends 1 byte before a read chunk's end. Every size
+        around a chunk is parsed (Kobra Control found it with a file of CHUNK - 391 bytes)."""
+        import io
+        for size in range(bridge.CHUNK - 600, bridge.CHUNK + 50):
+            body, out = upload_body(b"G" * size), io.BytesIO()
+            bridge.parse_upload(io.BufferedReader(io.BytesIO(body)), len(body), b"----orcaslicer", lambda: out)
+            self.assertEqual(len(out.getvalue()), size, size)
+
+    def test_an_unreadable_key_is_not_the_clients_fault(self):
+        self.server.key = lambda: ""
+        for _ in range(bridge.WRONG_KEYS_PER_MINUTE + 2):
+            self.assertEqual(self.get("/api/version", "k" * 24)[0], 503)
+        self.server.key = lambda: "k" * 24
+        self.assertEqual(self.get("/api/version", "k" * 24)[0], 200)   # not locked out
+
+    def test_a_restart_keeps_a_live_uploads_temp_file(self):
+        live, old = os.path.join(self.folder, "bridge-live.part"), os.path.join(self.folder, "bridge-old.part")
+        for path in (live, old):
+            with open(path, "wb") as f:
+                f.write(b"x")
+        os.utime(old, (time.time() - bridge.STALE_PART_S - 60,) * 2)
+        self.server.stop()
+        self.server = bridge.Bridge(0, lambda: "k" * 24, lambda *a: {"name": "x"}, self.folder, log=lambda m: None).start()
+        self.addCleanup(self.server.stop)
+        self.assertTrue(os.path.exists(live))
+        self.assertFalse(os.path.exists(old))
 
     def test_version_answers_like_octoprint(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
@@ -354,6 +405,22 @@ class AutomagicBridge(unittest.TestCase):
         page._auto_pipeline()
         self.assertTrue(wait_for(lambda: orca.printer_calls))
         self.assertEqual(orca.printer_calls[0]["printer_agent"], "")
+
+    def test_a_key_that_cant_be_saved_is_not_called_a_port_problem(self):
+        orca, ns, page = self.page({"print_host": "10.0.0.5"}, [])
+        page._settings().update({"printers": self.TWO})
+        with mock.patch.object(ns["bridge"], "write_key", side_effect=PermissionError(13, "Permission denied")):
+            ns["sync_bridge"]()
+        self.assertIsNone(ns["_bridge"])
+        self.assertIn("key not saved", ns["_bridge_error"])
+        self.assertNotIn("port", ns["_bridge_error"])
+
+    def test_an_unreadable_key_never_reaches_the_preset(self):
+        orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO)
+        with mock.patch.object(ns["bridge"], "read_key", return_value=""):
+            page._auto_pipeline()
+        time.sleep(0.3)
+        self.assertEqual(orca.printer_calls, [])
 
     def test_system_preset_is_never_changed(self):
         orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO, system=True)

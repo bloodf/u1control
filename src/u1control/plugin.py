@@ -947,9 +947,10 @@ def host_plan(cfg):
         return None
     current = preset_value(bundle, printer, "print_host")
     plan = None
-    if cfg.get("auto_add_pipeline") and len(cfg.get("printers") or []) >= 2 and _bridge is not None:
-        key = bridge_key()
-        values = {"print_host": bridge.address(_bridge.port), "printhost_apikey": key}
+    running = _bridge   # read once: sync_bridge may stop it on another thread
+    key = bridge_key() if running is not None else ""
+    if cfg.get("auto_add_pipeline") and len(cfg.get("printers") or []) >= 2 and running is not None and key:
+        values = {"print_host": bridge.address(running.port), "printhost_apikey": key}
         if clean(preset_value(bundle, printer, "host_type")) != "octoprint":
             values["host_type"] = "octoprint"
         if preset_value(bundle, printer, "printer_agent"):
@@ -1014,7 +1015,8 @@ def bridge_wanted(cfg):
 
 def on_bridge(print_host):
     """A preset address that points at the print bridge (its running port, else the default one)."""
-    return bridge.is_bridge(print_host, _bridge.port if _bridge is not None else None)
+    running = _bridge   # read once: sync_bridge may stop it on another thread
+    return bridge.is_bridge(print_host, running.port if running is not None else None)
 
 
 def bridge_key():
@@ -1078,7 +1080,13 @@ def sync_bridge():
         threading.Thread(target=running.stop, name="u1control-bridge-stop", daemon=True).start()   # waits for a request
     elif want and _bridge is None and folder:
         try:
-            bridge_key()
+            if not bridge_key():   # the key file is there but can't be read: the next sync tries again
+                raise KeyError("its key file can't be read")
+        except (OSError, KeyError) as e:   # the key, not the port: say which
+            _bridge_error = "key not saved in %s (%s)" % (folder, getattr(e, "strerror", None) or e)
+            log("print bridge not started: " + _bridge_error)
+            return
+        try:
             _bridge, _bridge_error = bridge.Bridge(bridge.DEFAULT_PORT, bridge_key, _bridge_upload, folder, log,
                                                    page=device_page, on_message=device_message).start(), ""
         except OSError as e:
@@ -1755,8 +1763,18 @@ def remember_origins(store, *addresses):
 def slicer_temp_root():
     """OrcaSlicer's per-user temp folder, where Print and Send write the sliced job (OrcaSlicer.cpp per_user_temp_dir):
     "<temp>/orcaslicer_<uid>" on macOS and Linux, "<temp>" on Windows."""
-    base = tempfile.gettempdir().rstrip("/\\") or os.sep
+    base = _temp_base().rstrip("/\\") or os.sep
     return base if os.name == "nt" else os.path.join(base, "orcaslicer_%d" % os.getuid())
+
+
+def _temp_base():
+    """The temp folder from the environment, as boost's temp_directory_path (OrcaSlicer's) reads it. Never
+    tempfile.gettempdir(): its first call writes a probe file in each candidate folder, and at registration, before
+    request_permissions, OrcaSlicer's audit hook refuses that write, so activation failed on a new install."""
+    names = ("TMP", "TEMP", "USERPROFILE") if os.name == "nt" else ("TMPDIR", "TMP", "TEMP", "TEMPDIR")
+    if tempfile.tempdir:   # already worked out (by OrcaSlicer or a later call): no probe
+        return tempfile.tempdir
+    return next((os.environ[n] for n in names if os.environ.get(n)), "C:\\Windows\\Temp" if os.name == "nt" else "/tmp")
 
 
 def job_read_grants():

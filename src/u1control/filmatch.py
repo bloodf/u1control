@@ -508,7 +508,9 @@ def ofd_index(folder, force=False, now=None, get=None, offline=False):
         profiles, meta = _ofd_read(folder)
         fetched = meta.get("fetched") if isinstance(meta.get("fetched"), (int, float)) else 0
         error = ""
-        if not offline and (force or not profiles or now - fetched >= OFD_TTL):
+        # A fetch time ahead of now (a clock that ran fast) counts as old, not as fresh until that time.
+        old = not 0 <= now - fetched < OFD_TTL
+        if not offline and (force or not profiles or old):
             headers = {k: v for k, v in (("If-None-Match", meta.get("etag")), ("If-Modified-Since", meta.get("last_modified")))
                        if profiles and isinstance(v, str) and v}
             try:
@@ -526,10 +528,11 @@ def ofd_index(folder, force=False, now=None, get=None, offline=False):
                 _write_bytes(os.path.join(folder, OFD_META), json.dumps(meta).encode("utf-8"))
                 profiles, meta = _ofd_read(folder)
                 fetched = meta.get("fetched") or now
+                old = False
             except Exception as e:   # offline, refused, or not an index: the kept one stays in use
                 error = str(e) or e.__class__.__name__
         return {"profiles": profiles, "version": str(meta.get("version") or ""), "fetched": fetched,
-                "stale": bool(profiles) and now - fetched >= OFD_TTL, "error": error}
+                "stale": bool(profiles) and old, "error": error}
 
 
 def rank_ofd(profiles, vendor="", material="", name="", limit=5):
@@ -702,7 +705,10 @@ def user_folders(root, preset_files=()):
     every one there but "default", then "default"."""
     user = os.path.join(root, "user")
     for path in preset_files:
-        rel = os.path.relpath(os.path.abspath(path), user) if path else ".."
+        try:
+            rel = os.path.relpath(os.path.abspath(path), user) if path else ".."
+        except ValueError:   # Windows: a path on another drive than root
+            continue
         parts = os.path.normpath(rel).split(os.sep)
         if not rel.startswith("..") and len(parts) > 1:
             return [parts[0]]

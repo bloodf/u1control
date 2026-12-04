@@ -1,6 +1,23 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+- **"Failed to activate "U1 Control"" on a new install.** While OrcaSlicer registers a plugin, before you have
+  allowed anything, it refuses any file the plugin writes. U1 Control looked up the temp folder there with Python's
+  `tempfile.gettempdir()`, which writes a test file the first time, so registration failed at once. It now reads the
+  temp folder from the environment, as OrcaSlicer itself does, and writes nothing before asking for permissions.
+- **An upload whose size ended close to a 64 KiB boundary was refused** as "OrcaSlicer's upload was not understood"
+  (about one file size in 65,536): the end of the upload could be split across two reads. Every size is accepted now.
+- **Restarting the print bridge no longer deletes an upload still in progress.** Only temp files older than an hour,
+  left by a crash, are removed.
+- **A key file that can't be read for a moment** no longer counts as a wrong key (which could lock OrcaSlicer out
+  for a minute) and no longer makes a new key: the bridge says so ("can't read the print bridge's key right now")
+  and Automagic never writes an empty key into the preset. A new key is made only when there is none, or the file
+  holds no valid key.
+- A key that can't be saved is logged as that, not as a port that could not be opened.
+### Changed
+- ui-foundation 5.19.3: the Device tab's page host answers an unreadable key the same way, puts the script nonce on
+  script tags only, and answers a message nested too deep with 400.
 
 ### Fixed
 - Settings saved in one OrcaSlicer window are no longer overwritten by another: each save reads the file first, and

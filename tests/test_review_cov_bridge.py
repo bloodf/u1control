@@ -10,6 +10,7 @@ import socket
 import socketserver
 import sys
 import tempfile
+import time
 import threading
 import types
 import unittest
@@ -247,6 +248,7 @@ class BridgeServerTests(unittest.TestCase):
         self.server.stop()
         stale = os.path.join(self.dir, "bridge-old.part")
         open(stale, "w").close()
+        os.utime(stale, (time.time() - bridge.STALE_PART_S - 60,) * 2)   # a fresh one may be a live upload
         self.server = bridge.Bridge(0, lambda: KEY, self.on_upload, self.dir, log=lambda m: None).start()
         self.assertFalse(os.path.exists(stale))
 
@@ -447,8 +449,8 @@ class PageHostTests(unittest.TestCase):
         self.assertEqual(self.host.limiter.wrong, 1)
 
     def test_no_key_configured_refuses_everyone(self):
-        self.host.key = lambda: ""
-        self.assertEqual(self.call().status, 403)
+        self.host.key = lambda: ""   # the plugin can't read its own key: 503, never counted (foundation 5.19.3)
+        self.assertEqual(self.call().status, 503)
 
     def test_a_failing_handler_is_logged_and_still_204(self):
         self.host.on_message = mock.Mock(side_effect=KeyError("bug"))
