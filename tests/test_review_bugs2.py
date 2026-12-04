@@ -141,7 +141,13 @@ class SettingsWrite(unittest.TestCase):
         path = os.path.join(d, "settings.json")
         s = settings.Store(path)
         s.update({"host": "10.0.0.5"})
-        with mock.patch("os.replace", side_effect=PermissionError(13, "held by an antivirus")):
+        real = os.replace
+
+        def held(src, dst, *a, **k):   # only this file: other tests' background threads keep writing theirs
+            if dst == path:
+                raise PermissionError(13, "held by an antivirus")
+            return real(src, dst, *a, **k)
+        with mock.patch("os.replace", held):
             with self.assertRaises(OSError):
                 s.update({"ui_theme": "dark"})
         self.assertEqual(os.listdir(d), ["settings.json"])
@@ -153,7 +159,9 @@ class SettingsWrite(unittest.TestCase):
         path = os.path.join(folder(), "settings.json")
         real, calls = os.replace, []
 
-        def busy_twice(src, dst):
+        def busy_twice(src, dst, *a, **k):
+            if dst != path:   # other tests' background threads write their own files meanwhile
+                return real(src, dst, *a, **k)
             calls.append(src)
             if len(calls) <= 2:
                 raise PermissionError(13, "Access is denied")
