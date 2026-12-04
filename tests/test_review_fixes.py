@@ -415,7 +415,9 @@ class ApiKeyTests(unittest.TestCase):
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         client = Moonraker("192.168.1.5", api_key="abc\r\nX-Injected: 1")
-        threading.Thread(target=lambda: (time.sleep(0.2), b.shutdown(socket.SHUT_WR)), daemon=True).start()
+        # the peer has already said all it will (nothing): the handshake read sees the end at once. No thread, no
+        # timing: what the client sends still lands in b's receive buffer.
+        b.shutdown(socket.SHUT_WR)
         with mock.patch.object(moonraker, "ask_host_wide"), \
                 mock.patch.object(moonraker.socket, "create_connection", return_value=a), \
                 self.assertRaises(PrinterError):   # the peer closes before answering: the handshake fails
