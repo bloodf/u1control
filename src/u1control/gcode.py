@@ -12,6 +12,7 @@ import re
 import stat
 import threading
 
+import locks
 import u1
 
 MARK = "; u1control:"
@@ -44,7 +45,7 @@ def write(path, lines, newline):
             f.write(newline.join(lines))
         with contextlib.suppress(OSError):   # a new file keeps the usual mode
             os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
-        os.replace(tmp, path)
+        locks.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(tmp)

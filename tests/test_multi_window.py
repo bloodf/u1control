@@ -146,6 +146,23 @@ class GcodeWrite(unittest.TestCase):
         self.assertIn(lines, bodies)
         self.assertEqual(os.listdir(os.path.dirname(path)), ["a.gcode"])
 
+    def test_a_replace_windows_refuses_for_a_moment_is_tried_again(self):
+        """Windows refuses os.replace while another writer replaces the same file."""
+        path = os.path.join(tempfile.mkdtemp(), "a.gcode")
+        real, calls = os.replace, []
+
+        def busy_twice(src, dst, *a, **k):
+            if dst != path:
+                return real(src, dst, *a, **k)
+            calls.append(src)
+            if len(calls) <= 2:
+                raise PermissionError(13, "Access is denied")
+            return real(src, dst, *a, **k)
+        with mock.patch("os.replace", busy_twice):
+            gcode.write(path, ["G1 X1"], "\n")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(gcode.read(path)[0], ["G1 X1"])
+
     def test_the_file_keeps_its_mode(self):
         path = os.path.join(tempfile.mkdtemp(), "a.gcode")
         with open(path, "w") as f:

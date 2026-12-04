@@ -72,6 +72,17 @@ def exclusive(path, wait=WAIT):
         f.close()
 
 
+def replace(src, dst, tries=20):
+    """os.replace, retried briefly: on Windows it is refused while another window reads or replaces the same file."""
+    for n in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.025)
+
+
 def claim(path):
     """Hold the lock on `path` for the rest of this process (or until release): True when this process holds it,
     False when another window does. Claiming again in the same process is True."""
