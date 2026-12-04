@@ -109,7 +109,9 @@ def read_key(folder, missing=""):
             key = f.read().strip()
     except FileNotFoundError:
         return missing
-    except (OSError, ValueError):
+    except ValueError:   # not ASCII (a BOM an editor added): no key, so a new one is made instead of a lockout
+        return missing
+    except OSError:
         return ""
     return key if re.fullmatch(r"[\w-]{20,}", key) else missing
 

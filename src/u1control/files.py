@@ -268,7 +268,19 @@ def _local_name(path):
     """The printer file's name as saved here. The printer names its files (Linux allows '\\' and ':'); on
     Windows those would point into another folder or drive, so they become '_'."""
     name = UNSAFE_NAME_RE.sub("_", path.rsplit("/", 1)[-1]).strip()
-    return name if name.strip(".") else "download"
+    return _fit(name, NAME_BYTES) if name.strip(".") else "download"
+
+
+NAME_BYTES = 255 - len(" (9999)") - len(".part")   # a file name is at most 255 bytes, with what _candidates adds
+
+
+def _fit(name, limit):
+    """name cut to `limit` UTF-8 bytes, keeping its extension, never inside a character."""
+    if len(name.encode("utf-8")) <= limit:
+        return name
+    stem, ext_ = os.path.splitext(name)
+    ext_ = ext_ if len(ext_.encode("utf-8")) <= 16 else ""
+    return stem.encode("utf-8")[:limit - len(ext_.encode("utf-8"))].decode("utf-8", "ignore").rstrip() + ext_
 
 
 def _candidates(name):

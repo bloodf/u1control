@@ -818,6 +818,11 @@ MESSAGES = {
         '%s no respondió; compruebe que esté encendida y envíe de nuevo',
         '%s hat nicht geantwortet; prüfen Sie, ob er eingeschaltet ist, und senden Sie erneut',
         '%s 没有响应；请确认它已开机，然后再发送'),
+    "Settings not saved: another OrcaSlicer window is saving them. Try again.": _m(
+        "Configurações não salvas: outra janela do OrcaSlicer está salvando-as. Tente de novo.",
+        "Ajustes no guardados: otra ventana de OrcaSlicer los está guardando. Inténtalo de nuevo.",
+        "Einstellungen nicht gespeichert: Ein anderes OrcaSlicer-Fenster speichert sie gerade. Bitte erneut versuchen.",
+        "设置未保存：另一个 OrcaSlicer 窗口正在保存设置。请重试。"),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

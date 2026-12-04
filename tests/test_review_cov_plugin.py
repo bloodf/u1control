@@ -305,16 +305,16 @@ class PageTests(Base):
         self.orca.host.plugin.storage = boom
         tmp = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, tmp, ignore_errors=True)
-        with mock.patch.object(self.ns["tempfile"], "gettempdir", return_value=tmp):
-            path = self.p.get_icon()
+        self.ns["_temp_base"] = lambda: tmp
+        path = self.p.get_icon()
         self.assertEqual(path, os.path.join(tmp, "u1control-icon.png"))
         self.assertTrue(self.logs("icon: no storage folder"))
 
     def test_icon_unwritable_everywhere_is_empty(self):
         missing = os.path.join(self.storage, "gone", "deeper")
         self.orca.host.plugin.storage = lambda: missing
-        with mock.patch.object(self.ns["tempfile"], "gettempdir", return_value=missing):
-            self.assertEqual(self.p.get_icon(), "")
+        self.ns["_temp_base"] = lambda: missing
+        self.assertEqual(self.p.get_icon(), "")
         self.assertTrue(self.logs("icon: can't write"))
 
     def test_default_config_and_ui(self):

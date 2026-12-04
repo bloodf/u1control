@@ -435,11 +435,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def get_icon(self):
         png = _asset("icon.png")
-        try:
-            folders = [_storage_or_raise(), tempfile.gettempdir()]
+        try:   # never tempfile.gettempdir(): its probe writes are refused before permissions (see _temp_base)
+            folders = [_storage_or_raise(), _temp_base()]
         except Exception as e:
             log("icon: no storage folder (%s); using the temp folder" % e)
-            folders = [tempfile.gettempdir()]
+            folders = [_temp_base()]
         for folder in folders:
             # A different base name from the old u1control.svg: OrcaSlicer strips the extension and tries <name>.svg
             # before <name>.png, so a leftover SVG of the same name would win.
@@ -675,6 +675,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         svc.ledger.fill_api_key(usage.printer_ident(now["host"]), now["api_key"])
         publish_locations(cfg)
         old_label, new_label = settings.printer_label(was["name"]), settings.printer_label(now["name"])
+        config = self._config_message()   # here: it reads OrcaSlicer's presets, which only the UI thread may
 
         def finish():
             if old_label.casefold() != new_label.casefold():
@@ -682,7 +683,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     log("printer renamed: %d spool links moved" % sm.relabel(svc._spoolman(), old_label, new_label))
                 except Exception as e:   # Spoolman away: the links keep the old name until linked again
                     log("printer renamed: spool links not moved (%r)" % e)
-            self._post(self._config_message())
+            self._post(config)
             self._post({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
             self._post({"type": "selection_changed"})
         threading.Thread(target=finish, name="u1control-printer-edit", daemon=True).start()

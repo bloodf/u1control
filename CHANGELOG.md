@@ -11,6 +11,22 @@
   own print dialog and Files > Print still wait until the U1 is free.
 
 ### Fixed
+- **Settings are never written without the lock between OrcaSlicer windows.** If another window holds it for more
+  than 2 seconds, the save is refused ("Settings not saved: another OrcaSlicer window is saving them. Try again.")
+  instead of writing over that window's changes.
+- A printer file whose name is close to 255 bytes downloads under a name that fits (it failed with "File name too
+  long").
+- The tab icon no longer asks Python for the temp folder, which wrote test files OrcaSlicer refuses before you allow
+  them.
+- Editing a printer reads OrcaSlicer's presets on its UI thread only.
+- A print bridge key file that isn't plain text (a byte order mark an editor added) gets a new key instead of
+  locking OrcaSlicer out.
+- Filament presets follow the material more closely (ui-foundation 5.19.8): a PLA-CF, Silk PLA, PET or PA-CF spool
+  picks a preset of that material instead of plain PLA or PETG; a PET-CF spool picks PET-CF.
+### Changed
+- ui-foundation 5.19.8.
+
+### Fixed
 - Two OrcaSlicer windows open at once:
   - Saving settings in one window while the other saves no longer loses either change: saves take turns through a
     lock file (`settings.json.lock`).
