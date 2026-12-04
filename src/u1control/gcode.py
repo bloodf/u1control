@@ -9,7 +9,10 @@ import contextlib
 import math
 import os
 import re
+import stat
+import threading
 
+import locks
 import u1
 
 MARK = "; u1control:"
@@ -34,12 +37,15 @@ def read(path):
 
 
 def write(path, lines, newline):
-    """Write beside the file, then swap it in: a failure halfway never leaves a cut-off G-code behind."""
-    tmp = path + ".u1control.tmp"
+    """Write beside the file, then swap it in: a failure halfway never leaves a cut-off G-code behind. The temp
+    name is this process's and thread's own (two windows may work on the same file); the file keeps its mode."""
+    tmp = "%s.u1control.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
     try:
         with open(tmp, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
             f.write(newline.join(lines))
-        os.replace(tmp, path)
+        with contextlib.suppress(OSError):   # a new file keeps the usual mode
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        locks.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(tmp)

@@ -5,12 +5,14 @@ expert values are kept but ignored. Expert mode: stored values, defaulting to th
 Connection keys (printer address, Spoolman URL, ...) are the same in both modes.
 """
 
+import contextlib
 import json
 import os
 import re
 import sys
 import threading
-import time
+
+import locks
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
 PIPELINE_NAME = "U1 print setup"
@@ -200,17 +202,6 @@ def _valid(kind, value):
     return isinstance(value, bool) if kind == "bool" else value in kind
 
 
-def _replace(src, dst, tries=20):
-    """os.replace, retried briefly: on Windows it is refused while another window reads or replaces the same file."""
-    for n in range(tries):
-        try:
-            return os.replace(src, dst)
-        except PermissionError:
-            if n == tries - 1:
-                raise
-            time.sleep(0.025)
-
-
 class Store:
     """JSON file at `path`, or load() -> text / save(text) callables when no path is available."""
 
@@ -269,7 +260,7 @@ class Store:
             try:
                 with open(tmp, "w", encoding="utf-8") as f:
                     f.write(text)
-                _replace(tmp, self.path)
+                locks.replace(tmp, self.path)
             except OSError:
                 try:
                     os.remove(tmp)
@@ -313,8 +304,9 @@ class Store:
 
     def update(self, changes):
         """Validate and persist {key: value}; unknown or invalid keys are ignored. Returns effective()."""
-        with self.lock:
-            # what another window saved meanwhile is kept; a file that can't be used now keeps what this one has
+        with self.lock, (locks.exclusive(self.path + ".lock") if self.path else contextlib.nullcontext()):
+            # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
+            # a file that can't be used now keeps what this one has
             stored = self._read()
             if stored is not None:
                 self.data = stored

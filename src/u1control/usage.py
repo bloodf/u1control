@@ -22,6 +22,7 @@ import traceback
 import uuid
 
 import extended as ext
+import locks
 import settings
 import spoolman as sm
 import u1
@@ -107,9 +108,22 @@ class LedgerStore:
 
     def __init__(self, path, log=print):
         self.path, self.log = path, log
+        self.owned = None   # whether this window owns the file: the first OrcaSlicer window to open it does
+
+    def _owner(self):
+        """Only one window books the ledger's prints: another one would load and book them again in Spoolman, and
+        write over the owner's file. It keeps its own prints in memory only (they survive no restart)."""
+        if self.owned is None:
+            self.owned = locks.claim(self.path + ".lock")
+            if not self.owned:
+                self.log("u1control: another OrcaSlicer window keeps the print ledger %s; this window's prints are "
+                         "tracked until it closes" % self.path)
+        return self.owned
 
     def load(self):
         """(jobs, unconfirmed, notice, acknowledged). A file that can't be read is set aside, never overwritten."""
+        if not self._owner():
+            return [], [], "", []
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
@@ -151,9 +165,11 @@ class LedgerStore:
 
     def save(self, jobs, unconfirmed, acknowledged=()):
         """Raises OSError when the file can't be written."""
+        if not self._owner():
+            return
         folder = os.path.dirname(self.path) or "."
         os.makedirs(folder, exist_ok=True)
-        tmp = os.path.join(folder, ".%s.%d.tmp" % (os.path.basename(self.path), threading.get_ident()))
+        tmp = os.path.join(folder, ".%s.%d.%d.tmp" % (os.path.basename(self.path), os.getpid(), threading.get_ident()))
         doc = {"version": LEDGER_VERSION, "jobs": [j.to_dict() for j in jobs], "unconfirmed": unconfirmed,
                "acknowledged": list(acknowledged)}
         try:
