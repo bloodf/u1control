@@ -10,6 +10,9 @@
     window tracks its own prints until it closes and leaves the first window's ledger alone.
   - G-code fixed in place and the ledger use a temporary file of their own per window, so two windows never cut
     each other's file. A fixed G-code keeps its file permissions.
+
+## [0.30.3] - 2026-12-04
+
 ### Fixed
 - **Two OrcaSlicer windows.** A second window starting up no longer deletes the first window's upload in progress:
   an upload's temp file names the process writing it, and only files of a process that is gone, or older than an
