@@ -83,10 +83,9 @@ class DamagedSettings(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8") as f:
             f.write('{"host": "10.0.0.5", "api_key": "k1", "printers": [')
         s = self.store()
-        with open(self.path + ".bak", encoding="utf-8") as f:
-            self.assertIn('"api_key": "k1"', f.read())
+        self.assertFalse(os.path.exists(self.path + ".bak"))   # reading writes nothing (before OrcaSlicer's permissions)
         self.assertTrue(any("settings.json" in m for m in self.logs))
-        s.update({"ui_theme": "dark"})
+        s.update({"ui_theme": "dark"})   # the save keeps the damaged file first
         with open(self.path + ".bak", encoding="utf-8") as f:   # the bad file stays for the user to recover
             self.assertIn('"api_key": "k1"', f.read())
 
@@ -95,7 +94,7 @@ class DamagedSettings(unittest.TestCase):
             with self.subTest(text=text):
                 with open(self.path, "w", encoding="utf-8") as f:
                     f.write(text)
-                self.store()
+                self.store().update({"ui_theme": "dark"})
                 with open(self.path + ".bak", encoding="utf-8") as f:
                     self.assertEqual(f.read(), text)
 

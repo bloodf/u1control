@@ -267,8 +267,8 @@ def _number(value):
 def _local_name(path):
     """The printer file's name as saved here. The printer names its files (Linux allows '\\' and ':'); on
     Windows those would point into another folder or drive, so they become '_'."""
-    name = UNSAFE_NAME_RE.sub("_", path.rsplit("/", 1)[-1]).strip()
-    return _fit(name, NAME_BYTES) if name.strip(".") else "download"
+    name = _fit(UNSAFE_NAME_RE.sub("_", path.rsplit("/", 1)[-1]).strip(), NAME_BYTES)
+    return name if name.strip(".") else "download"   # checked after the cut: it can leave only dots
 
 
 NAME_BYTES = 255 - len(" (9999)") - len(".part")   # a file name is at most 255 bytes, with what _candidates adds

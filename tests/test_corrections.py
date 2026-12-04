@@ -707,7 +707,7 @@ class PrintSetupRecheckTests(unittest.TestCase):
     def test_machine_busy_after_the_dialog_runs_nothing_on_it(self):
         result, fake, untouched = self.run_setup(lambda f: with_machine(f, "BED_LEVELING"))
         self.assertEqual(result.status, "success", result.message)   # stored for later; the U1 starts nothing
-        self.assertIn("nothing is started", result.message)
+        self.assertIn("the printer decides", result.message)   # OrcaSlicer uploads it itself: never "nothing is started"
         self.assertEqual(fake.scripts, [])
         self.assertFalse(untouched)
 

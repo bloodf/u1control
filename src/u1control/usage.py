@@ -112,12 +112,19 @@ class LedgerStore:
 
     def _owner(self):
         """Only one window books the ledger's prints: another one would load and book them again in Spoolman, and
-        write over the owner's file. It keeps its own prints in memory only (they survive no restart)."""
+        write over the owner's file. Another window follows its prints in memory and books nothing (it couldn't
+        record what it sends) until it holds the ledger itself: claim() then takes it over."""
         if self.owned is None:
             self.owned = locks.claim(self.path + ".lock")
             if not self.owned:
-                self.log("u1control: another OrcaSlicer window keeps the print ledger %s; this window's prints are "
-                         "tracked until it closes" % self.path)
+                self.log("u1control: another OrcaSlicer window keeps the print ledger %s; this window books its "
+                         "prints once that window closes" % self.path)
+        return self.owned
+
+    def claim(self):
+        """True when this window holds the ledger now; False while another window does. Cheap: no waiting."""
+        if not self.owned:
+            self.owned = locks.claim(self.path + ".lock")
         return self.owned
 
     def load(self):
@@ -164,9 +171,9 @@ class LedgerStore:
                "finished meanwhile.") % (why, aside)
 
     def save(self, jobs, unconfirmed, acknowledged=()):
-        """Raises OSError when the file can't be written."""
+        """Raises OSError when the file can't be written, or another window keeps it (nothing is written then)."""
         if not self._owner():
-            return
+            raise OSError(tr("another OrcaSlicer window keeps it"))
         folder = os.path.dirname(self.path) or "."
         os.makedirs(folder, exist_ok=True)
         tmp = os.path.join(folder, ".%s.%d.%d.tmp" % (os.path.basename(self.path), os.getpid(), threading.get_ident()))
@@ -197,22 +204,33 @@ class Ledger:
         self.save_error = ""
         self.restore_notice = ""
         if store is not None:
-            jobs, self.unconfirmed, self.restore_notice, self.acknowledged = store.load()
-            for job in jobs:
-                for head, grams in sorted(job.sending.items()):   # closed or crashed during this call
-                    self.unconfirmed.append(_unconfirmed(job, head, job.per_head.pop(head, grams), "closed"))
-                job.sending = {}
-                key = ("retry", job.id) if job.retry_at is not None else ("restored", job.id) if job.booking else job.key
-                job.booking = False   # read back mid-booking: waits again, and restored + armed decides it
-                if job.per_head and job.spoolman_url and job.report:   # nothing to book without both: drop silently
-                    self.jobs[key] = job
-            self.unconfirmed = [_with_id(u) for u in self.unconfirmed[-MAX_UNCONFIRMED:]]
+            self._restore(*store.load())
             self._save()
+
+    def _restore(self, jobs, unconfirmed, notice, acknowledged):
+        """What the ledger file holds, added to this window's: at start, or when it takes the file over from a window
+        that closed. Jobs and entries this window already has are kept as they are."""
+        have = {j.id for j in self.jobs.values()}
+        ids = {u.get("id") for u in self.unconfirmed + self.acknowledged}
+        self.restore_notice = "; ".join(t for t in (self.restore_notice, notice) if t)
+        self.acknowledged = (self.acknowledged + [u for u in acknowledged if u.get("id") not in ids])[-MAX_ACKNOWLEDGED:]
+        self.unconfirmed = self.unconfirmed + [u for u in unconfirmed if not u.get("id") or u.get("id") not in ids]
+        for job in (j for j in jobs if j.id not in have):
+            for head, grams in sorted(job.sending.items()):   # closed or crashed during this call
+                self.unconfirmed.append(_unconfirmed(job, head, job.per_head.pop(head, grams), "closed"))
+            job.sending = {}
+            key = ("retry", job.id) if job.retry_at is not None else ("restored", job.id) if job.booking else job.key
+            job.booking = False   # read back mid-booking: waits again, and restored + armed decides it
+            if job.per_head and job.spoolman_url and job.report:   # nothing to book without both: drop silently
+                self.jobs.setdefault(key, job)   # this window's newer send of the same file stays
+        self.unconfirmed = [_with_id(u) for u in self.unconfirmed[-MAX_UNCONFIRMED:]]
 
     def _save(self):   # caller holds self.lock (or is __init__)
         """Write the ledger; False when it couldn't be (the change stays in memory, and is reported)."""
         if self.store is None:
             return True
+        if getattr(self.store, "owned", None) is False and self.store.claim():   # the window that kept the ledger closed: take it over
+            self._restore(*self.store.load())
         try:
             self.store.save(list(self.jobs.values()), self.unconfirmed, self.acknowledged)
         except OSError as e:

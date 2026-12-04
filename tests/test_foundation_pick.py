@@ -48,6 +48,35 @@ class CarbonFibrePet(unittest.TestCase):
 
 
 
+class CarbonFibrePa(unittest.TestCase):
+    """ui-foundation 5.19.9: a PA6-CF or PA12-CF filament takes a PA-CF parent preset (5.19.8 offered only plain PA),
+    and a preset without the filament's filler loses to one with it."""
+
+    PARENTS = [{"name": "Generic PA @System", "vendor": "Generic", "type": "PA", "printers": []},
+               {"name": "Generic PA-CF @System", "vendor": "Generic", "type": "PA-CF", "printers": []}]
+
+    def test_a_graded_pa_cf_filament_takes_the_pa_cf_parent(self):
+        for material in ("PA6-CF", "PA12-CF", "PA-CF"):
+            with self.subTest(material=material):
+                ranked = filmatch.rank_parents({"name": material, "material": material, "vendor": {"name": "Generic"}},
+                                               "Snapmaker U1", self.PARENTS)
+                self.assertEqual(ranked[0]["name"], "Generic PA-CF @System")
+
+    def test_plain_pa_is_offered_only_as_the_filler_missing(self):
+        ranked = filmatch.rank_parents({"name": "X", "material": "PA-CF", "vendor": {"name": "Generic"}},
+                                       "Snapmaker U1", self.PARENTS[:1])
+        self.assertIn(["no_filler", "CF"], ranked[0]["reasons"])
+        plain = filmatch.rank_parents({"name": "X", "material": "PA", "vendor": {"name": "Generic"}},
+                                      "Snapmaker U1", self.PARENTS)
+        self.assertEqual(plain[0]["name"], "Generic PA @System")
+
+    def test_toolheads_pick_their_filler(self):
+        names = ["Generic PA @U1", "Generic PA-CF @U1", "Generic PETG @U1"]
+        pick = filmatch.pick_filament_preset
+        self.assertEqual(pick(names, {"type": "PA6-CF", "vendor": "Generic"}), "Generic PA-CF @U1")
+        self.assertEqual(pick(names, {"type": "PA", "vendor": "Generic"}), "Generic PA @U1")
+
+
 class PetCfTrays(unittest.TestCase):
     """What the printer agent reports per toolhead for OrcaSlicer's AMS sync (Kobra's slot_match): the PET-CF preset
     when one exists; another material's Generic (PETG) only when no preset of PET-CF exists. The plugin's path:

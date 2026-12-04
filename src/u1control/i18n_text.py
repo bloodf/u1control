@@ -823,6 +823,16 @@ MESSAGES = {
         "Ajustes no guardados: otra ventana de OrcaSlicer los está guardando. Inténtalo de nuevo.",
         "Einstellungen nicht gespeichert: Ein anderes OrcaSlicer-Fenster speichert sie gerade. Bitte erneut versuchen.",
         "设置未保存：另一个 OrcaSlicer 窗口正在保存设置。请重试。"),
+    '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': _m(
+        '%s está ocupada (%s): o OrcaSlicer envia o arquivo agora. Se você escolheu Imprimir, a impressora decide se o inicia; confira Arquivos quando ela estiver livre',
+        '%s está ocupada (%s): OrcaSlicer envía el archivo ahora. Si eligió Imprimir, la impresora decide si lo inicia; revise Archivos cuando esté libre',
+        '%s ist beschäftigt (%s): OrcaSlicer sendet die Datei jetzt. Wenn Sie Drucken gewählt haben, entscheidet der Drucker, ob er sie startet; prüfen Sie Dateien, sobald er frei ist',
+        '%s 正忙（%s）：OrcaSlicer 现在发送文件。如果您选择了打印，是否开始由打印机决定；空闲后请查看“文件”'),
+    'another OrcaSlicer window keeps it': _m(
+        'outra janela do OrcaSlicer o mantém',
+        'otra ventana de OrcaSlicer lo mantiene',
+        'ein anderes OrcaSlicer-Fenster verwaltet es',
+        '另一个 OrcaSlicer 窗口正在使用它'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

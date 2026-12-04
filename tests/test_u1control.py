@@ -561,7 +561,7 @@ class PluginTests(unittest.TestCase):
         before = open(self.path).read()
         result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint"))
         self.assertEqual(result.status, "success", result.message)
-        self.assertIn("nothing is started", result.message)
+        self.assertIn("the printer decides", result.message)   # OrcaSlicer uploads it itself: never "nothing is started"
         self.assertEqual(self.fake.scripts, [])
         self.assertNotEqual(open(self.path).read(), before)   # the G-code fixes are in the file
         self.assertNotIn("; u1control: print setup done", open(self.path).read())   # a resend once free asks again

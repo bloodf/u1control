@@ -1229,6 +1229,13 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         now = _still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
         busy = u1.machine_busy(now)
         elsewhere = not bridged and not settings.same_printer(host, preset_host)
+        filename = clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
+        if bridged or elsewhere:
+            filename = agent.upload_name(filename, ctx.gcode_path)   # the name U1 Control or the bridge stores it under
+        try:   # before anything is written or sent: an upload under that name would replace the running print's file
+            agent.refuse_running_name(now, filename)
+        except agent.JobError as e:
+            raise PrinterError(str(e)) from None
         script = "" if busy else u1.preprint_script(mapping, prefs, commands)   # never into a running print
         if script:
             run_off_thread(lambda: client.gcode(script))
@@ -1237,22 +1244,19 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if not ace or bridged:
             gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else [agent.SETUP_DONE])
                         + ([bridge.route_line(host)] if bridged else []), newline)
-        filename = clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
-        if bridged:
-            filename = agent.upload_name(filename, ctx.gcode_path)   # the name the bridge stores it under
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself
-            filename = agent.upload_name(filename, ctx.gcode_path)
-            try:
-                agent.refuse_running_name(now, filename)
-            except agent.JobError as e:
-                raise PrinterError(str(e)) from None
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
             if not busy:
                 run_off_thread(lambda: client.print_start(filename))
-        if choice:
-            remember_choice(store, options, choice)
-        store.update({"printed_before": True})
-        name = remember_printer(store, options, printers, host)
+        try:   # the print is set up (the script ran, or it was sent): settings another window holds never fail it
+            if choice:
+                remember_choice(store, options, choice)
+            store.update({"printed_before": True})
+            name = remember_printer(store, options, printers, host)
+        except settings.Busy as e:
+            log("print setup: options and printer not remembered (%s)" % e)
+            name = next((p["name"] for p in printers if settings.same_printer(p["host"], host)), "") \
+                or options.get("printer_name")
         service().remember_job(filename, mapping, filaments, host=host, api_key=key, options={
             "printer_name": settings.printer_label(clean(name)),
             "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), host),
@@ -1263,6 +1267,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if elsewhere:
             raise SentElsewhere(tr("printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.")
                                 % (name or client.address))
+        if busy and not bridged:   # OrcaSlicer uploads it itself, and with Print asks the U1 to start it: its call
+            return tr(BUSY_DIRECT) % (name or client.address, (now["machine_state"] or now["state"]).lower())
         if busy:
             return agent.busy_stored(name or client.address, now)
         return tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
@@ -1280,6 +1286,10 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
 
 
 
+
+
+BUSY_DIRECT = ("%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it "
+               "starts it; check Files when it is free")
 
 
 class SentElsewhere(Exception):

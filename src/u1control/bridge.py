@@ -118,6 +118,7 @@ def read_key(folder, missing=""):
 
 def write_key(folder, key):
     """The key in its own file, readable by the user only (0600; created that way, never widened)."""
+    os.makedirs(folder, exist_ok=True)   # a fresh install's storage folder may not exist yet
     fd, tmp = tempfile.mkstemp(prefix="bridge_key-", dir=folder)   # created 0600
     try:
         try:   # os.write, not os.fdopen: a file object on a descriptor is an audited "open" without a path
@@ -140,6 +141,7 @@ def key_for(folder):
 def _create_key(folder):
     """A new key saved only if no other OrcaSlicer window saved one first (a link fails on an existing file): every
     window then uses the same key, and none replaces another's."""
+    os.makedirs(folder, exist_ok=True)   # a fresh install's storage folder may not exist yet
     fd, tmp = tempfile.mkstemp(prefix="bridge_key-", dir=folder)   # created 0600
     try:
         try:

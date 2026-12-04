@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Sending to a busy U1 under the name it is printing is refused** before anything is written or sent, on every
+  path: OrcaSlicer's own upload would have replaced the running print's file.
+- Sending straight to a busy U1 (no print bridge) no longer says "nothing is started": OrcaSlicer uploads the file
+  itself, and with Print it asks the printer to start it, so the message says the printer decides.
+- Settings another OrcaSlicer window is saving never fail a print that is already set up: the print goes ahead (and
+  its Spoolman usage is followed); only the remembered options wait.
+- A second OrcaSlicer window books no Spoolman use it can't record in the print ledger; it books once the window
+  keeping the ledger closes, and then takes the ledger over without losing that window's prints.
+- The print bridge starts on a fresh install whose storage folder doesn't exist yet.
+- A damaged settings file is copied to `settings.json.bak` when settings are next saved, not while OrcaSlicer loads
+  the plugin (it allows no writes then).
+- A printer file whose name is only dots after shortening downloads as "download".
+- Filament presets (ui-foundation 5.19.9): a PA6-CF or PA12-CF spool takes a PA-CF preset, and a preset without the
+  spool's carbon or glass fibre ranks below one with it.
+### Changed
+- ui-foundation 5.19.9.
+
 ## [0.31.0] - 2026-12-04
 
 ### Added

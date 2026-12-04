@@ -214,6 +214,7 @@ class Store:
         self.path, self._load, self._save = path, load, save
         self.log = log or (lambda text: sys.stderr.write(text + "\n"))
         self.lock = threading.RLock()
+        self._bad = None   # the damaged file's text, copied to settings.json.bak by the next save
         self.data = self._read()
         if self.data is None:
             self.data = {}
@@ -239,20 +240,25 @@ class Store:
             error = "not a JSON object"
         if isinstance(data, dict):
             return data
-        if self.path and text is not None:
-            self._keep_bad(text, error)
+        if self.path and text is not None:   # copied by the next save: reading writes nothing (registration runs
+            self._bad = text                 # before OrcaSlicer's permissions, and refuses any write)
+            self.log("u1control: %s is damaged (%s); a copy is kept when settings are next saved" % (self.path, error))
         else:
             self.log("u1control: settings not read (%s)" % (error,))
         return None
 
-    def _keep_bad(self, text, error):
+    def _keep_bad(self):
+        """The damaged file read last, kept as settings.json.bak before a save replaces it."""
+        text, self._bad = self._bad, None
+        if text is None:
+            return
         bak = self.path + ".bak"
         try:
             with open(bak, "w", encoding="utf-8") as f:
                 f.write(text)
-            self.log("u1control: %s is damaged (%s); kept as %s" % (self.path, error, bak))
+            self.log("u1control: the damaged %s was kept as %s" % (self.path, bak))
         except OSError as e:
-            self.log("u1control: %s is damaged (%s); no copy kept (%s)" % (self.path, error, e))
+            self.log("u1control: the damaged %s was not kept (%s)" % (self.path, e))
 
     def _write(self, data):
         text = json.dumps(data, indent=1, sort_keys=True)
@@ -361,6 +367,8 @@ class Store:
                     if type(value) is type(default):
                         data[key] = printer_label(value) if key == "printer_name" else value
             if data != self.data:
+                if self.path:
+                    self._keep_bad()   # the damaged file, before this save replaces it
                 self._write(data)
             return self.effective()
 

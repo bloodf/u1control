@@ -208,7 +208,7 @@ class UsageLedger(unittest.TestCase):
         ledger.add(self.job())
         with open(self.path, encoding="utf-8") as f:
             self.assertEqual(json.load(f), mine)   # the owner's file untouched
-        self.assertEqual(ledger.save_error, "")
+        self.assertIn("another OrcaSlicer window", ledger.save_error)   # said, and nothing booked (test_review_xrev2b)
         self.assertTrue(any("another" in m for m in self.logs))
 
     def test_the_owner_reads_and_writes_as_before(self):

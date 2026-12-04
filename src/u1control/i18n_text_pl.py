@@ -232,4 +232,6 @@ PL = {
     "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free": "%s jest zajęta (%s): plik wysłano i nic nie uruchomiono; wydrukuj go z Plików, gdy będzie wolna",
     '%s did not answer; check that it is on, then send again': '%s nie odpowiedziała; sprawdź, czy jest włączona, i wyślij ponownie',
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nie zapisano ustawień: inne okno OrcaSlicer właśnie je zapisuje. Spróbuj ponownie.",
+    '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': '%s jest zajęta (%s): OrcaSlicer wysyła plik teraz. Jeśli wybrałeś Drukuj, drukarka sama zdecyduje, czy go uruchomi; sprawdź Pliki, gdy będzie wolna',
+    'another OrcaSlicer window keeps it': 'trzyma go inne okno OrcaSlicer',
 }
