@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Fixed
+- Settings saved in one OrcaSlicer window are no longer overwritten by another: each save reads the file first, and
+  every writer uses its own temporary file. A damaged settings file is kept as `settings.json.bak` and logged
+  instead of being replaced by empty settings; the storage folder is created when missing.
+- Starting OrcaSlicer no longer deletes a print job file another open window is still sending (only job files
+  older than an hour are cleaned up).
+- The printer agent's Spooler preset refresh keeps running when the computer's clock is set back.
+- G-code: a bare `G28` gets the part fan off before probing, like `G28 Z`; a negative, NaN or infinite weight or
+  softening temperature in the slicer settings is ignored.
+- A detection section or print option the printer reports in an unexpected shape no longer breaks the status; a
+  toggle sent as the text "false" means off; an infinite fan speed is dropped.
+- A camera rate of 0 and a Device tab command with malformed arguments are refused instead of raising.
+- A file name with line breaks can no longer break the upload request.
+- A Spoolman vendor given as plain text shows its name.
+- A broken Firmware Config answer says the API is not available instead of failing with a raw error.
+- Page: "Apply to project filaments" stops waiting after 2 minutes without an answer and says the outcome is
+  unknown, instead of staying busy forever.
+
 ## [0.30.2] - 2026-12-04
 
 ### Fixed

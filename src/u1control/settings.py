@@ -8,6 +8,7 @@ Connection keys (printer address, Spoolman URL, ...) are the same in both modes.
 import json
 import os
 import re
+import sys
 import threading
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
@@ -201,12 +202,18 @@ def _valid(kind, value):
 class Store:
     """JSON file at `path`, or load() -> text / save(text) callables when no path is available."""
 
-    def __init__(self, path=None, load=None, save=None):
+    def __init__(self, path=None, load=None, save=None, log=None):
         self.path, self._load, self._save = path, load, save
+        self.log = log or (lambda text: sys.stderr.write(text + "\n"))
         self.lock = threading.RLock()
         self.data = self._read()
+        if self.data is None:
+            self.data = {}
 
     def _read(self):
+        """The stored settings; {} when there are none yet; None when they can't be used now (unreadable, or
+        damaged: a damaged file is copied to settings.json.bak and logged, never silently overwritten)."""
+        text = None
         try:
             if self.path:
                 with open(self.path, encoding="utf-8") as f:
@@ -216,17 +223,47 @@ class Store:
             else:
                 return {}
             data = json.loads(text)
-        except (OSError, ValueError, TypeError):
+        except FileNotFoundError:
             return {}
-        return data if isinstance(data, dict) else {}
+        except (OSError, ValueError, TypeError) as e:
+            data, error = None, e
+        else:
+            error = "not a JSON object"
+        if isinstance(data, dict):
+            return data
+        if self.path and text is not None:
+            self._keep_bad(text, error)
+        else:
+            self.log("u1control: settings not read (%s)" % (error,))
+        return None
+
+    def _keep_bad(self, text, error):
+        bak = self.path + ".bak"
+        try:
+            with open(bak, "w", encoding="utf-8") as f:
+                f.write(text)
+            self.log("u1control: %s is damaged (%s); kept as %s" % (self.path, error, bak))
+        except OSError as e:
+            self.log("u1control: %s is damaged (%s); no copy kept (%s)" % (self.path, error, e))
 
     def _write(self, data):
         text = json.dumps(data, indent=1, sort_keys=True)
         if self.path:
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(tmp, self.path)
+            folder = os.path.dirname(self.path)
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            # one name per writer: two windows (or threads) saving at once never share a temp file
+            tmp = "%s.%d.%d.tmp" % (self.path, os.getpid(), threading.get_ident())
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(tmp, self.path)
+            except OSError:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
         elif self._save:
             self._save(text)
         self.data = data
@@ -265,6 +302,10 @@ class Store:
     def update(self, changes):
         """Validate and persist {key: value}; unknown or invalid keys are ignored. Returns effective()."""
         with self.lock:
+            # what another window saved meanwhile is kept; a file that can't be used now keeps what this one has
+            stored = self._read()
+            if stored is not None:
+                self.data = stored
             data = dict(self.data)
             kinds = {k: kind for k, _, _, _, kind in AUTOMATIONS}
             for key, value in (changes or {}).items():

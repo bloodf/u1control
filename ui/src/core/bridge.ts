@@ -1,7 +1,7 @@
 // Host transport: OrcaSlicer's window.orca (postMessage / onMessage / submit). Same message contract as the
 // previous page: {type:"cmd", id, cmd, args, gen} → {type:"reply", id, result|error}.
 type Handler = (m: any) => void;
-interface Waiter { resolve: (v: any) => void; reject: (e: unknown) => void }
+interface Waiter { resolve: (v: any) => void; reject: (e: unknown) => void; timer?: ReturnType<typeof setTimeout> }
 
 const listeners = new Set<Handler>();
 const waiters = new Map<number, Waiter>();
@@ -11,6 +11,8 @@ let attached = false;
 export class ReplyError extends Error {
   constructor(message: string, readonly noTarget = false) { super(message); }
 }
+/** request() with a timeout got no reply in time; a reply after it is dropped. */
+export class NoAnswer extends Error {}
 
 function host(): OrcaHostBridge {
   if (!window.orca) throw new Error('OrcaSlicer bridge missing');
@@ -25,6 +27,7 @@ export function attach(): void {
     if (m.type === 'reply' && typeof m.id === 'number' && waiters.has(m.id)) {
       const w = waiters.get(m.id)!;
       waiters.delete(m.id);
+      clearTimeout(w.timer);
       if ('error' in m) w.reject(new ReplyError(String(m.error), m.no_target === true)); else w.resolve(m.result);
       return;
     }
@@ -35,10 +38,15 @@ export function attach(): void {
 export function onMessage(h: Handler): () => void { listeners.add(h); return () => listeners.delete(h); }
 export function post(message: Record<string, unknown>): void { host().postMessage(message); }
 
-/** A message that the plugin answers with a reply carrying the same id. Never times out by itself. */
-export function request(message: Record<string, unknown>): Promise<any> {
+/** A message that the plugin answers with a reply carrying the same id. timeoutMs > 0: rejects with NoAnswer when
+ *  no reply came by then (a lost reply never keeps a page busy); without it, waits as long as it takes. */
+export function request(message: Record<string, unknown>, timeoutMs = 0): Promise<any> {
   const id = ++seq;
-  return new Promise((resolve, reject) => { waiters.set(id, { resolve, reject }); post({ ...message, id }); });
+  return new Promise((resolve, reject) => {
+    const timer = timeoutMs > 0 ? setTimeout(() => { waiters.delete(id); reject(new NoAnswer()); }, timeoutMs) : undefined;
+    waiters.set(id, { resolve, reject, timer });
+    post({ ...message, id });
+  });
 }
 
 export function command(cmd: string, args: Record<string, unknown> = {}, gen?: number): Promise<any> {

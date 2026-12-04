@@ -317,12 +317,12 @@ def get_store(cap):
     with _store_lock:
         if _store is None:
             try:
-                _store = settings.Store(os.path.join(_storage_or_raise(), "settings.json"))
+                _store = settings.Store(os.path.join(_storage_or_raise(), "settings.json"), log=log)
             except Exception as e:
                 log("settings: no storage folder (%s); using the plugin config" % e)
                 _store = settings.Store(load=lambda: json.dumps(_cap_config(cap).get("u1_settings") or {}),
                                         save=lambda text: cap.save_config(
-                                            json.dumps({**_cap_config(cap), "u1_settings": json.loads(text)})))
+                                            json.dumps({**_cap_config(cap), "u1_settings": json.loads(text)})), log=log)
         return _store
 
 
@@ -1796,13 +1796,13 @@ class U1Agent(pa.PrinterAgentBase):
         self.firmware = ""
         self._catalog = ([], "")             # (Spooler presets, printer label) for tray ids: written on the UI thread only
         self._profiles = None                # Spooler's profiles.json: written by the poll thread only
-        self._catalog_at = 0.0
+        self._catalog_at = float("-inf")
         self._mine = []                      # user_presets(), for spools linked to one of them (orca_filament_preset)
         self._links = ([], {})               # (spools, {toolhead: spool id}) the agent read from Spoolman itself
         self._links_busy = threading.Lock()
         self._tray_log = {}                  # {toolhead: what the log last said about its tray preset}
         self._index = {}                     # preset_index(): compatible filament presets by name, written on the UI thread
-        self._cards = (None, {}, 0.0)        # (what the heads hold, {toolhead: preset its card shows}, when read)
+        self._cards = (None, {}, float("-inf"))        # (what the heads hold, {toolhead: preset its card shows}, when read)
         self.base = ""
         self.camera_url = ""                 # the Device tab's camera (agent.camera_source), read at each connect
         self.camera_mode = "None_"
@@ -1930,7 +1930,7 @@ class U1Agent(pa.PrinterAgentBase):
             remember_origins(self._settings(), base)
         except Exception as e:   # only the next load's permission request misses it
             log("network permission: can't remember %s (%s)" % (base, e))
-        self._catalog_at = 0.0   # the first push re-reads Spooler's profiles.json
+        self._catalog_at = float("-inf")   # the first push re-reads Spooler's profiles.json
         with self._lock:   # one step: a reader under the lock never sees the new printer with the old one's id
             self.dev_id, self.host, self.api_key, self.base = params.dev_id, host, key, base
             self.firmware = ""   # another printer, or the same one updated meanwhile
@@ -2036,8 +2036,8 @@ class U1Agent(pa.PrinterAgentBase):
         """preferred(head) for agent.push_status: the filament_id of the head's spool's preset, or ""."""
         with self._lock:
             on_main = self._cb.get("queue_on_main")
-        if time.time() - self._catalog_at >= CATALOG_EVERY:   # this thread may read files, not presets
-            self._catalog_at = time.time()
+        if time.monotonic() - self._catalog_at >= CATALOG_EVERY:   # this thread may read files, not presets
+            self._catalog_at = time.monotonic()   # a steady clock: setting the wall clock back never stops it
             folder = spooler_dir()
             profiles = spooler_bridge.read_json(folder, spooler_bridge.PROFILES_FILE)
             if not profiles and "profiles" not in _logged_once:
@@ -2080,7 +2080,7 @@ class U1Agent(pa.PrinterAgentBase):
         now = (tuple((h["index"], h.get("loaded"), h.get("type"), h.get("sub_type"), h.get("vendor"), h.get("colour"),
                       (bound.get(h["index"]) or {}).get("id")) for h in view.get("heads") or []),
                json.dumps(view.get("rfid"), sort_keys=True, default=str))
-        if now == held and time.time() - at < CATALOG_EVERY:
+        if now == held and time.monotonic() - at < CATALOG_EVERY:
             return names
         try:
             names = {m["head"]: m["name"] for m in preset_matches(view, bound.get, migrated_overrides(self._settings()))}
@@ -2089,7 +2089,7 @@ class U1Agent(pa.PrinterAgentBase):
                 _logged_once.add("cards")
                 log("agent: toolhead presets not matched (%r); trays show generic presets" % e)
             names = {}
-        self._cards = (now, names, time.time())
+        self._cards = (now, names, time.monotonic())
         return names
 
     def _poll(self, stop, client):

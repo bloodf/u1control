@@ -39,7 +39,10 @@ class Extended:
         if "json" not in (headers.get("Content-Type") or ""):
             # stock nginx falls through to the web UI's index.html with 200
             raise PrinterError(tr("Firmware Config API not available"))
-        return json.loads(data.decode("utf-8"))
+        try:
+            return json.loads(data.decode("utf-8"))
+        except ValueError:   # UnicodeDecodeError included: a broken answer, said as such
+            raise PrinterError(tr("Firmware Config API not available"))
 
     def status(self):
         """Version info, or None when this isn't extended firmware / Advanced Mode is off."""

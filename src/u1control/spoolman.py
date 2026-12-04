@@ -169,16 +169,22 @@ def pa_matrix(spool):
     return out
 
 
+def _vendor_name(vendor):
+    """Spoolman's vendor object's name; a vendor given as plain text is its name."""
+    name = vendor.get("name") if isinstance(vendor, dict) else vendor
+    return name.strip() if isinstance(name, str) else ""
+
+
 def spool_view(spool):
     """Flatten a Spoolman spool for the UI and for matching."""
-    f = spool.get("filament") or {}
+    f = spool.get("filament") if isinstance(spool.get("filament"), dict) else {}
     colours = f.get("multi_color_hexes")
     colours = [u1.norm_colour(c) for c in colours.split(",")] if isinstance(colours, str) else []
     return {
         "id": spool.get("id"),
         "filament_id": f.get("id"),
         "name": f.get("name") or "",
-        "vendor": (f.get("vendor") or {}).get("name") or "Generic",
+        "vendor": _vendor_name(f.get("vendor")) or "Generic",
         "material": f.get("material") or "",
         "colour": u1.norm_colour(f.get("color_hex")) or (colours[0] if colours else None),
         "colours": [c for c in colours if c],
