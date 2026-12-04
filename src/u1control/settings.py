@@ -5,12 +5,15 @@ expert values are kept but ignored. Expert mode: stored values, defaulting to th
 Connection keys (printer address, Spoolman URL, ...) are the same in both modes.
 """
 
+import contextlib
 import json
 import os
 import re
 import sys
 import threading
 import time
+
+import locks
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
 PIPELINE_NAME = "U1 print setup"
@@ -313,8 +316,9 @@ class Store:
 
     def update(self, changes):
         """Validate and persist {key: value}; unknown or invalid keys are ignored. Returns effective()."""
-        with self.lock:
-            # what another window saved meanwhile is kept; a file that can't be used now keeps what this one has
+        with self.lock, (locks.exclusive(self.path + ".lock") if self.path else contextlib.nullcontext()):
+            # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
+            # a file that can't be used now keeps what this one has
             stored = self._read()
             if stored is not None:
                 self.data = stored

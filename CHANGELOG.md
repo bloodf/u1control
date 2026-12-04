@@ -1,6 +1,15 @@
 # Changelog
 
 ## [Unreleased]
+
+### Fixed
+- Two OrcaSlicer windows open at once:
+  - Saving settings in one window while the other saves no longer loses either change: saves take turns through a
+    lock file (`settings.json.lock`).
+  - Only the first window keeps the print ledger, so filament use is never booked twice in Spoolman. A second
+    window tracks its own prints until it closes and leaves the first window's ledger alone.
+  - G-code fixed in place and the ledger use a temporary file of their own per window, so two windows never cut
+    each other's file. A fixed G-code keeps its file permissions.
 ### Fixed
 - **"Failed to activate "U1 Control"" on a new install.** While OrcaSlicer registers a plugin, before you have
   allowed anything, it refuses any file the plugin writes. U1 Control looked up the temp folder there with Python's

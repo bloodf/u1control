@@ -75,7 +75,7 @@ class UsageStoreTests(unittest.TestCase):
         with mock.patch.object(usage.os, "replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 store.save([], [])
-        self.assertEqual(os.listdir(folder), [])
+        self.assertEqual(os.listdir(folder), ["ledger.json.lock"])   # only the lock between windows
 
     def test_failed_save_whose_temp_file_cannot_be_removed_still_raises_the_write_error(self):
         store = usage.LedgerStore(os.path.join(tmpdir(self), "ledger.json"))
