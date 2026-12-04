@@ -1056,11 +1056,15 @@ def _bridge_upload(path, filename, plate_index, start):
     name = agent.upload_name(filename, path)
     label = picked["name"] or client.address
     try:
-        if start:
-            view = u1.summarize(client.query(u1.STATUS_OBJECTS))
-            if u1.machine_busy(view):
-                raise bridge.Refused(409, tr("%s is busy; wait for it to finish, then send again") % label)
-        client.upload(path, name, timeout=UPLOAD_TIMEOUT)
+        view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+        try:
+            agent.refuse_running_name(view, name)
+        except agent.JobError as e:
+            raise bridge.Refused(409, str(e)) from None
+        client.upload(path, name, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
+        if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
+            log("print bridge: %s stored on busy %s, not started" % (name, client.address))
+            raise bridge.Refused(409, agent.busy_stored(label, view))
         if start:
             client.print_start(name)
     except PrinterError as e:
@@ -1188,15 +1192,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         status = asking.result()
         view = u1.summarize(status)
         log("print setup: G-code read and U1 status in %.2f s" % (time.monotonic() - started))
-        picking = printers and options["print_dialog"] and not agent.setup_done(lines)
-        if u1.machine_busy(view) and not picking:   # picking: the window says so and another printer can be picked
-            raise PrinterError(tr("the U1 is busy (%s); wait for it to finish first")
-                               % (view["machine_state"] or view["state"]).lower())
-        if agent.setup_done(lines) and not bridged and not settings.same_printer(host, preset_host):   # OrcaSlicer sends it to the preset's
-            busy_view = u1.summarize(run_off_thread(lambda: Moonraker(preset_host, preset_key, timeout=5).query(u1.STATUS_OBJECTS)))
-            if u1.machine_busy(busy_view):
-                raise PrinterError(tr("the U1 is busy (%s); wait for it to finish first")
-                                   % (busy_view["machine_state"] or busy_view["state"]).lower())
+        # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
+        # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
         if agent.setup_done(lines):   # this G-code went through print setup already: no second window or script
             return tr("U1 print setup already done for this G-code; nothing sent again")
         filaments = gcode.filaments(lines, cfg)
@@ -1228,23 +1225,29 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             lines, mode = gcode.process(lines, cfg, {**options, **cover_fans(prefs), "purifier": purifier}, mapping,
                                         heads, VERSION)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
-        _still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: checked right before the send
+        now = _still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
+        busy = u1.machine_busy(now)
         elsewhere = not bridged and not settings.same_printer(host, preset_host)
-        script = u1.preprint_script(mapping, prefs, commands)
+        script = "" if busy else u1.preprint_script(mapping, prefs, commands)   # never into a running print
         if script:
             run_off_thread(lambda: client.gcode(script))
         # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
         # the last line names the U1 picked, and the bridge sends it there.
         if not ace or bridged:
-            gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace else [agent.SETUP_DONE])
+            gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else [agent.SETUP_DONE])
                         + ([bridge.route_line(host)] if bridged else []), newline)
         filename = clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
         if bridged:
             filename = agent.upload_name(filename, ctx.gcode_path)   # the name the bridge stores it under
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself
             filename = agent.upload_name(filename, ctx.gcode_path)
+            try:
+                agent.refuse_running_name(now, filename)
+            except agent.JobError as e:
+                raise PrinterError(str(e)) from None
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
-            run_off_thread(lambda: client.print_start(filename))
+            if not busy:
+                run_off_thread(lambda: client.print_start(filename))
         if choice:
             remember_choice(store, options, choice)
         store.update({"printed_before": True})
@@ -1254,9 +1257,13 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), host),
             "spoolman_url": clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
+        if elsewhere and busy:
+            raise SentElsewhere(agent.busy_stored(name or client.address, now))
         if elsewhere:
             raise SentElsewhere(tr("printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.")
                                 % (name or client.address))
+        if busy:
+            return agent.busy_stored(name or client.address, now)
         return tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
 
     @staticmethod
@@ -1676,17 +1683,15 @@ HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")
 
 
 def _still_valid(ctx, host, client, heads, mapping):
-    """Right before anything is written or sent: same printer address, the U1 still idle, and the toolheads
-    the print uses still hold what the user saw. Otherwise nothing is sent."""
+    """Right before anything is written or sent: same printer address, and the toolheads the print uses still hold
+    what the user saw; otherwise nothing is sent. Returns the U1's status now (busy: nothing is run on it)."""
     if clean(ctx.config_value("print_host")) != host:
         raise PrinterError(tr("the printer address changed while the print setup was open; nothing was sent"))
     view = u1.summarize(run_off_thread(lambda: client.query(u1.STATUS_OBJECTS)))
-    if u1.machine_busy(view):
-        raise PrinterError(tr("the U1 became busy (%s); nothing was sent")
-                           % (view["machine_state"] or view["state"]).lower())
     for t in sorted(set(mapping.values())):
         if any(heads[t].get(k) != view["heads"][t].get(k) for k in HEAD_FACTS):
             raise PrinterError(tr("T%d changed after you chose the toolheads; nothing was sent. Send again.") % (t + 1))
+    return view
 
 
 # ====================================================================== printer agent

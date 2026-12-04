@@ -353,14 +353,34 @@ class PrintHostMode(unittest.TestCase):
             self.assertNotIn("send to", f.read())
         self.assertEqual((self.a.scripts, self.b.scripts, self.a.uploads, self.b.uploads), ([], [], {}, {}))
 
-    def test_busy_u1_refuses_the_start(self):
+    def test_busy_u1_stores_the_file_and_starts_nothing(self):
+        """Upload and Print to a busy U1: the file is stored for later, the print isn't started, and OrcaSlicer is told."""
         self.window(pick=1)
         self.assertEqual(self.run_setup().status, "success")
         self.b.state = "printing"
         status, body = self.orca_uploads()
         self.assertEqual(status, 409)
-        self.assertIn("Right is busy", body["error"])
-        self.assertEqual((self.b.uploads, self.b.started), ({}, []))
+        self.assertIn("nothing is started", body["error"])
+        self.assertIn("Files", body["error"])
+        self.assertEqual(list(self.b.uploads), ["part.gcode"])
+        self.assertEqual(self.b.started, [])
+
+    def test_upload_only_to_a_busy_u1_is_stored(self):
+        self.window(pick=1)
+        self.assertEqual(self.run_setup().status, "success")
+        self.b.state = "printing"
+        self.assertEqual(self.orca_uploads(start=False)[0], 201)
+        self.assertEqual((list(self.b.uploads), self.b.started), (["part.gcode"], []))
+
+    def test_the_name_a_busy_u1_prints_is_refused(self):
+        self.window(pick=1)
+        self.assertEqual(self.run_setup().status, "success")
+        self.b.state = "printing"   # the fake prints a.gcode
+        with open(self.path, "rb") as f:
+            status, body = post(self.port, self.key, f.read(), False, name="a.gcode")
+        self.assertEqual(status, 409)
+        self.assertIn("is printing a.gcode now", body["error"])
+        self.assertEqual(self.b.uploads, {})
 
     def test_unknown_route_is_refused(self):
         with open(self.path, "a") as f:

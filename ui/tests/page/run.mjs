@@ -689,7 +689,8 @@ test('setup: saved printers: pick one next to Send; Send waits for its toolheads
   assert(!byTest('stored-pa'), "the first printer's stored PA is not offered");
   await post({printer: 1, heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, map: {0: 2}});
   eq(q('.su-card[data-f="0"]').dataset.t, '2', 'cards mapped again for that printer');
-  assert(byTest('busy') && byTest('send').disabled, 'that printer busy: said, Send off');
+  assert(byTest('busy'), 'that printer busy: said');
+  eq(byTest('send').getAttribute('aria-describedby'), 'su-why', 'Send waits only for the warnings of the new map, not for the busy printer');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: ${JSON.stringify(SETUP_FULL.map)}});
   assert(!byTest('send').disabled, 'Send on once read and idle');
   await click(byTest('send'));
@@ -725,12 +726,13 @@ test('setup: no saved printers, no picker', `
   assert(!byTest('printer-pick'), 'no picker');
 `, { mode: 'setup', data: SETUP_FULL });
 
-test('setup: a busy printer locks the settings and Apply', `
+test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await until(() => sent().some(m => m.ready), 'ready posted');
-  assert(text(byTest('busy')).includes('can’t change during a print'), 'busy notice: ' + text(byTest('busy')));
-  assert(byTest('send').disabled && q('.su-card').disabled && q('#su-p-bed_level').disabled, 'locked');
+  assert(text(byTest('busy')).includes('stored and not started'), 'busy notice: ' + text(byTest('busy')));
+  assert(!byTest('send').disabled && !q('.su-card').disabled, 'Send and the toolheads stay on: the file is stored for later');
+  assert(q('#su-p-bed_level').disabled, 'pre-print options locked: nothing runs on a busy printer');
   assert(!q('#su-why'), 'busy is not said again above the buttons');
-  eq(document.body.textContent.split('change during a print').length - 1, 1, 'busy said once');
+  eq(document.body.textContent.split('stored and not started').length - 1, 1, 'busy said once');
   eq(byTest('send').getAttribute('aria-describedby'), 'su-busy', 'Apply points at the banner for why');
   eq(byTest('busy').id, 'su-busy', 'the banner is that reason');
   await click(byTest('menu')); await until(() => q('.oui-menu'), 'menu');

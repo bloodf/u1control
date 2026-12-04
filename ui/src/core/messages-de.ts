@@ -823,7 +823,7 @@ export const de: Record<MessageKey, string> = {
   'setup.prefsButton': 'Druckeinstellungen',
   'setup.menu': 'Weitere Einstellungen',
   'setup.busyTitle': 'Der Drucker ist beschäftigt',
-  'setup.busyText': 'Während eines Drucks lassen sich die Einstellungen nicht ändern. Warten Sie, bis er fertig ist, und senden Sie dann erneut.',
+  'setup.busyText': 'Die Datei wird gespeichert, aber nicht gestartet; drucken Sie sie unter Dateien, sobald er frei ist.',
   'setup.mappingTitle': 'Filamentzuordnung',
   'setup.cardLabel': 'Filament {f}, {type}: Kopf {n}, {loaded}. Anderen Kopf wählen',
   'setup.cardTitle': 'Filament {f} · {type}',

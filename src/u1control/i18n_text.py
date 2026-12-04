@@ -135,9 +135,6 @@ MESSAGES = {
         "la dirección de la impresora cambió con la preparación de la impresión abierta; no se envió nada",
         "die Druckeradresse hat sich geändert, während die Druckvorbereitung geöffnet war; es wurde nichts gesendet",
         "打印准备窗口打开期间打印机地址发生了变化；未发送任何内容"),
-    "the U1 became busy (%s); nothing was sent": _m(
-        "a U1 ficou ocupada (%s); nada foi enviado", "la U1 pasó a estar ocupada (%s); no se envió nada",
-        "der U1 ist inzwischen beschäftigt (%s); es wurde nichts gesendet", "U1 已变为忙碌（%s）；未发送任何内容"),
     "the printer list was not saved: it is not a valid list of printers": _m(
         "a lista de impressoras não foi salva: não é uma lista de impressoras válida",
         "la lista de impresoras no se guardó: no es una lista de impresoras válida",
@@ -811,11 +808,11 @@ MESSAGES = {
         'la U1 elegida en la preparación de la impresión ya no está en Ajustes > Impresoras; envíe de nuevo',
         'der in der Druckvorbereitung gewählte U1 ist nicht mehr unter Einstellungen > Drucker; senden Sie erneut',
         '打印准备中选择的 U1 已不在 设置 > 打印机 中；请重新发送'),
-    '%s is busy; wait for it to finish, then send again': _m(
-        '%s está ocupada; espere terminar e envie de novo',
-        '%s está ocupada; espere a que termine y envíe de nuevo',
-        '%s ist beschäftigt; warten Sie, bis er fertig ist, und senden Sie dann erneut',
-        '%s 正忙；请等它完成后再发送'),
+    "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free": _m(
+        "%s está ocupada (%s): o arquivo foi enviado e nada foi iniciado; imprima-o em Arquivos quando ela estiver livre",
+        "%s está ocupada (%s): el archivo se envió y no se inició nada; imprímalo desde Archivos cuando esté libre",
+        "%s ist beschäftigt (%s): Die Datei wurde gesendet, nichts wurde gestartet; drucken Sie sie unter Dateien, sobald er frei ist",
+        "%s 正忙（%s）：文件已发送，未开始任何打印；空闲后可在“文件”中打印"),
     '%s did not answer; check that it is on, then send again': _m(
         '%s não respondeu; confira se está ligada e envie de novo',
         '%s no respondió; compruebe que esté encendida y envíe de nuevo',

@@ -812,7 +812,7 @@ export const cs: Record<CzechKey, string> = {
   'setup.prefsButton': 'Předvolby tisku',
   'setup.menu': 'Další nastavení',
   'setup.busyTitle': 'Tiskárna je zaneprázdněná',
-  'setup.busyText': 'Nastavení nelze během tisku měnit. Počkej na dokončení a odešli znovu.',
+  'setup.busyText': 'Odeslaný soubor se uloží a nespustí; vytiskni ho ze Souborů, až bude volná.',
   'setup.mappingTitle': 'Mapování filamentů',
   'setup.cardLabel': 'Filament {f}, {type}: hlava {n}, {loaded}. Vyber jinou hlavu',
   'setup.cardTitle': 'Filament {f} · {type}',

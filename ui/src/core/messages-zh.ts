@@ -822,7 +822,7 @@ export const zhCN: Record<MessageKey, string> = {
   'setup.prefsButton': '打印偏好',
   'setup.menu': '更多设置',
   'setup.busyTitle': '打印机正忙',
-  'setup.busyText': '打印期间无法更改设置。请等待打印完成后再发送。',
+  'setup.busyText': '文件会保存但不会开始打印；空闲后可在“文件”中打印。',
   'setup.mappingTitle': '耗材映射',
   'setup.cardLabel': '耗材 {f}（{type}）：工具头 {n}，{loaded}。选择其他工具头',
   'setup.cardTitle': '耗材 {f} · {type}',
