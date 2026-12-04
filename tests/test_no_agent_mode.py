@@ -155,6 +155,17 @@ class BridgeServer(unittest.TestCase):
         self.assertEqual(status, 429)
         self.assertIn("too many uploads", body["error"])
 
+    def test_a_read_spanning_pushed_back_bytes_and_the_stream_is_whole(self):
+        import io
+        body = bridge._Body(io.BufferedReader(io.BytesIO(b"-\r\nrest")), 7)
+        body.push(b"-")   # one byte left over from the previous chunk
+        self.assertEqual(body.read(2), b"--")
+        self.assertEqual(body.read(100), b"\r\nrest")
+
+    def test_a_65526_byte_part_is_accepted(self):   # the size review-u1 reproduced the short read with
+        self.assertEqual(post(self.server.port, "k" * 24, b"G" * 65526, False)[0], 201)
+        self.assertEqual(len(self.calls[-1][0]), 65526)
+
     def test_every_size_near_a_chunk_boundary_is_accepted(self):
         """The closing "--" may straddle two reads when the delimiter ends 1 byte before a read chunk's end. Every size
         around a chunk is parsed (Kobra Control found it with a file of CHUNK - 391 bytes)."""

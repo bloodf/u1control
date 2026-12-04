@@ -145,13 +145,17 @@ class _Body:
         self.back, self.at = data + self.back[self.at:], 0
 
     def read(self, n):
-        if self.at < len(self.back):
-            out = self.back[self.at:self.at + n]
-            self.at += len(out)
-            return out
-        data = self.rfile.read(min(n, self.left)) if self.left > 0 else b""
-        self.left -= len(data)
-        return data
+        """n bytes, fewer only at the body's end: pushed-back bytes first, the rest from the stream (a read that
+        returned only what was pushed back split the closing "--" when a delimiter ended 1 byte before a chunk)."""
+        out = self.back[self.at:self.at + n]
+        self.at += len(out)
+        while len(out) < n and self.left > 0:
+            data = self.rfile.read(min(n - len(out), self.left))
+            if not data:
+                break
+            self.left -= len(data)
+            out += data
+        return out
 
     def readline(self, limit):
         out = b""
@@ -225,8 +229,6 @@ def parse_upload(rfile, length, boundary, open_file):
             _copy_part(body, delim, value.append, FIELD_MAX)
             fields[name] = b"".join(value).decode("utf-8", "replace")
         tail = body.read(2)
-        if len(tail) == 1:   # the delimiter ended 1 byte before a read chunk's end: the second byte is in the next read
-            tail += body.read(1)
         if tail == b"--":
             return fields, filename
         if tail != b"\r\n":
