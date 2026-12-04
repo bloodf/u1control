@@ -95,16 +95,17 @@ class SettingsBetweenWindows(unittest.TestCase):
         what A wrote, so neither change is lost."""
         path = os.path.join(tempfile.mkdtemp(), "settings.json")
         a, b = settings.Store(path), settings.Store(path)
-        real_write, done = a._write, []
+        real_write, done, box = a._write, [], {}
 
         def write_with_b_saving(data):
-            t = threading.Thread(target=lambda: done.append(b.update({"ui_theme": "dark"})))
-            t.start()
-            t.join(0.3)   # B can't finish while A holds the lock
+            box["t"] = threading.Thread(target=lambda: done.append(b.update({"ui_theme": "dark"})))
+            box["t"].start()
+            box["t"].join(0.3)   # B can't finish while A holds the lock
+            self.assertEqual(done, [])
             real_write(data)
-            t.join(5)
         a._write = write_with_b_saving
         a.update({"host": "10.0.0.5"})
+        box["t"].join(5)   # A released the lock: B saves now, from what A wrote
         saved = settings.Store(path).effective()
         self.assertEqual((saved["host"], saved["ui_theme"]), ("10.0.0.5", "dark"))
 

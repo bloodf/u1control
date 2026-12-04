@@ -233,6 +233,7 @@ CS = {
     'the U1 picked in the print setup is no longer in Settings > Printers; send again': 'U1 vybraná v přípravě tisku už není v Nastavení > Tiskárny; pošli znovu',
     '%s is busy; wait for it to finish, then send again': '%s je zaneprázdněná; počkej, až skončí, a pošli znovu',
     '%s did not answer; check that it is on, then send again': '%s neodpověděla; zkontroluj, že je zapnutá, a pošli znovu',
+    "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nastavení nebylo uloženo: jiné okno OrcaSlicer ho právě ukládá. Zkus to znovu.",
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these

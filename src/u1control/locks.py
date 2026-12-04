@@ -12,7 +12,7 @@ except ImportError:   # Windows
     fcntl = None
     import msvcrt
 
-WAIT = 2.0   # how long a save waits for another window's save before going ahead without the lock
+WAIT = 2.0   # how long a save waits for another window's save; then the caller refuses to write
 
 _held = {}   # lock path -> open file: session locks this process holds (claim)
 _held_lock = threading.Lock()
@@ -48,11 +48,10 @@ def _open(path):
 
 
 @contextlib.contextmanager
-def exclusive(path, wait=WAIT):
-    """The block runs holding the lock on `path` (a .lock file); yields False when it went ahead without it: the
-    folder can't hold a lock file, or another window kept it longer than `wait` seconds."""
-    # ponytail: a save that waited WAIT seconds goes ahead unlocked rather than freeze the window; raise WAIT if
-    # saves are ever seen taking that long
+def exclusive(path, wait=None):
+    """Yields True holding the lock on `path` (a .lock file), or False without it: the folder can't hold a lock
+    file, or another window kept it longer than `wait` seconds. The caller must not write the file on False."""
+    wait = WAIT if wait is None else wait
     try:
         f = _open(path)
     except OSError:

@@ -230,7 +230,7 @@ class ProjectSyncTextTests(unittest.TestCase):
         out = projectsync.summary([], [["colour_by_hand", None], ["colour_by_hand", None]])
         self.assertEqual(out["severity"], "warn")
         self.assertEqual(out["text"].count("Only the colours"), 1)
-        self.assertTrue(out["text"].startswith("Project filaments already match"))
+        self.assertNotIn("already match", out["text"])   # foundation 5.19.8: not true next to a note
 
     def test_summary_error_names_failed_slots_once(self):
         out = projectsync.summary([[2, "P"]], [["slot_failed", 1], ["slot_failed", 1], ["slot_failed", 3]], "en")

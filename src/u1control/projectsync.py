@@ -225,7 +225,8 @@ def preset_label(name, keep_printer=False):
 def summary(done, problems, lang="en"):
     """What a sync did, for a notification or the tab: {"severity": "ok" | "warn" | "error", "text": one short line}.
     "ok": done, nothing to add; "warn": done, with a note for the user (add slots, colours by hand); "error": a slot
-    failed. The line never lists the presets (the project shows them); slots that failed are named in one sentence.
+    failed. Nothing changed and nothing left to do reads "already match"; nothing changed with a note or a failed slot
+    reads the note or the failure alone. The line never lists the presets (the project shows them); slots that failed are named in one sentence.
     Show "ok" and "warn" as success / info, never in an error's tone."""
     words = TEXT[language(lang)]
     failed = [str(v) for c, v in problems if c == "slot_failed"]
@@ -233,7 +234,9 @@ def summary(done, problems, lang="en"):
     for p in problems:
         if p[0] != "slot_failed" and p not in notes:
             notes.append(p)
-    parts = [words["done"] if done else words["same"]] + [problem_text(p, lang) for p in notes]
+    # "Already match" only when nothing is left to do: next to a note or a failed slot it would not be true.
+    first = [words["done"]] if done else [] if notes or failed else [words["same"]]
+    parts = first + [problem_text(p, lang) for p in notes]
     if failed:
         parts.append(words["slot_failed"].format(value=", ".join(dict.fromkeys(failed))))
     return {"severity": "error" if failed else "warn" if notes else "ok", "text": " ".join(parts)}

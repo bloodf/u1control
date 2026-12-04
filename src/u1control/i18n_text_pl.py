@@ -232,4 +232,5 @@ PL = {
     'the U1 picked in the print setup is no longer in Settings > Printers; send again': 'U1 wybranej w ustawieniach druku nie ma już w Ustawienia > Drukarki; wyślij ponownie',
     '%s is busy; wait for it to finish, then send again': '%s jest zajęta; poczekaj, aż skończy, i wyślij ponownie',
     '%s did not answer; check that it is on, then send again': '%s nie odpowiedziała; sprawdź, czy jest włączona, i wyślij ponownie',
+    "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nie zapisano ustawień: inne okno OrcaSlicer właśnie je zapisuje. Spróbuj ponownie.",
 }

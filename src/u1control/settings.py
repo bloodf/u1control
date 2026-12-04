@@ -13,6 +13,7 @@ import sys
 import threading
 
 import locks
+from i18n import tr
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
 PIPELINE_NAME = "U1 print setup"
@@ -202,6 +203,10 @@ def _valid(kind, value):
     return isinstance(value, bool) if kind == "bool" else value in kind
 
 
+class Busy(OSError):
+    """A save refused because the lock between OrcaSlicer windows couldn't be had: nothing was written."""
+
+
 class Store:
     """JSON file at `path`, or load() -> text / save(text) callables when no path is available."""
 
@@ -304,7 +309,11 @@ class Store:
 
     def update(self, changes):
         """Validate and persist {key: value}; unknown or invalid keys are ignored. Returns effective()."""
-        with self.lock, (locks.exclusive(self.path + ".lock") if self.path else contextlib.nullcontext()):
+        with self.lock, (locks.exclusive(self.path + ".lock") if self.path else contextlib.nullcontext(True)) as got:
+            if not got:   # another window holds it (only a live, hung one can: the OS frees a dead one's lock)
+                self.log("u1control: settings not saved: %s could not be locked against other OrcaSlicer windows"
+                         % self.path)
+                raise Busy(tr("Settings not saved: another OrcaSlicer window is saving them. Try again."))
             # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
             # a file that can't be used now keeps what this one has
             stored = self._read()
