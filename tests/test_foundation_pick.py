@@ -77,6 +77,33 @@ class CarbonFibrePa(unittest.TestCase):
         self.assertEqual(pick(names, {"type": "PA", "vendor": "Generic"}), "Generic PA @U1")
 
 
+class GradedNylon(unittest.TestCase):
+    """PA6-CF and PA12-CF (a nylon grade with a filler) have no Generic family of their own. Each picks its own
+    preset, never plain PA and never the other grade; with none of its own, the tray reports Generic PA-CF (same
+    polymer, same filler), not an empty id, which OrcaSlicer's sync turns into Generic PLA."""
+
+    NAMES = ["Generic PA @U1", "Generic PA6-CF @U1", "Generic PA12-CF @U1", "Generic PA-CF @U1"]
+
+    def test_each_grade_picks_its_own_preset(self):
+        for grade in ("PA6-CF", "PA12-CF"):
+            with self.subTest(grade=grade):
+                self.assertEqual(filmatch.pick_filament_preset(self.NAMES, {"type": grade, "vendor": "Generic"}),
+                                 "Generic %s @U1" % grade)
+        only_pa_cf = ["Generic PA @U1", "Generic PA-CF @U1"]
+        for grade in ("PA6-CF", "PA12-CF"):
+            self.assertEqual(filmatch.pick_filament_preset(only_pa_cf, {"type": grade}), "Generic PA-CF @U1")
+
+    def test_without_a_preset_the_tray_reports_generic_pa_cf_or_pa(self):
+        for grade, family in (("PA6-CF", "PA-CF"), ("PA12-CF", "PA-CF"), ("PA6", "PA"), ("PA12", "PA"),
+                              ("pa6-cf", "PA-CF")):
+            with self.subTest(grade=grade):
+                head = {"index": 0, "loaded": True, "vendor": "Generic", "type": grade, "sub_type": "", "colour": "#111"}
+                tray = agent.ams_block([head])["ams"]["ams"][0]["tray"][0]
+                self.assertEqual(tray["tray_info_idx"], filmatch.GENERIC_IDS[family])
+        self.assertEqual(agent.material_family("PA6-CF"), "PA-CF")
+        self.assertEqual(agent.material_family("PA6-GF"), agent.material_family("PA-GF"))   # as plain PA-GF: Generic PA
+
+
 class PetCfTrays(unittest.TestCase):
     """What the printer agent reports per toolhead for OrcaSlicer's AMS sync (Kobra's slot_match): the PET-CF preset
     when one exists; another material's Generic (PETG) only when no preset of PET-CF exists. The plugin's path:
