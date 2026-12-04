@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-04
+
 ### Fixed
 - The Device tab's print picture and time left are read again after a network blip; before, one failed read left
   OrcaSlicer's placeholder for the whole print.
