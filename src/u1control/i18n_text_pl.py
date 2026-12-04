@@ -222,6 +222,7 @@ PL = {
     'the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again': 'profil drukarki U1 nie wskazuje na U1 Control: wybierz ponownie drukarkę U1 i wyślij jeszcze raz',
     'the file is too large to send': 'plik jest za duży, żeby go wysłać',
     'requests from web pages are not accepted': 'żądania ze stron internetowych nie są przyjmowane',
+    "U1 Control can't read the print bridge's key right now; send again in a moment": "U1 Control nie może teraz odczytać klucza mostka druku; wyślij ponownie za chwilę",
     "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again": "za dużo błędnych kluczy API; U1 Control czeka minutę: wybierz ponownie drukarkę U1 i wyślij jeszcze raz",
     'too many uploads at once; wait a minute and send again': 'za dużo wysyłek naraz; poczekaj minutę i wyślij ponownie',
     'sending failed; the OrcaSlicer log says why': 'wysyłanie nie powiodło się; dziennik OrcaSlicer podaje powód',

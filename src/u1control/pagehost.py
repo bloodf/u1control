@@ -13,7 +13,8 @@ calls PageHost.handle(handler, port) for the paths in PATHS. What is refused:
   pages can send requests to 127.0.0.1, and only this page may use the channel;
 - channel requests without the plugin's key in X-Api-Key. OrcaSlicer's Device tab adds the preset's API key
   (printhost_apikey) to every fetch() of the page (PrinterWebView::SendAPIKey), so the page itself never holds it. A
-  missing key is a 401 and does not count as a wrong one: OrcaSlicer loads the page once before it adds the key, then
+  missing key is a 401 and does not count as a wrong one, and neither does a plugin key that can't be read (key()
+  returns "": 503): OrcaSlicer loads the page once before it adds the key, then
   reloads it. A wrong key counts with the plugin's limiter (wrong_key()), and a locked limiter refuses every request.
 - a message body that is not JSON (application/json, at most BODY_MAX bytes): a plain form can't send one.
 The page itself (GET /) needs no key: it holds no data, everything comes over the channel. Its scripts run under a
@@ -131,10 +132,15 @@ class Channel:
             self._cond.notify_all()
 
 
+# A script element, its text and its end tag: the nonce goes on the start tag only, never on "<script" inside a
+# script's own text (a boot JSON holding a printer's name, a string in the bundle).
+SCRIPT_RE = re.compile(r"(<script)(\b[^>]*>.*?(?:</script\s*>|\Z))", re.I | re.S)
+
+
 def page_with_nonce(html):
     """(html with a fresh nonce on each of its <script> tags, the CSP that allows exactly those)."""
     nonce = secrets.token_urlsafe(18)
-    return re.sub(r"<script\b", '<script nonce="%s"' % nonce, html), CSP % nonce
+    return SCRIPT_RE.sub(lambda m: '%s nonce="%s"%s' % (m.group(1), nonce, m.group(2)), html), CSP % nonce
 
 
 def refusal(headers, port, post=False):
@@ -210,7 +216,9 @@ class PageHost:
         if not given:
             return 401
         expected = (self.key() or "").encode()
-        if not expected or not hmac.compare_digest(given, expected):
+        if not expected:   # the plugin can't read its own key right now: not the client's fault, not counted
+            return 503
+        if not hmac.compare_digest(given, expected):
             if limiter is not None:
                 limiter.wrong_key()
             return 403
@@ -227,7 +235,7 @@ class PageHost:
             return None
         try:
             return json.loads(handler.rfile.read(length).decode("utf-8"))
-        except (ValueError, OSError):
+        except (ValueError, OSError, RecursionError):   # RecursionError: JSON nested too deep (Python < 3.15)
             return None
 
     @staticmethod

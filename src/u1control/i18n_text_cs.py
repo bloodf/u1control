@@ -223,6 +223,7 @@ CS = {
     'the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again': 'profil tiskárny U1 neukazuje na U1 Control: vyber tiskárnu U1 znovu a pošli to ještě jednou',
     'the file is too large to send': 'soubor je příliš velký na odeslání',
     'requests from web pages are not accepted': 'požadavky z webových stránek se nepřijímají',
+    "U1 Control can't read the print bridge's key right now; send again in a moment": "U1 Control teď nemůže přečíst klíč tiskového mostu; pošli to za chvíli znovu",
     "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again": "příliš mnoho špatných klíčů API; U1 Control minutu čeká: znovu vyber tiskárnu U1 a pošli znovu",
     'too many uploads at once; wait a minute and send again': 'příliš mnoho odeslání najednou; počkej minutu a pošli znovu',
     'sending failed; the OrcaSlicer log says why': 'odeslání selhalo; důvod je v logu OrcaSliceru',

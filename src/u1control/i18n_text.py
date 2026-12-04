@@ -771,6 +771,11 @@ MESSAGES = {
         'no se aceptan peticiones de páginas web',
         'Anfragen von Webseiten werden nicht angenommen',
         '不接受来自网页的请求'),
+    "U1 Control can't read the print bridge's key right now; send again in a moment": _m(
+        "o U1 Control não consegue ler a chave da ponte de impressão agora; envie de novo daqui a pouco",
+        "U1 Control no puede leer ahora la clave del puente de impresión; envíe de nuevo en un momento",
+        "U1 Control kann den Schlüssel der Druckbrücke gerade nicht lesen; senden Sie gleich erneut",
+        "U1 Control 暂时无法读取打印桥的密钥；请稍后再次发送"),
     "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again": _m(
         "chaves de API erradas demais; o U1 Control espera um minuto: escolha a impressora U1 de novo e envie de novo",
         "demasiadas claves de API incorrectas; U1 Control espera un minuto: vuelva a elegir la impresora U1 y envíe de nuevo",
