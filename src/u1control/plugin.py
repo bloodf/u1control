@@ -1755,8 +1755,18 @@ def remember_origins(store, *addresses):
 def slicer_temp_root():
     """OrcaSlicer's per-user temp folder, where Print and Send write the sliced job (OrcaSlicer.cpp per_user_temp_dir):
     "<temp>/orcaslicer_<uid>" on macOS and Linux, "<temp>" on Windows."""
-    base = tempfile.gettempdir().rstrip("/\\") or os.sep
+    base = _temp_base().rstrip("/\\") or os.sep
     return base if os.name == "nt" else os.path.join(base, "orcaslicer_%d" % os.getuid())
+
+
+def _temp_base():
+    """The temp folder from the environment, as boost's temp_directory_path (OrcaSlicer's) reads it. Never
+    tempfile.gettempdir(): its first call writes a probe file in each candidate folder, and at registration, before
+    request_permissions, OrcaSlicer's audit hook refuses that write, so activation failed on a new install."""
+    names = ("TMP", "TEMP", "USERPROFILE") if os.name == "nt" else ("TMPDIR", "TMP", "TEMP", "TEMPDIR")
+    if tempfile.tempdir:   # already worked out (by OrcaSlicer or a later call): no probe
+        return tempfile.tempdir
+    return next((os.environ[n] for n in names if os.environ.get(n)), "C:\\Windows\\Temp" if os.name == "nt" else "/tmp")
 
 
 def job_read_grants():
