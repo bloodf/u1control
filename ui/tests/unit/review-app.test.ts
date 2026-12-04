@@ -400,6 +400,25 @@ test('syncProject: one at a time; a slow answer says so and the notice goes once
   assert.equal(s.syncing, false);
 });
 
+test('syncProject: an answer that never comes ends the wait; a late answer changes nothing', async () => {
+  let m: Fake | null = null;
+  answers.sync_project = (x: Fake) => { m = x; return 'hang'; };
+  const run = store.syncProject();
+  await flush();
+  mock.timers.tick(store.SYNC_TIMEOUT_MS);
+  await run;
+  assert.equal(s.syncing, false);
+  // other tests' unanswered commands time out on the same clock: only this action's toasts count
+  const mine = () => toasts().filter(x => x.title.startsWith(t('heads.sync')));
+  assert.deepEqual(mine().map(x => x.tone), ['warn']);   // may have been applied: unknown, never an error
+  assert.match(mine()[0].body ?? '', new RegExp(`${store.SYNC_TIMEOUT_MS / 1000} s`));
+  const before = toasts().length;
+  deliver({ type: 'reply', id: m!.id, result: { tone: 'success', text: 'Done' } });
+  await flush();
+  assert.equal(toasts().length, before);
+  assert.equal(s.syncing, false);
+});
+
 test('syncProject: a failure is an error naming the action', async () => {
   answers.sync_project = { error: 'OrcaSlicer busy' };
   await store.syncProject();
