@@ -51,6 +51,7 @@ PARTS_MAX = 16
 VERSION = {"api": "0.1", "server": "1.0.0", "text": "OctoPrint 1.0.0 (U1 Control bridge)"}
 CHUNK = 64 * 1024
 STALE_PART_S = 3600.0          # an upload's temp file older than this was left by a crash
+PART_RE = re.compile(r"bridge-(\d+)-.*\.part$")   # an upload's temp file, named after the process writing it
 CONNECTIONS_MAX = 8             # the page's long poll holds one; OrcaSlicer's requests and a reload the others
 NOT_UNDERSTOOD = "OrcaSlicer's upload was not understood; send it again"
 NOT_OURS = "the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again"
@@ -131,7 +132,29 @@ def write_key(folder, key):
 def key_for(folder):
     """The saved key, a new saved one when there is no key file ("" when it is there but unreadable: kept)."""
     key = read_key(folder, missing=None)
-    return write_key(folder, new_key()) if key is None else key
+    return key if key is not None else _create_key(folder)
+
+
+def _create_key(folder):
+    """A new key saved only if no other OrcaSlicer window saved one first (a link fails on an existing file): every
+    window then uses the same key, and none replaces another's."""
+    fd, tmp = tempfile.mkstemp(prefix="bridge_key-", dir=folder)   # created 0600
+    try:
+        try:
+            os.write(fd, new_key().encode("ascii"))
+        finally:
+            os.close(fd)
+        try:
+            os.link(tmp, os.path.join(folder, KEY_FILE))
+        except OSError:   # another window was first (its key is the one), or links aren't supported
+            if read_key(folder, missing=None) is None:   # no valid key there (a broken file, or no links): replace
+                # ponytail: on a file system without links two windows starting at once can still both write; last wins
+                with open(tmp, encoding="ascii") as f:
+                    write_key(folder, f.read())
+    finally:
+        os.remove(tmp)
+    key = read_key(folder, missing=None)
+    return key or ""
 
 
 # ---------------------------------------------------------------------- multipart, streamed
@@ -301,6 +324,19 @@ class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.server_name, self.server_port = HOST, self.server_address[1]
 
 
+def _alive(pid):
+    """Whether process pid runs. Windows: assumed so (os.kill there would signal it), the age rule decides."""
+    if os.name == "nt" or pid == os.getpid():
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:   # another user's process: it runs
+        return True
+    return True
+
+
 class Bridge:
     """The server. on_upload(path, filename, plate_index, start) stores the file on the printer and returns a
     message for OrcaSlicer, or raises Refused. key() returns the current key. start() binds on the caller's
@@ -317,23 +353,29 @@ class Bridge:
         self.thread = None
 
     def start(self):
-        for stale in glob.glob(os.path.join(glob.escape(self.work_dir), "bridge-*.part")):   # left by a crash
-            try:
-                if time.time() - os.path.getmtime(stale) > STALE_PART_S:   # not a bridge restarted mid-upload
-                    os.remove(stale)
-            except OSError:
-                pass
         bridge = self
 
         class Handler(_Handler):
             owner = bridge
         self.server = _Server((HOST, self.port), Handler)   # a thread per connection, at most CONNECTIONS_MAX
+        self._sweep()   # after the bind: another OrcaSlicer window holding the port keeps its uploads
         self.server.log = self.log
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, name="u1control-bridge", daemon=True)
         self.thread.start()
         self.log("u1control: print bridge listening on %s:%d" % (HOST, self.port))
         return self
+
+    def _sweep(self):
+        """Remove upload temp files left by a crash: those of a process that is gone, or older than STALE_PART_S (an
+        older name without a process id, or a process id reused since). Another window's live upload stays."""
+        for stale in glob.glob(os.path.join(glob.escape(self.work_dir), "bridge-*.part")):
+            m = PART_RE.match(os.path.basename(stale))
+            try:
+                if (m and not _alive(int(m.group(1)))) or time.time() - os.path.getmtime(stale) > STALE_PART_S:
+                    os.remove(stale)
+            except OSError:
+                pass
 
     def stop(self):
         server, self.server = self.server, None
@@ -486,7 +528,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         m = re.match(r'multipart/form-data;.*\bboundary="?([^";]{1,70})"?', self.headers.get("Content-Type") or "", re.I)
         if not m:
             raise Refused(415, tr(NOT_UNDERSTOOD))
-        fd, path = tempfile.mkstemp(prefix="bridge-", suffix=".part", dir=owner.work_dir)
+        fd, path = tempfile.mkstemp(prefix="bridge-%d-" % os.getpid(), suffix=".part", dir=owner.work_dir)
         os.close(fd)   # reopened by path: os.fdopen would be an audited "open" without a path OrcaSlicer can show
         self._reading = True   # the body is being read: a refusal from here on can't drain what is left
         try:

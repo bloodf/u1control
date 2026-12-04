@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 ### Fixed
+- **Two OrcaSlicer windows.** A second window starting up no longer deletes the first window's upload in progress:
+  an upload's temp file names the process writing it, and only files of a process that is gone, or older than an
+  hour, are removed, and only by the window that runs the print bridge. Two windows starting at once agree on one
+  bridge key: the first one saved is kept and no window replaces another's.
+- Shared filament matches (`matches.json`) are written safely from several windows (ui-foundation 5.19.5).
+### Changed
+- ui-foundation 5.19.5. `ui/.npmrc` allows the ui-foundation git dependency for npm 12, so Renovate can update it.
+### Fixed
 - **"Failed to activate "U1 Control"" on a new install.** While OrcaSlicer registers a plugin, before you have
   allowed anything, it refuses any file the plugin writes. U1 Control looked up the temp folder there with Python's
   `tempfile.gettempdir()`, which writes a test file the first time, so registration failed at once. It now reads the
