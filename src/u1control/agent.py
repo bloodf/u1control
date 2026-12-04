@@ -17,6 +17,7 @@ whether older firmware has it, and the commands below work on every U1 firmware 
 """
 
 import json
+import math
 import os
 import re
 import urllib.parse
@@ -345,6 +346,8 @@ def guarded_line(script):
         for w in words[1:]:
             try:
                 args[w[0]] = float(w[1:]) if len(w) > 1 else None
+                if args[w[0]] is not None and not math.isfinite(args[w[0]]):
+                    args[w[0]] = None   # nan / inf: no number
             except ValueError:
                 args[w[0]] = None
         out.append((" ".join(line.split()), words[0], args))
@@ -424,7 +427,8 @@ def upload_name(name, source):
         if name.lower().endswith(ext):
             name = name[:-len(ext)]
     name = re.sub(r'[\x00-\x1f\x7f"#;*/\\]', "_", name).lstrip(". ")
-    return (name or "print")[:240] + ".gcode"
+    # 255 bytes on the printer, not characters: CJK and emoji names are cut whole characters at a time
+    return (name or "print").encode("utf-8")[:240].decode("utf-8", "ignore") + ".gcode"
 
 
 def sweep_jobs(work_dir):

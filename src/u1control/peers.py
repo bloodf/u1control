@@ -166,7 +166,7 @@ def _row(raw):
         return None
     fid = raw.get("filament_id")
     colour = COLOUR_RE.match(raw.get("colour") or "") if isinstance(raw.get("colour"), str) else None
-    colours = [m.group(1) for m in (COLOUR_RE.match(c) for c in raw.get("colours") or [] if isinstance(c, str)) if m]
+    colours = [m.group(1) for m in (COLOUR_RE.match(c) for c in (raw.get("colours") if isinstance(raw.get("colours"), list) else []) if isinstance(c, str)) if m]
     return {
         "id": sid,
         "filament_id": fid if isinstance(fid, int) and not isinstance(fid, bool) else None,

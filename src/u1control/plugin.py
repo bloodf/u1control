@@ -1464,7 +1464,7 @@ def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_d
         raise Cancelled()
     chosen = {}
     for f, t in ({} if ace else answer.get("map") or {}).items():
-        if str(f).isdigit() and isinstance(t, int) and not isinstance(t, bool) and 0 <= t < u1.TOOLHEADS \
+        if str(f).isascii() and str(f).isdigit() and isinstance(t, int) and not isinstance(t, bool) and 0 <= t < u1.TOOLHEADS \
                 and int(f) in mapping:
             chosen[int(f)] = t
     final = {**mapping, **chosen}
@@ -2120,7 +2120,9 @@ class U1Agent(pa.PrinterAgentBase):
                     self._emit("local_connect", 0, dev_id, "0")
                     self._emit("printer_connected", dev_id)
                 if view.get("filename") != thumb[0]:
-                    thumb = (view.get("filename"),) + self._thumbnail(client, view.get("filename"))
+                    got = self._thumbnail(client, view.get("filename"))
+                    # no answer (a blip): asked again with the next status, never kept for the whole print
+                    thumb = (view.get("filename") if got else None,) + (got or ("", None))
                 view["estimated_time"] = thumb[2]
                 self._message(agent.push_status(view, self._preferred(), thumb[1]))
                 self._keep_camera(stop, client)
@@ -2140,7 +2142,7 @@ class U1Agent(pa.PrinterAgentBase):
     @staticmethod
     def _thumbnail(client, filename):
         """(The Device tab's picture of the file the U1 prints or printed last, or "" (no file, no thumbnail); the
-        slicer's estimated_time of that file, or None)."""
+        slicer's estimated_time of that file, or None); None when the printer gave no answer (read again later)."""
         if not filename:
             return "", None
         try:
@@ -2148,7 +2150,7 @@ class U1Agent(pa.PrinterAgentBase):
             return agent.thumbnail_url(meta, filename, client.base or ""), meta.get("estimated_time")
         except Exception as e:   # no metadata (file gone, or not a print file): OrcaSlicer's placeholder
             log("agent: thumbnail of %s not read (%s)" % (filename, e))
-            return "", None
+            return ("", None) if getattr(e, "status", None) else None
 
     def _read_camera(self, stop, client):
         try:

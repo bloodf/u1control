@@ -138,7 +138,8 @@ def _segments(lines, a, b, tool_at, rel_at, typed):
                 drawn = not m.group(1).strip().lower().startswith(SKIPPED)
             elif line.startswith(";WIDTH:"):
                 try:
-                    width = float(line[7:]) or width
+                    w = float(line[7:])
+                    width = w if 0 < w < 100 else width   # nan, inf, 0 or nonsense: the last real width
                 except ValueError:
                     pass
             continue

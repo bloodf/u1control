@@ -21,14 +21,17 @@ let opener: { el: Element | null; key: string | null } = { el: null, key: null }
 // transition; the focus goes back to the control that opened the first one.
 let hidden: Promise<void> = Promise.resolve();
 let markHidden: () => void = () => {};
+let latest = 0;
 
 async function open<T>(req: DialogRequest, cancelValue: T): Promise<T | any> {
   if (dialog.resolve) close(dialog.cancelValue);
+  const mine = ++latest;
   if (!opener.el) {
     const active = document.activeElement;
     opener = { el: active, key: active?.closest('[data-focus-key]')?.getAttribute('data-focus-key') ?? null };
   }
   await hidden;
+  if (mine !== latest) return cancelValue;   // a later request came while waiting: it shows, as when one is open
   return new Promise(resolve => {
     Object.assign(dialog, { yes: undefined, no: undefined, danger: false, input: undefined, choices: undefined },
       req, { visible: true, resolve, cancelValue, inputValue: req.input?.value ?? '' });

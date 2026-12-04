@@ -138,17 +138,19 @@ def thumbnail(lines):
             continue
         if cur is not None:
             if re.match(r"^;\s*thumbnail(?:_PNG)? end", line):
-                if area > best_area:
+                if area > best_area and _valid_base64("".join(cur)):   # an empty or broken one never hides another
                     best, best_area = "".join(cur), area
                 cur = None
             else:
                 cur.append(line.lstrip("; ").strip())
-    if best:
-        try:
-            base64.b64decode(best, validate=True)
-        except ValueError:
-            return None
     return best
+
+
+def _valid_base64(text):
+    try:
+        return bool(text) and bool(base64.b64decode(text, validate=True))
+    except ValueError:
+        return False
 
 
 def summary(lines, cfg):
@@ -218,8 +220,8 @@ def ensure_purifier(lines, mode, fans=None):
 def ensure_chamber_wait(lines):
     if any(CHAMBER_WAIT_RE.match(l) for l in lines):
         return lines
-    for i, line in enumerate(lines):
-        if BED_WAIT_RE.match(line):
+    for i in range(_head_end(lines)):   # the start G-code's bed wait, never one in the print or the end G-code
+        if BED_WAIT_RE.match(lines[i]):
             return lines[:i + 1] + [MARK + " chamber wait", CHAMBER_WAIT] + lines[i + 1:]
     return lines
 
@@ -343,10 +345,13 @@ def recolour_metadata(lines, mapping, heads):
 def stored_pressure_advance(lines, values):
     """values {head: PA}: SET_PRESSURE_ADVANCE for those heads right after PRINT_START, so the start sequence
     (flow calibration included) can't overwrite it. Unchanged without a PRINT_START line."""
+    tag = "  " + MARK + " spool pressure advance"
+    if any(l.endswith(tag) for l in lines):   # an earlier run's lines go first: the result depends on values only
+        lines = [l for l in lines if not l.endswith(tag)]
     at = _start_index(lines)
     if at is None or not values:
         return lines
-    added = [u1.pa_command(t, v) + "  " + MARK + " spool pressure advance"
+    added = [u1.pa_command(t, v) + tag
              for t, v in sorted(values.items())]
     return lines[:at + 1] + added + lines[at + 1:]
 

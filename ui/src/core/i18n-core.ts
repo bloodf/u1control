@@ -47,9 +47,10 @@ export function formats(locale: Locale, texts: { hm: string; m: string }, clock:
   return {
     number: (v: number, digits = 0) => nf(v, digits, digits),
     grams: (v: number | null | undefined) => (v == null ? '? g' : `${nf(Math.round(v), 0)} g`),
-    bytes: (b: number | null | undefined) => (b == null ? '' : b > 1e9 ? `${nf(b / 1e9, 1)} GB` : b > 1e6 ? `${nf(b / 1e6, 1)} MB` : `${nf(b / 1e3, 0)} kB`),
+    bytes: (b: number | null | undefined) => (b == null ? '' : b >= 999.95e6 ? `${nf(b / 1e9, 1)} GB` : b >= 999.5e3 ? `${nf(b / 1e6, 1)} MB` : `${nf(b / 1e3, 0)} kB`),
     duration(s: number | null | undefined): string {
       if (s == null || !isFinite(s)) return '—';
+      s = Math.max(0, s);
       const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
       return interpolate(h ? texts.hm : texts.m, { h, m });
     },

@@ -7,7 +7,7 @@ export function parseTarget(raw: unknown, max: number): TargetInput {
   const v = typeof raw === 'number' ? raw : Number(String(raw).replace(',', '.'));
   if (!Number.isFinite(v) || v < 0 || v > max) return { kind: 'invalid' };
   const value = Math.round(v);
-  return value === 0 ? { kind: 'off' } : { kind: 'heat', value };
+  return v === 0 ? { kind: 'off' } : value === 0 ? { kind: 'invalid' } : { kind: 'heat', value };
 }
 
 export type HeaterPhase = 'heating' | 'target' | 'cooling' | 'off';

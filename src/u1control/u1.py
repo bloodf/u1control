@@ -121,6 +121,12 @@ def _at(values, i, default=None):
     return values[i] if isinstance(values, (list, tuple)) and 0 <= i < len(values) else default
 
 
+def _not_none(value):
+    """The firmware's text, "" for its NONE (an empty slot)."""
+    text = str(value or "")
+    return "" if text.strip().upper() == "NONE" else text
+
+
 def describe_toolheads(task):
     heads = []
     for t in range(TOOLHEADS):
@@ -130,8 +136,8 @@ def describe_toolheads(task):
         heads.append({
             "index": t,
             "type": "" if none else ftype,
-            "vendor": str(_at(task.get("filament_vendor"), t, "") or "").replace("NONE", ""),
-            "sub_type": str(_at(task.get("filament_sub_type"), t, "") or "").replace("NONE", ""),
+            "vendor": _not_none(_at(task.get("filament_vendor"), t, "")),
+            "sub_type": _not_none(_at(task.get("filament_sub_type"), t, "")),
             "colour": norm_colour(_at(task.get("filament_color_rgba"), t)),
             "colours": multi_colours(_at(task.get("filament_color_multi"), t)),
             "official": bool(_at(task.get("filament_official"), t, False)),

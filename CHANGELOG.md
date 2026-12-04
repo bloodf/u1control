@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Fixed
+- The Device tab's print picture and time left are read again after a network blip; before, one failed read left
+  OrcaSlicer's placeholder for the whole print.
+- Thumbnails of printer files whose names have commas, brackets, `&`, `#` or other punctuation show again ("bad
+  thumbnail path" before).
+- Long Chinese, Japanese or emoji file names are cut to the printer's 255-byte limit, so the upload no longer fails.
+- Pressure advance from the spool is added once when a print is set up again (it was added again on every resend).
+- A G-code whose largest embedded thumbnail is empty or broken uses the next valid one instead of none.
+- The chamber wait goes only after a bed wait in the start G-code, never after one in the print or end G-code.
+- A spool's preset is picked by whole material words: a PET spool no longer takes a PETG preset.
+- Firmware Config shows the current choice of on/off settings the firmware reports as true/false; a lowercase
+  "success" ending counts as success.
+- A full disk or a folder without permission while saving a printer file says so, instead of blaming the network.
+- A filament slot named "ANONEX" (any name containing NONE) keeps its name.
+- Malformed numbers no longer raise: a Device tab line like `M104 S200 Tnan` is refused, a `;WIDTH:inf` comment
+  no longer breaks the print preview, a non-list `colours` in Spooler's stock list no longer hides the list, and a
+  print setup answer with a non-ASCII digit is ignored.
+- Page: a size just under 1 MB or 1 GB reads "1 MB" / "1 GB" (not "1,000 kB"); a negative time reads "0 min"; a
+  heater target that rounds to 0 (like 0.4) is refused instead of turning the heater off; two confirmations asked
+  while a dialog is closing no longer leave the first one waiting forever.
+
 ## [0.30.1] - 2026-12-04
 
 ### Fixed

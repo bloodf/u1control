@@ -12,7 +12,7 @@ from i18n import tr
 
 GCODE_ROOT = "gcodes"
 FOLDER_NAME_RE = re.compile(r"^[\w .-]{1,64}\Z")
-THUMB_RE = re.compile(r"^[\w .()+-]+(/[\w .()+-]+)*\.(png|jpg|jpeg)\Z", re.I)
+THUMB_RE = re.compile(r"^[^/\\\x00-\x1f]+(/[^/\\\x00-\x1f]+)*\.(png|jpg|jpeg)\Z", re.I)   # any name the slicer gave
 FILE_ROOTS = ("gcodes", "camera")   # camera = U1 timelapse videos and snapshots
 GCODE_EXTS = (".gcode", ".gco", ".g")
 NAME_MAX = 200

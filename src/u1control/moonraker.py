@@ -74,6 +74,15 @@ def log_once(msg):
         pass
 
 
+def _local(fn, *args):
+    """fn(*args) on this computer's disk: its OSError (disk full, no permission) is said as it is, never as a
+    network failure."""
+    try:
+        return fn(*args)
+    except OSError as e:
+        raise PrinterError(tr("download failed: %s") % (e.strerror or e)) from e
+
+
 class PrinterError(RuntimeError):
     """A printer request failed; the message is safe to show the user."""
     status = None   # HTTP status when the printer answered with one
@@ -213,7 +222,7 @@ class Moonraker:
                 length = resp.headers.get("Content-Length")
                 if length and length.isdigit() and int(length) > limit:
                     raise too_large
-                with open_out() as out:
+                with _local(open_out) as out:
                     while True:
                         chunk = resp.read(256 * 1024)
                         if not chunk:
@@ -224,7 +233,7 @@ class Moonraker:
                         total += len(chunk)
                         if total > limit:
                             raise too_large
-                        out.write(chunk)
+                        _local(out.write, chunk)
         except urllib.error.HTTPError as e:
             raise _http_error(e)
         except (OSError, http.client.HTTPException) as e:

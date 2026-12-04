@@ -135,6 +135,13 @@ def _norm(text):
     return re.sub(r"[^a-z0-9+]", "", str(text or "").lower())
 
 
+def _has_words(name, material):
+    """Whether whole words of the preset name spell material (normalised): PET is not in "PETG", PLA-CF is in
+    "PLA-CF" and "PLA CF"."""
+    words = [_norm(w) for w in _bare(name).split()]
+    return any("".join(words[i:j]) == material for i in range(len(words)) for j in range(i + 1, len(words) + 1))
+
+
 def _bare(name):
     return name[len(NAME_PREFIX):] if name.startswith(NAME_PREFIX) else name
 
@@ -163,7 +170,7 @@ def preset_for_spool(presets, spool, profiles=None, printer_label=""):
     for p in presets:
         bare = _norm(_bare(p["name"]))
         same_vendor = _norm(p.get("vendor")) == vendor if p.get("vendor") else vendor in bare
-        if material and material in bare and vendor and same_vendor:
+        if material and _has_words(p["name"], material) and vendor and same_vendor:
             near.append((u1.colour_distance(spool.get("colour"), p.get("colour")), len(p["name"]), p["name"]))
     near.sort()
     return near[0][2] if near and near[0][0] <= COLOUR_CAP else None

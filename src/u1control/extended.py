@@ -93,7 +93,7 @@ def _outcome(data):
     tail = ([l.strip() for l in log.splitlines() if l.strip()][-1:] or [""])[0]
     if tail.upper().startswith("ERROR"):
         raise PrinterError(tail)
-    if tail.startswith("SUCCESS"):
+    if tail.upper().startswith("SUCCESS"):
         return {"ok": True, "log": log[-4000:]}
     return {"ok": None, "log": log[-4000:],
             "error": tr("the printer didn't report how this ended; reload the settings to see what applied")}
@@ -131,7 +131,7 @@ def _item(raw):
         raise ValueError("setting")
     current = raw.get("current")
     return {"id": raw["id"], "label": tr(_text(raw.get("label"))) or raw["id"], "description": tr(_text(raw.get("description"))),
-            "help_url": _text(raw.get("help_url")), "current": "" if current is None else str(current),
+            "help_url": _text(raw.get("help_url")), "current": "" if current is None else json.dumps(current) if isinstance(current, bool) else str(current),
             "hidden": raw.get("hidden") is True, "print_safe": raw["id"] in PRINT_SAFE,
             "options": [_option(k, v) for k, v in raw["options"].items()]}
 
