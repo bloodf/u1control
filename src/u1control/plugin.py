@@ -436,10 +436,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def get_icon(self):
         png = _asset("icon.png")
         try:
-            folders = [_storage_or_raise(), _temp_base()]
+            folders = [_storage_or_raise(), tempfile.gettempdir()]
         except Exception as e:
             log("icon: no storage folder (%s); using the temp folder" % e)
-            folders = [_temp_base()]
+            folders = [tempfile.gettempdir()]
         for folder in folders:
             # A different base name from the old u1control.svg: OrcaSlicer strips the extension and tries <name>.svg
             # before <name>.png, so a leftover SVG of the same name would win.

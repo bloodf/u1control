@@ -101,7 +101,8 @@ def new_key():
 
 
 def read_key(folder, missing=""):
-    """The saved key; `missing` when there is no key file, "" when it can't be read (a passing error)."""
+    """The saved key; `missing` when there is no key file or what it holds is no key, "" when it can't be read (a
+    passing error: kept, never replaced)."""
     try:
         with open(os.path.join(folder, KEY_FILE), encoding="ascii") as f:
             key = f.read().strip()
@@ -109,7 +110,7 @@ def read_key(folder, missing=""):
         return missing
     except (OSError, ValueError):
         return ""
-    return key if re.fullmatch(r"[\w-]{20,}", key) else ""
+    return key if re.fullmatch(r"[\w-]{20,}", key) else missing
 
 
 def write_key(folder, key):
