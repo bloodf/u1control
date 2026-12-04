@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.30.3] - 2026-12-04
+
 ### Fixed
 - **"Failed to activate "U1 Control"" on a new install.** While OrcaSlicer registers a plugin, before you have
   allowed anything, it refuses any file the plugin writes. U1 Control looked up the temp folder there with Python's
