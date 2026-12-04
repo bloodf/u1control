@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.31.0] - 2026-12-04
+
 ### Added
 - **Send files to a U1 while it prints, and print them later.** OrcaSlicer's Send, and Print through U1 print setup
   or the print bridge, now store the file on a busy U1 instead of refusing it. The G-code is still fixed for the
