@@ -192,6 +192,17 @@ class DeviceTab(unittest.TestCase):
         self.assertEqual(self.request("POST", "/orca/message", {"type": "lease"}, key="wrong")[0], 403)
         self.assertEqual(self.request("GET", "/api/version", headers={"Origin": None, "Referer": None, "Sec-Fetch-Site": None})[0], 200)
 
+    def test_json_nested_too_deep_is_a_400(self):   # Python 3.13 and older raise RecursionError: answer, don't drop
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=40)
+        origin = "http://127.0.0.1:%d" % self.port
+        conn.request("POST", "/orca/message", body="[" * 100000 + "]" * 100000, headers={
+            "Host": "127.0.0.1:%d" % self.port, "Origin": origin, "Referer": origin + "/", "Sec-Fetch-Site": "same-origin",
+            "X-Orca-Session": SID, "Content-Type": "application/json", "X-Api-Key": self.key})
+        status = conn.getresponse().status   # always an answer, never a dropped connection
+        conn.close()
+        # OrcaSlicer 2.5.3 runs Python 3.12: RecursionError there, a 400. Python 3.14+ parses it: a list, ignored.
+        self.assertEqual(status, 400 if sys.version_info < (3, 14) else 204)
+
     def test_upload_api_unchanged_for_web_pages(self):   # the OctoPrint API still refuses anything a browser sends
         self.assertEqual(self.request("GET", "/api/version")[0], 403)   # same-origin headers, the right key
 
