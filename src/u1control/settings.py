@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import threading
+import time
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
 PIPELINE_NAME = "U1 print setup"
@@ -199,6 +200,17 @@ def _valid(kind, value):
     return isinstance(value, bool) if kind == "bool" else value in kind
 
 
+def _replace(src, dst, tries=20):
+    """os.replace, retried briefly: on Windows it is refused while another window reads or replaces the same file."""
+    for n in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.025)
+
+
 class Store:
     """JSON file at `path`, or load() -> text / save(text) callables when no path is available."""
 
@@ -257,7 +269,7 @@ class Store:
             try:
                 with open(tmp, "w", encoding="utf-8") as f:
                     f.write(text)
-                os.replace(tmp, self.path)
+                _replace(tmp, self.path)
             except OSError:
                 try:
                     os.remove(tmp)

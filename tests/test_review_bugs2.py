@@ -148,6 +148,21 @@ class SettingsWrite(unittest.TestCase):
         self.assertEqual(s.effective()["ui_theme"], settings.EXTRA["ui_theme"])
         self.assertEqual(settings.Store(path).effective()["host"], "10.0.0.5")
 
+    def test_a_replace_refused_for_a_moment_is_tried_again(self):
+        """Windows refuses os.replace while another window reads or replaces the file."""
+        path = os.path.join(folder(), "settings.json")
+        real, calls = os.replace, []
+
+        def busy_twice(src, dst):
+            calls.append(src)
+            if len(calls) <= 2:
+                raise PermissionError(13, "Access is denied")
+            return real(src, dst)
+        with mock.patch("os.replace", busy_twice):
+            settings.Store(path).update({"ui_theme": "dark"})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(settings.Store(path).effective()["ui_theme"], "dark")
+
     def test_load_and_save_callables_still_work(self):
         box = {"text": json.dumps({"host": "10.0.0.5"})}
         s = settings.Store(load=lambda: box["text"], save=lambda t: box.update(text=t))
