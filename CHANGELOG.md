@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.30.1] - 2026-12-04
+
 ### Fixed
 - **"HTTP 429: too many uploads at once" after switching to the other U1.** OrcaSlicer's Moonraker printer agent
   polls the printer preset's address even with printer agents off; on U1 Control's print bridge each of its keyless
