@@ -203,6 +203,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def set_camera_fps(self, fps):
         """Most camera pictures a second to ask for (settings.CAMERA_FPS)."""
+        if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 0 < fps < math.inf:
+            return   # 0, negative or not a number: the current rate stays
         self.frame_interval = self.frame_wait = 1.0 / fps
 
     def ack_frame(self):
@@ -212,6 +214,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         """gen: the generation the page last saw (from "connect"); a different one means the page asked
         about a printer that is no longer selected."""
         args = args or {}
+        if not isinstance(args, dict):   # a malformed page message: answered, never run with made-up arguments
+            self.publish({"type": "reply", "id": request_id, "error": tr("unknown command %s") % command})
+            return
         if command == "gcode" and M112_RE.search(str(args.get("script") or "")):
             command, args = "emergency_stop", {}   # M112 typed in the console takes the urgent path
         with self.lock:

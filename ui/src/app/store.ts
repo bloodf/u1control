@@ -143,6 +143,8 @@ function reset(): void {
 
 /** Seconds before "Apply to project filaments" says it is still waiting on OrcaSlicer. */
 export const SYNC_SLOW_MS = 15_000;
+/** Seconds after which a sync with no answer at all stops waiting: its outcome is unknown, never an error. */
+export const SYNC_TIMEOUT_MS = 120_000;
 /** "Apply to project filaments": the plugin answers with what it applied or why not, never silently. While
  *  OrcaSlicer waits on one of its own dialogs (unsaved preset changes) the answer can be late: say so. */
 export async function syncProject(): Promise<void> {
@@ -151,12 +153,13 @@ export async function syncProject(): Promise<void> {
   let slow = 0;
   const timer = setTimeout(() => { slow = tracker.notify('unknown', t('heads.syncSlow')); }, SYNC_SLOW_MS);
   try {
-    const r = await bridge.request({ type: 'sync_project' });
+    const r = await bridge.request({ type: 'sync_project' }, SYNC_TIMEOUT_MS);
     // the plugin's tone: a sync with something left to set by hand is a warning, never an error
     const tone = ({ success: 'success', warn: 'unknown', info: 'info', error: 'error' } as const)[r?.tone as 'warn'] ?? 'error';
     tracker.notify(tone, String(r?.text ?? ''));
   } catch (e) {
-    tracker.notify('error', t('msg.failed', { action: t('heads.sync'), error: message(e) }));
+    if (e instanceof bridge.NoAnswer) tracker.notify('unknown', t('msg.unknown', { action: t('heads.sync'), seconds: SYNC_TIMEOUT_MS / 1000 }));
+    else tracker.notify('error', t('msg.failed', { action: t('heads.sync'), error: message(e) }));
   } finally {
     clearTimeout(timer);
     if (slow) tracker.dismiss(slow);

@@ -67,6 +67,21 @@ class BridgeModule(unittest.TestCase):
             f.write("G1 X1\n")
         self.assertEqual(bridge.routed_host(path), "")
 
+    def test_two_windows_starting_at_once_agree_on_one_key(self):
+        """Two OrcaSlicer windows each make the key when there is none: the first file wins, the second reads it."""
+        folder = tempfile.mkdtemp()
+        real = bridge.new_key
+
+        def racing():   # another window saves its key between this one's read and its save
+            bridge.write_key(folder, "w" * 32)
+            return real()
+        with mock.patch.object(bridge, "new_key", racing):
+            key = bridge.key_for(folder)
+        self.assertEqual(key, "w" * 32)
+        self.assertEqual(bridge.read_key(folder), "w" * 32)
+        self.assertEqual(bridge.key_for(folder), "w" * 32)   # and nothing rotates it later
+        self.assertEqual(sorted(os.listdir(folder)), [bridge.KEY_FILE])
+
     def test_an_unreadable_key_file_is_kept(self):   # only a missing file makes a new key
         folder = tempfile.mkdtemp()
         key = bridge.key_for(folder)
@@ -181,6 +196,34 @@ class BridgeServer(unittest.TestCase):
             self.assertEqual(self.get("/api/version", "k" * 24)[0], 503)
         self.server.key = lambda: "k" * 24
         self.assertEqual(self.get("/api/version", "k" * 24)[0], 200)   # not locked out
+
+    def test_a_second_window_keeps_the_first_windows_upload(self):
+        """A second OrcaSlicer window's bridge can't bind the port; it must not sweep the first window's live upload,
+        even an old one, while that window's process runs. A part of a process that is gone is swept."""
+        live = os.path.join(self.folder, "bridge-%d-live.part" % os.getpid())
+        with open(live, "wb") as f:
+            f.write(b"x")
+        os.utime(live, (time.time() - 30,) * 2)
+        second = bridge.Bridge(self.server.port, lambda: "k" * 24, lambda *a: {"name": "x"}, self.folder, log=lambda m: None)
+        with self.assertRaises(OSError):
+            second.start()   # the port is the first window's
+        self.assertTrue(os.path.exists(live))
+        if os.name != "nt":
+            gone = os.path.join(self.folder, "bridge-%d-gone.part" % 2 ** 22)   # no such process
+            with open(gone, "wb") as f:
+                f.write(b"x")
+            self.server.stop()
+            self.server = bridge.Bridge(0, lambda: "k" * 24, lambda *a: {"name": "x"}, self.folder, log=lambda m: None).start()
+            self.addCleanup(self.server.stop)
+            self.assertFalse(os.path.exists(gone))
+            self.assertTrue(os.path.exists(live))
+
+    def test_an_upload_part_names_its_process(self):
+        seen = []
+        real = bridge.tempfile.mkstemp
+        with mock.patch.object(bridge.tempfile, "mkstemp", lambda **kw: (seen.append(kw["prefix"]), real(**kw))[1]):
+            post(self.server.port, "k" * 24, b"G1\n", False)
+        self.assertEqual(seen, ["bridge-%d-" % os.getpid()])
 
     def test_a_restart_keeps_a_live_uploads_temp_file(self):
         live, old = os.path.join(self.folder, "bridge-live.part"), os.path.join(self.folder, "bridge-old.part")
@@ -409,7 +452,7 @@ class AutomagicBridge(unittest.TestCase):
     def test_a_key_that_cant_be_saved_is_not_called_a_port_problem(self):
         orca, ns, page = self.page({"print_host": "10.0.0.5"}, [])
         page._settings().update({"printers": self.TWO})
-        with mock.patch.object(ns["bridge"], "write_key", side_effect=PermissionError(13, "Permission denied")):
+        with mock.patch.object(ns["bridge"].tempfile, "mkstemp", side_effect=PermissionError(13, "Permission denied")):
             ns["sync_bridge"]()
         self.assertIsNone(ns["_bridge"])
         self.assertIn("key not saved", ns["_bridge_error"])

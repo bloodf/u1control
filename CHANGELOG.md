@@ -5,6 +5,14 @@
 ## [0.30.3] - 2026-12-04
 
 ### Fixed
+- **Two OrcaSlicer windows.** A second window starting up no longer deletes the first window's upload in progress:
+  an upload's temp file names the process writing it, and only files of a process that is gone, or older than an
+  hour, are removed, and only by the window that runs the print bridge. Two windows starting at once agree on one
+  bridge key: the first one saved is kept and no window replaces another's.
+- Shared filament matches (`matches.json`) are written safely from several windows (ui-foundation 5.19.5).
+### Changed
+- ui-foundation 5.19.5. `ui/.npmrc` allows the ui-foundation git dependency for npm 12, so Renovate can update it.
+### Fixed
 - **"Failed to activate "U1 Control"" on a new install.** While OrcaSlicer registers a plugin, before you have
   allowed anything, it refuses any file the plugin writes. U1 Control looked up the temp folder there with Python's
   `tempfile.gettempdir()`, which writes a test file the first time, so registration failed at once. It now reads the
@@ -21,6 +29,24 @@
 ### Changed
 - ui-foundation 5.19.3: the Device tab's page host answers an unreadable key the same way, puts the script nonce on
   script tags only, and answers a message nested too deep with 400.
+
+### Fixed
+- Settings saved in one OrcaSlicer window are no longer overwritten by another: each save reads the file first, and
+  every writer uses its own temporary file. A damaged settings file is kept as `settings.json.bak` and logged
+  instead of being replaced by empty settings; the storage folder is created when missing.
+- Starting OrcaSlicer no longer deletes a print job file another open window is still sending (only job files
+  older than an hour are cleaned up).
+- The printer agent's Spooler preset refresh keeps running when the computer's clock is set back.
+- G-code: a bare `G28` gets the part fan off before probing, like `G28 Z`; a negative, NaN or infinite weight or
+  softening temperature in the slicer settings is ignored.
+- A detection section or print option the printer reports in an unexpected shape no longer breaks the status; a
+  toggle sent as the text "false" means off; an infinite fan speed is dropped.
+- A camera rate of 0 and a Device tab command with malformed arguments are refused instead of raising.
+- A file name with line breaks can no longer break the upload request.
+- A Spoolman vendor given as plain text shows its name.
+- A broken Firmware Config answer says the API is not available instead of failing with a raw error.
+- Page: "Apply to project filaments" stops waiting after 2 minutes without an answer and says the outcome is
+  unknown, instead of staying busy forever.
 
 ## [0.30.2] - 2026-12-04
 

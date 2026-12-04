@@ -441,8 +441,10 @@ class FakeJobTests(unittest.TestCase):
         self.assertEqual(agent.send_job(self.client, self.path, "b", 1, OPTIONS, "0.10.0", self.work), "b.gcode")
 
     def test_sweep_removes_only_stale_job_files(self):
+        old = time.time() - 2 * agent.JOB_STALE_S   # left by an earlier session
         for name in ("job-0a1b.gcode", "job-ff.gcode", "keep.gcode", "job-x.txt"):
             open(os.path.join(self.work, name), "w").close()
+            os.utime(os.path.join(self.work, name), (old, old))
         self.assertEqual(agent.sweep_jobs(self.work), 2)
         self.assertEqual(sorted(os.listdir(self.work)), ["job-x.txt", "keep.gcode"])
         self.assertEqual(agent.sweep_jobs(os.path.join(self.work, "missing")), 0)
@@ -1006,6 +1008,8 @@ class PluginAgentTests(unittest.TestCase):
         work = os.path.join(self.ns["_storage"](), "jobs")
         os.makedirs(work, exist_ok=True)
         open(os.path.join(work, "job-abc123.gcode"), "w").close()
+        old = time.time() - 2 * agent.JOB_STALE_S
+        os.utime(os.path.join(work, "job-abc123.gcode"), (old, old))
         self.agent.on_load()
         self.assertEqual(os.listdir(work), [])
 

@@ -4,6 +4,7 @@ Command names and fields come from Snapmaker's open U1 Klipper source
 (klippy/extras/print_task_config.py, purifier.py, filament_detect.py).
 """
 
+import math
 import re
 
 from filmatch import colour_distance, norm_colour  # noqa: F401  (shared with Spooler and Kobra Control)
@@ -227,7 +228,8 @@ def printer_tuning(task, detection=None):
     """The non-toggle print settings the printer reports: sensitivity levels and the flow-calibration heads."""
     found = {}
     for _, _, _, section, key in DETECTION:
-        level = ((detection or {}).get(section) or {}).get("sensitivity")
+        part = detection.get(section) if isinstance(detection, dict) else None
+        level = part.get("sensitivity") if isinstance(part, dict) else None
         if level in DETECTION_LEVELS:
             found[key] = level
     if task.get("filament_entangle_sen") in TANGLE_LEVELS:
@@ -279,13 +281,19 @@ def clean_prefs(prefs, commands=False):
         if value is None or (commands is not False and not supports(key, commands)):
             continue
         if key in PREF_KEYS or key in DETECTION_KEYS:
+            if isinstance(value, str):   # "false" is not true
+                value = {"true": True, "1": True, "on": True, "yes": True,
+                         "false": False, "0": False, "off": False, "no": False}.get(value.strip().lower())
+                if value is None:
+                    continue
             out[key] = bool(value)
         elif key in LEVELS and str(value).lower() in LEVELS[key]:
             out[key] = str(value).lower()
         elif key == "flow_calibrate_heads" and isinstance(value, (list, tuple)):
             heads = {h for h in value if isinstance(h, int) and not isinstance(h, bool) and 0 <= h < TOOLHEADS}
             out[key] = sorted(heads)
-        elif key in COVER_FANS and isinstance(value, (int, float)) and not isinstance(value, bool):
+        elif key in COVER_FANS and isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and math.isfinite(value):
             out[key] = int(max(0, min(100, round(value))))
     return out
 

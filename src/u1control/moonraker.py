@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import struct
@@ -304,7 +305,7 @@ class Moonraker:
         """POST /server/files/upload (root gcodes) as multipart, streamed from disk. progress(sent, total) after
         each chunk; cancelled() -> True stops the upload (raises UploadCancelled)."""
         boundary = "u1control" + os.urandom(12).hex()
-        quoted = name.replace("\\", "_").replace('"', "_")
+        quoted = re.sub(r"[\r\n]+", " ", name).replace("\\", "_").replace('"', "_")   # nothing breaks the header
         head = ('--%s\r\nContent-Disposition: form-data; name="root"\r\n\r\ngcodes\r\n'
                 '--%s\r\nContent-Disposition: form-data; name="file"; filename="%s"\r\n'
                 'Content-Type: application/octet-stream\r\n\r\n' % (boundary, boundary, quoted)).encode("utf-8")

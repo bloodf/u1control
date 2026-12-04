@@ -6,6 +6,7 @@ Every transform is idempotent (safe to run twice on the same file) and leaves a
 
 import base64
 import contextlib
+import math
 import os
 import re
 
@@ -20,7 +21,7 @@ PURIFIER_RE = re.compile(r"^\s*SET_PURIFIER_MODE\b", re.I)
 CHAMBER_WAIT_RE = re.compile(r"^\s*WAIT_CHAMBER_TEMP\b", re.I)
 BED_WAIT_RE = re.compile(r"^\s*M190\b", re.I)
 MESH_RE = re.compile(r"^\s*BED_MESH_CALIBRATE\b(.*)$", re.I)
-PROBING_RE = re.compile(r"^\s*(G28\b[^;]*\bZ|DETECT_BED_PLATE\b|BED_MESH_CALIBRATE\b)", re.I)
+PROBING_RE = re.compile(r"^\s*(G28\b[^;]*\bZ|G28\s*(;.*)?$|DETECT_BED_PLATE\b|BED_MESH_CALIBRATE\b)", re.I)   # bare G28 homes Z too
 WHOLE_MESH = "BED_MESH_CALIBRATE PROBE_COUNT=11,11"   # Snapmaker Orca's U1 line
 CHAMBER_WAIT = "WAIT_CHAMBER_TEMP TIMEOUT=180"
 
@@ -122,10 +123,12 @@ def filaments(lines, cfg):
 
 
 def _num(value):
+    """A weight or temperature from the slicer's settings: a finite number >= 0, else None."""
     try:
-        return float(value)
+        v = float(value)
     except (TypeError, ValueError):
         return None
+    return v if math.isfinite(v) and v >= 0 else None
 
 
 def thumbnail(lines):

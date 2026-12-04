@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.parse
 import zipfile
 
@@ -431,15 +432,27 @@ def upload_name(name, source):
     return (name or "print").encode("utf-8")[:240].decode("utf-8", "ignore") + ".gcode"
 
 
-def sweep_jobs(work_dir):
-    """Remove job-*.gcode work files left by an earlier session (OrcaSlicer closed mid-job). Returns the count."""
+JOB_STALE_S = 3600   # a job file lives for one send (minutes); an hour old, its session is gone
+
+
+def sweep_jobs(work_dir, now=None):
+    """Remove job-*.gcode work files left by an earlier session (OrcaSlicer closed mid-job): only those older
+    than JOB_STALE_S, never one another OrcaSlicer window is sending now. Returns the count."""
     try:
         names = os.listdir(work_dir)
     except OSError:
         return 0
-    stale = [n for n in names if re.fullmatch(r"job-[0-9a-f]+\.gcode", n)]
-    for n in stale:
-        _remove(os.path.join(work_dir, n))
+    now = time.time() if now is None else now
+    stale = []
+    for n in names:
+        path = os.path.join(work_dir, n)
+        try:
+            if re.fullmatch(r"job-[0-9a-f]+\.gcode", n) and now - os.stat(path).st_mtime > JOB_STALE_S:
+                stale.append(path)
+        except OSError:   # gone meanwhile
+            continue
+    for path in stale:
+        _remove(path)
     return len(stale)
 
 
