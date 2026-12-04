@@ -611,9 +611,10 @@ class PrintSetupTests(Base):
         self.ns["get_store"](self.cap).update({"printers": [{"name": "B", "host": self.fake.host, "api_key": ""}],
                                                "active_printer": self.fake.host})
         result = self.cap.execute(self.ctx(config_value=lambda k: {"print_host": busy.host}.get(k, "")))
-        self.assertEqual(result.status, "failure")
-        self.assertIn("busy", result.message)
-        self.assertEqual((self.fake.started, busy.started), ([], []))
+        # A busy U1 takes uploads (Send now, print later): no refusal; U1 Control starts and runs nothing on either
+        self.assertEqual(result.status, "success", result.message)
+        self.assertIn("already done", result.message)
+        self.assertEqual((self.fake.started, busy.started, busy.scripts), ([], [], []))
 
     def test_a_raising_cancel_check_counts_as_not_cancelled(self):
         seen, real = [], self.ns["open_setup"]
