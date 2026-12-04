@@ -12,7 +12,7 @@ body is shown to the user, so refusals say why in plain words.
 Guards: bound to 127.0.0.1 (never all interfaces); every request needs the key (compared in constant time) and a
 Host header naming 127.0.0.1 or localhost (DNS rebinding); no CORS headers, so a web page can't send the key;
 at most CONNECTIONS_MAX connections and one upload at a time, a request budget per minute and a lockout after
-repeated wrong keys; uploads capped at UPLOAD_MAX. The log names files and outcomes only, never the key or headers.
+repeated wrong keys (a missing key, or a path the bridge doesn't serve, is never counted); uploads capped at UPLOAD_MAX. The log names files and outcomes only, never the key or headers.
 
 OrcaSlicer's Device tab (printer agents off) opens the preset's host URL, this server: GET / is the U1 Control page,
 and its messages use /orca/message and /orca/poll (pagehost.py, shared with Kobra Control: same-origin only, the key
@@ -53,6 +53,8 @@ CHUNK = 64 * 1024
 CONNECTIONS_MAX = 8             # the page's long poll holds one; OrcaSlicer's requests and a reload the others
 NOT_UNDERSTOOD = "OrcaSlicer's upload was not understood; send it again"
 NOT_OURS = "the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again"
+LOCKED = "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again"
+SERVED = {("GET", "/api/version"), ("POST", "/api/files/local")}
 ROUTE = "; u1control: send to "   # the print setup's pick, the G-code's last lines (route_line, routed_host)
 
 
@@ -397,10 +399,22 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if host not in ("%s:%d" % (HOST, owner.port), "localhost:%d" % owner.port):
             self._refuse(403, tr(NOT_OURS))
             return False
+        # Only OrcaSlicer's two OctoPrint calls are served. Anything else (OrcaSlicer's Moonraker printer agent polls
+        # /server/info on the preset's host, with no key) is a 404, and a request without a key a 401: neither is
+        # counted, so they can never lock out OrcaSlicer's own upload. Only a key that is present and wrong counts.
+        if (self.command, self.path.split("?", 1)[0]) not in SERVED:
+            self._refuse(404, tr(NOT_UNDERSTOOD))
+            return False
+        key = (self.headers.get("X-Api-Key") or "").encode()
+        if not key:
+            self._refuse(401, tr(NOT_OURS))
+            return False
+        if owner.limiter.locked():
+            self._refuse(429, tr(LOCKED))
+            return False
         if not owner.limiter.allow():
             self._refuse(429, tr("too many uploads at once; wait a minute and send again"))
             return False
-        key = (self.headers.get("X-Api-Key") or "").encode()
         expected = (owner.key() or "").encode()
         if not expected or not hmac.compare_digest(key, expected):
             owner.limiter.wrong_key()

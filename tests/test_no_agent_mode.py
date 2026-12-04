@@ -95,6 +95,54 @@ class BridgeServer(unittest.TestCase):
         self.assertEqual(post(self.server.port, "k" * 24, b"x", True, host="evil.test:%d" % self.server.port)[0], 403)
         self.assertEqual(self.calls, [])
 
+    def get(self, path, key=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
+        headers = {"Host": "127.0.0.1:%d" % self.server.port}
+        if key is not None:
+            headers["X-Api-Key"] = key
+        conn.request("GET", path, headers=headers)
+        reply = conn.getresponse()
+        out = (reply.status, json.loads(reply.read() or b"{}"))
+        conn.close()
+        return out
+
+    def test_keyless_moonraker_polls_never_lock_out_the_upload(self):
+        """OrcaSlicer 2.5.3's Moonraker printer agent polls /server/info on the preset's host, with no key, even with
+        printer agents off: 0.30.0 counted each as a wrong key and answered OrcaSlicer's own upload with 429."""
+        for _ in range(bridge.WRONG_KEYS_PER_MINUTE + 3):
+            self.assertEqual(self.get("/server/info")[0], 404)
+        self.assertEqual(self.get("/api/version")[0], 401)   # OrcaSlicer's own call without its key: not counted
+        self.assertEqual(self.get("/api/version")[0], 401)
+        self.assertEqual(self.get("/api/version", "k" * 24)[0], 200)
+        self.assertEqual(post(self.server.port, "k" * 24, b"G1 X1\n", True)[0], 201)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_unserved_paths_are_404_before_the_key(self):
+        for path in ("/server/info", "/printer/info", "/websocket", "/api/job", "/"):
+            self.assertEqual(self.get(path, "nope")[0], 404, path)   # a wrong key there is not counted either
+        self.assertEqual(self.get("/api/version", "k" * 24)[0], 200)
+
+    def test_a_missing_key_is_401_and_not_counted(self):
+        for _ in range(bridge.WRONG_KEYS_PER_MINUTE + 3):
+            self.assertEqual(post(self.server.port, "", b"x", True)[0], 401)
+        self.assertEqual(post(self.server.port, "k" * 24, b"G1 X1\n", False)[0], 201)
+
+    def test_the_wrong_key_lockout_says_what_it_is(self):
+        for _ in range(bridge.WRONG_KEYS_PER_MINUTE):
+            self.assertEqual(self.get("/api/version", "nope")[0], 403)
+        status, body = post(self.server.port, "k" * 24, b"x", True)
+        self.assertEqual(status, 429)
+        self.assertIn("wrong API keys", body["error"])
+        self.assertNotIn("too many uploads", body["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_the_rate_limit_keeps_its_own_text(self):
+        for _ in range(bridge.REQUESTS_PER_MINUTE):
+            self.get("/api/version", "k" * 24)
+        status, body = self.get("/api/version", "k" * 24)
+        self.assertEqual(status, 429)
+        self.assertIn("too many uploads", body["error"])
+
     def test_version_answers_like_octoprint(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
         conn.request("GET", "/api/version", headers={"Host": "127.0.0.1:%d" % self.server.port, "X-Api-Key": "k" * 24})
@@ -276,11 +324,36 @@ class AutomagicBridge(unittest.TestCase):
         self.assertTrue(wait_for(lambda: orca.printer_calls))
         port = ns["_bridge"].port
         self.assertEqual(orca.printer_calls, [{"print_host": "127.0.0.1:%d" % port, "printhost_apikey": ns["bridge_key"]()}])
+        self.assertNotIn("printer_agent", orca.printer_calls[0])   # none set: nothing to clear
         self.assertTrue(page._settings().effective()["bridge_used"])
         self.assertTrue(any("Print and Send go to the U1 you pick" in n for n in orca.notifications))
         page._auto_pipeline()   # on the bridge now: nothing more
         time.sleep(0.2)
         self.assertEqual(len(orca.printer_calls), 1)
+
+    def test_the_bridge_preset_loses_its_moonraker_agent(self):
+        """OrcaSlicer's Moonraker agent polls the preset's host even with printer agents off; on the bridge it must not."""
+        orca, ns, page = self.page({"print_host": "10.0.0.5", "printer_agent": "snapmaker"}, self.TWO)
+        page._auto_pipeline()
+        self.assertTrue(wait_for(lambda: orca.printer_calls))
+        self.assertEqual(orca.printer_calls[0]["printer_agent"], "")
+        self.assertEqual(orca.printer_calls[0]["print_host"], "127.0.0.1:%d" % ns["_bridge"].port)
+
+    def test_a_0_30_0_bridge_preset_still_on_moonraker_is_fixed(self):
+        orca, ns, page = self.page({"print_host": "127.0.0.1:0", "printer_agent": "moonraker"}, self.TWO)
+        port, key = ns["_bridge"].port, ns["bridge_key"]()
+        bundle = orca.host.preset_bundle()
+        real = bundle.current_printer_preset
+
+        def current():   # already on the running bridge with its key, as 0.30.0 left it
+            p = real()
+            values = {"print_host": "127.0.0.1:%d" % port, "printhost_apikey": key, "printer_agent": "moonraker"}
+            p.config_value = lambda k: values.get(k, {"name": "My U1", "printer_model": "Snapmaker U1", "host_type": "octoprint"}.get(k))
+            return p
+        bundle.current_printer_preset = current
+        page._auto_pipeline()
+        self.assertTrue(wait_for(lambda: orca.printer_calls))
+        self.assertEqual(orca.printer_calls[0]["printer_agent"], "")
 
     def test_system_preset_is_never_changed(self):
         orca, ns, page = self.page({"print_host": "10.0.0.5"}, self.TWO, system=True)

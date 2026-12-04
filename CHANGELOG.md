@@ -1,6 +1,15 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+- **"HTTP 429: too many uploads at once" after switching to the other U1.** OrcaSlicer's Moonraker printer agent
+  polls the printer preset's address even with printer agents off; on U1 Control's print bridge each of its keyless
+  polls counted as a wrong API key, so after five the bridge locked for a minute and refused OrcaSlicer's own upload.
+  The bridge now answers paths it doesn't serve with 404 and a request without a key with 401, and counts neither;
+  only a wrong key counts. When it does lock, it says so ("too many wrong API keys") instead of "too many uploads".
+- **Automagic clears the Printer Agent of a U1 preset it points at the print bridge** (OrcaSlicer's "snapmaker" or
+  "moonraker" agent), so OrcaSlicer stops polling the bridge as a Moonraker printer. A preset 0.30.0 already set up
+  is fixed the next time it is selected; save the preset to keep it.
 
 ## [0.30.0] - 2026-12-03
 

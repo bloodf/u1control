@@ -771,6 +771,11 @@ MESSAGES = {
         'no se aceptan peticiones de páginas web',
         'Anfragen von Webseiten werden nicht angenommen',
         '不接受来自网页的请求'),
+    "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again": _m(
+        "chaves de API erradas demais; o U1 Control espera um minuto: escolha a impressora U1 de novo e envie de novo",
+        "demasiadas claves de API incorrectas; U1 Control espera un minuto: vuelva a elegir la impresora U1 y envíe de nuevo",
+        "zu viele falsche API-Schlüssel; U1 Control wartet eine Minute: wählen Sie den U1-Drucker erneut und senden Sie erneut",
+        "错误的 API 密钥过多；U1 Control 将等待一分钟：请重新选择 U1 打印机，然后再次发送"),
     'too many uploads at once; wait a minute and send again': _m(
         'envios demais de uma vez; espere um minuto e envie de novo',
         'demasiados envíos a la vez; espere un minuto y envíe de nuevo',

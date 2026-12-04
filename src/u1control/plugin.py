@@ -935,7 +935,8 @@ BRIDGE_SYSTEM = ("To send to any of your U1s from OrcaSlicer, save a copy of the
 def host_plan(cfg):
     """UI thread: (printer preset name, {setting: value}, notice) for the selected U1 printer preset, else None.
     - Several saved U1s (Automagic): the preset sends through the print bridge, so OrcaSlicer's own upload reaches
-      the U1 picked in the print setup. Never a system preset: those get a notice instead (values {}).
+      the U1 picked in the print setup, and its Printer Agent is cleared (OrcaSlicer's Moonraker agent would poll the
+      bridge). Never a system preset: those get a notice instead (values {}).
     - The preset on the bridge but at most one saved U1: back to that U1's own address.
     - No address at all: U1 Control's (Settings > Printer address). Without print_host OrcaSlicer greys out Print and
       offers only Export G-code (MainFrame::can_send_gcode), so U1 print setup never runs.
@@ -951,7 +952,11 @@ def host_plan(cfg):
         values = {"print_host": bridge.address(_bridge.port), "printhost_apikey": key}
         if clean(preset_value(bundle, printer, "host_type")) != "octoprint":
             values["host_type"] = "octoprint"
-        if not (current == values["print_host"] and preset_value(bundle, printer, "printhost_apikey") == key):
+        if preset_value(bundle, printer, "printer_agent"):
+            # OrcaSlicer's Moonraker printer agent (the U1 presets' "snapmaker" or "moonraker") polls the preset's host
+            # even with printer agents off; the bridge is no Moonraker. Empty is OrcaSlicer's default agent.
+            values["printer_agent"] = ""
+        if len(values) > 2 or not (current == values["print_host"] and preset_value(bundle, printer, "printhost_apikey") == key):
             plan = (printer.name, {} if getattr(printer, "is_system", False) else values,
                     BRIDGE_SYSTEM if getattr(printer, "is_system", False) else BRIDGE_ADDED)
     elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1:
