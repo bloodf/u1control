@@ -63,7 +63,6 @@ CS = {
     "the print setup window didn't open (OrcaSlicer was busy); nothing was sent": "okno přípravy tisku se neotevřelo (OrcaSlicer byl zaneprázdněný); nic nebylo odesláno",
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "příprava tisku má upozornění (%s), která nebyla pro tyto hlavy potvrzena; nic nebylo odesláno",
     "the printer address changed while the print setup was open; nothing was sent": "adresa tiskárny se změnila, zatímco byla příprava tisku otevřená; nic nebylo odesláno",
-    "the U1 became busy (%s); nothing was sent": "U1 se stala zaneprázdněnou (%s); nic nebylo odesláno",
     "the printer list was not saved: it is not a valid list of printers": "seznam tiskáren nebyl uložen: není to platný seznam tiskáren",
     "the picked printer's toolheads weren't read yet; nothing was sent": "hlavy vybrané tiskárny ještě nebyly načteny; nic nebylo odesláno",
     "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": "tiskne na %s. Vlastní nahrávání OrcaSliceru bylo zastaveno, proto to hlásí jako chybu.",
@@ -231,7 +230,7 @@ CS = {
     '%s sends straight to your U1 again; save the preset to keep it': '%s zase posílá přímo na tvou U1; ulož profil, aby to zůstalo',
     "To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: U1 Control leaves OrcaSlicer's own presets as they are": 'Aby šlo z OrcaSliceru posílat na kteroukoli z tvých U1, ulož kopii profilu tiskárny U1 a vyber ji: U1 Control vlastní profily OrcaSliceru nemění',
     'the U1 picked in the print setup is no longer in Settings > Printers; send again': 'U1 vybraná v přípravě tisku už není v Nastavení > Tiskárny; pošli znovu',
-    '%s is busy; wait for it to finish, then send again': '%s je zaneprázdněná; počkej, až skončí, a pošli znovu',
+    "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free": "%s je zaneprázdněná (%s): soubor je odeslaný a nic se nespustilo; vytiskni ho ze Souborů, až bude volná",
     '%s did not answer; check that it is on, then send again': '%s neodpověděla; zkontroluj, že je zapnutá, a pošli znovu',
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nastavení nebylo uloženo: jiné okno OrcaSlicer ho právě ukládá. Zkus to znovu.",
 }

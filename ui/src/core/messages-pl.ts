@@ -819,7 +819,7 @@ export const pl: Record<PolishKey, string> = {
   'setup.prefsButton': 'Preferencje druku',
   'setup.menu': 'Więcej ustawień',
   'setup.busyTitle': 'Drukarka jest zajęta',
-  'setup.busyText': 'Ustawień nie można zmieniać podczas druku. Poczekaj, aż się zakończy, i wyślij ponownie.',
+  'setup.busyText': 'Plik zostanie zapisany, ale nie uruchomiony; wydrukuj go z Plików, gdy będzie wolna.',
   'setup.mappingTitle': 'Przypisanie filamentów',
   'setup.cardLabel': 'Filament {f}, {type}: głowica {n}, {loaded}. Wybierz inną głowicę',
   'setup.cardTitle': 'Filament {f} · {type}',

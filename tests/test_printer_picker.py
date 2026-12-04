@@ -138,6 +138,28 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual((self.a.scripts, self.a.uploads), ([], {}))
         self.assertEqual(self.store.effective()["active_printer"], self.b.host)
 
+    def test_a_busy_picked_printer_gets_the_file_and_nothing_starts(self):
+        self.store.update({"printers": [{"name": "Right", "host": self.b.host, "api_key": ""}]})
+        self.b.state = "printing"
+        self.window(pick=1)
+        result = self.run_setup()
+        self.assertEqual(result.status, "failure")   # still stops OrcaSlicer's own upload to the preset's printer
+        self.assertIn("nothing is started", result.message)
+        self.assertIn("part.gcode", self.b.uploads)
+        self.assertEqual((self.b.started, self.b.scripts), ([], []))
+        self.assertEqual((self.a.scripts, self.a.uploads), ([], {}))
+
+    def test_a_busy_picked_printer_refuses_the_name_it_prints(self):
+        self.store.update({"printers": [{"name": "Right", "host": self.b.host, "api_key": ""}]})
+        self.b.state = "printing"   # the fake prints a.gcode
+        self.window(pick=1)
+        ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="a.gcode",
+                                    config_value=lambda k: {"print_host": self.a.host}.get(k, ""))
+        result = self.cap.execute(ctx)
+        self.assertEqual(result.status, "failure")
+        self.assertIn("is printing a.gcode now", result.message)
+        self.assertEqual((self.b.uploads, self.b.started), ({}, []))
+
     def test_last_pick_is_the_next_default(self):
         self.store.update({"printers": [{"name": "Right", "host": self.b.host, "api_key": ""}], "active_printer": self.b.host})
         self.window()

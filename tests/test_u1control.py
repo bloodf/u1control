@@ -553,12 +553,18 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertEqual(self.fake.scripts, [])
 
-    def test_busy_printer_refused(self):
+    def test_a_busy_u1_gets_the_file_ready_and_nothing_runs_on_it(self):
+        """Send while printing: the G-code is fixed for the toolheads so the stored file is ready to print later, but no
+        pre-print script reaches the busy U1 (OrcaSlicer's own upload stores it; the U1 doesn't start a second print)."""
         self.fake.state = "printing"
         _, ns = self.load()
+        before = open(self.path).read()
         result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint"))
-        self.assertEqual(result.status, "failure")
-        self.assertIn("printing", result.message)
+        self.assertEqual(result.status, "success", result.message)
+        self.assertIn("nothing is started", result.message)
+        self.assertEqual(self.fake.scripts, [])
+        self.assertNotEqual(open(self.path).read(), before)   # the G-code fixes are in the file
+        self.assertNotIn("; u1control: print setup done", open(self.path).read())   # a resend once free asks again
 
     def test_cancel(self):
         _, ns = self.load(answer={"cancelled": True})

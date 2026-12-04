@@ -98,10 +98,10 @@ const warnText = (w: (typeof warnings.value)[number]) => (w.kind === 'material'
 // Pressure advance stored on the heads' spools (Spoolman), applied at print start only when ticked.
 const storedPa = ref(!!D.stored_pa);
 const paText = computed(() => switching.value || offline.value ? '' : Object.entries(pa.value).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
-const canSend = computed(() => !sent.value && !busy.value && !switching.value && !offline.value && (!warnings.value.length || acked.value));
+const canSend = computed(() => !sent.value && !switching.value && !offline.value && (!warnings.value.length || acked.value));
 // Busy is said once, by the banner; Apply points at it.
-const why = computed(() => sent.value || busy.value ? '' : !canSend.value ? t('setup.needAck') : '');
-const sendWhy = computed(() => busy.value && !sent.value ? 'su-busy' : why.value ? 'su-why' : undefined);
+const why = computed(() => sent.value ? '' : !canSend.value ? t('setup.needAck') : '');
+const sendWhy = computed(() => why.value ? 'su-why' : busy.value && !sent.value ? 'su-busy' : undefined);
 
 // ---------------------------------------------------------------- head picker (one popover, for the card that opened it)
 const picker = ref<InstanceType<typeof Popover> | null>(null);
@@ -236,7 +236,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <div class="su-body">
         <ul class="su-cards" role="list">
           <li v-for="f in D.filaments" :key="f.index">
-            <button type="button" class="su-card" :data-f="f.index" :data-t="map[String(f.index)]" :disabled="busy || sent" aria-haspopup="dialog"
+            <button type="button" class="su-card" :data-f="f.index" :data-t="map[String(f.index)]" :disabled="sent" aria-haspopup="dialog"
                     :aria-label="t('setup.cardLabel', { f: f.index + 1, type: f.type, n: map[String(f.index)] + 1,
                                    loaded: headOf(f)?.loaded ? headOf(f)!.type : headName(headOf(f)) || t('setup.empty') }) + (warnFor(f) ? '. ' + warnText(warnFor(f)!) : '')
                                    + (colourHint(f) ? '. ' + t('setup.colourDiffers', { f: f.index + 1, n: map[String(f.index)] + 1 }) : '')"
@@ -271,7 +271,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       </div>
       <div class="su-tools">
         <Button size="small" severity="secondary" :label="t('setup.refresh')" data-test="refresh" :disabled="sent" @click="refresh"><template #icon><OuiIcon :icon="refreshIcon" :size="14" /></template></Button>
-        <Button size="small" severity="secondary" :label="t('setup.autoMap')" data-test="automap" :disabled="busy || sent" @click="autoMap"><template #icon><OuiIcon :icon="target" :size="14" /></template></Button>
+        <Button size="small" severity="secondary" :label="t('setup.autoMap')" data-test="automap" :disabled="sent" @click="autoMap"><template #icon><OuiIcon :icon="target" :size="14" /></template></Button>
         <Button size="small" severity="secondary" :label="t('setup.headsSettings')" data-test="heads" :aria-expanded="editing" aria-controls="su-heads-edit"
                 :disabled="sent" @click="editing = !editing"><template #icon><OuiIcon :icon="wrench" :size="14" /></template></Button>
       </div>

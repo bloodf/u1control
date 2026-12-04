@@ -62,7 +62,6 @@ PL = {
     "the print setup window didn't open (OrcaSlicer was busy); nothing was sent": "okno ustawień druku się nie otworzyło (OrcaSlicer był zajęty); niczego nie wysłano",
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "ustawienia druku mają ostrzeżenia (%s), których nie potwierdzono dla tych głowic; niczego nie wysłano",
     "the printer address changed while the print setup was open; nothing was sent": "adres drukarki zmienił się, gdy ustawienia druku były otwarte; niczego nie wysłano",
-    "the U1 became busy (%s); nothing was sent": "U1 stała się zajęta (%s); niczego nie wysłano",
     "the printer list was not saved: it is not a valid list of printers": "lista drukarek nie została zapisana: to nie jest prawidłowa lista drukarek",
     "the picked printer's toolheads weren't read yet; nothing was sent": "głowice wybranej drukarki nie zostały jeszcze odczytane; niczego nie wysłano",
     "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": "drukuje na %s. Własne wysyłanie OrcaSlicera zostało zatrzymane, więc pokazuje to jako błąd.",
@@ -230,7 +229,7 @@ PL = {
     '%s sends straight to your U1 again; save the preset to keep it': '%s znowu wysyła prosto do twojej U1; zapisz profil, żeby to zachować',
     "To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: U1 Control leaves OrcaSlicer's own presets as they are": 'Aby wysyłać z OrcaSlicer do dowolnej z twoich U1, zapisz kopię profilu drukarki U1 i wybierz ją: U1 Control nie zmienia własnych profili OrcaSlicer',
     'the U1 picked in the print setup is no longer in Settings > Printers; send again': 'U1 wybranej w ustawieniach druku nie ma już w Ustawienia > Drukarki; wyślij ponownie',
-    '%s is busy; wait for it to finish, then send again': '%s jest zajęta; poczekaj, aż skończy, i wyślij ponownie',
+    "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free": "%s jest zajęta (%s): plik wysłano i nic nie uruchomiono; wydrukuj go z Plików, gdy będzie wolna",
     '%s did not answer; check that it is on, then send again': '%s nie odpowiedziała; sprawdź, czy jest włączona, i wyślij ponownie',
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nie zapisano ustawień: inne okno OrcaSlicer właśnie je zapisuje. Spróbuj ponownie.",
 }

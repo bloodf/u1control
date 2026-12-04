@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-04
+
+### Added
+- **Send files to a U1 while it prints, and print them later.** OrcaSlicer's Send, and Print through U1 print setup
+  or the print bridge, now store the file on a busy U1 instead of refusing it. The G-code is still fixed for the
+  toolheads, so the stored file is ready; nothing is run on the U1 and no print starts. OrcaSlicer says "<U1> is busy
+  (printing): the file is sent and nothing is started; print it from Files when it is free". The print setup window
+  allows Send while the U1 is busy (the toolheads can still be chosen; the pre-print options are locked, as they
+  would run on the printer). A file with the name the U1 is printing now is still refused. Print from OrcaSlicer's
+  own print dialog and Files > Print still wait until the U1 is free.
+
 ### Fixed
 - **Settings are never written without the lock between OrcaSlicer windows.** If another window holds it for more
   than 2 seconds, the save is refused ("Settings not saved: another OrcaSlicer window is saving them. Try again.")

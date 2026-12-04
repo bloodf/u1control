@@ -555,13 +555,25 @@ def _busy_reason(view):
     return tr("the U1 is busy (%s); wait for it to finish first") % (view["machine_state"] or view["state"]).lower()
 
 
+BUSY_STORED = "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free"
+
+
+def busy_stored(label, view):
+    """What a send to a busy U1 did: stored the file for later, started nothing."""
+    return tr(BUSY_STORED) % (label, (view["machine_state"] or view["state"]).lower())
+
+
+def refuse_running_name(view, filename):
+    """An upload under the name the U1 is printing now would replace the running print's file."""
+    if u1.is_busy(view["state"]) and view["filename"].lstrip("/") == filename:
+        raise JobError(tr("the U1 is printing %s now; send it under another name or wait") % filename)
+
+
 def send_job(client, path, name, plate_index, options, version, work_dir, progress=None, cancelled=None):
     """Send (upload only, no print starts): the G-code fixes, then the upload. Returns the printer file name.
     Refuses a name the U1 is printing now: the upload would replace the running print's file."""
     filename = upload_name(name, path)
-    view = u1.summarize(client.query(u1.STATUS_OBJECTS))
-    if u1.is_busy(view["state"]) and view["filename"].lstrip("/") == filename:
-        raise JobError(tr("the U1 is printing %s now; send it under another name or wait") % filename)
+    refuse_running_name(u1.summarize(client.query(u1.STATUS_OBJECTS)), filename)
     tmp, _, _, _ = prepare_gcode(path, plate_index, options, None, None, version, work_dir)
     try:
         client.upload(tmp, filename, progress=progress, cancelled=cancelled)

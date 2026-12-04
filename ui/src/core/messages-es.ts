@@ -822,7 +822,7 @@ export const es: Record<MessageKey, string> = {
   'setup.prefsButton': 'Preferencias de impresión',
   'setup.menu': 'Más ajustes',
   'setup.busyTitle': 'La impresora está ocupada',
-  'setup.busyText': 'Los ajustes no pueden cambiar durante una impresión. Espere a que termine y vuelva a enviar.',
+  'setup.busyText': 'El archivo se guarda sin iniciarse; imprímalo desde Archivos cuando esté libre.',
   'setup.mappingTitle': 'Asignación de filamentos',
   'setup.cardLabel': 'Filamento {f}, {type}: cabezal {n}, {loaded}. Elegir otro cabezal',
   'setup.cardTitle': 'Filamento {f} · {type}',
