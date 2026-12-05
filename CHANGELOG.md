@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-05
+
 ### Added
 - **U1 Control finds your U1s on the network**, as Kobra Control finds its printers: no address to type. With no
   printer set up, the tab lists every U1 that answers (its name and address); pick one and it is saved and used.
