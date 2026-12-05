@@ -74,12 +74,12 @@ MESSAGES = {
     "%s; the file is on the U1, nothing was started": _m(
         "%s; o arquivo está na U1, nada foi iniciado", "%s; el archivo está en la U1, no se inició nada",
         "%s; die Datei liegt auf dem U1, es wurde nichts gestartet", "%s；文件已在 U1 上，未开始任何打印"),
-    "T%d changed during the upload; the file is on the U1, nothing was started. Print again.": _m(
-        "T%d mudou durante o envio; o arquivo está na U1, nada foi iniciado. Imprima de novo.",
-        "T%d cambió durante la subida; el archivo está en la U1, no se inició nada. Imprima de nuevo.",
-        "T%d hat sich während des Hochladens geändert; die Datei liegt auf dem U1, es wurde nichts gestartet. "
+    "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again.": _m(
+        "T%d mudou durante o envio (%s); o arquivo está na U1, nada foi iniciado. Imprima de novo.",
+        "T%d cambió durante la subida (%s); el archivo está en la U1, no se inició nada. Imprima de nuevo.",
+        "T%d hat sich während des Hochladens geändert (%s); die Datei liegt auf dem U1, es wurde nichts gestartet. "
         "Drucken Sie erneut.",
-        "T%d 在上传期间发生了变化；文件已在 U1 上，未开始任何打印。请重新打印。"),
+        "T%d 在上传期间发生了变化（%s）；文件已在 U1 上，未开始任何打印。请重新打印。"),
     "no U1 address set: set the printer preset's host to the U1's IP": _m(
         "nenhum endereço da U1: defina o host do perfil de impressora com o IP da U1",
         "no hay dirección de la U1: ponga la IP de la U1 como host del perfil de impresora",
@@ -150,12 +150,12 @@ MESSAGES = {
         "imprimiendo en %s. Se detuvo la subida propia de OrcaSlicer, por eso lo muestra como un error.",
         "Druck läuft auf %s. Der eigene Upload von OrcaSlicer wurde gestoppt, daher meldet er dies als Fehler.",
         "正在 %s 上打印。OrcaSlicer 自身的上传已被停止，因此它将此显示为错误。"),
-    "T%d changed after you chose the toolheads; nothing was sent. Send again.": _m(
-        "T%d mudou depois que você escolheu as cabeças; nada foi enviado. Envie de novo.",
-        "T%d cambió después de elegir los cabezales; no se envió nada. Envíe de nuevo.",
-        "T%d hat sich geändert, nachdem Sie die Werkzeugköpfe gewählt haben; es wurde nichts gesendet. "
+    "T%d changed after you chose the toolheads (%s); nothing was sent. Send again.": _m(
+        "T%d mudou depois que você escolheu as cabeças (%s); nada foi enviado. Envie de novo.",
+        "T%d cambió después de elegir los cabezales (%s); no se envió nada. Envíe de nuevo.",
+        "T%d hat sich geändert, nachdem Sie die Werkzeugköpfe gewählt haben (%s); es wurde nichts gesendet. "
         "Senden Sie erneut.",
-        "选择工具头之后 T%d 发生了变化；未发送任何内容。请重新发送。"),
+        "选择工具头之后 T%d 发生了变化（%s）；未发送任何内容。请重新发送。"),
     "Filament %d → T%d: toolhead is empty": _m(
         "Filamento %d → T%d: a cabeça está vazia", "Filamento %d → T%d: el cabezal está vacío",
         "Filament %d → T%d: Der Werkzeugkopf ist leer", "耗材丝 %d → T%d：工具头为空"),

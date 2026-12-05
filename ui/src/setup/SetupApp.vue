@@ -31,7 +31,7 @@ interface Data { job: { name?: string; time?: string; weight?: number | string; 
     thumbnail?: string; preview?: TopViewData | null; preview_pending?: boolean };
   filaments: SetupFilament[]; heads: SetupHead[]; map: Record<string, number>; prefs: Record<string, Pref>;
   labels: Record<string, string>; levels?: Record<string, string[]>; features?: string[]; purifier: string; auto_purifier: string;
-  printer?: { name: string; busy: boolean; address: string } | null; spools?: Record<string, Spool | string>; remember?: boolean; tags?: boolean[];
+  printer?: { name: string; busy: boolean; doing?: string[]; address: string } | null; spools?: Record<string, Spool | string>; remember?: boolean; tags?: boolean[];
   /** The slots came from OrcaSlicer's Print dialog: a refresh keeps them (Auto map still re-picks every one). */ keep_map?: boolean;
   /** multiACE routes the filaments: no toolhead choice here. */ multiace?: boolean;
   /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean;
@@ -47,6 +47,9 @@ const prefs = reactive<Record<string, Pref>>({ ...D.prefs });
 const purifier = ref(D.purifier);
 const sent = ref(false);
 const busy = ref(!!D.printer?.busy);
+const doing = ref<string[]>(D.printer?.doing ?? []);
+// What a busy printer does, in the page's own words for it (the Dashboard's): the machine's job, else the print's state.
+const busyWhat = computed(() => tMaybe(`status.machine.${doing.value[0]}`, '') || tMaybe(`status.state.${doing.value[1]}`, ''));
 // The top view may come after the window opens (the plugin draws it meanwhile): a placeholder holds its place.
 const topView = ref<TopViewData | null>(D.job.preview || null);
 const topPending = ref(!D.job.preview && !!D.job.preview_pending);
@@ -191,6 +194,7 @@ onMounted(() => {
     heads.value = m.heads;
     switching.value = offline.value = false;
     if (typeof m.busy === 'boolean') busy.value = m.busy;
+    if (Array.isArray(m.doing)) doing.value = m.doing;
     if (m.spools && typeof m.spools === 'object') spools.value = m.spools;
     if (Array.isArray(m.tags)) tags.value = m.tags;
     if (typeof m.multiace === 'boolean') multiace.value = m.multiace;
@@ -228,7 +232,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       </div>
     </header>
 
-    <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="t('setup.busyTitle')" data-test="busy">{{ t('setup.busyText') }}</OuiBanner>
+    <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="busyWhat ? `${t('setup.busyTitle')}: ${busyWhat}` : t('setup.busyTitle')" data-test="busy">{{ t('setup.busyText') }}</OuiBanner>
 
     <OuiBanner v-if="multiace" tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
     <section v-else class="su-map" aria-labelledby="su-map-h">
@@ -251,7 +255,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
                 <OuiSpool :color="headColour(map[String(f.index)])" :colors="headMulti(map[String(f.index)])" :fraction="headFill(map[String(f.index)])" :size="32" />
                 <span class="su-card-id"><span class="oui-strong">{{ t('setup.head', { n: map[String(f.index)] + 1 }) }}
                   <OuiIcon :icon="chevronDown" :size="14" class="su-card-chev" />
-                  <OuiIcon v-if="warnFor(f)" :icon="warning" :size="14" class="su-warn-ico" data-test="card-warn" /></span>
+                  <OuiIcon v-if="warnFor(f) || colourHint(f)" :icon="warning" :size="14" class="su-warn-ico" data-test="card-warn" /></span>
                   <span class="oui-meta"><em v-if="!present(headOf(f))" class="su-empty">{{ t('setup.empty') }}</em>
                     <template v-else>{{ headName(headOf(f)) }}</template></span>
                   <span v-if="spoolOf(map[String(f.index)])" class="oui-meta su-spool" data-test="spool">{{ spoolOf(map[String(f.index)])!.name }}</span></span>
