@@ -543,7 +543,7 @@ test('console routes M112 to the urgent path and shows replies', `
   assert(log.includes('accepted') && log.includes('T0:21.0'), log);
 `);
 
-const SETUP_BUSY = { ...SETUP_FULL, printer: { ...SETUP_FULL.printer, busy: true } };
+const SETUP_BUSY = { ...SETUP_FULL, printer: { ...SETUP_FULL.printer, busy: true, doing: ['BED_LEVELING', 'standby'] } };
 test('setup: the print, the printer, a card per filament with its head, spool and the preview', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   eq(text(byTest('job-meta')), '2h 12m 34s · 26.4 g', 'time and weight');
@@ -595,6 +595,8 @@ test('setup: a colour mismatch is a warning with both colours, each named', `
   assert(proj.compareDocumentPosition(load) & Node.DOCUMENT_POSITION_FOLLOWING, 'project then loaded');
   assert(c0.getAttribute('aria-label').includes('T1 holds another colour'), 'in the card name too: ' + c0.getAttribute('aria-label'));
   assert(!q('.su-card[data-f="3"] [data-test="colour-hint"]'), 'filament 4 (yellow) on T4 (amber): no flag');
+  assert(c0.querySelector('.su-card-id [data-test="card-warn"]'), 'the head itself is marked, next to its name');
+  assert(!q('.su-card[data-f="3"] [data-test="card-warn"]'), 'a head that matches is not marked');
 `, { mode: 'setup', data: SETUP_FULL });
 
 test('setup: at 900 px the four cards are two by two', `
@@ -729,6 +731,9 @@ test('setup: no saved printers, no picker', `
 test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   assert(text(byTest('busy')).includes('stored and not started'), 'busy notice: ' + text(byTest('busy')));
+  assert(text(byTest('busy')).includes('Leveling the bed'), 'busy says what the printer is doing: ' + text(byTest('busy')));
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, doing: ['PRINTING', 'printing']});
+  await until(() => text(byTest('busy')).includes('Printing'), 'a print: its state in words');
   assert(!byTest('send').disabled && !q('.su-card').disabled, 'Send and the toolheads stay on: the file is stored for later');
   assert(q('#su-p-bed_level').disabled, 'pre-print options locked: nothing runs on a busy printer');
   assert(!q('#su-why'), 'busy is not said again above the buttons');

@@ -659,8 +659,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(after))
         for t in sorted(set(mapping.values())):
             if any(view["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
-                raise JobError(tr("T%d changed during the upload; the file is on the U1, nothing was started. "
-                               "Print again.") % (t + 1))
+                raise JobError(tr("T%d changed during the upload (%s); the file is on the U1, nothing was started. "
+                               "Print again.") % (t + 1, u1.head_change(view["heads"][t], after["heads"][t])))
         if stage:
             stage("start")
         if script:

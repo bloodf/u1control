@@ -19,6 +19,10 @@
   (Panchroma PLA Matte to Snapmaker PLA Matte, Polymaker General PLA Family to Polymaker PLA), which now gets the
   white one. U1 Control's own colour rules (spool binding, Spooler's colour cap, the print setup's mismatch check)
   don't change.
+- A toolhead that changed after the print setup is named with what changed: "T2 changed after you chose the toolheads
+  (PLA → PETG)", or the colour, brand or "empty".
+- The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").
+- A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
 
 ## [0.32.1] - 2026-12-05
 

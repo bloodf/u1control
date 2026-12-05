@@ -625,6 +625,7 @@ class PluginAgentTests(unittest.TestCase):
         data = json.loads(re.search(r'id="u1-boot">(.*?)</script>', windows[0].html, re.S).group(1))["data"]
         self.assertEqual(data["map"], {"0": 0, "1": 1})                    # starts from OrcaSlicer's slots
         self.assertEqual(data["printer"]["busy"], False)
+        self.assertEqual(data["printer"]["doing"], ["", "standby"])   # what the U1 does, for the busy banner
         self.assertTrue(data["remember"])
         script = self.fake.scripts[-1]
         self.assertIn("CONFIG_EXTRUDER=0 MAP_EXTRUDER=3", script)

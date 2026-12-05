@@ -128,6 +128,19 @@ def _not_none(value):
     return "" if text.strip().upper() == "NONE" else text
 
 
+def head_change(before, after):
+    """What changed on a toolhead, for the user: "PLA → PETG", "#FF0000 → #00FF00", "Elegoo → Sunlu", "PLA → empty",
+    "the spool" (another spool of the same kind); "" when nothing did."""
+    def shown(head):
+        return (head.get("type") or "?") if head.get("loaded") else tr("empty")
+    if bool(before.get("loaded")) != bool(after.get("loaded")) or before.get("type") != after.get("type"):
+        return "%s → %s" % (shown(before), shown(after))
+    for key in ("colour", "vendor"):
+        if before.get(key) != after.get(key):
+            return "%s → %s" % (before.get(key) or "?", after.get(key) or "?")
+    return tr("the spool") if before.get("official") != after.get("official") else ""
+
+
 def describe_toolheads(task):
     heads = []
     for t in range(TOOLHEADS):
