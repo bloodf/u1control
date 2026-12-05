@@ -9,6 +9,8 @@
 - A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
 
 ### Fixed
+- A PA6-CF or PA12-CF (or PA6, PA12) spool with no preset of its own reports Generic PA-CF (or PA) to OrcaSlicer's
+  AMS sync, not an empty id that loaded Generic PLA.
 - **Sending to a busy U1 under the name it is printing is refused** before anything is written or sent, on every
   path: OrcaSlicer's own upload would have replaced the running print's file.
 - Sending straight to a busy U1 (no print bridge) no longer says "nothing is started": OrcaSlicer uploads the file
