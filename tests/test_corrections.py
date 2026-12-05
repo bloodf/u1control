@@ -717,6 +717,7 @@ class PrintSetupRecheckTests(unittest.TestCase):
         result, fake, _ = self.run_setup(swap)
         self.assertEqual(result.status, "failure")
         self.assertIn("T1 changed", result.message)
+        self.assertIn("→ PETG)", result.message)   # names what changed
         self.assertEqual(fake.scripts, [])
 
     def test_unchanged_printer_still_sends_and_registers_the_job(self):

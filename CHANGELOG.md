@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+- A toolhead that changed after the print setup is named with what changed: "T2 changed after you chose the toolheads
+  (PLA → PETG)", or the colour, brand or "empty".
+- The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").
+- A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
+
 ## [0.31.2] - 2026-12-04
 
 ### Fixed

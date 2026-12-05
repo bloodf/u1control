@@ -1431,6 +1431,11 @@ def setup_spools(host):
         return {}
 
 
+def doing(view):
+    """[machine state, print state] of a U1, for the setup window to say what a busy one is doing."""
+    return [view.get("machine_state") or "", view.get("state") or ""]
+
+
 def remember_choice(store, options, choice):
     """"Remember these options" ticked: the next print setup starts from these options."""
     if choice.get("remember"):
@@ -1459,7 +1464,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     saved = options["prefs"] if options["remember_print_options"] else {}
     offered = {**prefs, **u1.offered_extras(saved, view, commands)}
     extras = {"printer": {"name": settings.printer_label(clean(options.get("printer_name"))),
-                          "busy": u1.machine_busy(view), "address": host},
+                          "busy": u1.machine_busy(view), "doing": doing(view), "address": host},
               "spools": spools, "remember": bool(options["remember_print_options"]),
               "features": u1.features(commands), "tags": rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "stored_pa": bool(options.get("stored_pa")),
@@ -1629,7 +1634,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 fresh, own = view["heads"], info[asked["i"]]
                 shown.append(fresh)
                 shown_on.append(asked["i"])
-                window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "spools": setup_spools(asked["host"]),
+                window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "doing": doing(view), "spools": setup_spools(asked["host"]),
                                     "tags": rfid_flags(view),
                                     "map": {str(k): v for k, v in u1.auto_map(filaments, fresh).items()},
                                     **({"multiace": own["multiace"], "prefs": own["prefs"],
@@ -1735,6 +1740,7 @@ def _post_top_view(window, later, page_ready, stop):
 
 
 HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")
+CHANGED_HEAD = "T%d changed after you chose the toolheads (%s); nothing was sent. Send again."
 
 
 def _still_valid(ctx, host, client, heads, mapping):
@@ -1745,7 +1751,7 @@ def _still_valid(ctx, host, client, heads, mapping):
     view = u1.summarize(run_off_thread(lambda: client.query(u1.STATUS_OBJECTS)))
     for t in sorted(set(mapping.values())):
         if any(heads[t].get(k) != view["heads"][t].get(k) for k in HEAD_FACTS):
-            raise PrinterError(tr("T%d changed after you chose the toolheads; nothing was sent. Send again.") % (t + 1))
+            raise PrinterError(tr(CHANGED_HEAD) % (t + 1, u1.head_change(heads[t], view["heads"][t])))
     return view
 
 
