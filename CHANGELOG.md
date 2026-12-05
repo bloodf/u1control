@@ -8,6 +8,8 @@
 - The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").
 - A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
 
+## [0.31.1] - 2026-12-04
+
 ### Fixed
 - A PA6-CF or PA12-CF (or PA6, PA12) spool with no preset of its own reports Generic PA-CF (or PA) to OrcaSlicer's
   AMS sync, not an empty id that loaded Generic PLA.
