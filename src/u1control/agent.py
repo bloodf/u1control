@@ -44,8 +44,43 @@ HAS_PA_CALIBRATION = 1 << 16
 # (GUI_App::select_machine), which matches nothing: "Unknown", and the dialogs refuse it. Every push carries it
 # (DeviceManager.cpp parse_json reads print.printer_type), as the stock Moonraker agent sets obj->printer_type at each
 # filament fetch; the ssdp dev_type alone isn't enough, as 2.5.1 asks for discovery before the printer is connected.
-# The plugin API doesn't show a preset's model_id, so it is written here.
+# The plugin API doesn't show a non-Bambu preset's model_id, so it is read from the Snapmaker profile OrcaSlicer loaded
+# (model_id()). OrcaSlicer main (2.6) renamed it "snapmaker-snapmaker-u1" (OrcaSlicer#18146); 2.5.x keeps "797581801".
 U1_MODEL_ID = "797581801"
+U1_MODEL_ID_26 = "snapmaker-snapmaker-u1"
+U1_PROFILE = os.path.join("Snapmaker", "machine", "Snapmaker U1.json")
+_MODEL_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+
+
+def profile_model_id(path):
+    """The model_id of a U1 machine profile file; "" when it can't be read or holds no usable id."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(256 * 1024 + 1)
+        data = json.loads(raw) if len(raw) <= 256 * 1024 else None
+    except (OSError, ValueError):
+        return ""
+    value = data.get("model_id") if isinstance(data, dict) else None
+    return value.strip() if isinstance(value, str) and _MODEL_ID.fullmatch(value.strip()) else ""
+
+
+def version_model_id(version):
+    """The U1's model_id by OrcaSlicer version ("2.6.0-dev" and later: the renamed one); "" when unreadable."""
+    m = re.match(r"\s*(\d+)\.(\d+)", str(version or ""))
+    if not m:
+        return ""
+    return U1_MODEL_ID_26 if (int(m[1]), int(m[2])) >= (2, 6) else U1_MODEL_ID
+
+
+def model_id(profile_dirs=(), version=""):
+    """The U1's model_id OrcaSlicer uses: from the first U1 machine profile found in profile_dirs (the loaded vendor
+    profiles in the data folder's system/, then the bundled ones in resources/profiles/), else by OrcaSlicer version,
+    else the 2.5 id."""
+    for folder in profile_dirs:
+        found = profile_model_id(os.path.join(folder, U1_PROFILE)) if folder else ""
+        if found:
+            return found
+    return version_model_id(version) or U1_MODEL_ID
 CHAMBER_LIGHT = "chamber_light"
 # The stock firmware's camera picture, renewed only for ~60 s after camera.start_monitor (u1control's own camera does the
 # same keepalive, service.py CAMERA_KEEPALIVE)
@@ -181,7 +216,7 @@ def _remaining_minutes(view):
     return 0 if left is None else int(left // 60)
 
 
-def push_status(view, preferred=None, thumbnail=""):
+def push_status(view, preferred=None, thumbnail="", printer_type=U1_MODEL_ID):
     """{"print": {...}} for on_local_message_fn, from u1.summarize(); preferred as ams_block; thumbnail: the current
     file's picture URL (thumbnail_url), or "" for OrcaSlicer's placeholder."""
     state = view.get("state") or "standby"
@@ -195,7 +230,7 @@ def push_status(view, preferred=None, thumbnail=""):
     aux = view.get("aux_fan") if isinstance(view.get("aux_fan"), (int, float)) else 0
     p = {
         "command": "push_status", "msg": 0, "support_mqtt_alive": True, "sequence_id": "0",
-        "printer_type": U1_MODEL_ID,
+        "printer_type": printer_type,
         # The Device tab's job picture (StatusPanel update_sdcard_subtask); empty keeps the placeholder
         "thumbnail_url": thumbnail or "",
         "gcode_state": gstate, "mc_print_stage": PRINT_STAGE.get(state, 0),

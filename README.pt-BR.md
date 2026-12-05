@@ -112,7 +112,7 @@ Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em
 <a id="-como-usar"></a>
 ## 🛠️ Como usar
 
-1. No OrcaSlicer, selecione a sua Snapmaker U1 e informe o endereço IP dela (o ícone de Wi-Fi ao lado do nome da impressora). Sem ele o OrcaSlicer só oferece **Exportar G-code**; no modo Automágico o U1 Control preenche com o endereço dos **Ajustes** dele.
+1. No OrcaSlicer, selecione a sua Snapmaker U1. Abra a aba do U1 Control: ela lista as U1s da sua rede; escolha a sua com **Usar** (o OrcaSlicer pode perguntar uma vez se o U1 Control pode acessá-la). Você ainda pode informar o endereço IP (o ícone de Wi-Fi ao lado do nome da impressora). Sem endereço o OrcaSlicer só oferece **Exportar G-code**; no modo Automágico o U1 Control preenche com a U1 que você escolheu. Uma U1 que ganha outro endereço depois de reiniciar é seguida pelo número de série.
 2. Abra a aba **U1 Control**, ao lado de Prepare, Preview e Device. O **Painel** mostra a impressão, a mesa e as quatro cabeças. **Ligar câmera** liga a imagem.
 3. No modo Automágico o plugin acrescenta **U1 print setup** ao seu perfil de processo da U1. Salve o perfil para manter. No modo Especialista, acrescente você mesmo em **Process > Others > Slicing Pipeline Plugin**.
 4. Fatie e aperte **Imprimir**. Quando é preciso escolher, a janela **Preparar impressão na U1** abre: confira **Filamento → cabeça** e **Opções de impressão** e aperte **Enviar à U1**.
@@ -135,7 +135,7 @@ O U1 Control fala só com a sua impressora e, se você configurar, com o seu ser
 
 | Ação | Detalhe |
 |---|---|
-| Lê | O status, os arquivos e a câmera da impressora pelo Moonraker. O G-code que o OrcaSlicer está exportando. Os arquivos `profiles.json`, `keep_slots.json` e de ajustes do Spooler, que ele nunca grava. |
+| Lê | O status, os arquivos e a câmera da impressora pelo Moonraker. O G-code que o OrcaSlicer está exportando. Os arquivos `profiles.json`, `keep_slots.json` e de ajustes do Spooler, que ele nunca grava. O perfil de máquina Snapmaker U1 do OrcaSlicer, para o id de modelo da U1. |
 | Envia | Comandos, arquivos e opções de impressão para a impressora por HTTP simples na sua rede, como o OrcaSlicer faz. Vínculos de bobina e consumo de filamento para o Spoolman. |
 | Guarda | Os ajustes na pasta do próprio plugin. Uma chave de API, se você informar, fica ali e na memória; nunca vai para a página nem para os logs. Imagens e timelapses salvos vão para `Downloads/u1control`. |
 | Nunca | Inicia uma impressão enquanto a U1 está imprimindo, carregando, calibrando ou atualizando. Substitui um arquivo: renomear ou mover para um nome que já existe é recusado, e um download nunca sobrescreve. Sobrescreve uma bobina RFID sem a sua confirmação. |
@@ -155,7 +155,7 @@ Não. O preparo da impressão, a câmera, as cabeças, as etiquetas RFID da Snap
 <details>
 <summary>Tenho várias U1. Preciso de um perfil de impressora para cada uma?</summary>
 
-Não. Adicione cada U1 em **Ajustes > Impressoras** na aba do U1 Control (um nome, o endereço e, se precisar, a chave de API). Uma escolha de impressora no topo da aba passa a trocar a impressora que todas as abas mostram, e a janela de preparo da impressão tem outra ao lado do botão de envio. Com duas ou mais salvas, o Automagic aponta o seu perfil de impressora U1 para o U1 Control (um endereço de envio no seu próprio computador, `127.0.0.1`), então **Imprimir** e **Enviar** do próprio OrcaSlicer vão para a U1 que você escolher, sem mensagem de erro. Salve o perfil quando o OrcaSlicer pedir. Os perfis de sistema do OrcaSlicer nunca são alterados: selecione uma cópia salva do perfil U1. Com uma U1 só, o perfil fica com o endereço dela. Os agentes de impressora do OrcaSlicer não são necessários. Com duas ou mais, a aba Dispositivo do OrcaSlicer também mostra a página do U1 Control. [Detalhes](docs/settings.md#several-printers-both-modes).
+Não. Adicione cada U1 em **Ajustes > Impressoras** na aba do U1 Control (**Procurar na rede** lista as U1s que respondem, ou informe um nome, o endereço e, se precisar, a chave de API). Uma escolha de impressora no topo da aba passa a trocar a impressora que todas as abas mostram, e a janela de preparo da impressão tem outra ao lado do botão de envio. Com duas ou mais salvas, o Automagic aponta o seu perfil de impressora U1 para o U1 Control (um endereço de envio no seu próprio computador, `127.0.0.1`), então **Imprimir** e **Enviar** do próprio OrcaSlicer vão para a U1 que você escolher, sem mensagem de erro. Salve o perfil quando o OrcaSlicer pedir. Os perfis de sistema do OrcaSlicer nunca são alterados: selecione uma cópia salva do perfil U1. Com uma U1 só, o perfil fica com o endereço dela. Os agentes de impressora do OrcaSlicer não são necessários. Com duas ou mais, a aba Dispositivo do OrcaSlicer também mostra a página do U1 Control. [Detalhes](docs/settings.md#several-printers-both-modes).
 </details>
 
 <details>

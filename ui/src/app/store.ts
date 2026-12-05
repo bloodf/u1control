@@ -8,6 +8,9 @@ import { autoRefresh, cleanEvery, userBusy, REFRESH_DEFAULT_S } from '../core/au
 import type { Config, Heater, Info, PresetMatch, Requirement, Spool, Status, StockView, UsageView } from './types';
 
 export type Phase = 'connecting' | 'connected' | 'noTarget' | 'unreachable';
+/** A U1 the network search found. state: saved (in Settings > Printers), moved (a saved U1 answering at another
+ *  address), new. needs_allow: OrcaSlicer has not let U1 Control reach that address yet (its dialog on Add). */
+export interface Found { ip: string; name: string; state: 'saved' | 'moved' | 'new'; needs_allow: boolean }
 export const LIMITS = { hotend: 320, bed: 110 };
 export const STALE_STATUS_S = 10;
 /** Heater readings kept for the small charts: one every 5 s, ten minutes of them. Shown only, never acted on. */
@@ -67,6 +70,11 @@ export const s = reactive({
   /** Each loaded toolhead's preset for Apply to project filaments, by head index (preset_matches). */
   matches: {} as Record<string, PresetMatch>,
   matchBusy: false,
+  /** U1s the network search found (discover): offered, never used until the user picks one. */
+  found: [] as Found[],
+  searching: false,
+  searched: false,
+  adding: '',   // the found U1 being added (its address)
 });
 
 export const tracker = new Tracker(
@@ -203,6 +211,38 @@ export async function hello(): Promise<void> {
   } finally {
     helloInFlight = false;
     if (epoch === s.epoch) { void loadStock(false); void loadUsage(); loadRequirements(); }
+  }
+}
+
+/** Search the network for U1s (at most once a minute unless `force`: the user asked). Saved U1s that answer at
+ *  another address follow by themselves (said once each); the page says hello again for one in use. */
+export async function findPrinters(force = false): Promise<void> {
+  if (s.searching) return;
+  s.searching = true;
+  try {
+    const r = await bridge.request({ type: 'discover', force }, 30000);
+    s.found = Array.isArray(r?.printers) ? r.printers : [];
+    for (const m of Array.isArray(r?.moved) ? r.moved : []) tracker.notify('info', t('found.moved', { name: m.name, ip: m.ip }));
+  } catch (e) {
+    if (force) tracker.notify('error', t('msg.failed', { action: t('found.find'), error: message(e) }));
+  } finally {
+    s.searching = false;
+    s.searched = true;
+  }
+}
+
+/** The user picked a found U1: OrcaSlicer asks about its address first when needed, then it is saved and used (the
+ *  plugin says hello again). */
+export async function addFound(f: Found): Promise<void> {
+  if (s.adding) return;
+  s.adding = f.ip;
+  try {
+    await bridge.request({ type: 'discover_add', ip: f.ip, use: true }, 30000);
+    s.found = s.found.map(x => (x.ip === f.ip ? { ...x, state: 'saved', needs_allow: false } : x));
+  } catch (e) {
+    tracker.notify('error', t('msg.failed', { action: t('found.use'), error: message(e) }));
+  } finally {
+    s.adding = '';
   }
 }
 

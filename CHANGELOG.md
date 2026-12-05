@@ -8,6 +8,30 @@
 - The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").
 - A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
 
+## [0.32.1] - 2026-12-05
+
+### Fixed
+- **The U1 is recognised on OrcaSlicer 2.6.** OrcaSlicer's main branch renamed the U1's model id from `797581801` to
+  `snapmaker-snapmaker-u1`, so the Device tab showed "Unknown" and Print and Send refused the printer. U1 Control now
+  reads the id from the Snapmaker profile OrcaSlicer loaded (then the bundled one, then by OrcaSlicer's version), so
+  2.5 and 2.6 both work with nothing to set. Thanks to Desterly for finding it and proposing the fix (#193).
+
+## [0.32.0] - 2026-12-05
+
+### Added
+- **U1 Control finds your U1s on the network**, as Kobra Control finds its printers: no address to type. With no
+  printer set up, the tab lists every U1 that answers (its name and address); pick one and it is saved and used.
+  Settings > Printers has the same search for adding more. A U1 is only offered, never used before you pick it, and
+  OrcaSlicer asks once before U1 Control reaches an address it doesn't know yet ("Allow and use").
+- **A saved U1 follows its new address after a reboot.** Each U1 is remembered by its serial, so when the router
+  gives it another address the saved printer, the printer in use, Print and Send through the print bridge and the
+  printer preset's address move to it (the preset change is unsaved, like a hand edit). Typing the address in the
+  printer preset or in Settings still works as before.
+
+### Changed
+- The Dashboard's printer photo is re-encoded smaller (32 kB to 26 kB, the same picture), so the page keeps its room
+  under the size OrcaSlicer's Windows page view can show.
+
 ## [0.31.2] - 2026-12-04
 
 ### Fixed

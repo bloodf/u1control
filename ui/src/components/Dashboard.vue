@@ -18,6 +18,7 @@ import FilesCard from './FilesCard.vue';
 import AceCard from './AceCard.vue';
 import UsageCard from './UsageCard.vue';
 import SpoolerHint from './SpoolerHint.vue';
+import FoundPrinters from './FoundPrinters.vue';
 import { s, openSettings, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease } from '../app/store';
 import { deviceTab } from '../core/host';
 import { exceptionParts, reprintParts } from '../core/logic';
@@ -149,6 +150,8 @@ async function powerDiscard() {
           <Button severity="secondary" :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
         </template>
       </OuiEmpty>
+      <!-- Zero config: the U1s on the network, offered; one picked is saved and used (Settings > Printers). -->
+      <FoundPrinters v-if="!deviceTab" class="u1-first-found" auto />
     </OuiPanel>
     <SpoolerHint />
   </template>
@@ -160,6 +163,8 @@ async function powerDiscard() {
         <Button severity="secondary" :label="t('common.openSettings')" @click="openSettings('connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
       </template>
     </OuiEmpty>
+    <!-- A new DHCP address: a saved U1 found elsewhere is followed by itself; one OrcaSlicer must allow first is offered. -->
+    <FoundPrinters v-if="!deviceTab" class="u1-first-found" moved auto />
   </OuiPanel>
   <template v-else>
     <SpoolerHint />
@@ -170,6 +175,7 @@ async function powerDiscard() {
 .u1-first { justify-self: center; width: min(100%, 560px); margin-top: var(--oui-s8); }
 .u1-first .oui-empty { padding-block: var(--oui-s8); }
 .u1-first .oui-empty-image { width: 176px; height: 176px; }
+.u1-first-found { padding: 0 var(--oui-s4) var(--oui-s4); }
 .u1-plain-list { margin: 0; padding: 0; list-style: none; }
 .u1-head-skel { display: inline-block; width: 220px; vertical-align: middle; }
 /* Last known address and firmware of a printer the page no longer hears from. */

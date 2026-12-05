@@ -10,6 +10,7 @@ import { OuiBanner, OuiDisclosure, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon
 import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, printer, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
 import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
+import FoundPrinters from './FoundPrinters.vue';
 import { message } from '../core/tracker';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
 import { config, form, dirty, saving, save, discard, valueOf } from '../app/settings';
@@ -259,6 +260,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
           <InputText :id="printer ? 'pr-key-edit' : 'pr-key'" :model-value="String(values.api_key ?? '')" class="oui-mono" type="password" autocomplete="off"
             :placeholder="t('conn.keyPh')" data-test="printer-key" @update:model-value="v => (values.api_key = v ?? '')" /></OuiFormRow></template>
       </OuiPrinterList>
+      <FoundPrinters v-if="!deviceTab" />
     </OuiFormSection>
 
     <div id="printer" class="u1-page">

@@ -1,0 +1,178 @@
+"""U1s found on the network through the built wheel (owner, 2026-12-05: "the u1 need to find the printers the same
+way kobra x does, scanning the network"): zero config, the found list, Add, a saved U1 followed to its new DHCP
+address by serial, the preset's address following it, the multicast group asked for at load. The search and the
+probe are stubs: no multicast, no printer.
+Run: python3 -m unittest tests/test_network_discovery.py -v"""
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
+
+import fakes  # noqa: E402
+
+U1S = {"10.0.0.7": {"name": "Workshop", "serial": "SNA"}, "10.0.0.8": {"name": "Garage", "serial": "SNB"}}
+
+
+class Discovery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import build
+        import pathlib
+        cls.artifact = str(build.build(out_dir=pathlib.Path(tempfile.mkdtemp())))
+
+    def setUp(self, preset=None):
+        self.orca = fakes.install_orca(preset=preset or {"name": "My U1", "printer_model": "Snapmaker U1"})
+        self.ns = fakes.load_wheel(self.artifact)
+        self.ns["log"] = lambda *a: None
+        self.page, self.posted = self.ns["U1ControlPage"](), []
+        self.page.post_message = self.posted.append
+        self.store = self.ns["get_store"](self.page)
+        self.searches, self.probed = [], []
+        self.answers = [{"ip": ip, "name": u["name"], "serial": u["serial"]} for ip, u in U1S.items()]
+        disc = self.ns["discover"]
+        disc.search = lambda *a, **k: self.searches.append(1) or list(self.answers)
+        disc.probe = self.probe
+
+    def probe(self, client):
+        ip = client.hostname
+        self.probed.append(ip)
+        if ip not in U1S:
+            raise ValueError("not a Snapmaker U1")
+        return dict(U1S[ip])
+
+    def grant(self, *ips):
+        self.ns["_granted"].update("http://" + ip for ip in ips)
+
+    def send(self, **msg):
+        rid = len(self.posted) + 100
+        self.page.on_message({"id": rid, **msg})
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            reply = next((m for m in self.posted if m.get("type") == "reply" and m.get("id") == rid), None)
+            if reply:
+                return reply
+            time.sleep(0.02)
+        self.fail("no reply to %r" % msg)
+
+    def saved(self):
+        return self.store.effective()["printers"]
+
+    # ---- zero config
+
+    def test_fresh_install_lists_every_u1_found(self):
+        self.grant("10.0.0.7")
+        reply = self.send(type="discover", force=True)
+        self.assertEqual(reply["result"]["printers"], [
+            {"ip": "10.0.0.7", "name": "Workshop", "state": "new", "needs_allow": False},
+            {"ip": "10.0.0.8", "name": "Garage", "state": "new", "needs_allow": True}])
+        self.assertEqual(self.probed, ["10.0.0.7"])   # an address OrcaSlicer was not asked about is never probed
+        self.assertEqual(self.saved(), [])            # found is only offered, never saved by itself
+
+    def test_add_saves_by_serial_and_uses_it(self):
+        self.send(type="discover", force=True)
+        reply = self.send(type="discover_add", ip="10.0.0.8", use=True)
+        self.assertEqual(reply["result"], {"host": "10.0.0.8"})
+        self.assertEqual(self.saved(), [{"name": "Garage", "host": "10.0.0.8", "api_key": "", "id": "SNB"}])
+        self.assertEqual(self.store.effective()["active_printer"], "10.0.0.8")
+        self.assertIn("http://10.0.0.8", self.store.effective()["network_origins"])   # asked for at the next load
+        self.assertIn({"type": "selection_changed"}, self.posted)
+        target = self.page._target()   # no preset address, no Settings address: the found U1
+        self.assertEqual(target.host, "10.0.0.8")
+
+    def test_two_found_u1s_added_one_after_the_other(self):
+        self.grant("10.0.0.7", "10.0.0.8")
+        self.send(type="discover", force=True)
+        self.send(type="discover_add", ip="10.0.0.7")
+        self.assertEqual(self.send(type="discover_add", ip="10.0.0.8")["result"], {"host": "10.0.0.8"})
+        self.assertEqual([p["id"] for p in self.saved()], ["SNA", "SNB"])
+
+    def test_add_refuses_what_was_not_offered_or_is_no_u1(self):
+        self.assertIn("not among the ones found", self.send(type="discover_add", ip="10.0.0.8")["error"])
+        self.answers.append({"ip": "10.0.0.20", "name": "Voron", "serial": ""})
+        self.send(type="discover", force=True)
+        self.assertIn("not a Snapmaker U1", self.send(type="discover_add", ip="10.0.0.20")["error"])
+        self.assertEqual(self.saved(), [])
+
+    def test_add_is_tab_only(self):
+        self.send(type="discover", force=True)
+        self.page.handle({"id": 5, "type": "discover_add", "ip": "10.0.0.8"}, browser=True)
+        self.assertTrue(any(m.get("id") == 5 and "error" in m for m in self.posted))
+        self.assertEqual(self.saved(), [])
+
+    def test_search_at_most_once_a_minute_unless_asked(self):
+        self.send(type="discover")
+        self.send(type="discover")
+        self.assertEqual(len(self.searches), 1)
+        self.send(type="discover", force=True)
+        self.assertEqual(len(self.searches), 2)
+
+    # ---- address changes
+
+    def test_saved_u1_follows_its_serial_to_a_new_address(self):
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "k", "id": "SNA"}],
+                           "active_printer": "10.0.0.5"})
+        self.grant("10.0.0.7")
+        reply = self.send(type="discover", force=True)
+        self.assertEqual(reply["result"]["moved"], [{"name": "Workshop", "ip": "10.0.0.7"}])
+        self.assertEqual(self.saved(), [{"name": "Workshop", "host": "10.0.0.7", "api_key": "k", "id": "SNA"}])
+        self.assertEqual(self.store.effective()["active_printer"], "10.0.0.7")
+        self.assertEqual((self.page._target().host, self.page._target().api_key), ("10.0.0.7", "k"))
+        self.assertIn({"type": "selection_changed"}, self.posted)
+
+    def test_same_u1_saved_twice_is_merged(self):
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "k", "id": "SNA"},
+                                        {"name": "Typed", "host": "10.0.0.7", "api_key": ""}], "active_printer": "10.0.0.5"})
+        self.grant("10.0.0.7")
+        reply = self.send(type="discover", force=True)
+        self.assertEqual(self.saved(), [{"name": "Typed", "host": "10.0.0.7", "api_key": "k", "id": "SNA"}])
+        self.assertEqual(self.store.effective()["active_printer"], "10.0.0.7")
+        self.assertEqual(reply["result"]["moved"], [{"name": "Typed", "ip": "10.0.0.7"}])
+
+    def test_unreached_new_address_is_offered_not_followed(self):
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"}]})
+        reply = self.send(type="discover", force=True)
+        self.assertEqual(reply["result"]["printers"][0], {"ip": "10.0.0.7", "name": "Workshop", "state": "moved", "needs_allow": True})
+        self.assertEqual(self.saved()[0]["host"], "10.0.0.5")
+        self.send(type="discover_add", ip="10.0.0.7")   # Allow and use: OrcaSlicer's dialog, then the probe
+        self.assertEqual(self.saved(), [{"name": "Workshop", "host": "10.0.0.7", "api_key": "", "id": "SNA"}])
+
+    def test_preset_address_follows_a_moved_u1(self):
+        self.setUp(preset={"name": "My U1", "printer_model": "Snapmaker U1", "print_host": "10.0.0.5"})
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"}],
+                           "auto_add_pipeline": True})
+        self.grant("10.0.0.7")
+        self.send(type="discover", force=True)
+        plan = self.ns["host_plan"](self.store.effective())
+        self.assertEqual(plan[1], {"print_host": "10.0.0.7"})
+        self.assertEqual(plan[2], self.ns["HOST_MOVED"])
+
+    def test_print_and_send_follows_a_moved_u1(self):
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"}]})
+        self.grant("10.0.0.7")
+        moved = self.ns["relocated"]({"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"})
+        self.assertEqual(moved["host"], "10.0.0.7")
+        self.assertIsNone(self.ns["relocated"]({"name": "X", "host": "10.0.0.9", "api_key": ""}))   # no serial: no search
+
+    def test_preset_without_address_gets_the_found_u1(self):
+        self.store.update({"printers": [{"name": "Garage", "host": "10.0.0.8", "api_key": "", "id": "SNB"}],
+                           "active_printer": "10.0.0.8", "auto_add_pipeline": True})
+        plan = self.ns["host_plan"](self.store.effective())
+        self.assertEqual(plan[1], {"print_host": "10.0.0.8"})
+
+    # ---- permissions
+
+    def test_multicast_group_asked_for_at_load(self):
+        self.ns["U1Control"]().register_capabilities()
+        network = self.orca.permission_requests[-1]["network_http"]
+        self.assertIn("http://224.0.0.251", network)
+        self.assertIn("http://127.0.0.1", network)
+        self.assertIn("http://224.0.0.251", self.ns["_granted"])
+
+
+if __name__ == "__main__":
+    unittest.main()

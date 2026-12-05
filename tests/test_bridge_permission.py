@@ -77,7 +77,7 @@ class LoadTimeGrants(unittest.TestCase):
 
     def test_without_settings_the_bridge_is_still_asked_for(self):
         orca, ns, logged = self.register(self.artifact)   # zip import: no storage folder found from the path
-        self.assertEqual(orca.permission_requests[-1]["network_http"], ["http://127.0.0.1"])
+        self.assertEqual(orca.permission_requests[-1]["network_http"], ["http://127.0.0.1", "http://224.0.0.251"])
         self.assertEqual(ns["_cap_config"](object()), {})
         self.assertFalse([line for line in logged if "get_config" in line], logged)
 

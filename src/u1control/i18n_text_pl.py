@@ -235,4 +235,8 @@ PL = {
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nie zapisano ustawień: inne okno OrcaSlicer właśnie je zapisuje. Spróbuj ponownie.",
     '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': '%s jest zajęta (%s): OrcaSlicer wysyła plik teraz. Jeśli wybrałeś Drukuj, drukarka sama zdecyduje, czy go uruchomi; sprawdź Pliki, gdy będzie wolna',
     'another OrcaSlicer window keeps it': 'trzyma go inne okno OrcaSlicer',
+    'that U1 was not among the ones found; search again': 'tej U1 nie było wśród znalezionych; wyszukaj ponownie',
+    'OrcaSlicer did not allow U1 Control to reach %s': 'OrcaSlicer nie pozwolił U1 Control połączyć się z %s',
+    'the device at %s is not a Snapmaker U1': 'urządzenie pod adresem %s to nie Snapmaker U1',
+    "%s now sends to the U1's new network address; save the preset to keep it": '%s wysyła teraz na nowy adres sieciowy U1; zapisz profil, żeby to zachować',
 }
