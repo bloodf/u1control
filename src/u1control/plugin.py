@@ -2006,6 +2006,58 @@ def relocated(picked):
     return next((p for p in store.effective()["printers"] if p.get("id") == picked["id"] and p["host"] != picked["host"]), None)
 
 
+_model_id = ""
+
+
+def data_dir():
+    """OrcaSlicer's data folder, from where it installed this package (<data>/orca_plugins/...); "" when unknown."""
+    for path in (os.path.abspath(__file__), _storage_dir or ""):
+        base, found, _ = path.rpartition(os.sep + "orca_plugins" + os.sep)
+        if found:
+            return base
+    return ""
+
+
+def resources_dir():
+    """OrcaSlicer's bundled resources, as it finds them from its own binary (OrcaSlicer.cpp main): <app>/Contents/
+    Resources on macOS, <exe folder>/resources on Windows, <bin>/../resources elsewhere; "" when not found."""
+    exe = os.path.realpath(sys.executable or "")
+    here = os.path.dirname(exe)
+    for folder in (os.path.join(os.path.dirname(here), "Resources"), os.path.join(here, "resources"),
+                   os.path.join(os.path.dirname(here), "resources")):
+        if os.path.isdir(os.path.join(folder, "profiles")):
+            return folder
+    return ""
+
+
+def model_profile_dirs():
+    """Where the U1 machine profile is: the vendor profiles OrcaSlicer loaded (<data>/system), then its bundled ones."""
+    data, res = data_dir(), resources_dir()
+    return [d for d in (os.path.join(data, "system") if data else "", os.path.join(res, "profiles") if res else "") if d]
+
+
+def u1_model_id():
+    """The U1's OrcaSlicer model_id (agent.model_id), worked out once: the loaded Snapmaker profile's, else the bundled
+    one's, else by OrcaSlicer's version (app_info: UI thread only), else the 2.5 id. A worker thread without a profile
+    gets the 2.5 id for now, and the UI thread works it out again."""
+    global _model_id
+    if _model_id:
+        return _model_id
+    dirs, ui = model_profile_dirs(), threading.current_thread() is threading.main_thread()
+    from_profile = agent.model_id(dirs, "") if any(agent.profile_model_id(os.path.join(d, agent.U1_PROFILE)) for d in dirs) else ""
+    version = ""
+    if not from_profile and ui:
+        try:
+            version = (orca.host.app_info() or {}).get("version", "")
+        except Exception as e:   # no app_info on this OrcaSlicer
+            log("OrcaSlicer version not read (%r)" % (e,))
+    found = from_profile or agent.model_id((), version)
+    if from_profile or ui:
+        _model_id = found
+        log("U1 model id: %s (%s)" % (found, "profile" if from_profile else "version %s" % (version or "unknown")))
+    return found
+
+
 def slicer_temp_root():
     """OrcaSlicer's per-user temp folder, where Print and Send write the sliced job (OrcaSlicer.cpp per_user_temp_dir):
     "<temp>/orcaslicer_<uid>" on macOS and Linux, "<temp>" on Windows."""
@@ -2030,7 +2082,8 @@ def job_read_grants():
         target = form.rstrip("/\\") + "/*"
         if target not in out:
             out.append(target)
-    return out
+    # The U1 machine profile, for its model_id (u1_model_id). OrcaSlicer already lets plugins read both folders.
+    return out + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()]
 
 
 def call_safely(key, fn, *args):
@@ -2158,7 +2211,7 @@ class U1Agent(pa.PrinterAgentBase):
         if host:
             self._emit("ssdp", json.dumps({
                 "dev_name": "Snapmaker U1", "dev_id": self.dev_id or host, "dev_ip": host,
-                "dev_type": agent.U1_MODEL_ID, "dev_signal": "0", "connect_type": "lan", "bind_state": "free",
+                "dev_type": u1_model_id(), "dev_signal": "0", "connect_type": "lan", "bind_state": "free",
                 "sec_link": "secure", "ssdp_version": "v1"}))
         return True
 
@@ -2171,7 +2224,7 @@ class U1Agent(pa.PrinterAgentBase):
 
     def bind_detect(self, dev_ip, sec_link, detect):
         detect.dev_id = self.dev_id if self.host and self.host == host_of(dev_ip) else dev_ip
-        detect.dev_name, detect.model_id = "Snapmaker U1", agent.U1_MODEL_ID
+        detect.dev_name, detect.model_id = "Snapmaker U1", u1_model_id()
         detect.version = self.firmware
         detect.connect_type, detect.bind_state = "lan", "free"
         return OK
@@ -2222,6 +2275,7 @@ class U1Agent(pa.PrinterAgentBase):
         return OK
 
     def on_load(self):
+        u1_model_id()   # a plugin callback: OrcaSlicer's version can be read here (app_info, UI thread only)
         try:
             removed = agent.sweep_jobs(self._work_dir())
         except Exception as e:   # no storage folder yet: nothing of ours to sweep
@@ -2388,7 +2442,7 @@ class U1Agent(pa.PrinterAgentBase):
                     # no answer (a blip): asked again with the next status, never kept for the whole print
                     thumb = (view.get("filename") if got else None,) + (got or ("", None))
                 view["estimated_time"] = thumb[2]
-                self._message(agent.push_status(view, self._preferred(), thumb[1]))
+                self._message(agent.push_status(view, self._preferred(), thumb[1], u1_model_id()))
                 self._keep_camera(stop, client)
             except Exception as e:
                 if connected:

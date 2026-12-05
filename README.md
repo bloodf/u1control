@@ -137,7 +137,7 @@ U1 Control talks only to your printer and, if you set one up, to your Spoolman s
 
 | Action | Detail |
 |---|---|
-| Reads | The printer's status, files and camera through Moonraker. The G-code OrcaSlicer is exporting. Spooler's `profiles.json`, `keep_slots.json` and settings file, which it never writes. |
+| Reads | The printer's status, files and camera through Moonraker. The G-code OrcaSlicer is exporting. Spooler's `profiles.json`, `keep_slots.json` and settings file, which it never writes. OrcaSlicer's Snapmaker U1 machine profile, for the U1's model id. |
 | Sends | Commands, files and print options to the printer over plain HTTP on your network, the way OrcaSlicer does. Spool links and filament use to Spoolman. |
 | Stores | Its settings in the plugin's own folder. An API key, if you enter one, stays there and in memory; it is never sent to the page or written to logs. Saved pictures and time-lapses go to `Downloads/u1control`. |
 | Never | Starts a print while the U1 is printing, loading, calibrating or updating. Replaces a file: a rename or move onto an existing name is refused, and a download never overwrites. Overwrites an RFID spool without your confirmation. |
