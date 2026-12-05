@@ -12,11 +12,6 @@
   printer preset's address move to it (the preset change is unsaved, like a hand edit). Typing the address in the
   printer preset or in Settings still works as before.
 
-### Changed
-- The page's size limit goes from 1,415,577 to 1,420,000 bytes (OrcaSlicer's Windows page view shows a blank window
-  past 1,572,864): the network search's list and notes did not fit in the 974 bytes left. The print setup window
-  still checks that the page with its boot data stays under the Windows limit.
-
 ## [0.31.2] - 2026-12-04
 
 ### Fixed
