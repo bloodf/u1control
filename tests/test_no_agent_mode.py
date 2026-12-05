@@ -437,20 +437,21 @@ class AutomagicBridge(unittest.TestCase):
         page._auto_pipeline()
         self.assertTrue(wait_for(lambda: orca.printer_calls))
         port = ns["_bridge"].port
-        self.assertEqual(orca.printer_calls, [{"print_host": "127.0.0.1:%d" % port, "printhost_apikey": ns["bridge_key"]()}])
-        self.assertNotIn("printer_agent", orca.printer_calls[0])   # none set: nothing to clear
+        self.assertEqual(orca.printer_calls, [{"print_host": "127.0.0.1:%d" % port, "printhost_apikey": ns["bridge_key"](),
+                                               "printer_agent": "u1control"}])   # an agent keeps the filament sync button
         self.assertTrue(page._settings().effective()["bridge_used"])
         self.assertTrue(any("Print and Send go to the U1 you pick" in n for n in orca.notifications))
         page._auto_pipeline()   # on the bridge now: nothing more
         time.sleep(0.2)
         self.assertEqual(len(orca.printer_calls), 1)
 
-    def test_the_bridge_preset_loses_its_moonraker_agent(self):
-        """OrcaSlicer's Moonraker agent polls the preset's host even with printer agents off; on the bridge it must not."""
+    def test_the_bridge_preset_trades_its_moonraker_agent_for_ours(self):
+        """OrcaSlicer's Moonraker agent polls the preset's host even with printer agents off; on the bridge it must not,
+        and with no agent the sidebar's filament sync button is gone."""
         orca, ns, page = self.page({"print_host": "10.0.0.5", "printer_agent": "snapmaker"}, self.TWO)
         page._auto_pipeline()
         self.assertTrue(wait_for(lambda: orca.printer_calls))
-        self.assertEqual(orca.printer_calls[0]["printer_agent"], "")
+        self.assertEqual(orca.printer_calls[0]["printer_agent"], "u1control")
         self.assertEqual(orca.printer_calls[0]["print_host"], "127.0.0.1:%d" % ns["_bridge"].port)
 
     def test_a_0_30_0_bridge_preset_still_on_moonraker_is_fixed(self):
@@ -467,7 +468,23 @@ class AutomagicBridge(unittest.TestCase):
         bundle.current_printer_preset = current
         page._auto_pipeline()
         self.assertTrue(wait_for(lambda: orca.printer_calls))
-        self.assertEqual(orca.printer_calls[0]["printer_agent"], "")
+        self.assertEqual(orca.printer_calls[0]["printer_agent"], "u1control")
+
+    def test_a_bridge_preset_already_on_our_agent_is_left_alone(self):
+        orca, ns, page = self.page({"print_host": "127.0.0.1:0"}, self.TWO)
+        port, key = ns["_bridge"].port, ns["bridge_key"]()
+        bundle = orca.host.preset_bundle()
+        real = bundle.current_printer_preset
+
+        def current():
+            p = real()
+            values = {"print_host": "127.0.0.1:%d" % port, "printhost_apikey": key, "printer_agent": "u1control"}
+            p.config_value = lambda k: values.get(k, {"name": "My U1", "printer_model": "Snapmaker U1", "host_type": "octoprint"}.get(k))
+            return p
+        bundle.current_printer_preset = current
+        page._auto_pipeline()
+        time.sleep(0.2)
+        self.assertEqual(orca.printer_calls, [])
 
     def test_a_key_that_cant_be_saved_is_not_called_a_port_problem(self):
         orca, ns, page = self.page({"print_host": "10.0.0.5"}, [])
