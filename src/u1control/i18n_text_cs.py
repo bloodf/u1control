@@ -236,6 +236,10 @@ CS = {
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nastavení nebylo uloženo: jiné okno OrcaSlicer ho právě ukládá. Zkus to znovu.",
     '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': '%s je zaneprázdněná (%s): OrcaSlicer teď soubor posílá. Pokud jsi zvolil Tisk, tiskárna sama rozhodne, zda ho spustí; zkontroluj Soubory, až bude volná',
     'another OrcaSlicer window keeps it': 'drží ho jiné okno OrcaSlicer',
+    'that U1 was not among the ones found; search again': 'tahle U1 nebyla mezi nalezenými; hledej znovu',
+    'OrcaSlicer did not allow U1 Control to reach %s': 'OrcaSlicer nepovolil U1 Control přístup k %s',
+    'the device at %s is not a Snapmaker U1': 'zařízení na %s není Snapmaker U1',
+    "%s now sends to the U1's new network address; save the preset to keep it": '%s teď posílá na novou síťovou adresu U1; ulož profil, aby to zůstalo',
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these

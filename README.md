@@ -114,7 +114,7 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
 <a id="-how-to-use"></a>
 ## 🛠️ How to use
 
-1. In OrcaSlicer, select your Snapmaker U1 printer and enter its IP address (the Wi-Fi icon next to the printer name). Without it OrcaSlicer offers only **Export G-code**; in Automagic mode U1 Control fills it in from its own **Settings**.
+1. In OrcaSlicer, select your Snapmaker U1 printer. Open the U1 Control tab: it lists the U1s on your network; pick yours with **Use** (OrcaSlicer may ask once whether U1 Control can reach it). You can still enter the IP address yourself (the Wi-Fi icon next to the printer name). Without an address OrcaSlicer offers only **Export G-code**; in Automagic mode U1 Control fills it in from the U1 you picked. A U1 that gets a new address after a reboot is followed by its serial.
 2. Open the **U1 Control** tab next to Prepare, Preview and Device. The **Dashboard** shows the print, the bed and the four toolheads. **Start camera** turns the picture on.
 3. In Automagic mode the plugin adds **U1 print setup** to your U1 process preset. Save the preset to keep it. In Expert mode, add it yourself under **Process > Others > Slicing Pipeline Plugin**.
 4. Slice and press **Print**. When a choice is needed, the **U1 print setup** window opens: check **Filament → toolhead** and **Print options**, then press **Send to U1**.
@@ -187,7 +187,7 @@ Not all of it. Still to be confirmed on a real printer: that OrcaSlicer's dialog
 <details>
 <summary>I have several U1s. Do I need a printer preset for each one?</summary>
 
-No. Add each U1 under **Settings > Printers** in the U1 Control tab (a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. With two or more saved, Automagic points your U1 printer preset at U1 Control (an upload address on your own computer, `127.0.0.1`), so OrcaSlicer's own **Print** and **Send** go to the U1 you pick, with no error message. Save the preset when OrcaSlicer asks. It never changes OrcaSlicer's own system presets: select a saved copy of the U1 preset. With one U1 the preset keeps its own address. OrcaSlicer's printer agents are not needed. With two or more, OrcaSlicer's Device tab shows the U1 Control page too. [Details](docs/settings.md#several-printers-both-modes).
+No. Add each U1 under **Settings > Printers** in the U1 Control tab (**Search the network** lists the U1s that answer, or type a name, its address and, if it needs one, its API key). A printer choice at the top of the tab then switches the printer every tab shows, and the print setup window has one next to the send button. With two or more saved, Automagic points your U1 printer preset at U1 Control (an upload address on your own computer, `127.0.0.1`), so OrcaSlicer's own **Print** and **Send** go to the U1 you pick, with no error message. Save the preset when OrcaSlicer asks. It never changes OrcaSlicer's own system presets: select a saved copy of the U1 preset. With one U1 the preset keeps its own address. OrcaSlicer's printer agents are not needed. With two or more, OrcaSlicer's Device tab shows the U1 Control page too. [Details](docs/settings.md#several-printers-both-modes).
 </details>
 
 <details>

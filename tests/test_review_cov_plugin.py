@@ -1167,7 +1167,7 @@ class ScriptTests(Base):
         self.assertEqual(self.ns["network_grants"](None), [])
         self.assertTrue(self.logs("settings not readable at load"))
         self.ns["U1Control"]().register_capabilities()   # the load still asks for the print bridge
-        self.assertEqual(self.orca.permission_requests[-1]["network_http"], ["http://127.0.0.1"])
+        self.assertEqual(self.orca.permission_requests[-1]["network_http"], ["http://127.0.0.1", "http://224.0.0.251"])
 
     def test_job_read_grants_once_when_realpath_is_the_same(self):
         with mock.patch.object(self.ns["os"].path, "realpath", side_effect=lambda p: p):

@@ -838,6 +838,27 @@ MESSAGES = {
         'otra ventana de OrcaSlicer lo mantiene',
         'ein anderes OrcaSlicer-Fenster verwaltet es',
         '另一个 OrcaSlicer 窗口正在使用它'),
+    # ------------------------------------------------------------ finding U1s on the network
+    'that U1 was not among the ones found; search again': _m(
+        'essa U1 não estava entre as encontradas; procure de novo',
+        'esa U1 no estaba entre las encontradas; busque de nuevo',
+        'dieser U1 war nicht unter den gefundenen; suchen Sie erneut',
+        '该 U1 不在找到的打印机中；请重新搜索'),
+    'OrcaSlicer did not allow U1 Control to reach %s': _m(
+        'o OrcaSlicer não permitiu que o U1 Control acesse %s',
+        'OrcaSlicer no permitió que U1 Control acceda a %s',
+        'OrcaSlicer hat U1 Control den Zugriff auf %s nicht erlaubt',
+        'OrcaSlicer 未允许 U1 Control 访问 %s'),
+    'the device at %s is not a Snapmaker U1': _m(
+        'o dispositivo em %s não é uma Snapmaker U1',
+        'el dispositivo en %s no es una Snapmaker U1',
+        'das Gerät unter %s ist kein Snapmaker U1',
+        '%s 处的设备不是 Snapmaker U1'),
+    "%s now sends to the U1's new network address; save the preset to keep it": _m(
+        '%s agora envia para o novo endereço de rede da U1; salve o perfil para manter',
+        '%s ahora envía a la nueva dirección de red de la U1; guarde el perfil para conservarlo',
+        '%s sendet jetzt an die neue Netzwerkadresse des U1; speichern Sie das Profil, um das beizubehalten',
+        '%s 现在发送到 U1 的新网络地址；保存预设以保留此更改'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

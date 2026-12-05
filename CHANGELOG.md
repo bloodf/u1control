@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- **U1 Control finds your U1s on the network**, as Kobra Control finds its printers: no address to type. With no
+  printer set up, the tab lists every U1 that answers (its name and address); pick one and it is saved and used.
+  Settings > Printers has the same search for adding more. A U1 is only offered, never used before you pick it, and
+  OrcaSlicer asks once before U1 Control reaches an address it doesn't know yet ("Allow and use").
+- **A saved U1 follows its new address after a reboot.** Each U1 is remembered by its serial, so when the router
+  gives it another address the saved printer, the printer in use, Print and Send through the print bridge and the
+  printer preset's address move to it (the preset change is unsaved, like a hand edit). Typing the address in the
+  printer preset or in Settings still works as before.
+
 ## [0.31.2] - 2026-12-04
 
 ### Fixed

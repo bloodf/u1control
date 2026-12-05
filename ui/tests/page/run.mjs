@@ -3811,6 +3811,72 @@ test('unreachable, busy, connecting, plugin errors and the Spooler suggestion ar
   assert(text(first).includes('No U1 selected') && !/host|Details/.test(text(first)), 'no printer: said once, without the config key: ' + text(first));
 `);
 
+// ------------------------------------------------------------------ U1s found on the network (discover)
+test('found: first run: the U1s on the network are offered; Use saves and connects', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'Select a Snapmaker U1 printer', {no_target: true});
+  await until(() => last('discover'), 'the network searched by itself');
+  eq(last('discover').force, false, 'the automatic search keeps the once-a-minute rule');
+  await reply(last('discover'), {printers: [{ip: '10.0.0.7', name: 'Workshop', state: 'new', needs_allow: false},
+    {ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: true}], moved: []});
+  const panel = byTest('target-banner');
+  assert(text(panel).includes('Workshop') && text(panel).includes('10.0.0.8'), 'both listed with name and address: ' + text(panel));
+  eq(text(q('[data-found-add="10.0.0.7"]')), 'Use', 'reachable: Use');
+  eq(text(q('[data-found-add="10.0.0.8"]')), 'Allow and use', 'OrcaSlicer must allow it first: said on the button');
+  eq(sent().filter(m => m.type === 'discover_add').length, 0, 'nothing used by itself');
+  await click(q('[data-found-add="10.0.0.8"]'));
+  const add = last('discover_add');
+  eq([add.ip, add.use], ['10.0.0.8', true], 'the pick is sent');
+  assert(qa('[data-found-add]').every(b => b.disabled), 'one pick at a time');
+  await reply(add, {host: '10.0.0.8'});
+  await post({type: 'selection_changed'});
+  await until(() => sent().filter(m => m.type === 'hello').length === 2, 'hello again for the saved U1');
+  assert(!q('.oui-toast[data-toast-tone="error"]'), 'no error: ' + toasts());
+`);
+test('found: first run: a refused pick says why, as an error', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'Select a Snapmaker U1 printer', {no_target: true});
+  await until(() => last('discover'));
+  await reply(last('discover'), {printers: [{ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: true}], moved: []});
+  await click(q('[data-found-add="10.0.0.8"]'));
+  await fail(last('discover_add'), 'OrcaSlicer did not allow U1 Control to reach 10.0.0.8');
+  assert(q('.oui-toast[data-toast-tone="error"]') && toasts().includes('did not allow'), toasts());
+  assert(!q('[data-found-add="10.0.0.8"]').disabled, 'can be picked again');
+`);
+test('found: offline: a saved U1 followed to its new address is good news; one to allow is offered', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'the connection timed out. Check that the printer is on and on the same network');
+  await until(() => last('discover'), 'an unreachable printer: the network searched');
+  await reply(last('discover'), {printers: [{ip: '10.0.0.9', name: 'Workshop', state: 'moved', needs_allow: true},
+    {ip: '10.0.0.5', name: 'Shed', state: 'new', needs_allow: false}], moved: [{name: 'Garage', ip: '10.0.0.8'}]});
+  const ok = q('.oui-toast[data-toast-tone="success"]');
+  assert(ok && text(ok).includes('Garage is now at 10.0.0.8'), 'moved said as success: ' + toasts());
+  assert(!q('.oui-toast[data-toast-tone="error"]'), 'never in error tone');
+  const panel = byTest('unreachable');
+  eq(qa('[data-found-add]', panel).map(b => b.dataset.foundAdd), ['10.0.0.9'], 'only the saved U1 at a new address, here');
+  eq(text(q('[data-found-add="10.0.0.9"]', panel)), 'Allow and use', 'allowed on click');
+`);
+test('found: Settings > Printers: search the network on demand; saved U1s are not offered again', `
+  await connect();
+  await tab('settings');
+  const search = byTest('found-search');
+  assert(search, 'search offered under the saved printers');
+  eq(sent().filter(m => m.type === 'discover').length, 0, 'not searched until asked');
+  await click(search);
+  eq(last('discover').force, true, 'asked by the user: searched now');
+  await reply(last('discover'), {printers: [{ip: '10.0.0.7', name: 'Workshop', state: 'saved', needs_allow: false},
+    {ip: '10.0.0.5', name: 'Shed', state: 'new', needs_allow: false}], moved: []});
+  eq(qa('[data-found-add]').map(b => b.dataset.foundAdd), ['10.0.0.5'], 'only the new one');
+`);
+test('found: list in every language', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'x', {no_target: true});
+  await until(() => last('discover'));
+  await reply(last('discover'), {printers: [{ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: true}], moved: []});
+  eq(text(q('[data-found-add="10.0.0.8"]')), 'Zezwól i użyj', 'Polish');
+  eq(text(byTest('found-search')), 'Przeszukaj sieć', 'Polish search');
+`, {lang: 'pl'});
+
 // ------------------------------------------------------------------ runner
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];

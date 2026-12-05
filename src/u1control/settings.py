@@ -104,7 +104,7 @@ def clean_dashboard(value):
 
 
 def clean_printers(value, notes=None):
-    """The saved printers as stored: [{"name", "host", "api_key"}] with a host each, one entry per address and one
+    """The saved printers as stored: [{"name", "host", "api_key", "id"?}] with a host each, one entry per address and one
     Spoolman location prefix (printer_label) per name: a later name with a taken prefix gets " 2", " 3"... None when
     the value is not such a list (the stored one is kept). `notes` (a list) gets what was changed, for the user:
     ("renamed", typed name, stored name) and ("dropped", typed name) for an address already in the list."""
@@ -128,11 +128,16 @@ def clean_printers(value, notes=None):
                 name = "%s %d" % (stem[:37], n)
             if name != typed and notes is not None:
                 notes.append(("renamed", typed, name))
-            out.append({"name": name, "host": host, "api_key": p.get("api_key", "").strip()[:200]})
+            sid = p.get("id")   # the U1's serial (discover.py): how it is found again at a new address
+            out.append({"name": name, "host": host, "api_key": p.get("api_key", "").strip()[:200],
+                        **({"id": sid} if isinstance(sid, str) and _SERIAL.fullmatch(sid) else {})})
     return out
 
 
 _ADDRESS = re.compile(r"(https?://)?(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:\d{1,5})?/?", re.I)
+
+
+_SERIAL = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def valid_address(host):
@@ -158,7 +163,9 @@ def edit_printer(printers, old_host, name, address, api_key=None):
     if any(printer_label(p["name"]).casefold() == printer_label(name).casefold() for p in others):
         raise ValueError("name_taken")
     key = old["api_key"] if api_key is None or api_key == "••••" else str(api_key).strip()[:200]
-    return [{"name": name, "host": host, "api_key": key} if p is old else p for p in printers]
+    # A new address may be another U1: its serial (discover.py) is learnt again where it answers.
+    keep = {k: v for k, v in old.items() if k != "id" or same_printer(old["host"], host)}
+    return [{**keep, "name": name, "host": host, "api_key": key} if p is old else p for p in printers]
 
 
 def same_printer(a, b):
