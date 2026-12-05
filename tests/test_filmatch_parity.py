@@ -44,23 +44,25 @@ class FilmatchParityTest(unittest.TestCase):
         self.assertEqual([pick(names, head, tag, overrides) for tag, _ in g["override_cases"]],
                          [want for _, want in g["override_cases"]])
 
+    def test_committed_copy_is_the_foundations(self):
+        """filmatch, projectsync and pagehost, and the slim mesh and wizard (python/slim/), as npm run build copies them;
+        the start wizard's toolhead art (assets/toolhead/) too."""
+        self.assertTrue(os.path.exists(SHARED), "run npm ci in ui/")
+        python = os.path.dirname(SHARED)
+        for name in ("filmatch.py", "projectsync.py", "pagehost.py", "mesh.py", "wizard.py"):
+            shared = os.path.join(python, "slim" if name in ("mesh.py", "wizard.py") else "", name)
+            self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", name)), _read(shared),
+                             "src/u1control/%s differs from ui-foundation's; run `npm run build` in ui/" % name)
+        art = os.path.join(os.path.dirname(python), "assets", "toolhead")
+        for name in ("toolhead-light-256.webp", "toolhead-dark-256.webp", "toolhead-filament-mask-256.webp"):
+            self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", "ui", name)), _read(os.path.join(art, name)), name)
+
     def test_generic_ids_and_colours_unchanged(self):
         got = [[m, agent.material_family(m), agent.generic_filament_id(m), agent.tray_type(m, "Matte"), u1.material_family(m)]
                for m, *_ in self.golden["generic"]]
         self.assertEqual(got, self.golden["generic"])
         self.assertEqual([[a, b, u1.colour_distance(a, b)] for a, b, _ in self.golden["colour_distance"]],
                          self.golden["colour_distance"])
-
-    def test_committed_copy_is_the_foundations(self):
-        self.assertTrue(os.path.exists(SHARED), "run npm ci in ui/")
-        self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", "filmatch.py")), _read(SHARED),
-                         "src/u1control/filmatch.py differs from ui-foundation's; run `npm run build` in ui/")
-        self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", "projectsync.py")),
-                         _read(SHARED.replace("filmatch.py", "projectsync.py")),
-                         "src/u1control/projectsync.py differs from ui-foundation's; run `npm run build` in ui/")
-        self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", "pagehost.py")),
-                         _read(SHARED.replace("filmatch.py", "pagehost.py")),
-                         "src/u1control/pagehost.py differs from ui-foundation's; run `npm run build` in ui/")
 
 
 if __name__ == "__main__":

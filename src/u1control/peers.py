@@ -239,6 +239,14 @@ class Presence:
         self._failed = False
         self.links = 0   # unix ms of this plugin's last spool link change: peers re-read Spoolman when it moves
         self.locations = []   # [{"host", "name"}]: every known printer's Spoolman location prefix (plugin.publish_locations)
+        # With the plugin mesh (ui-foundation mesh.py): the file is written through mesh.sync_legacy, by one window
+        # only; each refresh is also the mesh's beat (on_beat: its mailbox and the printers it publishes).
+        self.mesh = None
+        self.on_beat = lambda: None
+
+    def fields(self):
+        """What this plugin adds to the presence file (the rest is the file's own: schema, session, pid, ts...)."""
+        return {"links": self.links, "wants": self.wants(), "locations": list(self.locations)}
 
     def doc(self, state="active"):
         return {"schema": SCHEMA, "version": VERSION, "plugin": self.plugin, "plugin_version": self.version,
@@ -249,6 +257,8 @@ class Presence:
     def write(self, state="active"):
         if not self.path:
             return False
+        if self.mesh is not None:
+            return self._write_mesh(state)
         try:
             write_json(self.path, self.doc(state))
         except OSError as e:
@@ -257,6 +267,24 @@ class Presence:
             self._failed = True
             return False
         self._failed = False
+        return True
+
+    def _write_mesh(self, state):
+        try:
+            if state != "active":
+                return self.mesh.stop_legacy()
+            self.mesh.touch()
+            self.mesh.sync_legacy(self.fields())   # False: another window writes the file, nothing wrong
+        except Exception as e:   # the presence must never stop the plugin; said once
+            if not self._failed:
+                self.log("u1control: can't write %s (%r); Spooler won't see U1 Control" % (self.path, e))
+            self._failed = True
+            return False
+        self._failed = False
+        try:   # the mesh's mailbox and the printers it publishes: never in the way of the file above
+            self.on_beat()
+        except Exception as e:
+            self.log("u1control: mesh beat failed (%r)" % (e,))
         return True
 
     def start(self):

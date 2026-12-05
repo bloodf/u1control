@@ -1,5 +1,6 @@
 """OrcaSlicer glue: U1 Control tab, U1 print setup (slicing pipeline), the u1control printer agent and helper scripts."""
 
+import base64
 import json
 import os
 import pkgutil
@@ -20,7 +21,9 @@ import bridge
 import pagehost
 import extended as ext
 import gcode
+import guide
 import i18n
+import mesh
 import moonraker
 import peers
 import requirements
@@ -33,6 +36,7 @@ import usage
 import filmatch
 import projectsync
 import trays
+import wizard
 from filmatch import override_name, pick_filament_preset  # noqa: F401  (shared with Spooler and Kobra Control)
 from i18n import tr
 from moonraker import Moonraker, PrinterError, permission_origin
@@ -65,17 +69,17 @@ if __package__:   # the built wheel
 
 
 def _asset(name):
-    """Packaged: the icon from _assets, the page from app.html next to the modules (pkgutil reads it from a folder
-    or a zip alike). During development: from src/u1control/ui."""
+    """Packaged: the icon from _assets, the page and the wizard's toolhead art (.webp, bytes) next to the modules
+    (pkgutil reads them from a folder or a zip alike). During development: from src/u1control/ui."""
     if __package__:
         if name == "icon.png":
             return _assets.ICON_PNG
         data = pkgutil.get_data(__package__, name)
         if data is None:
             raise FileNotFoundError("%s is missing from the u1control package" % name)
-        return data.decode("utf-8")
+        return data if name.endswith(".webp") else data.decode("utf-8")
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", name)
-    if name.endswith(".png"):
+    if name.endswith((".png", ".webp")):
         with open(path, "rb") as f:
             return f.read()
     with open(path, encoding="utf-8") as f:
@@ -306,6 +310,8 @@ def start_link():
             log("no OrcaSlicer data folder found; Spooler's stock can't be shown here")
             return None
         _link = peers.SpoolerLink(root, VERSION, log)
+        _link.presence.mesh = _mesh   # the presence file through the mesh (one window writes it), and its beat
+        _link.presence.on_beat = _mesh_beat
         _link.presence.start()
         if _service is not None:
             _service.peers = _link
@@ -451,7 +457,7 @@ def json_for_html(data):
 
 # What the page in the Device tab can't do: write the project's presets, and change the saved printers (Automagic
 # points the presets at them, and with fewer than two the bridge serving that page stops).
-BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add")   # discover_add: OrcaSlicer's dialog
+BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard")   # discover_add: OrcaSlicer's dialog
 
 
 class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
@@ -626,6 +632,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "requirements", "items": requirements_state(svc, self._config(), recheck)})
                 if recheck:   # the Spooler hints elsewhere on the page read the config message
                     self._post(self._config_message())
+            elif kind == "open_wizard":   # Settings > General: the setup guide again (a window of OrcaSlicer's)
+                self._post({"type": "reply", "id": data.get("id"), "result": {"opened": open_guide()}})
             elif kind == "ui_language":   # the page's language choice; nothing else is touched
                 self._settings().update({"ui_language": data.get("value")})
                 use_language(self)
@@ -890,6 +898,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def on_unload(self):
         global _service
         stop_link()
+        leave_mesh()
         stop_bridge()
         with _service_lock:
             if _service is not None:
@@ -2761,6 +2770,181 @@ class U1Agent(pa.PrinterAgentBase):
 NO_ADDRESS = "no U1 address set: set the printer preset's host to the U1's IP"
 
 
+# ====================================================================== plugin mesh and start wizard
+
+FOUNDATION = "5.22.1"   # the ui-foundation tag mesh.py and wizard.py come from
+MESH_FAMILY = "u1"      # the printers U1 Control publishes in the mesh
+_mesh = None
+_guide = None
+_guide_lock = threading.Lock()
+_fresh = False   # nothing of U1 Control's in its storage folder when it was activated: a new install
+GUIDE_AFTER_INSTALL = True   # open the guide by itself after a new install (needs_setup)
+GUIDE_THEME = "auto"   # the system's light or dark (Python has no host call for OrcaSlicer's own)
+GUIDE_FILE = "wizard.json"
+ART = {"light": "toolhead-light-256.webp", "dark": "toolhead-dark-256.webp", "mask": "toolhead-filament-mask-256.webp"}
+OWN_FILES = ("settings.json", LEDGER_FILE, SPOOL_CACHE_FILE, bridge.KEY_FILE, filmatch.MATCHES_FILE, JOBS_DIR,
+             "u1control-icon.png", GUIDE_FILE)
+
+
+def _fresh_install(folder):
+    """No file U1 Control writes in its storage folder yet (settings, ledger, spool cache, bridge key, matches, the tab
+    icon, the guide's state): a new install, read before anything is written. People who already used U1 Control
+    never see the guide by itself."""
+    return bool(folder) and not any(os.path.exists(os.path.join(folder, name)) for name in OWN_FILES)
+
+
+def needs_setup():
+    """The guide opens by itself after install only on a new install with no printer set up yet. Settings only,
+    read without keeping a store: never the presets (they may still be loading)."""
+    if not _fresh:
+        return False
+    cfg = load_settings(None)
+    return not (clean(cfg.get("host")) or cfg.get("printers"))
+
+
+def _check_rows(host):
+    """(rows, heads) for the guide's Connection step: the U1 answers, its toolheads (their colours for the art)."""
+    try:
+        about, loaded, heads = u1_report(Moonraker(host, clean(get_store(None).effective().get("api_key")), timeout=5))
+    except Exception as e:
+        return [(tr("U1 at %s") % host, False, str(e))], []
+    return [(about, True, ""), (tr("Toolheads"), True, loaded)], [
+        {"colour": h["colour"] if h["loaded"] else None, "label": "T%d" % (h["index"] + 1)} for h in heads]
+
+
+def _send_rows():
+    """The guide's Print and Send step: who fills in the U1 printer preset's address, and the print bridge."""
+    cfg = get_store(None).effective()
+    auto = bool(cfg.get("auto_add_pipeline"))
+    rows = [(tr("U1 printer preset"), auto, tr("U1 Control fills in its address when you select it.") if auto
+             else tr("Expert mode: set the preset's address yourself, or turn on its automation in Settings."))]
+    if bridge_wanted(cfg):
+        problem = bridge_problem()
+        rows.append((tr("Print bridge"), not problem, problem or tr("Running: you pick the U1 in the print setup.")))
+    else:
+        rows.append((tr("Print bridge"), True, tr("Not needed with one U1: Print and Send go straight to it.")))
+    return rows
+
+
+def _printer_saved(host):
+    """The guide set Settings > Printer address: Spooler's map, the next load's permission, and the tab follow it."""
+    store = get_store(None)
+    publish_locations(store.effective())
+    remember_origins(store, host)
+    page = _page_ref()
+    if page is not None:
+        page._post({"type": "selection_changed"})
+
+
+def guide_actions():
+    return guide.actions(lambda: get_store(None), lambda: scan_network(get_store(None), force=True), _check_rows,
+                         _send_rows, on_saved=_printer_saved)
+
+
+def guide_art():
+    """The toolhead art (light, dark, filament mask) as data: URLs, for the wizard window only; None when missing."""
+    try:
+        return {k: "data:image/webp;base64," + base64.b64encode(_asset(name)).decode("ascii") for k, name in ART.items()}
+    except (OSError, TypeError) as e:
+        log("setup guide: no toolhead art (%s)" % e)
+        return None
+
+
+class _HostUi:
+    """orca.host.ui read when the guide opens, not at activation (the host is not touched while plugins load)."""
+
+    def __getattr__(self, name):
+        return getattr(orca.host.ui, name)
+
+
+def make_guide(folder):
+    return wizard.Wizard(guide.spec(), _HostUi(), os.path.join(folder, GUIDE_FILE), actions=guide_actions(), mesh=_mesh,
+                         lang=i18n.language(), theme=GUIDE_THEME, log=log, art=guide_art())
+
+
+def open_guide():
+    """Plugins > Run, Settings, another plugin's mesh request: the guide in the plugin's language now. False when it
+    is already open, or with no storage folder for its state. (create_window queues the window on OrcaSlicer's UI
+    thread, from any thread.)"""
+    global _guide
+    folder = _storage()
+    if not folder:
+        return False
+    use_language()
+    with _guide_lock:
+        if _guide is not None and _guide.window is not None and wizard._is_open(_guide.window):
+            return False
+        _guide = make_guide(folder)
+        _guide.ready()
+        return _guide.open()
+
+
+def on_mesh_request(request):
+    """Another plugin asked (mesh mailbox): "wizard" opens the guide; the tab can't be brought forward from here."""
+    if request.get("action") == "wizard":
+        open_guide()
+
+
+def _mesh_beat():
+    """The presence thread, every few seconds: the other plugins' requests, and the U1s U1 Control knows."""
+    m = _mesh
+    if m is None:
+        return
+    for request in m.drain_inbox():
+        on_mesh_request(request)
+    link, svc = _link, _service
+    target = getattr(svc, "target", None)
+    live = target is not None and bool(getattr(svc, "last_view", None))
+    printers = [{"host": p["host"], "name": p["name"], "family": MESH_FAMILY,
+                 "connected": live and settings.same_printer(p["host"], target.host)}
+                for p in (link.presence.locations if link is not None else [])]
+    try:
+        m.update(printers=printers)
+    except (RuntimeError, TypeError, ValueError) as e:
+        log("mesh: printers not published (%s)" % e)
+
+
+def join_mesh(folder):
+    """register_capabilities, before request_permissions: the mesh and the guide, writing nothing yet."""
+    global _mesh, _guide, _fresh
+    _fresh = _fresh_install(folder)
+    _mesh = mesh.Mesh("u1control", "U1 Control", VERSION, mesh.data_root(folder), foundation=FOUNDATION, log=log)
+    try:   # the guide is a help: never in the way of the plugin itself
+        _guide = make_guide(folder) if folder else None
+    except Exception as e:
+        log("setup guide not available (%r)" % (e,))
+        _guide = None
+
+
+def mesh_ready():
+    """register_capabilities, after request_permissions: joined, and the guide opened once after a new install."""
+    _mesh.ready()
+    _mesh.join(caps={"printers": {"v": 1, "family": MESH_FAMILY}}, page={"kind": "tab"},
+               wizard={"done": bool(_guide and _guide.state().get("done")), "version": guide.VERSION})
+    if _guide is not None:
+        if _fresh and GUIDE_AFTER_INSTALL:   # only a new install can need it: no waiting thread for anyone else
+            _guide.activate(needs_setup)
+        _guide.ready()
+
+
+def leave_mesh():
+    global _mesh
+    m, _mesh = _mesh, None
+    if m is not None:
+        m.leave()
+    if _guide is not None:   # unloaded: no guide window left behind
+        _guide.close()
+
+
+class SetUpU1Control(orca.script.ScriptPluginCapabilityBase):
+    def get_name(self):
+        return "Set up U1 Control"
+
+    def execute(self):
+        opened = open_guide()
+        return orca.ExecutionResult.success(tr("The setup guide is open.") if opened else tr("The setup guide is already open."))
+
+
 # ====================================================================== scripts
 
 def _selected_u1():
@@ -2811,11 +2995,24 @@ class CheckConnection(orca.script.ScriptPluginCapabilityBase):
             heads = run_off_thread(lambda: u1.summarize(client.query(u1.STATUS_OBJECTS))["heads"])
         except Exception as e:
             return orca.ExecutionResult.skipped(tr("Couldn't reach the U1: %s") % e)
-        fw = u1.detect_firmware(info, ext_status)   # as the tab does: the version alone misses some Extended builds
-        loaded = ", ".join("T%d %s" % (h["index"] + 1, ("%s %s" % (h["type"], h["colour"] or "")).strip()
-                                       if h["loaded"] else tr("not named") if h.get("unnamed") else tr("empty")) for h in heads)
-        about = tr("U1 at %s (Extended Firmware %s)") if fw["kind"] == "extended" else tr("U1 at %s (official firmware %s)")
-        return orca.ExecutionResult.success("%s. %s" % (about % (client.address, fw["version"]), loaded))
+        return orca.ExecutionResult.success("%s. %s" % u1_lines(client.address, info, ext_status, heads))
+
+
+def u1_lines(address, info, ext_status, heads):
+    """(firmware line, toolheads line): Check U1 connection and the setup guide's Connection step."""
+    fw = u1.detect_firmware(info, ext_status)   # as the tab does: the version alone misses some Extended builds
+    loaded = ", ".join("T%d %s" % (h["index"] + 1, ("%s %s" % (h["type"], h["colour"] or "")).strip()
+                                   if h["loaded"] else tr("not named") if h.get("unnamed") else tr("empty")) for h in heads)
+    about = tr("U1 at %s (Extended Firmware %s)") if fw["kind"] == "extended" else tr("U1 at %s (official firmware %s)")
+    return about % (address, fw["version"]), loaded
+
+
+def u1_report(client):
+    """(firmware line, toolheads line, heads) of the U1 `client` reaches, on the caller's thread. Network errors
+    propagate."""
+    info, ext_status = client.info(), ext.Extended(client).status()
+    heads = u1.summarize(client.query(u1.STATUS_OBJECTS))["heads"]
+    return u1_lines(client.address, info, ext_status, heads) + (heads,)
 
 
 def spooler_dir():
@@ -3317,7 +3514,12 @@ class U1Control(orca.base):
         # approval only covers the exact URL it saw (GitHub #48).
         grants = {"threading": True, "fs_read": job_read_grants() + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()],
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
-        _storage()
+        folder = _storage() or _package_storage()   # 2.5.3 answers storage() only once the callbacks run
+        try:   # the guide's language: Settings', else OrcaSlicer's (read only: no store is kept before permissions)
+            i18n.use(i18n.resolve(load_settings(self)["ui_language"], _host_language()))
+        except Exception as e:
+            log("language not read (%s)" % e)
+        join_mesh(folder)
         # The print bridge listens on 127.0.0.1: always asked for, so it can start when a second U1 is saved later
         # (a socket refused at runtime gets no prompt).
         # The network search sends to the mDNS group (an http://host grant covers raw sockets to that host too).
@@ -3330,9 +3532,12 @@ class U1Control(orca.base):
                 orca.request_permissions(**grants, network_http=network)
             except TypeError:   # without network targets: each URL is asked for when first used
                 orca.request_permissions(**grants)
+        # From here on the mesh and the guide may write (the presence file, the guide's state).
+        mesh_ready()
         orca.register_capability(U1ControlPage)
         orca.register_capability(U1PrintSetup)
         orca.register_capability(CheckConnection)
         orca.register_capability(SyncHeadsToProject)
         orca.register_capability(ApplyForkTuning)
         orca.register_capability(U1Agent)
+        orca.register_capability(SetUpU1Control)

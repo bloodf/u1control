@@ -40,6 +40,18 @@ const defaultPrinter = computed(() => {
   return st.host ? t('conn.defaultHost', { name, address: st.host }) : t('conn.defaultPreset', { name });
 });
 const setPrinters = (value: Saved[]) => bridge.post({ type: 'printers', value });
+// Settings > General > Setup guide: the start wizard again, in a window of OrcaSlicer's (a toast when it already is).
+const opening = ref(false);
+async function openGuide() {
+  opening.value = true;
+  try {
+    if (!(await bridge.request({ type: 'open_wizard' }))?.opened) tracker.notify('info', t('guide.alreadyOpen'));
+  } catch (err) {
+    tracker.notify('error', message(err));
+  } finally {
+    opening.value = false;
+  }
+}
 function addPrinter(e: { name: string; address: string; api_key?: unknown }) {
   setPrinters([...saved.value, { name: e.name, host: e.address, api_key: String(e.api_key ?? '').trim() }]);
 }
@@ -203,6 +215,13 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
           <Select :model-value="clockPref" :options="clockOptions" option-label="label" option-value="value" :aria-label="t('clock.label')" data-test="clock"
                   @update:model-value="setClockPref($event as ClockPref)" />
         </OuiFormRow>
+      </OuiFormSection>
+
+      <OuiFormSection id="guide" :icon="wrench" tone="neutral" :title="t('guide.title')" :aria-label="t('guide.title')" :description="t('guide.help')">
+        <template #actions>
+          <Button size="small" severity="secondary" :label="t('guide.open')" :disabled="deviceTab" :title="deviceTab ? t('devicetab.tabOnly') : undefined"
+                  :loading="opening" data-test="open-wizard" @click="openGuide" />
+        </template>
       </OuiFormSection>
     </div>
 

@@ -347,7 +347,8 @@ class FakeWindow:
     def __init__(self, on_message, on_submit, answer):
         self.on_message, self.on_submit, self.answer, self.open, self.posted = on_message, on_submit, answer, True, []
         on_message({"ready": True})
-        on_submit(answer)
+        if on_submit is not None:   # the print setup window answers; the setup guide (wizard.py) has no submit
+            on_submit(answer)
 
     def is_open(self):
         return self.open
@@ -362,7 +363,7 @@ class FakeWindow:
 def install_orca(answer=None, preset=None, filament_names=(), filament_meta=None, bundle_ids=(), storage=None):
     """Register a fake `orca` module. answer: what the print setup pop-up submits."""
     orca = types.ModuleType("orca")
-    orca.windows = []
+    orca.windows, orca.guides = [], []
 
     class Base:
         _stored = None
@@ -404,8 +405,10 @@ def install_orca(answer=None, preset=None, filament_names=(), filament_meta=None
 
     def create_window(html, title="", width=0, height=0, on_message=None, on_close=None, on_submit=None, style=None):
         w = FakeWindow(on_message, on_submit, answer if answer is not None else {"map": {}, "prefs": {}, "purifier": "auto"})
-        w.html = html
-        orca.windows.append(w)
+        w.html, w.title = html, title
+        # The setup guide (no on_submit) goes to orca.guides: its after-install thread may open one in any test that
+        # registers the plugin on a fresh storage folder, and print setup tests count orca.windows.
+        (orca.windows if on_submit is not None else orca.guides).append(w)
         return w
 
     preset = preset or {}

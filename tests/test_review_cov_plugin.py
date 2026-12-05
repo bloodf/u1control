@@ -1160,7 +1160,7 @@ class ScriptTests(Base):
         ns["U1Control"]().register_capabilities()
         self.assertEqual(len(asked), 3)
         self.assertEqual(asked[-1], ["fs_read", "fs_readwrite", "threading"])
-        self.assertEqual(len(self.orca.registered), 6)
+        self.assertEqual(len(self.orca.registered), 7)   # SetUpU1Control too
 
     def test_network_grants_with_unreadable_settings(self):
         self.ns["load_settings"] = boom

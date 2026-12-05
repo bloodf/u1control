@@ -21,7 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "u1control"
-MODULES = ("locks", "filmatch", "projectsync", "pagehost", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "preview", "agent", "extended", "spoolman", "settings", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "service")  # dependency order
+MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "preview", "agent", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "service")  # dependency order
+ART = ("toolhead-light-256.webp", "toolhead-dark-256.webp", "toolhead-filament-mask-256.webp")   # plugin.ART
 PAGE_LIMIT = int(1_572_864 * 0.9)   # 90% of what OrcaSlicer's WebView2 on Windows shows (plugin.WEBVIEW_PAGE_LIMIT)
 
 
@@ -79,6 +80,8 @@ def wheel_files(project):
         ast.parse(text, name + ".py")   # syntax check only
         files["u1control/%s.py" % name] = text.encode("utf-8")
     files["u1control/app.html"] = page_html("app.html").encode("utf-8")   # the compiled Vue page (ui/, npm run build), as a plain file
+    for name in ART:   # the start wizard's toolhead art (ui-foundation assets/toolhead), read with pkgutil like the page
+        files["u1control/" + name] = (SRC / "ui" / name).read_bytes()
     return files
 
 

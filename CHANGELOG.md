@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+- **A setup guide.** Right after a new install with no printer set up, a window walks through: welcome, find your U1
+  on the network (or type its address), check the connection (with its toolheads drawn in their filament colours),
+  Print and Send (the printer preset and the print bridge), Spooler, done. Plugins > Run > Set up U1 Control and
+  Settings > General > Setup guide open it again. It follows the system's light or dark theme, and every text is in
+  every language U1 Control has. People who already use U1 Control never see it by itself.
+- **U1 Control joins the plugin mesh** (ui-foundation 5.22.1) as `u1control`, with the U1s it knows, so the other
+  plugins see it and can ask it to open its guide. The presence file Spooler reads keeps its fields
+  (docs/spooler-contract.md) and is written by one OrcaSlicer window only. OrcaSlicer's `.install_state.json` files
+  are never read: a companion that isn't running is shown as not running here, with its Orca Cloud listing.
+
+### Changed
+- ui-foundation 5.22.1. Its preset tie-break between equally scored presets now compares colours with CIEDE2000:
+  19 of the 2,940 recorded picks change, all a pure red toolhead choosing between a black and a white preset
+  (Panchroma PLA Matte to Snapmaker PLA Matte, Polymaker General PLA Family to Polymaker PLA), which now gets the
+  white one. U1 Control's own colour rules (spool binding, Spooler's colour cap, the print setup's mismatch check)
+  don't change.
+
 ## [0.32.1] - 2026-12-05
 
 ### Fixed

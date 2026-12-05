@@ -18,7 +18,15 @@ console.log(JSON.stringify(info));
 // The shared filament matcher (Python) ships in the foundation package; the plugin keeps a committed copy among its
 // modules, with LF line ends (a git checkout on Windows may give CRLF).
 // projectsync (the project filament sync) imports filmatch and ships beside it.
-for (const name of ['filmatch', 'projectsync', 'pagehost']) {
-  const text = await readFile(new URL(`../node_modules/@orca-plugins/ui-foundation/python/${name}.py`, import.meta.url), 'utf8');
+// mesh and wizard (the plugin mesh and the start wizard): the foundation's slim copies (no docstrings or comments).
+const SLIM = new Set(['mesh', 'wizard']);
+for (const name of ['filmatch', 'projectsync', 'pagehost', 'mesh', 'wizard']) {
+  const from = SLIM.has(name) ? `slim/${name}` : name;
+  const text = await readFile(new URL(`../node_modules/@orca-plugins/ui-foundation/python/${from}.py`, import.meta.url), 'utf8');
   await writeFile(new URL(`../../src/u1control/${name}.py`, import.meta.url), text.replace(/\r\n/g, '\n'));
+}
+// The toolhead art the start wizard's window shows (never the tab's page).
+for (const name of ['toolhead-dark-256.webp', 'toolhead-light-256.webp', 'toolhead-filament-mask-256.webp']) {
+  await writeFile(new URL(`../../src/u1control/ui/${name}`, import.meta.url),
+                  await readFile(new URL(`../node_modules/@orca-plugins/ui-foundation/assets/toolhead/${name}`, import.meta.url)));
 }

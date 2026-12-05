@@ -66,7 +66,7 @@ class FreshActivation(unittest.TestCase):
         self.assertEqual(_Gate.refused, [])
         grants = orca.permission_requests[-1]
         self.assertTrue(all(g.endswith("/*") and "orcaslicer_" in g for g in grants["fs_read"]) or os.name == "nt", grants)
-        self.assertEqual(len(orca.registered), 6)
+        self.assertEqual(len(orca.registered), 7)   # SetUpU1Control too
 
     def test_temp_folder_follows_the_environment_without_a_probe(self):
         fakes.install_orca()

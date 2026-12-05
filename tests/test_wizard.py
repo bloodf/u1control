@@ -1,0 +1,351 @@
+"""The plugin mesh (ui-foundation mesh.py) and the start wizard (wizard.py) in U1 Control, through the built wheel:
+joined as "u1control" with the U1s it knows, the legacy presence file kept for Spooler (docs/spooler-contract.md), and
+a setup guide that opens right after install only when nothing was set up yet. Fake orca host, FakePrinter on
+127.0.0.1, stubbed network search: no printer, no LAN traffic.
+Run: python3 -m unittest tests/test_wizard.py -v"""
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
+
+import fakes  # noqa: E402
+
+FOUND = [{"ip": "10.0.0.7", "name": "Workshop", "serial": "SNA"}, {"ip": "10.0.0.8", "name": "", "serial": "SNB"}]
+
+
+def storage():
+    """A storage folder inside an OrcaSlicer-like data folder: (<data>, <data>/orca_plugins/u1control)."""
+    data = tempfile.mkdtemp()
+    folder = os.path.join(data, "orca_plugins", "u1control")
+    os.makedirs(folder)
+    return data, folder
+
+
+class _Writes:
+    """Audit hook (process-wide, can't be removed): file writes under `root` while `on`."""
+    on, root, seen = False, "", []
+
+    @classmethod
+    def hook(cls, event, args):
+        if not cls.on or not args or not isinstance(args[0], (str, bytes, os.PathLike)):
+            return
+        path = os.fsdecode(args[0])
+        if not path.startswith(cls.root):
+            return
+        if event == "open" and len(args) > 1 and isinstance(args[1], str) and set(args[1]) & set("wax+"):
+            cls.seen.append((event, path))
+        elif event in ("os.mkdir", "os.replace", "os.rename", "os.remove", "os.unlink"):
+            cls.seen.append((event, path))
+
+
+sys.addaudithook(_Writes.hook)
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import build
+        cls.artifact = str(build.build(out_dir=pathlib.Path(tempfile.mkdtemp())))
+
+    def setUp(self):
+        self.data, self.folder = storage()
+        self.orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1"}, storage=self.folder)
+        self.ns = fakes.load_wheel(self.artifact)
+        self.ns["log"] = lambda *a: None
+        reg = self.ns["mesh"]._registry()
+        self.addCleanup(setattr, reg, "entries", {})
+        self.addCleanup(setattr, reg, "inbox", {})
+        self.addCleanup(lambda: self.ns["leave_mesh"]())
+        self.addCleanup(self.ns["stop_bridge"])
+        self.activated = []
+
+    def register(self, asked=None):
+        """register_capabilities; the guide's after-install thread recorded, run by hand where a test wants it."""
+        asked = asked if asked is not None else []
+        wiz = self.ns["wizard"].Wizard
+        with mock.patch.object(self.orca, "request_permissions", lambda **kw: asked.append(kw)), \
+                mock.patch.object(wiz, "activate", lambda guide, test=None, **kw: self.activated.append(test)):
+            self.ns["U1Control"]().register_capabilities()
+        return asked
+
+    def page(self):
+        page = self.ns["U1ControlPage"]()
+        page.posted = []
+        page.post_message = page.posted.append
+        return page
+
+    def store(self):
+        return self.ns["get_store"](None)
+
+    def entry(self):
+        return self.ns["mesh"]._registry().entries["u1control"]
+
+    def presence(self):
+        with open(os.path.join(self.data, "u1control", "presence.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+
+class Mesh(Base):
+    def test_joined_as_u1control_with_the_u1s_it_knows(self):
+        self.register()
+        entry = self.entry()
+        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.22.1"))
+        self.assertEqual(entry["caps"]["printers"], {"v": 1, "family": "u1"})
+        self.store().update({"host": "192.0.2.10"})
+        page = self.page()
+        page.on_load()
+        self.addCleanup(page.on_unload)
+        self.ns["_mesh_beat"]()
+        self.assertEqual(self.entry()["printers"],
+                         [{"host": "192.0.2.10", "name": "Snapmaker U1", "family": "u1", "connected": False}])
+
+    def test_nothing_is_written_before_the_permissions(self):
+        asked = []
+        _Writes.root, _Writes.seen = self.data, []
+
+        def permissions(**kw):
+            _Writes.on = False
+            asked.append(kw)
+        _Writes.on = True
+        try:
+            with mock.patch.object(self.ns["wizard"].Wizard, "activate", lambda *a, **k: None), \
+                    mock.patch.object(self.orca, "request_permissions", permissions):
+                self.ns["U1Control"]().register_capabilities()
+        finally:
+            _Writes.on = False
+        self.assertTrue(asked)
+        self.assertEqual(_Writes.seen, [])
+
+    def test_legacy_presence_keeps_the_fields_spooler_reads(self):
+        self.register()
+        page = self.page()
+        page.on_load()
+        link = self.ns["_link"]
+        link.presence.links = 1234
+        link.presence.locations = [{"host": "192.0.2.10", "name": "Snapmaker U1"}]
+        self.assertTrue(link.presence.write())
+        doc = self.presence()
+        peers = self.ns["peers"]
+        self.assertEqual((doc["schema"], doc["version"], doc["plugin"], doc["state"]), (peers.SCHEMA, 1, "u1control", "active"))
+        for key in ("links", "wants", "locations", "session", "pid", "ts", "plugin_version"):
+            self.assertIn(key, doc)
+        self.assertEqual(doc["links"], 1234)
+        self.assertEqual(doc["locations"], [{"host": "192.0.2.10", "name": "Snapmaker U1"}])
+        self.assertEqual(peers.peer_status(doc, plugin="u1control")[0], "active")   # as Spooler reads it
+        page.on_unload()
+        self.assertEqual(self.presence()["state"], "stopped")
+        self.assertNotIn("u1control", self.ns["mesh"]._registry().entries)
+
+    def test_a_failing_beat_never_stops_the_presence_file(self):
+        self.register()
+        page = self.page()
+        page.on_load()
+        self.addCleanup(page.on_unload)
+        link = self.ns["_link"]
+        link.presence.on_beat = mock.Mock(side_effect=KeyError("name"))
+        self.assertTrue(link.presence.write())
+        self.assertEqual(self.presence()["state"], "active")
+
+    def test_a_wizard_request_from_another_plugin_opens_the_guide(self):
+        self.register()
+        other = self.ns["mesh"].Mesh("spooler", "Spooler", "1.0.0")
+        other.join()
+        self.assertTrue(other.send("u1control", "wizard"))
+        self.ns["_mesh_beat"]()
+        self.assertEqual(len(self.orca.guides), 1)
+
+
+class InstallStateDenied(unittest.TestCase):
+    """OrcaSlicer refuses every plugin access to .install_state.json (and shows it blocked the plugin). In a child
+    process whose audit hook refuses it, registering and the guide's Spools step (companions) read no such file and
+    show a Spooler that isn't running as "absent", with its listing: never "not installed"."""
+
+    def test_the_companions_step_never_reads_install_state(self):
+        data, folder = storage()
+        spooler = os.path.join(data, "orca_plugins", "spooler")
+        os.makedirs(spooler)
+        with open(os.path.join(spooler, ".install_state.json"), "w") as f:
+            json.dump({"plugin_name": "Spooler", "version": "0.40.0", "enabled": True}, f)
+        with open(os.path.join(folder, ".install_state.json"), "w") as f:
+            json.dump({"plugin_name": "U1 Control", "enabled": True}, f)
+        code = r"""
+import json, os, sys
+sys.path[:0] = [%r, %r]
+touched = []
+def hook(event, args):
+    if event == "open" and args and isinstance(args[0], str) and args[0].endswith(".install_state.json"):
+        touched.append(args[0])
+        raise PermissionError("OrcaSlicer: access denied")
+sys.addaudithook(hook)
+import fakes
+orca = fakes.install_orca(storage=%r)
+import plugin
+plugin.log = lambda *a: None
+plugin.GUIDE_AFTER_INSTALL = False
+plugin.U1Control().register_capabilities()
+plugin.open_guide()
+plugin._guide._companions("spools")
+rows = [m["wizard"] for m in orca.guides[-1].posted if m["wizard"].get("op") == "companions"][0]["rows"]
+print(json.dumps({"touched": touched, "rows": rows}))
+""" % (os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), folder)
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=ROOT)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual(out["touched"], [])
+        self.assertEqual([(r["id"], r["state"]) for r in out["rows"]], [("spooler", "absent")])
+        self.assertTrue(out["rows"][0]["url"].startswith("https://cloud.orcaslicer.com/p/"))
+
+
+class NeedsSetup(Base):
+    def test_a_fresh_install_needs_setup(self):
+        self.register()
+        self.assertTrue(self.ns["needs_setup"]())
+
+    def test_an_existing_user_never_sees_it(self):
+        for name in ("settings.json", "usage_ledger.json", "spool_cache.json", "bridge_key.txt", "matches.json",
+                     "u1control-icon.png", "wizard.json"):
+            with self.subTest(name=name):
+                for old in os.listdir(self.folder):
+                    os.remove(os.path.join(self.folder, old))
+                with open(os.path.join(self.folder, name), "w") as f:
+                    f.write("{}")
+                self.ns["_store"] = None
+                self.register()
+                self.assertFalse(self.ns["needs_setup"]())
+
+    def test_a_printer_set_up_meanwhile_ends_it(self):
+        self.register()
+        self.store().update({"host": "192.0.2.10"})
+        self.assertFalse(self.ns["needs_setup"]())
+
+    def test_opens_once_after_install_and_not_for_an_existing_user(self):
+        self.register()
+        self.assertEqual(self.activated, [self.ns["needs_setup"]])   # handed the strict test
+        self.ns["_guide"].activate(self.ns["needs_setup"], wait=5, delay=0).join(5)
+        self.assertEqual(len(self.orca.guides), 1)
+        self.assertEqual(self.orca.windows, [])   # never in the print setup's list
+        self.orca.guides.clear()
+        self.ns["_guide"].close()
+        with open(os.path.join(self.folder, "settings.json"), "w") as f:   # an existing user
+            f.write("{}")
+        self.ns["_store"] = None
+        self.activated = []
+        self.register()
+        self.assertEqual(self.activated, [])   # not even its thread for an existing user
+        self.ns["_guide"].activate(self.ns["needs_setup"], wait=5, delay=0).join(5)
+        self.assertEqual(self.orca.guides, [])
+
+
+class Guide(Base):
+    def test_the_guide_is_valid_in_every_language(self):
+        self.register()
+        i18n = self.ns["i18n"]
+        self.addCleanup(i18n.use, "en")
+        for lang in i18n.LANGUAGES:
+            i18n.use(lang)
+            clean = self.ns["wizard"].validate(self.ns["guide"].spec(), self.ns["guide_actions"]())
+            self.assertEqual([s["kind"] for s in clean["steps"]], ["info", "scan", "check", "check", "companions", "done"])
+            if lang != "en":
+                self.assertNotEqual(clean["title"], "Set up U1 Control", lang)
+
+    def test_find_offers_the_u1s_on_the_network_and_saves_the_pick(self):
+        self.register()
+        disc = self.ns["discover"]
+        with mock.patch.object(disc, "search", lambda *a, **k: list(FOUND)), \
+                mock.patch.object(disc, "probe", side_effect=AssertionError("not reachable: never probed")):
+            found = self.ns["guide_actions"]()["find_printers"]({})
+        self.assertTrue(found["ok"])
+        self.assertEqual(found["data"]["items"], [{"id": "10.0.0.7", "label": "Workshop", "detail": "10.0.0.7"},
+                                                  {"id": "10.0.0.8", "label": "Snapmaker U1", "detail": "10.0.0.8"}])
+        actions = self.ns["guide_actions"]()
+        self.assertTrue(actions["use_printer"]({"item": {"id": "10.0.0.8"}})["ok"])
+        self.assertEqual(self.store().effective()["host"], "10.0.0.8")
+        self.assertIn("http://10.0.0.8", self.store().effective()["network_origins"])   # asked for at the next load
+        self.assertTrue(actions["use_printer"]({"typed": " 10.0.0.9 "})["ok"])
+        self.assertEqual(self.store().effective()["host"], "10.0.0.9")
+        bad = actions["use_printer"]({"typed": "not an address"})
+        self.assertFalse(bad["ok"])
+        self.assertTrue(bad["text"])
+        self.assertEqual(self.store().effective()["host"], "10.0.0.9")
+
+    def test_nothing_found_says_so(self):
+        self.register()
+        with mock.patch.object(self.ns["discover"], "search", lambda *a, **k: []):
+            found = self.ns["guide_actions"]()["find_printers"]({})
+        self.assertEqual(found["data"]["items"], [])
+        self.assertTrue(found["text"])
+
+    def test_print_and_send_rows(self):
+        self.register()
+        out = self.ns["guide_actions"]()["check_send"]({})
+        self.assertTrue(out["ok"])   # Automagic, one U1: the preset is filled in, no bridge needed
+        self.assertEqual(len(out["data"]["rows"]), 2)
+        self.store().update({"mode": "expert", "auto_add_pipeline": False})
+        out = self.ns["guide_actions"]()["check_send"]({})
+        self.assertFalse(out["ok"])
+        self.assertFalse(out["data"]["rows"][0]["ok"])
+
+    def test_plugins_run_and_settings_open_it(self):
+        self.register()
+        self.assertIn(self.ns["SetUpU1Control"], self.orca.registered)
+        self.assertEqual(self.ns["SetUpU1Control"]().execute().status, "success")
+        self.assertEqual(len(self.orca.guides), 1)
+        page = self.page()
+        page.on_message({"type": "open_wizard", "id": 3})
+        self.assertEqual([m for m in page.posted if m.get("id") == 3][0]["result"], {"opened": False})   # already open
+        page.handle({"type": "open_wizard", "id": 4}, browser=True)   # the Device tab's page: its own tab only
+        self.assertEqual([m for m in page.posted if m.get("id") == 4][0]["error"], str(self.ns["TabOnly"]()))
+        self.orca.guides[-1].close()
+        page.on_message({"type": "open_wizard", "id": 5})
+        self.assertEqual([m for m in page.posted if m.get("id") == 5][0]["result"], {"opened": True})
+
+    def test_the_toolhead_art_is_in_the_guide_window_only(self):
+        self.register()
+        self.ns["open_guide"]()
+        html = self.orca.guides[-1].html
+        self.assertIn('<html lang="en" class="auto">', html)   # follows the system theme
+        art = self.ns["guide_art"]()
+        self.assertEqual(set(art), {"light", "dark", "mask"})
+        self.assertIn('<style id="art">', html)
+        for url in art.values():
+            self.assertIn(url, html)
+        tab = self.ns["_asset"]("app.html")
+        self.assertFalse(any(url.split(",", 1)[1][:200] in tab for url in art.values()))
+
+
+class Check(Base):
+    """The Connection step reaches the U1 as Check U1 connection does, and hands its toolheads to the art."""
+
+    def test_rows_for_a_reachable_printer(self):
+        fake = fakes.FakePrinter()
+        self.addCleanup(fake.close)
+        self.register()
+        self.store().update({"host": fake.host})
+        out = self.ns["guide_actions"]()["check_printer"]({})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(out["data"]["rows"]), 2)
+        heads = out["data"]["heads"]
+        self.assertEqual([h["label"] for h in heads], ["T1", "T2", "T3", "T4"])
+        self.assertTrue(heads[0]["colour"])
+
+    def test_rows_for_no_printer(self):
+        self.register()
+        out = self.ns["guide_actions"]()["check_printer"]({})
+        self.assertFalse(out["ok"])
+        self.store().update({"host": "127.0.0.1:1"})   # nothing listens there
+        out = self.ns["guide_actions"]()["check_printer"]({})
+        self.assertFalse(out["ok"])
+        self.assertFalse(out["data"]["rows"][0]["ok"])
+        self.assertEqual(out["data"]["heads"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

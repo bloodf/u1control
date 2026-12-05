@@ -859,6 +859,147 @@ MESSAGES = {
         '%s ahora envía a la nueva dirección de red de la U1; guarde el perfil para conservarlo',
         '%s sendet jetzt an die neue Netzwerkadresse des U1; speichern Sie das Profil, um das beizubehalten',
         '%s 现在发送到 U1 的新网络地址；保存预设以保留此更改'),
+    # ------------------------------------------------------------ the setup guide (guide.py, wizard window)
+    "Set up U1 Control": _m(
+        "Configurar o U1 Control",
+        "Configurar U1 Control",
+        "U1 Control einrichten",
+        "设置 U1 Control"),
+    "Welcome": _m(
+        "Boas-vindas",
+        "Bienvenida",
+        "Willkommen",
+        "欢迎"),
+    "U1 Control runs your Snapmaker U1 from OrcaSlicer over your local network: its status, camera, toolheads and files, and Print and Send from OrcaSlicer.": _m(
+        "O U1 Control opera sua Snapmaker U1 pelo OrcaSlicer na sua rede local: status, câmera, cabeças e arquivos, e Imprimir e Enviar pelo OrcaSlicer.",
+        "U1 Control maneja tu Snapmaker U1 desde OrcaSlicer por tu red local: su estado, cámara, cabezales y archivos, e Imprimir y Enviar desde OrcaSlicer.",
+        "U1 Control steuert Ihren Snapmaker U1 aus OrcaSlicer über Ihr lokales Netzwerk: Status, Kamera, Druckköpfe und Dateien, dazu Drucken und Senden aus OrcaSlicer.",
+        "U1 Control 通过局域网在 OrcaSlicer 中控制您的 Snapmaker U1：状态、摄像头、打印头和文件，以及从 OrcaSlicer 打印和发送。"),
+    "Turn the U1 on and connect it to the same network as this computer first. This takes a minute.": _m(
+        "Primeiro ligue a U1 e conecte-a à mesma rede deste computador. Leva um minuto.",
+        "Primero enciende la U1 y conéctala a la misma red que este ordenador. Lleva un minuto.",
+        "Schalten Sie den U1 zuerst ein und verbinden Sie ihn mit demselben Netzwerk wie diesen Computer. Das dauert eine Minute.",
+        "请先打开 U1，并将其连接到与这台电脑相同的网络。只需一分钟。"),
+    "Find your U1": _m(
+        "Encontre sua U1",
+        "Encuentra tu U1",
+        "Ihren U1 finden",
+        "查找您的 U1"),
+    "The U1s on this network are listed. Pick yours, or type its address.": _m(
+        "As U1 desta rede aparecem na lista. Escolha a sua ou digite o endereço dela.",
+        "Se listan las U1 de esta red. Elige la tuya o escribe su dirección.",
+        "Die U1 in diesem Netzwerk sind aufgelistet. Wählen Sie Ihren aus oder geben Sie seine Adresse ein.",
+        "下面列出了此网络中的 U1。选择您的打印机，或输入其地址。"),
+    "Printer address": _m(
+        "Endereço da impressora",
+        "Dirección de la impresora",
+        "Druckeradresse",
+        "打印机地址"),
+    "Connection": _m(
+        "Conexão",
+        "Conexión",
+        "Verbindung",
+        "连接"),
+    "U1 Control reads the U1's status and toolheads. Nothing on the printer changes.": _m(
+        "O U1 Control lê o status e as cabeças da U1. Nada muda na impressora.",
+        "U1 Control lee el estado y los cabezales de la U1. No cambia nada en la impresora.",
+        "U1 Control liest Status und Druckköpfe des U1. Am Drucker ändert sich nichts.",
+        "U1 Control 读取 U1 的状态和打印头。打印机上不会有任何更改。"),
+    "Print and Send": _m(
+        "Imprimir e Enviar",
+        "Imprimir y Enviar",
+        "Drucken und Senden",
+        "打印和发送"),
+    "OrcaSlicer's Print and Send reach the U1 through the U1 printer preset. When you select it, U1 Control fills in its address; with several U1s it sends through its print bridge, so you pick the U1 in the print setup. Save the preset then.": _m(
+        "Imprimir e Enviar do OrcaSlicer chegam à U1 pelo perfil de impressora da U1. Ao selecioná-lo, o U1 Control preenche o endereço; com várias U1, envia pela sua ponte de impressão, e você escolhe a U1 no preparo da impressão. Depois salve o perfil.",
+        "Imprimir y Enviar de OrcaSlicer llegan a la U1 a través del perfil de impresora de la U1. Al seleccionarlo, U1 Control rellena su dirección; con varias U1 envía por su puente de impresión, y eliges la U1 en la preparación de la impresión. Después guarda el perfil.",
+        "Drucken und Senden von OrcaSlicer erreichen den U1 über das U1-Druckerprofil. Wenn Sie es auswählen, trägt U1 Control seine Adresse ein; bei mehreren U1 sendet es über seine Druckbrücke, und Sie wählen den U1 in der Druckvorbereitung. Speichern Sie dann das Profil.",
+        "OrcaSlicer 的打印和发送通过 U1 打印机预设到达 U1。选择该预设时，U1 Control 会填入其地址；有多台 U1 时，它通过自己的打印桥发送，您可以在打印准备中选择 U1。然后保存预设。"),
+    "Spools": _m(
+        "Carretéis",
+        "Bobinas",
+        "Spulen",
+        "料盘"),
+    "Spooler shows your Spoolman spools and links them to the toolheads. To use Spoolman without it, set its address in U1 Control's Settings.": _m(
+        "O Spooler mostra seus carretéis do Spoolman e os vincula às cabeças. Para usar o Spoolman sem ele, defina o endereço nas Configurações do U1 Control.",
+        "Spooler muestra tus bobinas de Spoolman y las vincula a los cabezales. Para usar Spoolman sin él, pon su dirección en los Ajustes de U1 Control.",
+        "Spooler zeigt Ihre Spoolman-Spulen und verknüpft sie mit den Druckköpfen. Um Spoolman ohne ihn zu nutzen, tragen Sie seine Adresse in den Einstellungen von U1 Control ein.",
+        "Spooler 显示您的 Spoolman 料盘并将其关联到打印头。若不使用它而直接使用 Spoolman，请在 U1 Control 的设置中填写其地址。"),
+    "All set": _m(
+        "Tudo pronto",
+        "Todo listo",
+        "Alles bereit",
+        "全部完成"),
+    "Open the U1 Control tab to see your printer. You can change all of this later in Settings, and open this guide again there or from Plugins > Run.": _m(
+        "Abra a aba U1 Control para ver sua impressora. Você pode mudar tudo isso depois nas Configurações e abrir este guia de novo ali ou em Plugins > Executar.",
+        "Abre la pestaña U1 Control para ver tu impresora. Puedes cambiar todo esto luego en Ajustes y volver a abrir esta guía allí o desde Plugins > Ejecutar.",
+        "Öffnen Sie den Tab U1 Control, um Ihren Drucker zu sehen. All das können Sie später in den Einstellungen ändern und diesen Assistenten dort oder über Plugins > Ausführen erneut öffnen.",
+        "打开 U1 Control 标签页即可查看您的打印机。以后可以在设置中更改这些内容，并可在那里或通过 插件 > 运行 再次打开本向导。"),
+    "No U1 answered. Check that it is on and on this network, or type its address.": _m(
+        "Nenhuma U1 respondeu. Confira se ela está ligada e nesta rede, ou digite o endereço dela.",
+        "Ninguna U1 respondió. Comprueba que esté encendida y en esta red, o escribe su dirección.",
+        "Kein U1 hat geantwortet. Prüfen Sie, ob er eingeschaltet und in diesem Netzwerk ist, oder geben Sie seine Adresse ein.",
+        "没有 U1 响应。请检查它是否已开机并在此网络中，或输入其地址。"),
+    "No printer chosen yet.": _m(
+        "Nenhuma impressora escolhida ainda.",
+        "Aún no se eligió ninguna impresora.",
+        "Noch kein Drucker gewählt.",
+        "尚未选择打印机。"),
+    "Printer": _m(
+        "Impressora",
+        "Impresora",
+        "Drucker",
+        "打印机"),
+    "U1 at %s": _m(
+        "U1 em %s",
+        "U1 en %s",
+        "U1 unter %s",
+        "位于 %s 的 U1"),
+    "Toolheads": _m(
+        "Cabeças",
+        "Cabezales",
+        "Druckköpfe",
+        "打印头"),
+    "U1 printer preset": _m(
+        "Perfil de impressora da U1",
+        "Perfil de impresora de la U1",
+        "U1-Druckerprofil",
+        "U1 打印机预设"),
+    "U1 Control fills in its address when you select it.": _m(
+        "O U1 Control preenche o endereço quando você o seleciona.",
+        "U1 Control rellena su dirección cuando lo seleccionas.",
+        "U1 Control trägt seine Adresse ein, wenn Sie es auswählen.",
+        "选择该预设时，U1 Control 会填入其地址。"),
+    "Expert mode: set the preset's address yourself, or turn on its automation in Settings.": _m(
+        "Modo Especialista: defina você mesmo o endereço do perfil, ou ligue a automação dele nas Configurações.",
+        "Modo Experto: pon tú la dirección del perfil, o activa su automatización en Ajustes.",
+        "Expertenmodus: Tragen Sie die Adresse des Profils selbst ein oder schalten Sie seine Automatik in den Einstellungen ein.",
+        "专家模式：请自行设置预设的地址，或在设置中开启相应的自动化。"),
+    "Print bridge": _m(
+        "Ponte de impressão",
+        "Puente de impresión",
+        "Druckbrücke",
+        "打印桥"),
+    "Running: you pick the U1 in the print setup.": _m(
+        "Em execução: você escolhe a U1 no preparo da impressão.",
+        "En marcha: eliges la U1 en la preparación de la impresión.",
+        "Läuft: Sie wählen den U1 in der Druckvorbereitung.",
+        "运行中：您可以在打印准备中选择 U1。"),
+    "Not needed with one U1: Print and Send go straight to it.": _m(
+        "Não é necessária com uma U1: Imprimir e Enviar vão direto para ela.",
+        "No hace falta con una U1: Imprimir y Enviar van directo a ella.",
+        "Bei einem U1 nicht nötig: Drucken und Senden gehen direkt an ihn.",
+        "只有一台 U1 时不需要：打印和发送直接发往该打印机。"),
+    "The setup guide is open.": _m(
+        "O guia de configuração está aberto.",
+        "La guía de configuración está abierta.",
+        "Der Einrichtungsassistent ist offen.",
+        "设置向导已打开。"),
+    "The setup guide is already open.": _m(
+        "O guia de configuração já está aberto.",
+        "La guía de configuración ya está abierta.",
+        "Der Einrichtungsassistent ist schon offen.",
+        "设置向导已经打开。"),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}
