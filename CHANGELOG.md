@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-05
+
 ### Fixed
 - **The U1 is recognised on OrcaSlicer 2.6.** OrcaSlicer's main branch renamed the U1's model id from `797581801` to
   `snapmaker-snapmaker-u1`, so the Device tab showed "Unknown" and Print and Send refused the printer. U1 Control now
