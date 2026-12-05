@@ -124,6 +124,15 @@ class Discovery(unittest.TestCase):
         self.assertEqual((self.page._target().host, self.page._target().api_key), ("10.0.0.7", "k"))
         self.assertIn({"type": "selection_changed"}, self.posted)
 
+    def test_same_u1_saved_twice_is_merged(self):
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "k", "id": "SNA"},
+                                        {"name": "Typed", "host": "10.0.0.7", "api_key": ""}], "active_printer": "10.0.0.5"})
+        self.grant("10.0.0.7")
+        reply = self.send(type="discover", force=True)
+        self.assertEqual(self.saved(), [{"name": "Typed", "host": "10.0.0.7", "api_key": "k", "id": "SNA"}])
+        self.assertEqual(self.store.effective()["active_printer"], "10.0.0.7")
+        self.assertEqual(reply["result"]["moved"], [{"name": "Typed", "ip": "10.0.0.7"}])
+
     def test_unreached_new_address_is_offered_not_followed(self):
         self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"}]})
         reply = self.send(type="discover", force=True)

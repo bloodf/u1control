@@ -156,31 +156,50 @@ def saved(name, host, sid=None):
 class Reconcile(unittest.TestCase):
     def test_address_change_follows_the_serial(self):
         printers = [saved("Left", "10.0.0.5", "SNA"), saved("Right", "http://10.0.0.6:7125", "SNB")]
-        new, offers = discover.reconcile(printers, [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": True},
+        new, offers, moves = discover.reconcile(printers, [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": True},
                                                     {"ip": "10.0.0.7", "name": "Right", "serial": "SNB", "confirmed": True}])
         self.assertEqual([p["host"] for p in new], ["10.0.0.9", "http://10.0.0.7:7125"])
         self.assertEqual([o["state"] for o in offers], ["saved", "saved"])
         self.assertEqual(printers[0]["host"], "10.0.0.5")   # the input is not changed
 
     def test_unconfirmed_serial_never_moves(self):
-        new, offers = discover.reconcile([saved("Left", "10.0.0.5", "SNA")],
+        new, offers, moves = discover.reconcile([saved("Left", "10.0.0.5", "SNA")],
                                          [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": False}])
         self.assertIsNone(new)
         self.assertEqual(offers, [{"ip": "10.0.0.9", "name": "Left", "state": "moved", "needs_allow": True}])
 
     def test_serial_attached_to_printer_at_its_address(self):
-        new, offers = discover.reconcile([saved("Left", "10.0.0.5")], [{"ip": "10.0.0.5", "name": "L", "serial": "SNA", "confirmed": True}])
+        new, offers, moves = discover.reconcile([saved("Left", "10.0.0.5")], [{"ip": "10.0.0.5", "name": "L", "serial": "SNA", "confirmed": True}])
         self.assertEqual(new[0]["id"], "SNA")
         self.assertEqual(offers[0]["state"], "saved")
 
     def test_new_printer_offered(self):
-        new, offers = discover.reconcile([], [{"ip": "10.0.0.5", "name": "Workshop", "serial": "SNA", "confirmed": True}])
+        new, offers, moves = discover.reconcile([], [{"ip": "10.0.0.5", "name": "Workshop", "serial": "SNA", "confirmed": True}])
         self.assertIsNone(new)
         self.assertEqual(offers, [{"ip": "10.0.0.5", "name": "Workshop", "state": "new", "needs_allow": False}])
 
+    def test_moves_reported(self):
+        _, _, moves = discover.reconcile([saved("Left", "http://10.0.0.5:7125", "SNA")],
+                                         [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": True}])
+        self.assertEqual(moves, [("http://10.0.0.5:7125", "http://10.0.0.9:7125", "Left")])
+
+    def test_same_u1_saved_twice_becomes_one(self):
+        printers = [saved("Old", "10.0.0.5", "SNA"), {**saved("Typed", "10.0.0.9"), "api_key": ""},
+                    {**saved("Older", "10.0.0.4", "SNA"), "api_key": "k"}]
+        new, offers, moves = discover.reconcile(printers, [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": True}])
+        self.assertEqual(new, [{"name": "Typed", "host": "10.0.0.9", "api_key": "k", "id": "SNA"}])
+        self.assertEqual(sorted(moves), [("10.0.0.4", "10.0.0.9", "Typed"), ("10.0.0.5", "10.0.0.9", "Typed")])
+        self.assertEqual(offers[0]["state"], "saved")
+
+    def test_same_serial_twice_elsewhere_follows_and_merges(self):
+        printers = [saved("A", "10.0.0.5", "SNA"), saved("B", "10.0.0.6", "SNA")]
+        new, _, moves = discover.reconcile(printers, [{"ip": "10.0.0.9", "name": "A", "serial": "SNA", "confirmed": True}])
+        self.assertEqual([p["host"] for p in new], ["10.0.0.9"])
+        self.assertEqual(moves, [("10.0.0.5", "10.0.0.9", "A"), ("10.0.0.6", "10.0.0.9", "A")])
+
     def test_no_move_onto_another_saved_printer(self):
-        printers = [saved("Left", "10.0.0.5", "SNA"), saved("Old", "10.0.0.9")]
-        new, offers = discover.reconcile(printers, [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": True}])
+        printers = [saved("Left", "10.0.0.5", "SNA"), saved("Old", "10.0.0.9", "SNB")]
+        new, offers, moves = discover.reconcile(printers, [{"ip": "10.0.0.9", "name": "Left", "serial": "SNA", "confirmed": True}])
         self.assertIsNone(new)
         self.assertEqual(offers[0]["state"], "moved")
 

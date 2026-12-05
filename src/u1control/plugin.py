@@ -735,8 +735,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 log("discovery failed: %r" % e)
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
-            self._post({"type": "reply", "id": rid, "result": {"printers": offers, "moved": [
-                {"name": now["name"], "ip": discover.host_name(now["host"])} for _, now in moved]}})
+            self._post({"type": "reply", "id": rid, "result": {"printers": offers, "moved": moved}})
             if moved:
                 sync_bridge()
                 self._post({"type": "selection_changed"})   # the page says hello again: the new address
@@ -1928,23 +1927,24 @@ def scan_network(store, force=False, search=None, probe=None):
 
 
 def _apply_scan(store, found, merge=False):
-    printers = store.effective()["printers"]
-    new, offers = discover.reconcile(printers, found)
-    moved = [(old, now) for old, now in zip(printers, new or printers) if old["host"] != now["host"]]
+    """reconcile's changes saved; returns (offers, moved: [{"name", "ip"}] for the page's note)."""
+    new, offers, moves = discover.reconcile(store.effective()["printers"], found)
     if new is not None:
         changes = {"printers": new}
         active = store.raw().get("active_printer")
-        for old, now in moved:
-            _moved.pop(discover.host_name(now["host"]), None)   # an address reused: no longer an old one
-            _moved[discover.host_name(old["host"])] = now["host"]
-            if settings.same_printer(active, old["host"]):
-                changes["active_printer"] = now["host"]
-            log("discovery: %s moved from %s to %s" % (now["name"], old["host"], now["host"]))
+        for old, now, name in moves:
+            _moved.pop(discover.host_name(now), None)   # an address reused: no longer an old one
+            if discover.host_name(old) != discover.host_name(now):
+                _moved[discover.host_name(old)] = now
+            if settings.same_printer(active, old):
+                changes["active_printer"] = now
+            log("discovery: %s moved from %s to %s" % (name, old, now))
         store.update(changes)
-        remember_origins(store, *[now["host"] for _, now in moved])
+        remember_origins(store, *[now for _, now, _ in moves])
         publish_locations(store.effective())
     _scan["offers"] = {**(_scan["offers"] if merge else {}), **{o["ip"]: o for o in offers}}
-    return offers, moved
+    moved = {discover.host_name(now): name for old, now, name in moves if discover.host_name(old) != discover.host_name(now)}
+    return offers, [{"name": name, "ip": ip} for ip, name in moved.items()] if new is not None else []
 
 
 def add_found(store, ip, use=False, probe=None):

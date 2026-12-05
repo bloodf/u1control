@@ -29,6 +29,7 @@ onMounted(() => { if (props.auto) void findPrinters(false); });
         </div>
       </li>
     </ul>
+    <p v-else-if="s.searched && !s.searching" class="oui-meta" data-test="found-none">{{ t('found.none') }}</p>
     <Button v-if="!moved" severity="secondary" text size="small" :label="t('found.find')" :loading="s.searching" data-test="found-search"
             @click="findPrinters(true)"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
   </div>

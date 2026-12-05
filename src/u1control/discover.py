@@ -225,22 +225,35 @@ def _clean(text, limit):
 
 def reconcile(printers, found):
     """Saved printers (settings "printers": {"name", "host", "api_key", "id"?}) against found U1s ({"ip", "name",
-    "serial", "confirmed"}: confirmed when its own Moonraker gave the serial). Returns (printers, offers):
-    printers is the new list when it changed, else None: a saved printer whose serial a confirmed U1 has at another
-    address follows it there; one without a serial found at its address gets it. offers: [{"ip", "name", "state":
+    "serial", "confirmed"}: confirmed when its own Moonraker gave the serial). Returns (printers, offers, moves):
+    printers is the new list when it changed, else None. A saved printer whose serial a confirmed U1 has at another
+    address follows it there; one without a serial found at its address gets it; two saved entries that turn out to be
+    the same U1 become one (the one at the U1's address, keeping the other's API key when it has none). moves:
+    [(old host, new host, name)] for every saved address that now points elsewhere. offers: [{"ip", "name", "state":
     "saved" | "moved" | "new", "needs_allow"}] for the page. Only a confirmed serial ever changes the list: an mDNS
     reply alone says where a U1 might be, never moves a saved printer."""
-    out, changed, offers = [dict(p) for p in printers], False, []
+    out, changed, offers, moves = [dict(p) for p in printers], False, [], []
     for f in found:
         ip, serial = f["ip"], f.get("serial") or ""
         here = next((p for p in out if host_name(p["host"]) == ip), None)
-        mine = next((p for p in out if serial and p.get("id") == serial), None)
-        state = "saved" if here is not None and (mine is None or mine is here) else "moved" if mine is not None else "new"
-        if f.get("confirmed"):
-            if state == "moved" and here is None:
-                mine["host"], changed, state = with_host(mine["host"], ip), True, "saved"
-            elif here is not None and serial and not here.get("id") and mine is None:
-                here["id"], changed = serial, True
+        same = [p for p in out if serial and p.get("id") == serial]
+        mine = same[0] if same else None
+        state = "saved" if here is not None and (mine is None or here in same) else "moved" if mine is not None else "new"
+        if f.get("confirmed") and serial:
+            if here is not None and here.get("id") not in (None, serial):
+                pass   # another saved U1 answered at this address before: left to the user
+            elif here is not None or mine is not None:
+                keep = here if here is not None else mine
+                if host_name(keep["host"]) != ip:
+                    new = with_host(keep["host"], ip)
+                    moves.append((keep["host"], new, keep["name"]))
+                    keep["host"] = new
+                for p in [p for p in same if p is not keep]:   # the same U1 saved twice
+                    keep["api_key"] = keep["api_key"] or p["api_key"]
+                    moves.append((p["host"], keep["host"], keep["name"]))
+                    out.remove(p)
+                changed = changed or bool(same and (len(same) > 1 or keep is not here)) or keep.get("id") != serial
+                keep["id"], state = serial, "saved"
         offers.append({"ip": ip, "name": f.get("name") or (mine or here or {}).get("name", ""), "state": state,
                        "needs_allow": not f.get("confirmed")})
-    return (out if changed else None), offers
+    return (out if changed else None), offers, moves

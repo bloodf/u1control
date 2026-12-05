@@ -3843,14 +3843,14 @@ test('found: first run: a refused pick says why, as an error', `
   assert(q('.oui-toast[data-toast-tone="error"]') && toasts().includes('did not allow'), toasts());
   assert(!q('[data-found-add="10.0.0.8"]').disabled, 'can be picked again');
 `);
-test('found: offline: a saved U1 followed to its new address is good news; one to allow is offered', `
+test('found: offline: a saved U1 followed to its new address gets a neutral note; one to allow is offered', `
   await until(() => last('hello'));
   await fail(last('hello'), 'the connection timed out. Check that the printer is on and on the same network');
   await until(() => last('discover'), 'an unreachable printer: the network searched');
   await reply(last('discover'), {printers: [{ip: '10.0.0.9', name: 'Workshop', state: 'moved', needs_allow: true},
     {ip: '10.0.0.5', name: 'Shed', state: 'new', needs_allow: false}], moved: [{name: 'Garage', ip: '10.0.0.8'}]});
-  const ok = q('.oui-toast[data-toast-tone="success"]');
-  assert(ok && text(ok).includes('Garage is now at 10.0.0.8'), 'moved said as success: ' + toasts());
+  const note = q('.oui-toast[data-toast-tone="info"]');
+  assert(note && text(note).includes('Garage moved to 10.0.0.8'), 'moved said in one neutral line: ' + toasts());
   assert(!q('.oui-toast[data-toast-tone="error"]'), 'never in error tone');
   const panel = byTest('unreachable');
   eq(qa('[data-found-add]', panel).map(b => b.dataset.foundAdd), ['10.0.0.9'], 'only the saved U1 at a new address, here');
@@ -3867,6 +3867,10 @@ test('found: Settings > Printers: search the network on demand; saved U1s are no
   await reply(last('discover'), {printers: [{ip: '10.0.0.7', name: 'Workshop', state: 'saved', needs_allow: false},
     {ip: '10.0.0.5', name: 'Shed', state: 'new', needs_allow: false}], moved: []});
   eq(qa('[data-found-add]').map(b => b.dataset.foundAdd), ['10.0.0.5'], 'only the new one');
+  await click(byTest('found-search'));
+  await reply(last('discover'), {printers: [{ip: '10.0.0.7', name: 'Workshop', state: 'saved', needs_allow: false}], moved: []});
+  assert(text(byTest('found-none')).includes('No new U1 answered'), 'nothing new: said, not an empty box');
+  assert(!q('.oui-toast[data-toast-tone="error"]'), 'not an error');
 `);
 test('found: list in every language', `
   await until(() => last('hello'));

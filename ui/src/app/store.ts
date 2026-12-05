@@ -73,6 +73,7 @@ export const s = reactive({
   /** U1s the network search found (discover): offered, never used until the user picks one. */
   found: [] as Found[],
   searching: false,
+  searched: false,
   adding: '',   // the found U1 being added (its address)
 });
 
@@ -221,11 +222,12 @@ export async function findPrinters(force = false): Promise<void> {
   try {
     const r = await bridge.request({ type: 'discover', force }, 30000);
     s.found = Array.isArray(r?.printers) ? r.printers : [];
-    for (const m of Array.isArray(r?.moved) ? r.moved : []) tracker.notify('success', t('found.moved', { name: m.name, ip: m.ip }));
+    for (const m of Array.isArray(r?.moved) ? r.moved : []) tracker.notify('info', t('found.moved', { name: m.name, ip: m.ip }));
   } catch (e) {
     if (force) tracker.notify('error', t('msg.failed', { action: t('found.find'), error: message(e) }));
   } finally {
     s.searching = false;
+    s.searched = true;
   }
 }
 
