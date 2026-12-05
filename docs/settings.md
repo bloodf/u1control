@@ -37,6 +37,7 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | `host` | `""` | Printer address. Blank uses the address of the selected U1 printer preset. |
 | `api_key` | `""` | Moonraker API key, only when the printer requires one. Never sent to the page. |
 | `printer_name` | `Snapmaker U1` | Prefix of the Spoolman location that links a spool to a toolhead. Always ends in "U1". |
+| `printer_model_id` | `797581801` | OrcaSlicer U1 profile model ID. Choose the newer ID for updated profiles, or enter a custom ID. Restart OrcaSlicer after changing it. |
 | `spoolman_url` | `""` | Spoolman address. Blank uses the printer's own Spoolman link when it has one. |
 | `profile_overrides` | `{}` | Map from a tag to an exact OrcaSlicer filament preset, see below. |
 | `printers` | `[]` | Saved U1s (`name`, `host`, `api_key`), see below. Empty: everything works as above. |

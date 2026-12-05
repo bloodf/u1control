@@ -47,6 +47,7 @@ AUTOMATIONS = [
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
 ]
 CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {},
+              "printer_model_id": "797581801",
               "printers": []}   # saved U1s [{"name", "host", "api_key"}] offered in the print setup; [] = as before
 PRINTERS_MAX = 32
 EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, "stored_pa": False, "ui_language": "auto", "ui_theme": "auto", "ui_clock": "auto", "camera_fps": 5,
@@ -62,6 +63,10 @@ UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then 
 UI_CLOCKS = ("auto", "24", "12")   # times of day: "auto" = the page language's usual clock
 CAMERA_FPS = (2, 5, 10, 15)   # live camera: most pictures a second U1 Control asks the printer for
 REFRESH_RANGE = (10, 300)      # spoolman_refresh_s: 0 (off) or seconds in this range
+
+
+def valid_model_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value.strip()))
 
 
 def valid_refresh(value):
@@ -306,6 +311,8 @@ class Store:
                 out["camera_fps"] = EXTRA["camera_fps"]
             if not valid_refresh(out["spoolman_refresh_s"]):
                 out["spoolman_refresh_s"] = EXTRA["spoolman_refresh_s"]
+            if not valid_model_id(out["printer_model_id"]):
+                out["printer_model_id"] = CONNECTION["printer_model_id"]
             out["printers"] = clean_printers(out["printers"]) or []
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
@@ -346,6 +353,9 @@ class Store:
                 elif key == "spoolman_refresh_s":
                     if valid_refresh(value):
                         data[key] = value
+                elif key == "printer_model_id":
+                    if valid_model_id(value):
+                        data[key] = value.strip()
                 elif key == "printers":
                     clean = clean_printers(value)
                     if clean is not None:

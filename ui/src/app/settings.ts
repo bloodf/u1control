@@ -9,7 +9,7 @@ import type { Config } from './types';
 // Settings form: a config message from the plugin never wipes values the user is still editing; "Saved" only
 // once the plugin answered; on an error the typed values stay.
 export const config = ref<Config | null>(null);
-export const form = reactive({ mode: 'automagic', host: '', apiKey: '', name: 'Snapmaker U1', spoolman: '', draft: {} as Record<string, unknown> });
+export const form = reactive({ mode: 'automagic', host: '', apiKey: '', name: 'Snapmaker U1', spoolman: '', modelId: '797581801', draft: {} as Record<string, unknown> });
 export const saving = ref(false);
 let rfidAuto = false;
 
@@ -20,7 +20,8 @@ export const dirty = computed(() => {
   if (!c) return false;
   const st = c.settings;
   return form.mode !== c.mode || Object.entries(form.draft).some(([k, v]) => v !== savedExpert(k)) || form.apiKey !== (st.api_key || '')
-    || form.host.trim() !== (st.host || '') || form.name.trim() !== (st.printer_name || 'Snapmaker U1') || form.spoolman.trim() !== (st.spoolman_url || '');
+    || form.host.trim() !== (st.host || '') || form.name.trim() !== (st.printer_name || 'Snapmaker U1') || form.spoolman.trim() !== (st.spoolman_url || '')
+    || form.modelId.trim() !== (st.printer_model_id || '797581801');
 });
 
 function fill(m: Config, force = false): void {
@@ -29,7 +30,7 @@ function fill(m: Config, force = false): void {
   rfidAuto = !!m.settings.rfid_auto_sync;
   if (keep) return;
   const st = m.settings;
-  Object.assign(form, { mode: m.mode, host: st.host || '', apiKey: st.api_key || '', name: st.printer_name || 'Snapmaker U1', spoolman: st.spoolman_url || '', draft: {} });
+  Object.assign(form, { mode: m.mode, host: st.host || '', apiKey: st.api_key || '', name: st.printer_name || 'Snapmaker U1', spoolman: st.spoolman_url || '', modelId: st.printer_model_id || '797581801', draft: {} });
 }
 
 /** Drop what was typed and show the saved values again. */
@@ -41,8 +42,12 @@ export function discard(): void {
 export async function save(): Promise<void> {
   const c = config.value;
   if (!c || saving.value) return;
+  if (!/^[A-Za-z0-9_.-]{1,128}$/.test(form.modelId.trim())) {
+    tracker.notify('error', t('conn.modelInvalid'));
+    return;
+  }
   const settings: Record<string, unknown> = {
-    mode: form.mode, host: form.host.trim(), printer_name: form.name.trim() || 'Snapmaker U1', spoolman_url: form.spoolman.trim(),
+    mode: form.mode, host: form.host.trim(), printer_name: form.name.trim() || 'Snapmaker U1', spoolman_url: form.spoolman.trim(), printer_model_id: form.modelId.trim(),
     ...Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => form.mode === 'expert' || v !== savedExpert(k))),
   };
   if (form.apiKey !== '••••') settings.api_key = form.apiKey.trim();

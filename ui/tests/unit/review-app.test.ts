@@ -760,7 +760,7 @@ test('settings: a config fills the form; nothing is dirty', async () => {
   stopSettings = () => { offSettings(); stopStore(); };
   deliver(config());
   assert.deepEqual({ ...settings.form, draft: undefined },
-    { mode: 'automagic', host: '10.0.0.2', apiKey: '••••', name: 'Shop U1', spoolman: '', draft: undefined });
+    { mode: 'automagic', host: '10.0.0.2', apiKey: '••••', name: 'Shop U1', spoolman: '', modelId: '797581801', draft: undefined });
   assert.equal(settings.dirty.value, false);
   assert.equal(settings.valueOf('speed'), 100);
   assert.equal(settings.valueOf('nothing'), undefined);
@@ -801,7 +801,7 @@ test('settings: save sends trimmed values, keeps the masked key out, and says Sa
   answers.hello = 'hang';
   await settings.save();
   const m = sent('save_settings')[0];
-  assert.deepEqual(m.settings, { mode: 'automagic', host: '10.0.0.3', printer_name: 'Snapmaker U1', spoolman_url: 'http://sm', flow: 95 });
+  assert.deepEqual(m.settings, { mode: 'automagic', host: '10.0.0.3', printer_name: 'Snapmaker U1', spoolman_url: 'http://sm', printer_model_id: '797581801', flow: 95 });
   assert.equal(toasts()[0].tone, 'success');
   assert.deepEqual(settings.form.draft, {});
   assert.equal(settings.saving.value, false);
@@ -828,6 +828,21 @@ test('settings: a failed save keeps what was typed', async () => {
   assert.deepEqual(settings.form.draft, { speed: 50 });
   assert.equal(toasts()[0].tone, 'error');
   assert.equal(settings.saving.value, false);
+  settings.discard();
+});
+
+test('settings: a custom model ID is saved, and an empty ID is refused', async () => {
+  deliver(config());
+  settings.form.modelId = 'future-u1.2';
+  assert.equal(settings.dirty.value, true);
+  answers.save_settings = { result: {} };
+  answers.hello = 'hang';
+  await settings.save();
+  assert.equal(sent('save_settings').at(-1).settings.printer_model_id, 'future-u1.2');
+  posted.length = 0;
+  settings.form.modelId = '';
+  await settings.save();
+  assert.equal(sent('save_settings').length, 0);
   settings.discard();
 });
 

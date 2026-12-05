@@ -44,7 +44,7 @@ HAS_PA_CALIBRATION = 1 << 16
 # (GUI_App::select_machine), which matches nothing: "Unknown", and the dialogs refuse it. Every push carries it
 # (DeviceManager.cpp parse_json reads print.printer_type), as the stock Moonraker agent sets obj->printer_type at each
 # filament fetch; the ssdp dev_type alone isn't enough, as 2.5.1 asks for discovery before the printer is connected.
-# The plugin API doesn't show a preset's model_id, so it is written here.
+# The plugin API doesn't show a preset's model_id; settings select the ID used by the installed profile.
 U1_MODEL_ID = "797581801"
 CHAMBER_LIGHT = "chamber_light"
 # The stock firmware's camera picture, renewed only for ~60 s after camera.start_monitor (u1control's own camera does the
@@ -181,7 +181,7 @@ def _remaining_minutes(view):
     return 0 if left is None else int(left // 60)
 
 
-def push_status(view, preferred=None, thumbnail=""):
+def push_status(view, preferred=None, thumbnail="", model_id=U1_MODEL_ID):
     """{"print": {...}} for on_local_message_fn, from u1.summarize(); preferred as ams_block; thumbnail: the current
     file's picture URL (thumbnail_url), or "" for OrcaSlicer's placeholder."""
     state = view.get("state") or "standby"
@@ -195,7 +195,7 @@ def push_status(view, preferred=None, thumbnail=""):
     aux = view.get("aux_fan") if isinstance(view.get("aux_fan"), (int, float)) else 0
     p = {
         "command": "push_status", "msg": 0, "support_mqtt_alive": True, "sequence_id": "0",
-        "printer_type": U1_MODEL_ID,
+        "printer_type": model_id,
         # The Device tab's job picture (StatusPanel update_sdcard_subtask); empty keeps the placeholder
         "thumbnail_url": thumbnail or "",
         "gcode_state": gstate, "mc_print_stage": PRINT_STAGE.get(state, 0),

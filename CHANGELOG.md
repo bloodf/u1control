@@ -5,6 +5,7 @@
 ## [0.31.2] - 2026-12-04
 
 ### Fixed
+- The printer agent's U1 model ID can be selected for older or newer OrcaSlicer profiles, or entered as a custom ID.
 - **Print and Send through the print bridge no longer end in "Couldn't connect to server" on port 8766.** OrcaSlicer
   2.5.3 can't hand U1 Control its settings while it loads, so the saved printers and the bridge's 127.0.0.1 were never
   asked for and the bridge's port was refused. The settings are now read from the plugin's storage folder at load,

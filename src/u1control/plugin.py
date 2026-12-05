@@ -1972,7 +1972,7 @@ class U1Agent(pa.PrinterAgentBase):
         if host:
             self._emit("ssdp", json.dumps({
                 "dev_name": "Snapmaker U1", "dev_id": self.dev_id or host, "dev_ip": host,
-                "dev_type": agent.U1_MODEL_ID, "dev_signal": "0", "connect_type": "lan", "bind_state": "free",
+                "dev_type": self._settings().effective()["printer_model_id"], "dev_signal": "0", "connect_type": "lan", "bind_state": "free",
                 "sec_link": "secure", "ssdp_version": "v1"}))
         return True
 
@@ -1985,7 +1985,7 @@ class U1Agent(pa.PrinterAgentBase):
 
     def bind_detect(self, dev_ip, sec_link, detect):
         detect.dev_id = self.dev_id if self.host and self.host == host_of(dev_ip) else dev_ip
-        detect.dev_name, detect.model_id = "Snapmaker U1", agent.U1_MODEL_ID
+        detect.dev_name, detect.model_id = "Snapmaker U1", self._settings().effective()["printer_model_id"]
         detect.version = self.firmware
         detect.connect_type, detect.bind_state = "lan", "free"
         return OK
@@ -2202,7 +2202,7 @@ class U1Agent(pa.PrinterAgentBase):
                     # no answer (a blip): asked again with the next status, never kept for the whole print
                     thumb = (view.get("filename") if got else None,) + (got or ("", None))
                 view["estimated_time"] = thumb[2]
-                self._message(agent.push_status(view, self._preferred(), thumb[1]))
+                self._message(agent.push_status(view, self._preferred(), thumb[1], self._settings().effective()["printer_model_id"]))
                 self._keep_camera(stop, client)
             except Exception as e:
                 if connected:

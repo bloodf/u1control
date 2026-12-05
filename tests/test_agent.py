@@ -1094,6 +1094,21 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(self.agent.bind_detect(self.fake.host, "secure", detect), 0)
         self.assertEqual((detect.dev_name, detect.model_id), ("Snapmaker U1", "797581801"))
 
+    def test_selected_model_id_reaches_discovery_detect_and_status(self):
+        model_id = "snapmaker-snapmaker-u1"
+        self.agent._settings().update({"printer_model_id": model_id})
+        found, messages = [], []
+        self.agent.set_on_ssdp_msg_fn(lambda text: found.append(json.loads(text)))
+        self.agent.set_on_local_message_fn(lambda dev, text: messages.append(json.loads(text)))
+        self.connect()
+        self.agent.start_discovery(True, False)
+        self.assertTrue(wait_for(lambda: found and messages))
+        detect = type("Detect", (), {})()
+        self.agent.bind_detect(self.fake.host, "secure", detect)
+        self.assertEqual(found[-1]["dev_type"], model_id)
+        self.assertEqual(detect.model_id, model_id)
+        self.assertEqual(messages[-1]["print"]["printer_type"], model_id)
+
     def select_preset(self, name="Snapmaker U1 (0.4 nozzle)", **values):
         """The printer preset OrcaSlicer has selected, as the plugin reads it (print_host is the preset's address)."""
         preset = type("Preset", (), {"name": name, "config_value": lambda s, k: values.get(k)})()

@@ -148,6 +148,14 @@ const HOME: Record<string, string> = { mode: 'general', language: 'general', 'pr
 // The pages with fields that wait for Save; the others apply each change at once. With a change waiting, the bar
 // shows on every page, so it is never left behind unseen.
 const SAVES = ['general', 'connection'];
+const modelChoice = ref('797581801');
+const knownModelIds = ['797581801', 'snapmaker-snapmaker-u1'];
+watch(() => form.modelId, value => { modelChoice.value = knownModelIds.includes(value) ? value : 'custom'; }, { immediate: true });
+function chooseModel(value: string) {
+  modelChoice.value = value;
+  if (value !== 'custom') form.modelId = value;
+  else if (knownModelIds.includes(form.modelId)) form.modelId = '';
+}
 // A "Settings" link elsewhere (openSettings(page)) opens its page once Settings shows and the page is on it (some
 // wait for the plugin's config).
 const pages = ref<InstanceType<typeof OuiSettingsPages>>();
@@ -241,6 +249,11 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
           <OuiFormRow :label="t('conn.name')" for="c-name"><InputText id="c-name" v-model="form.name" /></OuiFormRow>
         </component>
         <OuiFormRow :label="t('conn.sm')" for="c-sm"><InputText id="c-sm" v-model="form.spoolman" class="oui-mono" :placeholder="t('conn.smPh')" /></OuiFormRow>
+        <OuiFormRow :label="t('conn.modelId')" :hint="t('conn.modelHelp')">
+          <Select :model-value="modelChoice" :options="[{ value: '797581801', label: t('conn.modelOld') }, { value: 'snapmaker-snapmaker-u1', label: t('conn.modelNew') }, { value: 'custom', label: t('conn.modelCustom') }]"
+                  option-label="label" option-value="value" :aria-label="t('conn.modelId')" data-test="model-id-choice" @update:model-value="chooseModel($event)" />
+          <InputText v-if="modelChoice === 'custom'" v-model="form.modelId" class="oui-mono" :aria-label="t('conn.modelCustom')" data-test="model-id-custom" />
+        </OuiFormRow>
       </form>
       <OuiFormRow :label="t('match.show')" for="match-show" :hint="t('match.showHelp')">
         <ToggleSwitch input-id="match-show" :model-value="valueOf('show_preset_match') !== false" data-test="match-show"

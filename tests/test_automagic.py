@@ -25,6 +25,16 @@ def write(path, text):
 
 
 class SettingsTests(unittest.TestCase):
+    def test_model_id_default_custom_and_invalid(self):
+        store, _ = self.store()
+        self.assertEqual(store.effective()["printer_model_id"], "797581801")
+        for value in ("snapmaker-snapmaker-u1", "future-u1_123"):
+            store.update({"printer_model_id": value})
+            self.assertEqual(store.effective()["printer_model_id"], value)
+        for value in ("", "bad id", "x" * 129):
+            store.update({"printer_model_id": value})
+            self.assertEqual(store.effective()["printer_model_id"], "future-u1_123")
+
     def store(self):
         d = tempfile.mkdtemp()
         return settings.Store(os.path.join(d, "settings.json")), d
