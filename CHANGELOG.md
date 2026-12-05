@@ -12,6 +12,10 @@
   printer preset's address move to it (the preset change is unsaved, like a hand edit). Typing the address in the
   printer preset or in Settings still works as before.
 
+### Changed
+- The Dashboard's printer photo is re-encoded smaller (32 kB to 26 kB, the same picture), so the page keeps its room
+  under the size OrcaSlicer's Windows page view can show.
+
 ## [0.31.2] - 2026-12-04
 
 ### Fixed
