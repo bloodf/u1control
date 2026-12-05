@@ -225,6 +225,7 @@ CS = {
     "U1 Control can't read the print bridge's key right now; send again in a moment": "U1 Control teď nemůže přečíst klíč tiskového mostu; pošli to za chvíli znovu",
     "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again": "příliš mnoho špatných klíčů API; U1 Control minutu čeká: znovu vyber tiskárnu U1 a pošli znovu",
     'too many uploads at once; wait a minute and send again': 'příliš mnoho odeslání najednou; počkej minutu a pošli znovu',
+    "U1 Control's print bridge is not running (%s), so Print and Send can't reach the U1; restart OrcaSlicer and allow its network access": 'tiskový most U1 Control neběží (%s), takže Tisk a Odeslat se k U1 nedostanou; restartujte OrcaSlicer a povolte mu přístup k síti',
     'sending failed; the OrcaSlicer log says why': 'odeslání selhalo; důvod je v logu OrcaSliceru',
     '%s now sends through U1 Control, so Print and Send go to the U1 you pick in the print setup; save the preset to keep it': '%s teď posílá přes U1 Control, takže Tisk a Odeslat jdou na U1, kterou vybereš v přípravě tisku; ulož profil, aby to zůstalo',
     '%s sends straight to your U1 again; save the preset to keep it': '%s zase posílá přímo na tvou U1; ulož profil, aby to zůstalo',

@@ -247,6 +247,29 @@ def _storage():
     return _storage_dir or ""
 
 
+def _package_storage():
+    """The storage folder worked out from this package's path, for register_capabilities: OrcaSlicer 2.5.3 answers
+    plugin.storage() only once the plugin callbacks run. <data>/orca_plugins/<root> keeps its data in
+    <data>/orca_plugins/plugin_data/<root> (PluginManager::get_storage_dir), <root> being the folder with
+    .install_state.json. "" when not found."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    while not os.path.isfile(os.path.join(here, ".install_state.json")):
+        here, below = os.path.dirname(here), here
+        if here == below:
+            return ""
+    base, found, rel = here.rpartition(os.sep + "orca_plugins" + os.sep)
+    folder = os.path.join(base + os.sep + "orca_plugins", "plugin_data", rel) if found else ""
+    return folder if folder and os.path.isdir(folder) else ""
+
+
+def load_settings(cap):
+    """The saved settings at load, read only and kept nowhere: nothing is written before request_permissions."""
+    folder = _storage() or _package_storage()
+    if folder:
+        return settings.Store(os.path.join(folder, "settings.json"), log=log).effective()
+    return settings.Store(load=lambda: json.dumps(_cap_config(cap).get("u1_settings") or {}), log=log).effective()
+
+
 def _storage_or_raise():
     folder = _storage()
     if not folder:
@@ -329,7 +352,7 @@ def get_store(cap):
 def _cap_config(cap):
     try:
         data = json.loads(cap.get_config())
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):   # orca.base (register_capabilities) has no get_config
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -524,6 +547,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 raise TabOnly()
             if kind == "hello":
                 use_language(self)
+                problem = bridge_problem() if bridge_wanted(self._config()) else ""
+                if problem:   # said here, not later as OrcaSlicer's curl error on port 8766
+                    self._post({"type": "notice", "text": problem})
                 try:
                     self._select(svc)
                 except Exception as e:   # no U1 selected (or no address): the page disables every printer control
@@ -630,6 +656,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         svc.ledger.fill_api_key(usage.printer_ident(p["host"]), p["api_key"])
                     publish_locations(store.effective())
                     sync_bridge()
+                    problem = bridge_problem() if bridge_wanted(store.effective()) else ""
+                    if problem:   # the second U1 needs the bridge: say now why it can't run
+                        self._post({"type": "notice", "text": problem})
                     self._auto_pipeline()   # several U1s: the preset sends through the bridge (Automagic)
                 else:
                     address = data.get("value")
@@ -1006,7 +1035,9 @@ def apply_host(plan):
 # ====================================================================== print bridge (several U1s, print-host mode)
 
 _bridge = None        # bridge.Bridge while it runs
-_bridge_error = ""    # why it isn't running, for the log and the tests
+_bridge_error = ""    # why it isn't running, for the log, the tab and the print setup (bridge_problem)
+BRIDGE_DOWN = "U1 Control's print bridge is not running (%s), so Print and Send can't reach the U1; restart OrcaSlicer " \
+              "and allow its network access"
 
 
 def bridge_wanted(cfg):
@@ -1083,7 +1114,9 @@ def sync_bridge():
     if _bridge is not None and not want:
         running, _bridge = _bridge, None
         threading.Thread(target=running.stop, name="u1control-bridge-stop", daemon=True).start()   # waits for a request
-    elif want and _bridge is None and folder:
+    elif want and _bridge is None and not folder:
+        _bridge_error = "no storage folder"
+    elif want and _bridge is None:
         try:
             if not bridge_key():   # the key file is there but can't be read: the next sync tries again
                 raise KeyError("its key file can't be read")
@@ -1097,6 +1130,14 @@ def sync_bridge():
         except OSError as e:
             _bridge_error = "port %d not opened (%s)" % (bridge.DEFAULT_PORT, e.strerror or e)
             log("print bridge not started: " + _bridge_error)
+
+
+def bridge_problem():
+    """Why Print and Send can't reach the print bridge, "" when it runs. Starts it first if the settings want it: on the
+    tab's UI thread OrcaSlicer can ask for the network permission there."""
+    if _bridge is None:
+        sync_bridge()
+    return "" if _bridge is not None else tr(BRIDGE_DOWN) % (_bridge_error or "not turned on")
 
 
 def stop_bridge():
@@ -1170,6 +1211,9 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         store = self._settings()
         options = store.effective()
         bridged = on_bridge(preset_host)   # OrcaSlicer uploads to U1 Control, which sends to the U1 picked here
+        problem = bridge_problem() if bridged else ""
+        if problem:   # stop before OrcaSlicer's upload fails with "Connection refused" on port 8766
+            raise PrinterError(problem)
         if bridged:
             default = bridge_target(options)
             host, key = (default["host"], default["api_key"]) if default else ("", "")
@@ -1752,7 +1796,7 @@ def network_grants(cap):
     load-time permission request. A new address is left to the runtime prompt until the next load."""
     addresses = []
     try:   # never presets here: reading them while OrcaSlicer loads them crashed 2.5.1
-        cfg = get_store(cap).effective()
+        cfg = load_settings(cap)
         addresses += [clean(cfg.get("host")), clean(cfg.get("spoolman_url"))] + cfg["network_origins"] \
             + [p["host"] for p in cfg["printers"]]
     except Exception as e:
@@ -3034,11 +3078,9 @@ class U1Control(orca.base):
         grants = {"threading": True, "fs_read": job_read_grants(),
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
         _storage()
-        network = network_grants(self)
-        try:   # the print bridge listens on 127.0.0.1: asked for at load only when it will run
-            network += ["http://" + bridge.HOST] if bridge_wanted(get_store(self).effective()) else []
-        except Exception as e:
-            log("network permission: print bridge not asked for (%r)" % e)
+        # The print bridge listens on 127.0.0.1: always asked for, so it can start when a second U1 is saved later
+        # (a socket refused at runtime gets no prompt).
+        network = network_grants(self) + ["http://" + bridge.HOST]
         try:   # tools: the project sync sets colours and adds slots where OrcaSlicer offers plugin tools
             orca.request_permissions(**grants, network_http=network, tools=True)
         except TypeError:   # an OrcaSlicer without plugin tools, or without network targets

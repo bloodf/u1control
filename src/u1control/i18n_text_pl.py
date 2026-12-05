@@ -224,6 +224,7 @@ PL = {
     "U1 Control can't read the print bridge's key right now; send again in a moment": "U1 Control nie może teraz odczytać klucza mostka druku; wyślij ponownie za chwilę",
     "too many wrong API keys; U1 Control waits a minute: select the U1 printer again, then send again": "za dużo błędnych kluczy API; U1 Control czeka minutę: wybierz ponownie drukarkę U1 i wyślij jeszcze raz",
     'too many uploads at once; wait a minute and send again': 'za dużo wysyłek naraz; poczekaj minutę i wyślij ponownie',
+    "U1 Control's print bridge is not running (%s), so Print and Send can't reach the U1; restart OrcaSlicer and allow its network access": 'mostek drukowania U1 Control nie działa (%s), więc Drukuj i Wyślij nie docierają do U1; uruchom ponownie OrcaSlicer i zezwól na dostęp do sieci',
     'sending failed; the OrcaSlicer log says why': 'wysyłanie nie powiodło się; dziennik OrcaSlicer podaje powód',
     '%s now sends through U1 Control, so Print and Send go to the U1 you pick in the print setup; save the preset to keep it': '%s wysyła teraz przez U1 Control, więc Drukuj i Wyślij trafiają do U1 wybranej w ustawieniach druku; zapisz profil, żeby to zachować',
     '%s sends straight to your U1 again; save the preset to keep it': '%s znowu wysyła prosto do twojej U1; zapisz profil, żeby to zachować',
