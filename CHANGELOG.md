@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-04
+
 ### Fixed
 - A PA6-CF or PA12-CF (or PA6, PA12) spool with no preset of its own reports Generic PA-CF (or PA) to OrcaSlicer's
   AMS sync, not an empty id that loaded Generic PLA.
