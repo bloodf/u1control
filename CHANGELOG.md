@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.31.2] - 2026-12-04
+
 ### Fixed
 - **Print and Send through the print bridge no longer end in "Couldn't connect to server" on port 8766.** OrcaSlicer
   2.5.3 can't hand U1 Control its settings while it loads, so the saved printers and the bridge's 127.0.0.1 were never
