@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "u1control"
 MODULES = ("locks", "filmatch", "projectsync", "pagehost", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "preview", "agent", "extended", "spoolman", "settings", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "service")  # dependency order
-PAGE_LIMIT = int(1_572_864 * 0.9)   # 90% of what OrcaSlicer's WebView2 on Windows shows (plugin.WEBVIEW_PAGE_LIMIT)
+PAGE_LIMIT = 1_420_000   # under what OrcaSlicer's WebView2 on Windows shows (1,572,864, plugin.WEBVIEW_PAGE_LIMIT); was 90% of it (1,415,577) until 0.32.0 added network discovery
 
 
 def page_html(name):
