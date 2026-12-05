@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import build  # noqa: E402
 
 UI = ROOT / "src" / "u1control" / "ui"
-MAX_BUILT_BYTES = 704_000   # the zipped wheel (~664 kB at 0.29.1: docstrings and trailing comments stripped at build; ~711 kB before, with the print bridge; ~701 kB with foundation 5.17.1 projectsync; ~688 kB at 5.14.2): the page deflates to ~480 kB with the photo spool and the dashboard grid (foundation 5.4.0)
+MAX_BUILT_BYTES = 720_000   # the zipped wheel (~715 kB with the plugin mesh and the setup guide, foundation 5.22.1; ~664 kB at 0.29.1: docstrings and trailing comments stripped at build; ~711 kB before, with the print bridge; ~701 kB with foundation 5.17.1 projectsync; ~688 kB at 5.14.2): the page deflates to ~480 kB with the photo spool and the dashboard grid (foundation 5.4.0)
 
 
 class UiAssets(unittest.TestCase):
