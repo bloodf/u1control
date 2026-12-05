@@ -651,7 +651,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
                 self._edit_printer(svc, data)
             elif kind == "discover":   # the U1s on the network; saved ones follow their serial to a new address
-                self._discover(data.get("id"), data.get("force") is True)
+                force = data.get("force") is True
+                if allow_search(self._settings(), force, browser):
+                    self._discover(data.get("id"), force)
+                else:
+                    self._post({"type": "reply", "id": data.get("id"), "result": {"printers": [], "moved": []}})
             elif kind == "discover_add":   # the user picked a found U1: OrcaSlicer's dialog here, then saved
                 ip = str(data.get("ip") or "")
                 allow_found(ip)
@@ -1178,6 +1182,12 @@ def sync_bridge():
     elif want and _bridge is None and not folder:
         _bridge_error = "no storage folder"
     elif want and _bridge is None:
+        try:   # not asked for at load with one U1 (GitHub #198): OrcaSlicer's dialog now, host-wide (a bare socket gets none)
+            allow_host(bridge.HOST)
+        except PermissionError as e:
+            _bridge_error = "OrcaSlicer did not allow %s (%s)" % (bridge.HOST, e)
+            log("print bridge not started: " + _bridge_error)
+            return
         try:
             if not bridge_key():   # the key file is there but can't be read: the next sync tries again
                 raise KeyError("its key file can't be read")
@@ -1865,7 +1875,7 @@ def network_grants(cap):
     try:   # never presets here: reading them while OrcaSlicer loads them crashed 2.5.1
         cfg = load_settings(cap)
         addresses += [clean(cfg.get("host")), clean(cfg.get("spoolman_url"))] + cfg["network_origins"] \
-            + [p["host"] for p in cfg["printers"]]
+            + [p["host"] for p in cfg["printers"]] + (["http://" + bridge.HOST] if bridge_wanted(cfg) else [])
     except Exception as e:
         log("network permission: settings not readable at load (%s)" % e)
     return _origins(addresses)
@@ -1891,11 +1901,13 @@ def remember_origins(store, *addresses):
 
 SCAN_EVERY = 60.0     # s: at most one search a minute unless the user asks
 _scan_lock = threading.Lock()
-_scan = {"at": float("-inf"), "offers": {}}   # the last search: {ip: offer} for the page's Add
+_scan = {"at": float("-inf"), "offers": {}, "refused": False}   # the last search: {ip: offer} for the page's Add
 _granted = set()      # scheme://host asked for at load (register_capabilities)
 _moved = {}           # old host name -> new address, for presets still sending to the old one (host_plan)
 NOT_OFFERED = "that U1 was not among the ones found; search again"
 NOT_ALLOWED = "OrcaSlicer did not allow U1 Control to reach %s"
+SEARCH_NOT_ALLOWED = "OrcaSlicer did not allow U1 Control to search the network; search again to be asked again, or " \
+                     "type the U1's address"
 NOT_U1 = "the device at %s is not a Snapmaker U1"
 
 
@@ -1915,12 +1927,40 @@ def reachable(ip):
     return origin in _granted or origin in moonraker._host_wide
 
 
+def allow_host(host):
+    """Raise PermissionError until OrcaSlicer lets the plugin reach host (asked for at load, or allowed since). On the
+    UI thread OrcaSlicer asks there; elsewhere it asks later and this raises meanwhile (moonraker.ask_host_wide)."""
+    if not reachable(host):
+        moonraker.ask_host_wide("http://" + host)
+
+
+def allow_search(store, force, browser=False):
+    """Before a network search: the mDNS group is asked for the first time a search runs, never at load (GitHub #198).
+    False: an automatic search (a saved U1 there, or the user said no this session) skipped without a dialog.
+    ValueError (shown) when the user says no; the next load asks for the group once a search was allowed."""
+    if reachable(discover.MDNS_GROUP):
+        return True
+    if not force and (_scan["refused"] or store.effective()["printers"]):
+        return False
+    if browser:   # OrcaSlicer asks on its UI thread only
+        raise TabOnly()
+    try:
+        allow_host(discover.MDNS_GROUP)
+    except PermissionError:
+        _scan["refused"] = True
+        raise ValueError(tr(SEARCH_NOT_ALLOWED)) from None
+    remember_origins(store, "http://" + discover.MDNS_GROUP)
+    return True
+
+
 def scan_network(store, force=False, search=None, probe=None):
     """Search the network for U1s; probe the reachable ones; saved printers follow their serial to a new address.
     Returns (offers, moved): the page's list ({ip, name, state, needs_allow}) and [(old, new)] saved printers that
     moved. At most one search per SCAN_EVERY seconds unless forced; meanwhile the last offers."""
     search = search or discover.search
     probe = probe or (lambda ip: discover.probe(Moonraker(ip, timeout=3)))
+    if not reachable(discover.MDNS_GROUP):   # never a dialog from here (Print and Send, a worker): allow_search first
+        raise PermissionError(tr(SEARCH_NOT_ALLOWED))
     if not _scan_lock.acquire(blocking=False):   # a search is running: its answer, not a second search
         with _scan_lock:
             return list(_scan["offers"].values()), []
@@ -2844,8 +2884,15 @@ def _printer_saved(host):
         page._post({"type": "selection_changed"})
 
 
+def _guide_scan():
+    """The guide's search: the mDNS group asked for first, as the tab's search does (GitHub #198)."""
+    store = get_store(None)
+    allow_search(store, True)
+    return scan_network(store, force=True)
+
+
 def guide_actions():
-    return guide.actions(lambda: get_store(None), lambda: scan_network(get_store(None), force=True), _check_rows,
+    return guide.actions(lambda: get_store(None), _guide_scan, _check_rows,
                          _send_rows, on_saved=_printer_saved)
 
 
@@ -3528,18 +3575,16 @@ class U1Control(orca.base):
         except Exception as e:
             log("language not read (%s)" % e)
         join_mesh(folder)
-        # The print bridge listens on 127.0.0.1: always asked for, so it can start when a second U1 is saved later
-        # (a socket refused at runtime gets no prompt).
-        # The network search sends to the mDNS group (an http://host grant covers raw sockets to that host too).
-        network = network_grants(self) + ["http://" + bridge.HOST, "http://" + discover.MDNS_GROUP]
+        # Only what the saved settings use (GitHub #198): a "no" to this one dialog stops the whole plugin. The rest is
+        # asked for when its feature is first used, and a "no" there turns off that feature alone: OrcaSlicer's tools
+        # at the first project sync (OrcaSlicer asks at that call), the mDNS group at the first search (allow_search),
+        # 127.0.0.1 when a second U1 is saved (sync_bridge).
+        network = network_grants(self)
         _granted.update(network)
-        try:   # tools: the project sync sets colours and adds slots where OrcaSlicer offers plugin tools
-            orca.request_permissions(**grants, network_http=network, tools=True)
-        except TypeError:   # an OrcaSlicer without plugin tools, or without network targets
-            try:
-                orca.request_permissions(**grants, network_http=network)
-            except TypeError:   # without network targets: each URL is asked for when first used
-                orca.request_permissions(**grants)
+        try:
+            orca.request_permissions(**grants, network_http=network)
+        except TypeError:   # without network targets: each URL is asked for when first used
+            orca.request_permissions(**grants)
         # From here on the mesh and the guide may write (the presence file, the guide's state).
         mesh_ready()
         orca.register_capability(U1ControlPage)

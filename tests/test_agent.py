@@ -501,12 +501,11 @@ class PluginAgentTests(unittest.TestCase):
         orca = fakes.install_orca(storage=storage)
         ns = fakes.load_wheel(self.artifact)
         ns["U1Control"]().register_capabilities()
-        self.assertEqual(orca.permission_requests[-1]["network_http"], ["http://127.0.0.1", "http://224.0.0.251"])   # the print bridge, the network search
+        self.assertEqual(orca.permission_requests[-1]["network_http"], [])   # one U1 or none: no bridge, no search (#198)
         ns["remember_origins"](ns["get_store"](None), "https://U1.example.com:8443/u1/", "http://box:7912", "")
         orca = fakes.install_orca(storage=storage)
         fakes.load_wheel(self.artifact)["U1Control"]().register_capabilities()
-        self.assertEqual(orca.permission_requests[-1]["network_http"], ["https://u1.example.com", "http://box",
-                                                                         "http://127.0.0.1", "http://224.0.0.251"])
+        self.assertEqual(orca.permission_requests[-1]["network_http"], ["https://u1.example.com", "http://box"])
         self.assertTrue(orca.permission_requests[-1]["threading"])
 
     def test_raising_queued_callback_is_caught(self):

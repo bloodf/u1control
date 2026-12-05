@@ -849,6 +849,11 @@ MESSAGES = {
         'OrcaSlicer no permitió que U1 Control acceda a %s',
         'OrcaSlicer hat U1 Control den Zugriff auf %s nicht erlaubt',
         'OrcaSlicer 未允许 U1 Control 访问 %s'),
+    "OrcaSlicer did not allow U1 Control to search the network; search again to be asked again, or type the U1's address": _m(
+        'o OrcaSlicer não permitiu que o U1 Control procure na rede; procure de novo para ser perguntado outra vez, ou digite o endereço da U1',
+        'OrcaSlicer no permitió que U1 Control busque en la red; busque de nuevo para que se lo pregunte otra vez, o escriba la dirección de la U1',
+        'OrcaSlicer hat U1 Control die Suche im Netzwerk nicht erlaubt; suchen Sie erneut, um wieder gefragt zu werden, oder geben Sie die Adresse des U1 ein',
+        'OrcaSlicer 未允许 U1 Control 搜索网络；再次搜索可重新询问，或输入 U1 的地址'),
     'the device at %s is not a Snapmaker U1': _m(
         'o dispositivo em %s não é uma Snapmaker U1',
         'el dispositivo en %s no es una Snapmaker U1',
