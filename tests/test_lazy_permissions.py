@@ -1,0 +1,143 @@
+"""GitHub discussion #198: 0.32.0 asked for OrcaSlicer's tools, 127.0.0.1 and the mDNS group at load, and saying no
+to that one dialog stopped the plugin from loading. Now the load asks only for what the saved settings use (the
+printers, Spoolman, 127.0.0.1 with two or more U1s, the mDNS group once a search was allowed); the tools are asked for
+by OrcaSlicer at the first project sync, the mDNS group at the first search and 127.0.0.1 when a second U1 is saved.
+A "no" turns off that feature alone. Fake orca host, stub search; never a real printer.
+Run: python3 -m unittest tests/test_lazy_permissions.py -v"""
+
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
+
+import fakes  # noqa: E402
+
+MDNS, LOOPBACK = "http://224.0.0.251", "http://127.0.0.1"
+TWO = [{"name": "Left", "host": "10.0.0.5", "api_key": ""}, {"name": "Right", "host": "10.0.0.6", "api_key": ""}]
+
+
+class LazyPermissions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import build
+        cls.tmp = tempfile.mkdtemp()
+        cls.artifact = str(build.build(out_dir=pathlib.Path(cls.tmp)))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        self.storage = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.storage, ignore_errors=True)
+        self.load()
+
+    def load(self):
+        self.orca = fakes.install_orca(storage=self.storage)
+        self.ns = ns = fakes.load_wheel(self.artifact)
+        ns["log"] = lambda *a: None
+        ns["bridge"].DEFAULT_PORT = 0   # a free port: never the real one an OrcaSlicer may hold
+        self.addCleanup(ns["stop_bridge"])
+        self.page, self.posted = ns["U1ControlPage"](), []
+        self.page.post_message = self.posted.append
+        self.store = ns["get_store"](self.page)
+        self.searches, self.asked = [], []
+        ns["discover"].search = lambda *a, **k: self.searches.append(1) or []
+
+    def register(self):
+        self.ns["U1Control"]().register_capabilities()
+        return self.orca.permission_requests[-1]
+
+    def answer(self, yes):
+        """OrcaSlicer's network dialog, answered: records each scheme://host asked about at runtime (the audit event
+        of moonraker's probe; its back-off keeps a refused host from being asked again at once)."""
+        moonraker = self.ns["moonraker"]
+        moonraker._host_wide.clear()
+        moonraker._host_asked.clear()
+
+        def ask(url):
+            self.asked.append(url)
+            if not yes:
+                raise PermissionError("Plugin attempted audited operation without permission")
+        return mock.patch.object(moonraker._PROBE, "open", side_effect=ask)
+
+    def send(self, **msg):
+        rid = len(self.posted) + 100
+        self.page.on_message({"id": rid, **msg})
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            reply = next((m for m in self.posted if m.get("type") == "reply" and m.get("id") == rid), None)
+            if reply:
+                return reply
+            time.sleep(0.02)
+        self.fail("no reply to %r" % msg)
+
+    # ---- at load
+
+    def test_one_u1_asks_for_neither_tools_nor_the_bridge_nor_the_search(self):
+        self.store.update({"printers": TWO[:1]})
+        self.load()
+        asked = self.register()
+        self.assertEqual(asked["network_http"], ["http://10.0.0.5"])
+        self.assertNotIn("tools", asked)
+
+    def test_two_u1s_ask_for_the_bridge_at_load(self):
+        self.store.update({"printers": TWO})
+        self.load()
+        self.assertEqual(self.register()["network_http"], ["http://10.0.0.5", "http://10.0.0.6", LOOPBACK])
+
+    # ---- the network search
+
+    def test_first_search_asks_for_the_mdns_group_then_the_next_load_includes_it(self):
+        with self.answer(True):
+            reply = self.send(type="discover", force=True)
+        self.assertNotIn("error", reply)
+        self.assertEqual((self.asked, len(self.searches)), ([MDNS], 1))
+        self.load()
+        self.assertIn(MDNS, self.register()["network_http"])
+
+    def test_no_to_the_search_says_so_and_searches_nothing(self):
+        with self.answer(False):
+            reply = self.send(type="discover", force=True)
+        self.assertIn("did not allow U1 Control to search the network", reply["error"])
+        self.assertEqual(self.searches, [])
+        self.assertNotIn(MDNS, self.store.effective()["network_origins"])
+
+    def test_automatic_search_for_a_saved_u1_never_opens_the_dialog(self):
+        self.store.update({"printers": TWO[:1]})
+        with self.answer(True):
+            reply = self.send(type="discover", force=False)
+        self.assertEqual((reply["result"]["printers"], self.asked, self.searches), ([], [], []))
+
+    def test_print_and_send_never_searches_without_the_grant(self):
+        self.store.update({"printers": [{"name": "W", "host": "10.0.0.5", "api_key": "", "id": "SNA"}]})
+        with self.answer(True):
+            self.assertIsNone(self.ns["relocated"]({"name": "W", "host": "10.0.0.5", "api_key": "", "id": "SNA"}))
+        self.assertEqual((self.asked, self.searches), ([], []))
+
+    # ---- the print bridge
+
+    def test_second_u1_asks_for_the_bridge_and_no_turns_off_only_the_bridge(self):
+        self.store.update({"printers": TWO[:1]})
+        with self.answer(False):
+            self.page.on_message({"type": "printers", "value": TWO, "id": 1})
+        self.assertEqual(self.asked, [LOOPBACK])
+        self.assertIsNone(self.ns["_bridge"])
+        self.assertTrue([m for m in self.posted if m.get("type") == "notice" and "print bridge is not running" in m["text"]])
+        self.assertEqual(len(self.store.effective()["printers"]), 2)   # the printers are saved all the same
+        self.asked = []
+        with self.answer(True):
+            self.page.on_message({"type": "printers", "value": TWO, "id": 2})
+        self.assertEqual(self.asked, [LOOPBACK])
+        self.assertIsNotNone(self.ns["_bridge"])
+
+
+if __name__ == "__main__":
+    unittest.main()

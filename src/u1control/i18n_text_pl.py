@@ -237,6 +237,7 @@ PL = {
     'another OrcaSlicer window keeps it': 'trzyma go inne okno OrcaSlicer',
     'that U1 was not among the ones found; search again': 'tej U1 nie było wśród znalezionych; wyszukaj ponownie',
     'OrcaSlicer did not allow U1 Control to reach %s': 'OrcaSlicer nie pozwolił U1 Control połączyć się z %s',
+    "OrcaSlicer did not allow U1 Control to search the network; search again to be asked again, or type the U1's address": 'OrcaSlicer nie pozwolił U1 Control przeszukać sieci; wyszukaj ponownie, żeby zapytał jeszcze raz, albo wpisz adres U1',
     'the device at %s is not a Snapmaker U1': 'urządzenie pod adresem %s to nie Snapmaker U1',
     "%s now sends to the U1's new network address; save the preset to keep it": '%s wysyła teraz na nowy adres sieciowy U1; zapisz profil, żeby to zachować',
 }

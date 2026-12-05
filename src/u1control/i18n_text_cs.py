@@ -238,6 +238,7 @@ CS = {
     'another OrcaSlicer window keeps it': 'drží ho jiné okno OrcaSlicer',
     'that U1 was not among the ones found; search again': 'tahle U1 nebyla mezi nalezenými; hledej znovu',
     'OrcaSlicer did not allow U1 Control to reach %s': 'OrcaSlicer nepovolil U1 Control přístup k %s',
+    "OrcaSlicer did not allow U1 Control to search the network; search again to be asked again, or type the U1's address": 'OrcaSlicer nepovolil U1 Control prohledat síť; vyhledejte znovu, aby se zeptal ještě jednou, nebo zadejte adresu U1',
     'the device at %s is not a Snapmaker U1': 'zařízení na %s není Snapmaker U1',
     "%s now sends to the U1's new network address; save the preset to keep it": '%s teď posílá na novou síťovou adresu U1; ulož profil, aby to zůstalo',
 }

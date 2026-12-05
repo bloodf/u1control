@@ -37,6 +37,7 @@ class Discovery(unittest.TestCase):
         disc = self.ns["discover"]
         disc.search = lambda *a, **k: self.searches.append(1) or list(self.answers)
         disc.probe = self.probe
+        self.grant("224.0.0.251")   # the search allowed (tests/test_lazy_permissions.py asks for it)
 
     def probe(self, client):
         ip = client.hostname
@@ -166,12 +167,12 @@ class Discovery(unittest.TestCase):
 
     # ---- permissions
 
-    def test_multicast_group_asked_for_at_load(self):
+    def test_multicast_group_not_asked_for_at_load_until_a_search_was_allowed(self):
         self.ns["U1Control"]().register_capabilities()
-        network = self.orca.permission_requests[-1]["network_http"]
-        self.assertIn("http://224.0.0.251", network)
-        self.assertIn("http://127.0.0.1", network)
-        self.assertIn("http://224.0.0.251", self.ns["_granted"])
+        self.assertEqual(self.orca.permission_requests[-1]["network_http"], [])   # GitHub #198
+        self.store.update({"network_origins": ["http://224.0.0.251"]})   # allow_search remembers it
+        self.ns["U1Control"]().register_capabilities()
+        self.assertIn("http://224.0.0.251", self.orca.permission_requests[-1]["network_http"])
 
 
 if __name__ == "__main__":
