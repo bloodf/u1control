@@ -607,13 +607,13 @@ class SpoolmanTests(unittest.TestCase):
     def test_match_score_charges_another_type_of_the_same_family(self):
         spool = {"material": "PLA", "vendor": "Generic", "colour": "#FF0000"}
         exact = sm.match_score({"type": "PLA", "colour": "#FF0000"}, spool)
-        self.assertEqual(sm.match_score({"type": "PLA+", "colour": "#FF0000"}, spool) - exact, 50)
+        self.assertEqual(sm.match_score({"type": "PLA+", "colour": "#FF0000"}, spool) - exact, 6.25)   # 50 * 15 / 120
 
     def test_match_score_prefers_the_same_vendor(self):
         spool = {"material": "PLA", "vendor": "Generic", "colour": "#FF0000"}
         same = sm.match_score({"type": "PLA", "colour": "#FF0000", "vendor": "generic"}, spool)
         other = sm.match_score({"type": "PLA", "colour": "#FF0000", "vendor": "Snapmaker"}, spool)
-        self.assertEqual(other - same, 25)
+        self.assertEqual(other - same, 3.125)   # 25 * 15 / 120
 
 
 # ---------------------------------------------------------------------- u1

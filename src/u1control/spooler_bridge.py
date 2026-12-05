@@ -21,7 +21,7 @@ PROFILES_FILE = "profiles.json"          # {"version": 1, "filaments": {"<filame
 KEEP_SLOTS_FILE = "keep_slots.json"      # {"active": true, "printer": "<label>", "ts": <unix s>}, refreshed ~5 s
 KEEP_SLOTS_FRESH = 30.0                  # seconds
 PROFILES_VERSION = 1
-COLOUR_CAP = 120.0   # redmean distance beyond which "nearest colour" is no longer the same spool
+COLOUR_CAP = u1.DELTA_E_NEAR   # delta_e beyond which "nearest colour" is no longer the same spool (was redmean 120)
 
 
 def detect(bundle_ids, filament_presets_meta, settings_file_exists=False):
@@ -171,7 +171,7 @@ def preset_for_spool(presets, spool, profiles=None, printer_label=""):
         bare = _norm(_bare(p["name"]))
         same_vendor = _norm(p.get("vendor")) == vendor if p.get("vendor") else vendor in bare
         if material and _has_words(p["name"], material) and vendor and same_vendor:
-            near.append((u1.colour_distance(spool.get("colour"), p.get("colour")), len(p["name"]), p["name"]))
+            near.append((u1.delta_e(spool.get("colour"), p.get("colour")), len(p["name"]), p["name"]))
     near.sort()
     return near[0][2] if near and near[0][0] <= COLOUR_CAP else None
 

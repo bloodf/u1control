@@ -206,15 +206,20 @@ def match_score(head, spool):
         return None
     if u1.material_family(head["type"]) != u1.material_family(spool["material"]):
         return None
-    score = u1.colour_distance(head.get("colour"), spool.get("colour"))
+    score = u1.delta_e(head.get("colour"), spool.get("colour"))
     if head["type"].upper() != spool["material"].upper():
-        score += 50
+        score += OTHER_SPELLING
     if head.get("vendor") and head["vendor"].lower() != spool["vendor"].lower():
-        score += 25
+        score += OTHER_VENDOR
     return score
 
 
-def best_spool(head, spools, exclude=(), max_score=120.0, others=()):
+# The redmean offsets (+50, +25) on the delta_e scale: scaled by DELTA_E_NEAR / 120 (ui-foundation 5.22 notes)
+OTHER_SPELLING = 50 * u1.DELTA_E_NEAR / 120   # 6.25
+OTHER_VENDOR = 25 * u1.DELTA_E_NEAR / 120     # 3.125
+
+
+def best_spool(head, spools, exclude=(), max_score=u1.DELTA_E_NEAR, others=()):
     """Closest compatible spool for a toolhead, or None when nothing is close enough. others: the Spoolman location
     prefixes of the other known printers; a spool located on one of their slots is theirs, never picked."""
     ranked = sorted((s for s in ((match_score(head, sp), sp) for sp in spools

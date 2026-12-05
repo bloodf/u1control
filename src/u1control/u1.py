@@ -7,7 +7,7 @@ Command names and fields come from Snapmaker's open U1 Klipper source
 import math
 import re
 
-from filmatch import colour_distance, norm_colour  # noqa: F401  (shared with Spooler and Kobra Control)
+from filmatch import DELTA_E_NEAR, colour_distance, delta_e, norm_colour  # noqa: F401  (shared with Spooler and Kobra Control)
 from filmatch import material_base as material_family  # noqa: F401
 from i18n import tr
 
@@ -548,8 +548,8 @@ def detect_firmware(printer_info, ext_status=None):
 # --------------------------------------------------------------------- mapping
 
 def match_cost(f, h):
-    """Lower is a better filament -> toolhead fit: exact type, then family, then colour."""
-    s = colour_distance(f.get("colour"), h.get("colour"))
+    """Lower is a better filament -> toolhead fit: exact type, then family, then colour (delta_e)."""
+    s = delta_e(f.get("colour"), h.get("colour"))
     if (f.get("type") or "").upper() != (h.get("type") or "").upper():
         s += 1e6 if material_family(f.get("type")) == material_family(h.get("type")) else 1e7
     return s

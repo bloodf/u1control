@@ -19,6 +19,12 @@
   (Panchroma PLA Matte to Snapmaker PLA Matte, Polymaker General PLA Family to Polymaker PLA), which now gets the
   white one. U1 Control's own colour rules (spool binding, Spooler's colour cap, the print setup's mismatch check)
   don't change.
+- **Colour matching follows how colours look (CIEDE2000, ui-foundation 5.22.1).** Binding a Spoolman spool to a
+  toolhead, Spooler's preset for a spool and the print setup's automatic toolhead choice now compare colours with
+  filmatch's `delta_e`: a spool or preset counts as the same colour within `DELTA_E_NEAR` (15, where the redmean cap
+  was 120), and another material spelling or vendor adds 6.25 and 3.1 (the old 50 and 25 scaled by 15/120). The
+  material still always outweighs the colour. The print setup's colour mismatch mark keeps its redmean 150, the value
+  `DELTA_E_FAR` was calibrated to.
 - A toolhead that changed after the print setup is named with what changed: "T2 changed after you chose the toolheads
   (PLA → PETG)", or the colour, brand or "empty".
 - The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").

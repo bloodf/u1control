@@ -75,7 +75,8 @@ export function setupWarnings(filaments: SetupFilament[], heads: SetupHead[], ma
   return out;
 }
 
-/** Same 'redmean' distance as u1.colour_distance; unknown colours never count as different (nothing to compare). */
+/** Redmean over 150: the cut-off filmatch's DELTA_E_FAR (22) was calibrated to, kept here so the page carries no
+ *  CIEDE2000; unknown colours never count as different (nothing to compare). */
 export function colourFar(a: unknown, b: unknown, limit = 150): boolean {
   const rgb = (c: unknown) => { const m = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(c ?? '').trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
   const x = rgb(a), y = rgb(b);
