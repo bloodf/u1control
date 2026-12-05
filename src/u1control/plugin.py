@@ -2033,7 +2033,8 @@ def resources_dir():
 def model_profile_dirs():
     """Where the U1 machine profile is: the vendor profiles OrcaSlicer loaded (<data>/system), then its bundled ones."""
     data, res = data_dir(), resources_dir()
-    return [d for d in (os.path.join(data, "system") if data else "", os.path.join(res, "profiles") if res else "") if d]
+    return [d for d in (os.path.join(data, "system") if data else "", os.path.join(res, "profiles") if res else "")
+            if d and os.path.isdir(d)]
 
 
 def u1_model_id():
@@ -2082,8 +2083,7 @@ def job_read_grants():
         target = form.rstrip("/\\") + "/*"
         if target not in out:
             out.append(target)
-    # The U1 machine profile, for its model_id (u1_model_id). OrcaSlicer already lets plugins read both folders.
-    return out + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()]
+    return out
 
 
 def call_safely(key, fn, *args):
@@ -3315,7 +3315,7 @@ class U1Control(orca.base):
         # The printer agent reads the sliced job from OrcaSlicer's temp folder (job_read_grants).
         # The printer and Spoolman are asked for once each, as scheme://host (every port and path on it): a runtime
         # approval only covers the exact URL it saw (GitHub #48).
-        grants = {"threading": True, "fs_read": job_read_grants(),
+        grants = {"threading": True, "fs_read": job_read_grants() + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()],
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
         _storage()
         # The print bridge listens on 127.0.0.1: always asked for, so it can start when a second U1 is saved later

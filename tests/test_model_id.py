@@ -107,6 +107,9 @@ class Installed(unittest.TestCase):
         orca, ns, data = self.install(None)
         orca.host.app_info = lambda: {"version": "2.6.0-dev"}
         self.assertEqual(ns["u1_model_id"](), "snapmaker-snapmaker-u1")
+        ns["U1Control"]().register_capabilities()   # no system/ folder yet: nothing asked for there
+        self.assertFalse([p for p in orca.permission_requests[-1]["fs_read"] if p.startswith(data)])
+        self.assertEqual(len(ns["job_read_grants"]()), len(set(ns["job_read_grants"]())))
 
 
 if __name__ == "__main__":
