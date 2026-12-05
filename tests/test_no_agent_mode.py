@@ -513,13 +513,12 @@ class AutomagicBridge(unittest.TestCase):
         time.sleep(0.3)
         self.assertEqual(orca.printer_calls, [])
 
-    def test_bridge_is_asked_for_at_load_only_when_it_runs(self):
-        orca, ns, page = self.page({}, self.TWO)
-        ns["U1Control"]().register_capabilities()
-        self.assertIn("http://127.0.0.1", orca.permission_requests[-1]["network_http"])
-        orca, ns, page = self.page({}, self.TWO[:1])
-        ns["U1Control"]().register_capabilities()
-        self.assertNotIn("http://127.0.0.1", orca.permission_requests[-1]["network_http"])
+    def test_bridge_is_asked_for_at_load_even_with_one_u1(self):
+        # A refused socket gets no runtime prompt: asked for at load, so a second U1 saved later can start the bridge.
+        for printers in (self.TWO, self.TWO[:1]):
+            orca, ns, page = self.page({}, printers)
+            ns["U1Control"]().register_capabilities()
+            self.assertIn("http://127.0.0.1", orca.permission_requests[-1]["network_http"])
 
 
 class RequirementsModeOff(unittest.TestCase):

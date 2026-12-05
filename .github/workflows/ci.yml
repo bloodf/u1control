@@ -1,9 +1,9 @@
 name: CI
 
+# Manual only: merges into main are gated by the "local-validate" status that scripts/local_validate.sh posts after
+# running these same checks on a maintainer's machine (GitHub's runners have usage limits). Run this workflow by hand
+# for a Linux/Windows/macOS check before a release when the change touches platform-specific code.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       spooler_ref:

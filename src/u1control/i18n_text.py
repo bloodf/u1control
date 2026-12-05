@@ -783,6 +783,11 @@ MESSAGES = {
         'demasiados envíos a la vez; espere un minuto y envíe de nuevo',
         'zu viele Uploads auf einmal; warten Sie eine Minute und senden Sie erneut',
         '同时上传过多；请等一分钟再发送'),
+    "U1 Control's print bridge is not running (%s), so Print and Send can't reach the U1; restart OrcaSlicer and allow its network access": _m(
+        "a ponte de impressão do U1 Control não está rodando (%s), então Imprimir e Enviar não chegam à U1; reinicie o OrcaSlicer e permita o acesso à rede",
+        "el puente de impresión de U1 Control no está funcionando (%s), así que Imprimir y Enviar no llegan a la U1; reinicie OrcaSlicer y permita el acceso a la red",
+        "die Druckbrücke von U1 Control läuft nicht (%s), daher erreichen Drucken und Senden den U1 nicht; starten Sie OrcaSlicer neu und erlauben Sie den Netzwerkzugriff",
+        "U1 Control 的打印桥未运行（%s），打印和发送无法到达 U1；请重启 OrcaSlicer 并允许其网络访问"),
     'sending failed; the OrcaSlicer log says why': _m(
         'o envio falhou; o log do OrcaSlicer diz por quê',
         'el envío falló; el registro de OrcaSlicer dice por qué',

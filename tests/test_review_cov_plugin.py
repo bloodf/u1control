@@ -1157,17 +1157,17 @@ class ScriptTests(Base):
             if "network_http" in kw:
                 raise TypeError("unexpected keyword")
         self.orca.request_permissions = request
-        ns["bridge_wanted"] = boom
         ns["U1Control"]().register_capabilities()
         self.assertEqual(len(asked), 3)
         self.assertEqual(asked[-1], ["fs_read", "fs_readwrite", "threading"])
-        self.assertTrue(self.logs("print bridge not asked for"))
         self.assertEqual(len(self.orca.registered), 6)
 
     def test_network_grants_with_unreadable_settings(self):
-        self.ns["get_store"] = boom
+        self.ns["load_settings"] = boom
         self.assertEqual(self.ns["network_grants"](None), [])
         self.assertTrue(self.logs("settings not readable at load"))
+        self.ns["U1Control"]().register_capabilities()   # the load still asks for the print bridge
+        self.assertEqual(self.orca.permission_requests[-1]["network_http"], ["http://127.0.0.1"])
 
     def test_job_read_grants_once_when_realpath_is_the_same(self):
         with mock.patch.object(self.ns["os"].path, "realpath", side_effect=lambda p: p):

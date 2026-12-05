@@ -78,6 +78,11 @@ The Portuguese gallery, hero and README images that README.pt-BR.md shows are no
 
 ## Local gates
 
+`scripts/local_validate.sh` runs all of these on the pushed head of a branch (with Spooler at the CI ref, WORKERS=2)
+and posts the result as the `local-validate` commit status, which is the check main requires before a merge. The
+GitHub CI workflow is manual only; run it by hand for a Linux, Windows and macOS check when a change touches
+platform-specific code. The steps it runs:
+
 ```bash
 (cd ui && npm ci --ignore-scripts && npm run build)    # must leave src/u1control/ui/app.html and ui/build.json unchanged
 git diff --exit-code -- src/u1control/ui/app.html ui/build.json

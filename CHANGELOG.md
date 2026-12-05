@@ -8,6 +8,15 @@
 - The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").
 - A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
 
+## [0.31.2] - 2026-12-04
+
+### Fixed
+- **Print and Send through the print bridge no longer end in "Couldn't connect to server" on port 8766.** OrcaSlicer
+  2.5.3 can't hand U1 Control its settings while it loads, so the saved printers and the bridge's 127.0.0.1 were never
+  asked for and the bridge's port was refused. The settings are now read from the plugin's storage folder at load,
+  and 127.0.0.1 is always asked for, so the bridge also starts when a second U1 is saved later.
+- When the bridge still can't start, the U1 Control tab and the print setup say why, before anything is sent.
+
 ## [0.31.1] - 2026-12-04
 
 ### Fixed
