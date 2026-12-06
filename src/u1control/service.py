@@ -140,7 +140,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.follow_wait, self.follow_retry_at = 0.0, 0.0   # spool follow back-off after a failed Spoolman read
         self.spools, self.bindings, self.written = [], {}, {}
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
-        self.last_heads, self.last_view, self.last_rfid = None, None, None
+        self.last_heads, self.last_view, self.last_rfid, self.last_ace_sig = None, None, None, None
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
         self.last_frame_at = 0.0
         self.frame_interval = FRAME_MIN_INTERVAL   # the camera_fps ceiling
@@ -385,6 +385,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if not self._current(gen):
                 return   # the target changed while we were asking: this answer is about the old printer
             view = u1.summarize(status)
+            if view.get("ace"):
+                u1.merge_multiace_state(view["ace"], u1.fetch_multiace_state(client))
             view["busy"] = u1.machine_busy(view)
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
@@ -400,6 +402,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 view["features"] = u1.features(self.gcode_cmds)
                 self.last_view, self.last_state = view, view["state"]
             self._rfid_follow(view, gen)
+            self._ace_follow(view, gen)
             if self._current(gen):
                 self.publish({"type": "status", "data": view})
 
@@ -460,6 +463,22 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         changed = [t for t, sig in enumerate(self.last_rfid) if sig != previous[t] and tags[t]]
         if changed:
             self.publish({"type": "rfid", "heads": changed, "tags": tags})
+
+    def _ace_follow(self, view, gen):
+        """Publish once when any multiACE slot changes its status, material or colour."""
+        ace = view.get("ace")
+        sig = None
+        if ace and ace.get("units"):
+            sig = tuple(
+                (u.get("index"), tuple((s.get("status"), s.get("material"), s.get("colour")) for s in u.get("slots") or []))
+                for u in ace["units"]
+            )
+        with self.lock:
+            if gen != self.generation:
+                return
+            previous, self.last_ace_sig = self.last_ace_sig, sig
+        if previous is not None and sig is not None and sig != previous:
+            self.publish({"type": "ace_changed", "ace": ace})
 
     def _frame_due(self):
         """At most camera_fps (2 a second while nothing prints: little moves then), and the page must have shown the

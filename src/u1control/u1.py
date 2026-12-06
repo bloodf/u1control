@@ -4,6 +4,7 @@ Command names and fields come from Snapmaker's open U1 Klipper source
 (klippy/extras/print_task_config.py, purifier.py, filament_detect.py).
 """
 
+import json
 import math
 import re
 
@@ -73,7 +74,7 @@ DRIVERS = (("X", "tmc2240 stepper_x"), ("Y", "tmc2240 stepper_y"), ("Z", "tmc220
            *(("T%d" % (i + 1), "tmc2209 " + name) for i, name in enumerate(EXTRUDERS)))
 
 # multiACE's `ace` status object, the fields its ENGINE_API (api_version 1) calls stable. Not the spool tables.
-ACE_FIELDS = ("api_version", "mode", "head_source", "swap_in_progress", "aces")
+ACE_FIELDS = ("api_version", "mode", "head_source", "head_feeder", "head_ace", "ace_heads", "swap_in_progress", "aces")
 ACE_API = 1
 ACE_DRY_PROBE = "ACE_DRY"   # the printer's command list has it with multiACE installed
 
@@ -776,7 +777,22 @@ def ace_view(ace):
     for h in range(TOOLHEADS):
         src = sources.get(str(h))
         heads[str(h)] = [src.get("ace_index", src.get("ace")), src.get("slot")] if isinstance(src, dict) else None
-    return {"mode": ace["mode"], "swapping": bool(ace.get("swap_in_progress")), "units": units, "heads": heads}
+    feeders = ace.get("head_feeder") if isinstance(ace.get("head_feeder"), dict) else {}
+    head_ace_raw = ace.get("head_ace") if isinstance(ace.get("head_ace"), dict) else {}
+    head_ace = {str(h): int(head_ace_raw[str(h)]) for h in range(TOOLHEADS)
+                if isinstance(head_ace_raw.get(str(h)), int) and not isinstance(head_ace_raw.get(str(h)), bool)}
+    ace_heads = [int(h) for h in (ace.get("ace_heads") or []) if isinstance(h, int) and not isinstance(h, bool)]
+    for u in units:
+        uidx = u.get("index")
+        linked = []
+        for h in range(TOOLHEADS):
+            is_ace_head = (not feeders.get(str(h))) if feeders else (h in ace_heads)
+            if is_ace_head and head_ace.get(str(h)) == uidx:
+                linked.append(h)
+        u["toolheads"] = linked
+    return {"mode": ace["mode"], "swapping": bool(ace.get("swap_in_progress")), "units": units, "heads": heads,
+            "head_feeder": {str(h): bool(feeders.get(str(h))) for h in range(TOOLHEADS)} if feeders else {},
+            "head_ace": head_ace, "ace_heads": ace_heads}
 
 
 def multiace(view):
@@ -787,3 +803,70 @@ def multiace(view):
 def ace_dry_command(unit, start):
     """Start (with multiACE's own temperature and time for that unit) or stop one unit's dryer."""
     return ("ACE_DRY ACE=%d" if start else "ACE_STOP_DRYING ACE=%d") % int(unit)
+
+
+MULTIACE_STATE_PATH = "/multiace/api/state"
+
+
+def fetch_multiace_state(client):
+    """Read mUlt1ACE+ /multiace/api/state (holds manual SET slot overrides); returns dict or None.
+    Tries nginx on port 80 first when Moonraker is configured on :7125."""
+    if client is None:
+        return None
+    bases = []
+    host = getattr(client, "hostname", "")
+    if host:
+        name = "[%s]" % host if ":" in host else host
+        bases.append("http://" + name)
+    for b in (getattr(client, "base", None), *((getattr(client, "candidates", None) or ()))):
+        if b and b not in bases:
+            bases.append(b)
+    for base in bases:
+        try:
+            data, headers = client.raw("GET", MULTIACE_STATE_PATH, timeout=2, base=base)
+        except Exception:
+            continue
+        if "json" not in str((headers or {}).get("Content-Type") or "").lower():
+            continue
+        try:
+            parsed = json.loads(data.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(parsed, dict) and "aces" in parsed:
+            return parsed
+    return None
+
+
+def merge_multiace_state(ace, state):
+    """Overlay mUlt1ACE+ /multiace/api/state slot overrides (material, brand, colour) onto ace_view()."""
+    if not isinstance(ace, dict) or not isinstance(state, dict):
+        return ace
+    by_idx = {}
+    for i, a in enumerate(state.get("aces") or []):
+        if isinstance(a, dict):
+            by_idx[a.get("idx", i)] = a
+    for u in ace.get("units") or []:
+        src = by_idx.get(u.get("index"))
+        if not src:
+            continue
+        if not u.get("name") and src.get("unit_name"):
+            u["name"] = str(src["unit_name"])
+        src_slots = src.get("slots") or []
+        slots = u.get("slots") or []
+        for s_idx, sl in enumerate(slots):
+            ov = next((s for s in src_slots if isinstance(s, dict) and s.get("idx", s.get("index")) == s_idx), None)
+            if not ov:
+                continue
+            mat = str(ov.get("material") or "").strip()
+            brand = str(ov.get("brand") or "").strip()
+            col = _rgb(ov.get("color")) or _rgb(ov.get("color_rgb"))
+            st = str(ov.get("status") or ov.get("state") or "").strip()
+            if mat and not sl.get("material"):
+                sl["material"] = mat
+            if brand and not sl.get("brand"):
+                sl["brand"] = brand
+            if col and not sl.get("colour"):
+                sl["colour"] = col
+            if st and not sl.get("status"):
+                sl["status"] = st
+    return ace
