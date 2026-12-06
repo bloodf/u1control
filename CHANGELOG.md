@@ -2,33 +2,47 @@
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-06
+
 ### Added
-- **A setup guide.** Right after a new install with no printer set up, a window walks through: welcome, find your U1
-  on the network (or type its address), check the connection (with its toolheads drawn in their filament colours),
-  Print and Send (the printer preset and the print bridge), Spooler, done. Plugins > Run > Set up U1 Control and
-  Settings > General > Setup guide open it again. It follows the system's light or dark theme, and every text is in
-  every language U1 Control has. People who already use U1 Control never see it by itself.
+- **A setup guide.** Right after a new install with no printer set up, a window walks you through it: welcome, find
+  your U1 on the network (or type its address), check the connection (with its toolheads drawn in their filament
+  colours), Print and Send (the printer preset and the print bridge), Spooler, done. Plugins > Run > Set up U1 Control
+  and Settings > General > Setup guide open it again. It follows the system's light or dark theme and speaks every
+  language U1 Control has. If you already use U1 Control, it never opens by itself.
 - **U1 Control joins the plugin mesh** (ui-foundation 5.22.1) as `u1control`, with the U1s it knows, so the other
-  plugins see it and can ask it to open its guide. The presence file Spooler reads keeps its fields
-  (docs/spooler-contract.md) and is written by one OrcaSlicer window only. OrcaSlicer's `.install_state.json` files
-  are never read: a companion that isn't running is shown as not running here, with its Orca Cloud listing.
+  plugins see it and can ask it to open its guide. The presence file Spooler reads keeps its fields and is written by
+  one OrcaSlicer window only. OrcaSlicer's `.install_state.json` files are never read.
 
 ### Changed
-- ui-foundation 5.22.1. Its preset tie-break between equally scored presets now compares colours with CIEDE2000:
-  19 of the 2,940 recorded picks change, all a pure red toolhead choosing between a black and a white preset
-  (Panchroma PLA Matte to Snapmaker PLA Matte, Polymaker General PLA Family to Polymaker PLA), which now gets the
-  white one. U1 Control's own colour rules (spool binding, Spooler's colour cap, the print setup's mismatch check)
-  don't change.
-- **Colour matching follows how colours look (CIEDE2000, ui-foundation 5.22.1).** Binding a Spoolman spool to a
-  toolhead, Spooler's preset for a spool and the print setup's automatic toolhead choice now compare colours with
-  filmatch's `delta_e`: a spool or preset counts as the same colour within `DELTA_E_NEAR` (15, where the redmean cap
-  was 120), and another material spelling or vendor adds 6.25 and 3.1 (the old 50 and 25 scaled by 15/120). The
-  material still always outweighs the colour. The print setup's colour mismatch mark keeps its redmean 150, the value
-  `DELTA_E_FAR` was calibrated to.
+- **Some automatic choices now go by how colours look (CIEDE2000).**
+  - Binding a Spoolman spool to a toolhead takes the spool whose colour looks nearest, and a spool counts as the same
+    colour only when it looks close (ΔE 15). A different spelling of the material or another vendor now weighs less
+    against the colour than before; the material family must still match.
+  - The Spooler preset picked for a spool is the one whose colour looks nearest, within the same ΔE 15.
+  - The print setup's automatic toolhead choice takes the toolhead whose colour looks nearest. The material still
+    always wins over the colour.
+  - When two presets fit a toolhead equally well, the tie now goes by colour too. In U1 Control's recorded examples
+    this changes 19 of 2,940 picks, all a pure red PLA toolhead choosing between a black and a white preset: it now
+    gets the white one (Snapmaker PLA Matte instead of Panchroma PLA Matte, Polymaker PLA instead of Polymaker
+    General PLA Family).
+  - The colour warning mark in the print setup is unchanged.
+- **OrcaSlicer asks for less when U1 Control loads** (discussion #198). The load no longer asks for OrcaSlicer's
+  tools, the print bridge (127.0.0.1) or the network search (224.0.0.251), so saying no can no longer stop the plugin
+  from loading. The load asks only for what your saved settings use. OrcaSlicer asks for the tools the first time a
+  project filament sync needs them, for the print bridge when you save a second U1, and for the network search the
+  first time you search (in the tab or in the setup guide). Saying no turns off only that feature, and the tab says
+  why.
 - A toolhead that changed after the print setup is named with what changed: "T2 changed after you chose the toolheads
   (PLA → PETG)", or the colour, brand or "empty".
 - The print setup's busy notice says what the printer is doing ("Printer is busy: Leveling the bed").
 - A toolhead whose colour differs from the project's gets the warning mark next to its name, as a wrong material does.
+- ui-foundation 5.22.1.
+
+### Fixed
+- A U1 printer preset that sends through the print bridge keeps U1 Control as its printer agent instead of having it
+  cleared. With no agent, OrcaSlicer connects no printer and hides the sidebar's filament sync button; keeping the
+  agent is meant to keep that button (not yet confirmed in OrcaSlicer itself).
 
 ## [0.32.1] - 2026-12-05
 
