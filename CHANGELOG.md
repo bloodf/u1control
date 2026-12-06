@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-06
+
+### Added
+- **AI assistants, through OrcaSlicer 2.6's MCP server** (Discussion #158). Turn on OrcaSlicer's MCP server in
+  Preferences > General > AI features, and an AI assistant on your computer (Claude, Codex, Cursor and others) can ask
+  U1 Control for each U1's status, toolheads, filament mapping, files and a camera picture.
+- **Each printer has an AI control choice** in the new Settings > AI assistants: Off (the default), Pause and cancel,
+  or Full. Full also lets the assistant resume, upload files, start prints on an idle U1, set temperatures on an idle
+  U1, turn the light on or off, and send a few G-code commands that only read. Every call, allowed or refused, is
+  listed there under AI activity and written to the plugin log.
+- [docs/mcp.md](docs/mcp.md) explains every operation and, plainly, what these choices can't stop: OrcaSlicer's MCP
+  server can press buttons in OrcaSlicer and on U1 Control's page, so with Full, whoever can reach it can start prints.
+
+### Changed
+- The Dashboard's printer photo is compressed a little more, so the page stays within the size OrcaSlicer can show on
+  Windows. It looks the same.
+
+On OrcaSlicer 2.5 nothing changes: it has no MCP server for plugins.
+
 ## [0.33.2] - 2026-12-06
 
 ### Fixed

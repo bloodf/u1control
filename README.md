@@ -91,6 +91,7 @@ From a file:
 | Theme | Settings > Language > **Theme**: Automatic (follows OrcaSlicer), Light or Dark. |
 | Settings | Bed mesh, input shaper and flow calibration, the Extended Firmware's settings, restart Klipper, restart Moonraker and reboot. |
 | Plugins > Run | **Check U1 connection**, **Sync U1 toolheads to project filaments** and **Apply Snapmaker Orca U1 process tuning**. |
+| AI assistants | With OrcaSlicer 2.6's MCP server on, an AI assistant (Claude, Codex, Cursor and others) can read each U1's status, toolheads, files and camera. Pausing, starting prints, heating and other control are off until you allow them per printer in Settings > AI assistants. [How it works and what it can't stop](docs/mcp.md). |
 | Nozzles and pressure advance | The print setup warns when a filament was sliced for a Standard nozzle and goes to a High Flow one, or the other way round (firmware 1.6.0+). Save a toolhead's pressure advance to its Spoolman spool and apply it at print start when you choose to. |
 | multiACE | With [multiACE](https://github.com/decay71/multiACE), U1 Control leaves the toolhead routing and the file to it, and a Dashboard widget shows the ACE units, slots, humidity and drying. |
 | Spooler | With [Spooler](https://github.com/bloodf/spooler) installed, each toolhead gets Spooler's filament profile and the **Spools** tab lists Spooler's stock. |
