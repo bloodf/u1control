@@ -34,6 +34,7 @@ import preview
 import u1
 import usage
 import filmatch
+import mcp_ops
 import projectsync
 import trays
 import wizard
@@ -46,6 +47,7 @@ VERSION = "0.0.0-dev"
 
 _service = None
 _service_lock = threading.Lock()
+_mcp = None   # mcp_ops.Ops once OrcaSlicer 2.6+ took U1 Control's operations for its MCP server
 _link = None             # peers.SpoolerLink while the plugin is loaded (U1ControlPage.on_load .. on_unload)
 LEDGER_FILE = "usage_ledger.json"
 SPOOL_CACHE_FILE = "spool_cache.json"
@@ -283,6 +285,59 @@ def _storage_or_raise():
     return folder
 
 
+def offer_mcp():
+    """OrcaSlicer 2.6+: offer U1 Control's operations to its MCP server (mcp_ops.py). Earlier versions have no
+    register_operation, and nothing changes there."""
+    global _mcp
+    if not hasattr(orca, "register_operation"):
+        return
+    ops = mcp_ops.Ops(mcp_printers, lambda: get_store(None).effective(), log, _mcp_notify,
+                      lambda: [mcp_ops.download_folder(), slicer_temp_root()], mcp_mapping)
+    if mcp_ops.register(orca.register_operation, ops, log):
+        _mcp = ops
+
+
+def _mcp_notify(message):
+    svc = _service
+    if svc is not None:
+        svc.publish(message)
+
+
+def mcp_printers():
+    """The U1s an AI assistant may name: the saved ones and, first, the default one (the fixed address, else the
+    preset's as the UI thread last read it: an MCP call's thread never reads the presets)."""
+    cfg = get_store(None).effective()
+    host, key = clean(cfg.get("host")), clean(cfg.get("api_key"))
+    kept = _ui_reads.get("address")
+    if not host and isinstance(kept, tuple):
+        host, key = kept[0]
+    choices = settings.printer_choices(cfg, host, key) or ([{"name": "", "host": host, "api_key": key}] if host else [])
+    active = settings.chosen_printer(cfg, choices)
+    label = settings.printer_label(clean(cfg.get("printer_name")))
+    return [{"name": p["name"] or label, "host": p["host"], "api_key": p["api_key"], "in_use": p is active}
+            for p in choices]
+
+
+def mcp_mapping(view, host):
+    """Each loaded toolhead's filament preset (the toolhead cards' match), with the tab's spool links when the tab
+    shows this printer."""
+    svc = _service
+    same = svc is not None and svc.target is not None and settings.same_printer(svc.target.host, host)
+    return preset_matches(view, bound_spool_lookup(svc) if same else None, migrated_overrides(get_store(None)))
+
+
+def ai_state(cfg):
+    """Settings > AI assistants: whether OrcaSlicer offers its MCP server, and each printer's AI control."""
+    try:
+        printers = mcp_printers()
+    except Exception as e:
+        log("AI control: printers not read (%r)" % e)
+        printers = []
+    return {"available": _mcp is not None,
+            "printers": [{"name": p["name"], "address": p["host"], "level": mcp_ops.level_of(cfg, p["host"])}
+                         for p in printers]}
+
+
 def service(publish=None):
     global _service
     with _service_lock:
@@ -457,7 +512,7 @@ def json_for_html(data):
 
 # What the page in the Device tab can't do: write the project's presets, and change the saved printers (Automagic
 # points the presets at them, and with fewer than two the bridge serving that page stops).
-BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard")   # discover_add: OrcaSlicer's dialog
+BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard", "ai_control")   # discover_add: OrcaSlicer's dialog
 
 
 class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
@@ -571,6 +626,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 svc.set_camera_fps(self._config()["camera_fps"])
                 svc.submit(data.get("id"), "connect", {})
                 self._post(self._config_message())
+                if _mcp is not None:   # Settings > AI assistants: the calls so far this session
+                    self._post({"type": "ai_activity", "items": _mcp.items()})
                 if not browser:
                     self._auto_pipeline()
             elif kind == "lease":
@@ -648,6 +705,15 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "spoolman_refresh":   # Settings: how often the page re-reads Spoolman; invalid keeps the stored one
                 self._settings().update({"spoolman_refresh_s": data.get("value")})
                 self._post(self._config_message())
+            elif kind == "ai_control":   # Settings > AI assistants: what an AI assistant may do with one printer
+                store = self._settings()
+                levels = store.effective()["ai_control"]
+                if data.get("value") not in settings.AI_LEVELS or not settings.printer_key(data.get("host")):
+                    raise ValueError(tr("AI control was not changed"))
+                store.update({"ai_control": {**levels, settings.printer_key(data["host"]): data["value"]}})
+                log("AI control of %s set to %s" % (data["host"], data["value"]))
+                self._post(self._config_message())
+                self._post({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
             elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
                 self._edit_printer(svc, data)
             elif kind == "discover":   # the U1s on the network; saved ones follow their serial to a new address
@@ -690,6 +756,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 changes = dict(data.get("settings") or {})
                 if changes.get("api_key") == "••••":
                     del changes["api_key"]  # the masked value the page was shown
+                changes.pop("ai_control", None)   # only its own message changes it (Settings > AI assistants)
                 if browser and set(changes) & {"printers", "bridge_used"}:
                     raise TabOnly()
                 self._settings().update(changes)
@@ -801,6 +868,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         automations = [{"key": k, "label": label, "help": hint, "automagic": value,
                         "choices": None if kind == "bool" else list(kind)}
                        for k, label, hint, value, kind in settings.AUTOMATIONS if k != "mode"]
+        cfg["ai"] = ai_state(cfg)
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
                 "spooler": spooler, "version": VERSION, "pipeline": pipeline_state()}
@@ -3592,6 +3660,7 @@ class U1Control(orca.base):
             orca.request_permissions(**grants)
         # From here on the mesh and the guide may write (the presence file, the guide's state).
         mesh_ready()
+        offer_mcp()
         orca.register_capability(U1ControlPage)
         orca.register_capability(U1PrintSetup)
         orca.register_capability(CheckConnection)
