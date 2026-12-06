@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-06
+
+### Fixed
+- **A small safety fix in the colour matcher** (ui-foundation 5.22.3). A colour with a broken value can no longer
+  count as a match. Nothing you can see changes.
+
 ## [0.33.1] - 2026-12-06
 
 ### Fixed

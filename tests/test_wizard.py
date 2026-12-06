@@ -98,7 +98,7 @@ class Mesh(Base):
     def test_joined_as_u1control_with_the_u1s_it_knows(self):
         self.register()
         entry = self.entry()
-        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.22.2"))
+        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.22.3"))
         self.assertEqual(entry["caps"]["printers"], {"v": 1, "family": "u1"})
         self.store().update({"host": "192.0.2.10"})
         page = self.page()
