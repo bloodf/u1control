@@ -603,7 +603,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
                     def job():
                         try:
-                            done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc), ace=view.get("ace"))
+                            done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc),
+                                                           **ace_arg(view))
                             text, tone = sync_result(done, problems)
                             say(text, len(done), len(problems), tone)
                         except Exception as e:
@@ -1337,9 +1338,9 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             problems = u1.mapping_warnings(filaments, heads, mapping)
             if problems:
                 raise PrinterError(tr("%s. Turn on \"Show print setup before sending\" to choose toolheads.") % "; ".join(problems))
-        lines, mode = gcode.process(lines, cfg, {**options, **cover_fans(prefs), "purifier": purifier},
-                                    None if ace else mapping, None if ace else heads, VERSION)
         if not ace:
+            lines, mode = gcode.process(lines, cfg, {**options, **cover_fans(prefs), "purifier": purifier}, mapping,
+                                        heads, VERSION)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
         now = _still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
         busy = u1.machine_busy(now)
@@ -1356,8 +1357,9 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             run_off_thread(lambda: client.gcode(script))
         # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
         # the last line names the U1 picked, and the bridge sends it there.
-        gcode.write(ctx.gcode_path, lines + ([] if elsewhere or busy else [agent.SETUP_DONE])
-                    + ([bridge.route_line(host)] if bridged else []), newline)
+        if not ace or bridged:
+            gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else [agent.SETUP_DONE])
+                        + ([bridge.route_line(host)] if bridged else []), newline)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
             if not busy:
@@ -2478,15 +2480,7 @@ class U1Agent(pa.PrinterAgentBase):
                             return
                         self.firmware = firmware
                 status = client.query(u1.STATUS_OBJECTS)
-                view = u1.summarize(status)
-                if view.get("ace"):
-                    ace_state = u1.fetch_multiace_state(client)
-                    u1.merge_multiace_state(view["ace"], ace_state)
-                    sig = (bool(ace_state), len(view["ace"].get("units") or []),
-                           tuple((s.get("material"), s.get("colour")) for u in view["ace"].get("units") or [] for s in u.get("slots") or []))
-                    if self._tray_log.get("ace") != sig:
-                        self._tray_log["ace"] = sig
-                        log("agent: multiACE state=%s units=%d slots=%s" % (bool(ace_state), sig[1], sig[2]))
+                view = u1.with_ace_labels(u1.summarize(status), client)
                 # Extended Firmware keeps each head's Spoolman spool on the U1 itself: the trays know it with the tab shut
                 view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
                 with self._lock:   # a disconnect or reconnect meanwhile: this answer is about the old printer
@@ -2818,7 +2812,6 @@ class U1Agent(pa.PrinterAgentBase):
         return pa.FilamentSyncMode.Subscription
 
     def fetch_filament_info(self, dev_id, sync_mode=None):
-        log("agent: fetch_filament_info(%s, %s)" % (dev_id, sync_mode))
         self._wake.set()   # the next push carries the toolheads
         return True
 
@@ -3454,61 +3447,47 @@ def pick_preset(view, bound, index, name, overrides=None):
     filmatch.remember(write, {match["keys"][0]: name}, ctx["printer"])
 
 
+def ace_arg(view):
+    """sync_project's ace keyword, only with multiACE: a sync_project without it still takes the call."""
+    return {"ace": view["ace"]} if view.get("ace") else {}
+
+
 def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None, ace=None):
-    """Each loaded toolhead's (or multiACE slot's) preset and colour into project slot n+1, through the shared
-    projectsync. Returns (done, problems): projectsync's [slot, preset] and [code, value] pairs, with ["note", text]
-    for a toolhead's linked preset that can't be used. Plugin thread."""
+    """Each loaded toolhead's preset (head_match: the bound spool's linked user preset, the one picked by hand, Spooler's,
+    then the best match) and colour into project slot n+1, through the shared projectsync (the U1 prints by tool
+    number, so an empty head leaves its slot alone). With multiACE (ace: u1.ace_view) the slots are its tool numbers
+    instead, unit * 4 + slot, then in head mode the side-feeder toolheads. Returns (done, problems): projectsync's
+    [slot, preset] and [code, value] pairs, with ["note", text] for a toolhead's linked preset that can't be used.
+    Plugin thread."""
     ctx = _match_context(bound, preset_preference)
     notes = []
+
+    def from_head(head, tag):
+        spool = bound(head["index"]) if bound else None
+        notice = link_notice(head["index"] + 1, (spool or {}).get("orca_preset"), ctx["mine"])
+        if notice:
+            notes.append(["note", notice])
+        # the bound spool's colour first: it is the one the preset was picked for (a Spooler preset is per spool),
+        # while a head whose colour was never set on the printer reports a default white
+        return {"loaded": True, "type": (tag or head).get("type") or "",
+                "preset": head_match(ctx, head, tag, spool, overrides)["name"],
+                "colour": (spool or {}).get("colour") or (tag or {}).get("colour") or head["colour"]}
+
     if ace and ace.get("units"):
-        printer = []
+        printer = [{"loaded": False} for _ in range(4 * (max(u["index"] for u in ace["units"]) + 1))]
         for u in ace["units"]:
-            for sl in (u.get("slots") or [])[:4]:
-                if agent._ace_slot_loaded(sl):
-                    fake_head = {"index": len(printer), "loaded": True, "vendor": sl.get("brand") or "",
-                                 "type": sl.get("material") or "PLA", "sub_type": "", "colour": sl.get("colour")}
-                    printer.append({
-                        "loaded": True, "type": fake_head["type"],
-                        "preset": head_match(ctx, fake_head, None, None, overrides)["name"],
-                        "colour": sl.get("colour") or "",
-                    })
-                else:
-                    printer.append({"loaded": False})
-        if ace.get("mode") == "head":
-            feeders = ace.get("head_feeder") or {}
-            ace_heads = set(ace.get("ace_heads") or [])
-            head_sources = ace.get("heads") or {}
-            for head, tag in _loaded_heads(heads, tags):
-                idx = head["index"]
-                if feeders:
-                    if not feeders.get(str(idx)):
-                        continue
-                elif ace_heads:
-                    if idx in ace_heads:
-                        continue
-                elif head_sources.get(str(idx)) is not None:
-                    continue
-                spool = bound(head["index"]) if bound else None
-                notice = link_notice(head["index"] + 1, (spool or {}).get("orca_preset"), ctx["mine"])
-                if notice:
-                    notes.append(["note", notice])
-                printer.append({
-                    "loaded": True, "type": (tag or head).get("type") or "",
-                    "preset": head_match(ctx, head, tag, spool, overrides)["name"],
-                    "colour": (spool or {}).get("colour") or (tag or {}).get("colour") or head["colour"],
-                })
+            for n, sl in enumerate((u.get("slots") or [])[:4]):
+                if agent.ace_slot_loaded(sl):
+                    slot = {"index": u["index"] * 4 + n, "loaded": True, "vendor": sl.get("brand") or "",
+                            "type": sl.get("material") or "PLA", "sub_type": "", "colour": sl.get("colour")}
+                    printer[slot["index"]] = {"loaded": True, "type": slot["type"], "colour": sl.get("colour") or "",
+                                              "preset": head_match(ctx, slot, None, None, overrides)["name"]}
+        direct = {h["index"] for h in agent.ace_direct_heads(ace, heads)}
+        printer += [from_head(head, tag) for head, tag in _loaded_heads(heads, tags) if head["index"] in direct]
     else:
         printer = [{"loaded": False} for _ in range(max((h["index"] + 1 for h in heads), default=0))]
         for head, tag in _loaded_heads(heads, tags):
-            spool = bound(head["index"]) if bound else None
-            notice = link_notice(head["index"] + 1, (spool or {}).get("orca_preset"), ctx["mine"])
-            if notice:
-                notes.append(["note", notice])
-            # the bound spool's colour first: it is the one the preset was picked for (a Spooler preset is per spool),
-            # while a head whose colour was never set on the printer reports a default white
-            printer[head["index"]] = {"loaded": True, "type": (tag or head).get("type") or "",
-                                      "preset": head_match(ctx, head, tag, spool, overrides)["name"],
-                                      "colour": (spool or {}).get("colour") or (tag or {}).get("colour") or head["colour"]}
+            printer[head["index"]] = from_head(head, tag)
     project = on_ui_thread(_project_filaments) or [{} for _ in printer]
     done, problems = projectsync.apply(projectsync.plan(printer, project, keep_positions=True), orca, log=log)
     return done, notes + problems
@@ -3547,16 +3526,12 @@ class SyncHeadsToProject(orca.script.ScriptPluginCapabilityBase):
         use_language(self)
         try:
             client = on_ui_thread(_selected_u1)
-            def _read_sync_view():
-                v = u1.summarize(client.query(u1.STATUS_OBJECTS))
-                if v.get("ace"):
-                    u1.merge_multiace_state(v["ace"], u1.fetch_multiace_state(client))
-                return v
-            view = run_off_thread(_read_sync_view)
+            view = run_off_thread(lambda: u1.with_ace_labels(u1.summarize(client.query(u1.STATUS_OBJECTS)), client))
         except Exception as e:
             return orca.ExecutionResult.skipped(tr("Couldn't reach the U1: %s") % e)
         overrides = migrated_overrides(get_store(self))
-        done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(_service), ace=view.get("ace"))
+        done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(_service),
+                                       **ace_arg(view))
         return orca.ExecutionResult.success(sync_result(done, problems)[0])
 
 

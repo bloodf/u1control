@@ -7,6 +7,8 @@ Command names and fields come from Snapmaker's open U1 Klipper source
 import json
 import math
 import re
+import threading
+import time
 
 from filmatch import DELTA_E_NEAR, colour_distance, delta_e, norm_colour  # noqa: F401  (shared with Spooler and Kobra Control)
 from filmatch import material_base as material_family  # noqa: F401
@@ -805,68 +807,66 @@ def ace_dry_command(unit, start):
     return ("ACE_DRY ACE=%d" if start else "ACE_STOP_DRYING ACE=%d") % int(unit)
 
 
+# multiACE's own page state (docs/LOADOUT_API.md section 5): the only place with the slot labels set by hand (material,
+# brand, colour); the ace status object carries what the spool itself reported. Same host, no auth.
 MULTIACE_STATE_PATH = "/multiace/api/state"
+ACE_LABELS_TTL, ACE_LABELS_BACKOFF = 30.0, 300.0   # seconds: a fresh answer is kept, a 404 or timeout waits
+_ace_labels = {}   # {printer address: (good until, state or None)}
+_ace_labels_lock = threading.Lock()
 
 
-def fetch_multiace_state(client):
-    """Read mUlt1ACE+ /multiace/api/state (holds manual SET slot overrides); returns dict or None.
-    Tries nginx on port 80 first when Moonraker is configured on :7125."""
-    if client is None:
-        return None
-    bases = []
-    host = getattr(client, "hostname", "")
-    if host:
-        name = "[%s]" % host if ":" in host else host
-        bases.append("http://" + name)
-    for b in (getattr(client, "base", None), *((getattr(client, "candidates", None) or ()))):
-        if b and b not in bases:
-            bases.append(b)
-    for base in bases:
-        try:
-            data, headers = client.raw("GET", MULTIACE_STATE_PATH, timeout=2, base=base)
-        except Exception:
-            continue
-        if "json" not in str((headers or {}).get("Content-Type") or "").lower():
-            continue
-        try:
+def multiace_labels(client, now=None):
+    """multiACE's page state, or None. Asked at the printer's configured address (its scheme and port: https when set
+    up so), never with the Moonraker API key; cached ACE_LABELS_TTL, ACE_LABELS_BACKOFF after a failed answer."""
+    base = (getattr(client, "candidates", None) or [""])[0]
+    now = time.monotonic() if now is None else now
+    with _ace_labels_lock:
+        until, state = _ace_labels.get(base, (None, None))
+    if until is not None and now < until:
+        return state
+    state = None
+    try:
+        data, headers = client.raw("GET", MULTIACE_STATE_PATH, timeout=2, base=base, key=False)
+        if "json" in str((headers or {}).get("Content-Type") or "").lower():
             parsed = json.loads(data.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if isinstance(parsed, dict) and "aces" in parsed:
-            return parsed
-    return None
+            state = parsed if isinstance(parsed, dict) and isinstance(parsed.get("aces"), list) else None
+    except Exception:   # 404 on a multiACE without the page, a timeout, a broken answer: no labels, ask later
+        pass
+    with _ace_labels_lock:
+        _ace_labels[base] = (now + (ACE_LABELS_TTL if state else ACE_LABELS_BACKOFF), state)
+    return state
 
 
-def merge_multiace_state(ace, state):
-    """Overlay mUlt1ACE+ /multiace/api/state slot overrides (material, brand, colour) onto ace_view()."""
+def _labelled_slot(slot, label):
+    """slot with label's material, brand, colour and state where the spool reported none. A "derived" label (left from
+    an earlier print, not the spool) is ignored."""
+    if not isinstance(label, dict) or label.get("source") == "derived":
+        return slot
+    found = {"material": str(label.get("material") or "").strip(), "brand": str(label.get("brand") or "").strip(),
+             "colour": _rgb(label.get("color")) or _rgb(label.get("color_rgb")),
+             "status": str(label.get("status") or label.get("state") or "").strip()}
+    return {**slot, **{k: v for k, v in found.items() if v and not slot.get(k)}}
+
+
+def ace_with_labels(ace, state):
+    """A copy of ace_view() with multiACE's hand-set slot labels (multiace_labels) filled in."""
     if not isinstance(ace, dict) or not isinstance(state, dict):
         return ace
-    by_idx = {}
-    for i, a in enumerate(state.get("aces") or []):
-        if isinstance(a, dict):
-            by_idx[a.get("idx", i)] = a
+    by_idx = {a.get("idx", i): a for i, a in enumerate(state.get("aces") or []) if isinstance(a, dict)}
+    units = []
     for u in ace.get("units") or []:
         src = by_idx.get(u.get("index"))
         if not src:
+            units.append(u)
             continue
-        if not u.get("name") and src.get("unit_name"):
-            u["name"] = str(src["unit_name"])
-        src_slots = src.get("slots") or []
-        slots = u.get("slots") or []
-        for s_idx, sl in enumerate(slots):
-            ov = next((s for s in src_slots if isinstance(s, dict) and s.get("idx", s.get("index")) == s_idx), None)
-            if not ov:
-                continue
-            mat = str(ov.get("material") or "").strip()
-            brand = str(ov.get("brand") or "").strip()
-            col = _rgb(ov.get("color")) or _rgb(ov.get("color_rgb"))
-            st = str(ov.get("status") or ov.get("state") or "").strip()
-            if mat and not sl.get("material"):
-                sl["material"] = mat
-            if brand and not sl.get("brand"):
-                sl["brand"] = brand
-            if col and not sl.get("colour"):
-                sl["colour"] = col
-            if st and not sl.get("status"):
-                sl["status"] = st
-    return ace
+        labels = {s.get("idx", s.get("index")): s for s in src.get("slots") or [] if isinstance(s, dict)}
+        units.append({**u, "name": u.get("name") or str(src.get("unit_name") or ""),
+                      "slots": [_labelled_slot(sl, labels.get(n)) for n, sl in enumerate(u.get("slots") or [])]})
+    return {**ace, "units": units}
+
+
+def with_ace_labels(view, client):
+    """view with its multiACE slots labelled; the page is asked only once multiACE is known to be there."""
+    if not view.get("ace"):
+        return view
+    return {**view, "ace": ace_with_labels(view["ace"], multiace_labels(client))}

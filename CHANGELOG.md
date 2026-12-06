@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **Each multiACE unit in OrcaSlicer's filament view.** With multiACE, the printer's filament view and the print
+  dialog's slot picker show every ACE unit as its own unit with its four slots, temperature and humidity, and which
+  slot is printing. In head mode, the toolheads on their side feeders show as a "U1 Direct" unit. Syncing toolheads to
+  the project fills the project's filaments from the ACE slots, in multiACE's tool order. Slot labels you set by hand
+  in multiACE's own page show too. Thanks to @Veisen (#207).
+
 ## [0.33.2] - 2026-12-06
 
 ### Fixed
