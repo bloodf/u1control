@@ -10,6 +10,7 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -103,18 +104,49 @@ class LazyPermissions(unittest.TestCase):
         self.load()
         self.assertIn(MDNS, self.register()["network_http"])
 
-    def test_the_setup_guide_search_asks_for_the_mdns_group_first(self):
-        with self.answer(True):
-            found = self.ns["guide_actions"]()["find_printers"]({})
-        self.assertEqual((self.asked, len(self.searches)), ([MDNS], 1))
-        self.assertTrue(found["ok"], found)
+    def guide_search(self):
+        """The guide's Search, as its window delivers it: on this thread (OrcaSlicer's UI thread), the search itself
+        on the guide's worker. (the asks' threads, the page's answer)"""
+        guide = self.ns["make_guide"](self.storage)
+        replies, threads = [], []
+        guide._post = replies.append
+        moonraker = self.ns["moonraker"]
+        real = moonraker._PROBE.open
+        moonraker._PROBE.open = lambda url: threads.append(threading.current_thread().name) or real(url)
+        try:
+            guide._on_message({"wizard": {"op": "run", "name": "find_printers", "args": {}, "id": 1}})
+            deadline = time.time() + 10
+            while not replies and time.time() < deadline:
+                time.sleep(0.02)
+        finally:
+            moonraker._PROBE.open = real
+        self.assertTrue(replies, "no answer to the search")
+        return threads, replies[0]
 
-    def test_no_to_the_setup_guide_search_says_so(self):
+    def test_the_setup_guide_search_asks_for_the_mdns_group_first_on_the_ui_thread(self):
+        with self.answer(True):
+            threads, reply = self.guide_search()
+        self.assertEqual((self.asked, len(self.searches)), ([MDNS], 1))
+        self.assertEqual(threads, [threading.current_thread().name])   # never on the guide's worker: refused there
+        self.assertTrue(reply["ok"], reply)
+
+    def test_no_to_the_setup_guide_search_says_so_and_a_new_search_asks_again(self):
         with self.answer(False):
-            with self.assertRaises(ValueError) as caught:
+            threads, reply = self.guide_search()
+        self.assertFalse(reply["ok"])
+        self.assertIn("did not allow U1 Control to search the network", reply["text"])
+        self.assertEqual((self.searches, threads), ([], [threading.current_thread().name]))
+        self.ns["moonraker"]._host_asked.clear()   # past the back-off: Search again asks again
+        with self.answer(True):
+            threads, reply = self.guide_search()
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(len(self.searches), 1)
+
+    def test_the_guide_worker_never_asks(self):
+        with self.answer(True):
+            with self.assertRaises(PermissionError):
                 self.ns["guide_actions"]()["find_printers"]({})
-        self.assertIn("did not allow U1 Control to search the network", str(caught.exception))
-        self.assertEqual(self.searches, [])
+        self.assertEqual((self.asked, self.searches), ([], []))
 
     def test_no_to_the_search_says_so_and_searches_nothing(self):
         with self.answer(False):

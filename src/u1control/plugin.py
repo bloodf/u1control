@@ -257,15 +257,15 @@ def _package_storage():
     """The storage folder worked out from this package's path, for register_capabilities: OrcaSlicer 2.5.3 answers
     plugin.storage() only once the plugin callbacks run. <data>/orca_plugins/<root> keeps its data in
     <data>/orca_plugins/plugin_data/<root> (PluginManager::get_storage_dir), <root> being the folder with
-    .install_state.json. "" when not found."""
+    .install_state.json. "" when not found. A new install's folder may not be made yet: it still counts, so the guide
+    and the mesh start (nothing is written before request_permissions)."""
     here = os.path.dirname(os.path.abspath(__file__))
     while not os.path.isfile(os.path.join(here, ".install_state.json")):
         here, below = os.path.dirname(here), here
         if here == below:
             return ""
     base, found, rel = here.rpartition(os.sep + "orca_plugins" + os.sep)
-    folder = os.path.join(base + os.sep + "orca_plugins", "plugin_data", rel) if found else ""
-    return folder if folder and os.path.isdir(folder) else ""
+    return os.path.join(base + os.sep + "orca_plugins", "plugin_data", rel) if found else ""
 
 
 def load_settings(cap):
@@ -2820,7 +2820,7 @@ NO_ADDRESS = "no U1 address set: set the printer preset's host to the U1's IP"
 
 # ====================================================================== plugin mesh and start wizard
 
-FOUNDATION = "5.22.1"   # the ui-foundation tag mesh.py and wizard.py come from
+FOUNDATION = "5.22.2"   # the ui-foundation tag mesh.py and wizard.py come from
 MESH_FAMILY = "u1"      # the printers U1 Control publishes in the mesh
 _mesh = None
 _guide = None
@@ -2885,10 +2885,14 @@ def _printer_saved(host):
 
 
 def _guide_scan():
-    """The guide's search: the mDNS group asked for first, as the tab's search does (GitHub #198)."""
-    store = get_store(None)
-    allow_search(store, True)
-    return scan_network(store, force=True)
+    """The guide's search, on its worker: the mDNS group was asked for first on the UI thread (_guide_ask)."""
+    return scan_network(get_store(None), force=True)
+
+
+def _guide_ask(args):
+    """The guide window's thread (OrcaSlicer's UI thread), before its search: the mDNS group asked for there, as the
+    tab's search does (GitHub #198). Off that thread OrcaSlicer refuses and asks later. ValueError (shown) on a no."""
+    allow_search(get_store(None), True)
 
 
 def guide_actions():
@@ -2914,6 +2918,7 @@ class _HostUi:
 
 def make_guide(folder):
     return wizard.Wizard(guide.spec(), _HostUi(), os.path.join(folder, GUIDE_FILE), actions=guide_actions(), mesh=_mesh,
+                         before={"find_printers": _guide_ask},
                          lang=i18n.language(), theme=GUIDE_THEME, log=log, art=guide_art())
 
 

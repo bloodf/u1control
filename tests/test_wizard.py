@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -97,7 +98,7 @@ class Mesh(Base):
     def test_joined_as_u1control_with_the_u1s_it_knows(self):
         self.register()
         entry = self.entry()
-        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.22.1"))
+        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.22.2"))
         self.assertEqual(entry["caps"]["printers"], {"v": 1, "family": "u1"})
         self.store().update({"host": "192.0.2.10"})
         page = self.page()
@@ -161,6 +162,58 @@ class Mesh(Base):
         self.assertTrue(other.send("u1control", "wizard"))
         self.ns["_mesh_beat"]()
         self.assertEqual(len(self.orca.guides), 1)
+
+
+class FirstInstall(unittest.TestCase):
+    """A new install on OrcaSlicer 2.5.3: plugin.storage() fails at load and its folder isn't made yet. The folder
+    worked out from the package's path still counts (XREV3): the guide opens by itself, the mesh has its root and the
+    presence file is written once the permissions were asked, and nothing is written before."""
+
+    def test_a_storage_folder_not_made_yet_is_still_a_new_install(self):
+        import build
+        data = tempfile.mkdtemp()
+        root = os.path.join(data, "orca_plugins", "_subscribed", "user", "key")
+        package = os.path.join(root, "__whl_extracted__")
+        os.makedirs(package)
+        with open(os.path.join(root, ".install_state.json"), "w") as f:
+            f.write("{}")
+        with zipfile.ZipFile(build.build(out_dir=pathlib.Path(tempfile.mkdtemp()))) as z:
+            z.extractall(package)
+        folder = os.path.join(data, "orca_plugins", "plugin_data", "_subscribed", "user", "key")
+        orca = fakes.install_orca(storage=folder)
+        ns = fakes.load_wheel(package)
+        ns["log"] = lambda *a: None
+        reg = ns["mesh"]._registry()
+        self.addCleanup(setattr, reg, "entries", {})
+        self.addCleanup(setattr, reg, "inbox", {})
+        self.addCleanup(lambda: ns["leave_mesh"]())
+        self.addCleanup(ns["stop_bridge"])
+        activated = []
+        _Writes.root, _Writes.seen = data, []
+
+        def permissions(**kw):
+            _Writes.on = False
+
+        def not_yet():
+            raise RuntimeError("plugin.storage() must be called from a plugin callback")
+        _Writes.on = True
+        try:
+            with mock.patch.object(orca.host.plugin, "storage", not_yet), \
+                    mock.patch.object(orca, "request_permissions", permissions), \
+                    mock.patch.object(ns["wizard"].Wizard, "activate", lambda g, test=None, **kw: activated.append(test)):
+                ns["U1Control"]().register_capabilities()
+        finally:
+            _Writes.on = False
+        self.assertEqual(_Writes.seen, [])
+        self.assertTrue(ns["_fresh"])
+        self.assertIsNotNone(ns["_guide"])
+        self.assertEqual(activated, [ns["needs_setup"]])
+        self.assertTrue(ns["needs_setup"]())
+        self.assertEqual(os.path.realpath(ns["_mesh"].root), os.path.realpath(data))
+        link = ns["start_link"]()
+        self.addCleanup(ns["stop_link"])
+        self.assertTrue(link.presence.write())
+        self.assertTrue(os.path.isfile(link.presence.path))
 
 
 class InstallStateDenied(unittest.TestCase):
@@ -261,6 +314,7 @@ class Guide(Base):
         disc = self.ns["discover"]
         with mock.patch.object(disc, "search", lambda *a, **k: list(FOUND)), \
                 mock.patch.object(disc, "probe", side_effect=AssertionError("not reachable: never probed")):
+            self.ns["_guide_ask"]({})   # the window's thread asks for the search first
             found = self.ns["guide_actions"]()["find_printers"]({})
         self.assertTrue(found["ok"])
         self.assertEqual(found["data"]["items"], [{"id": "10.0.0.7", "label": "Workshop", "detail": "10.0.0.7"},
@@ -276,9 +330,23 @@ class Guide(Base):
         self.assertTrue(bad["text"])
         self.assertEqual(self.store().effective()["host"], "10.0.0.9")
 
+    def test_the_printer_picked_in_the_guide_is_the_one_the_tab_uses(self):
+        """With saved printers the tab and the print setup follow active_printer: the guide's pick moves it (XREV3)."""
+        self.register()
+        self.store().update({"printers": [{"name": "Old U1", "host": "192.0.2.10", "api_key": "old-key"},
+                                          {"name": "Shop", "host": "192.0.2.30", "api_key": "shop-key"}],
+                             "active_printer": "192.0.2.10"})
+        actions = self.ns["guide_actions"]()
+        self.assertTrue(actions["use_printer"]({"typed": "192.0.2.20"})["ok"])
+        self.assertEqual(self.ns["U1ControlPage"]()._target().host, "192.0.2.20")
+        self.assertTrue(actions["use_printer"]({"item": {"id": "192.0.2.30"}})["ok"])
+        target = self.ns["U1ControlPage"]()._target()
+        self.assertEqual((target.host, target.api_key), ("192.0.2.30", "shop-key"))
+
     def test_nothing_found_says_so(self):
         self.register()
         with mock.patch.object(self.ns["discover"], "search", lambda *a, **k: []):
+            self.ns["_guide_ask"]({})
             found = self.ns["guide_actions"]()["find_printers"]({})
         self.assertEqual(found["data"]["items"], [])
         self.assertTrue(found["text"])
