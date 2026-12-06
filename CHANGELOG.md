@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-06
+
+### Fixed
+- **The setup guide's printer is the one the tab uses.** If you already had saved printers and chose a different one
+  in the guide, the tab and the print setup kept using the old printer. They now switch to the one you chose.
+- **The setup guide opens after a brand-new install.** On OrcaSlicer 2.5.3, a first install whose plugin folder did
+  not exist yet never opened the guide by itself, and U1 Control did not show up to the other plugins until the next
+  start. Both now work from the first start.
+- **The guide's printer search asks properly and can search again.** The first search asked OrcaSlicer for network
+  permission from a background thread, where OrcaSlicer turns the request down, so the first search often failed.
+  It now asks in the guide window itself. If a search fails or finds nothing, a "Search again" button lets you try
+  again without closing the guide (ui-foundation 5.22.2).
+
 ## [0.33.0] - 2026-12-06
 
 ### Added
