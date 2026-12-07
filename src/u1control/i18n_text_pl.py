@@ -62,6 +62,7 @@ PL = {
     "the print setup window didn't open (OrcaSlicer was busy); nothing was sent": "okno ustawień druku się nie otworzyło (OrcaSlicer był zajęty); niczego nie wysłano",
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "ustawienia druku mają ostrzeżenia (%s), których nie potwierdzono dla tych głowic; niczego nie wysłano",
     "the printer address changed while the print setup was open; nothing was sent": "adres drukarki zmienił się, gdy ustawienia druku były otwarte; niczego nie wysłano",
+    "AI control was not changed": "kontrola AI nie została zmieniona",
     "the printer list was not saved: it is not a valid list of printers": "lista drukarek nie została zapisana: to nie jest prawidłowa lista drukarek",
     "the picked printer's toolheads weren't read yet; nothing was sent": "głowice wybranej drukarki nie zostały jeszcze odczytane; niczego nie wysłano",
     "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": "drukuje na %s. Własne wysyłanie OrcaSlicera zostało zatrzymane, więc pokazuje to jako błąd.",

@@ -144,7 +144,10 @@ and time-lapse set this way take effect. See the [changelog](../CHANGELOG.md).
 
 [multiACE](https://github.com/decay71/multiACE) drives Anycubic ACE units on the U1. U1 Control reads its
 `ace` status object ([ENGINE_API](https://github.com/decay71/multiACE/blob/main/multiace/docs/ENGINE_API.md),
-`api_version` 1) and nothing else; it never runs code the printer serves.
+`api_version` 1), plus the slot labels set by hand on multiACE's own page (`GET /multiace/api/state`,
+[LOADOUT_API](https://github.com/decay71/multiACE/blob/main/multiace/docs/LOADOUT_API.md); same address as the
+printer, no API key, read at most every 30 s and every 5 minutes after a failed answer). It never runs code the
+printer serves.
 
 - In **multi** or **head** mode multiACE routes the filaments, so U1 print setup and the printer agent send no
   `SET_PRINT_EXTRUDER_MAP` / `SET_PRINT_USED_EXTRUDERS` and leave the G-code exactly as sliced (no
@@ -154,6 +157,10 @@ and time-lapse set this way take effect. See the [changelog](../CHANGELOG.md).
   toolhead, temperature, humidity, drying and time left. **Dry** / **Stop drying** send `ACE_DRY ACE=n`
   (multiACE's own temperature and time for that unit) or `ACE_STOP_DRYING ACE=n`, after a confirmation, and are
   refused while the U1 is busy or multiACE swaps. Nothing is started or restarted automatically.
+- **OrcaSlicer's filament view**: the printer agent shows each ACE unit as its own four-slot unit (with temperature
+  and humidity, and the active slot), tray = multiACE's tool number (unit × 4 + slot). In head mode the toolheads on
+  their side feeders follow as a **U1 Direct** unit. **Sync U1 toolheads to project filaments** fills the project's
+  filaments from the ACE slots in the same order.
 
 ## G-code fixes
 

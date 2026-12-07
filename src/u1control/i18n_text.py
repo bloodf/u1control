@@ -135,6 +135,11 @@ MESSAGES = {
         "la dirección de la impresora cambió con la preparación de la impresión abierta; no se envió nada",
         "die Druckeradresse hat sich geändert, während die Druckvorbereitung geöffnet war; es wurde nichts gesendet",
         "打印准备窗口打开期间打印机地址发生了变化；未发送任何内容"),
+    "AI control was not changed": _m(
+        "o controle por IA não foi alterado",
+        "el control por IA no se cambió",
+        "die KI-Steuerung wurde nicht geändert",
+        "AI 控制未更改"),
     "the printer list was not saved: it is not a valid list of printers": _m(
         "a lista de impressoras não foi salva: não é uma lista de impressoras válida",
         "la lista de impresoras no se guardó: no es una lista de impresoras válida",

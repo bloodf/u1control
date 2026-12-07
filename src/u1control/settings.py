@@ -56,6 +56,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "show_preset_match": True,   # the toolhead cards show the preset each head gets (off: hidden, still used)
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
+         "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
 UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs")   # "auto": OrcaSlicer's language, then the system's
 UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then the system's light/dark mode
@@ -168,10 +169,24 @@ def edit_printer(printers, old_host, name, address, api_key=None):
     return [{**keep, "name": name, "host": host, "api_key": key} if p is old else p for p in printers]
 
 
+def printer_key(host):
+    """An address as compared: scheme, case and a trailing / aside."""
+    return str(host or "").strip().strip('"').lower().split("://")[-1].rstrip("/")
+
+
 def same_printer(a, b):
     """Two addresses name the same printer (scheme, case and a trailing / aside)."""
-    norm = lambda h: str(h or "").strip().strip('"').lower().split("://")[-1].rstrip("/")
-    return bool(norm(a)) and norm(a) == norm(b)
+    return bool(printer_key(a)) and printer_key(a) == printer_key(b)
+
+
+AI_LEVELS = ("off", "pause", "full")   # AI control of a printer through OrcaSlicer's MCP (mcp_ops.py)
+
+
+def clean_ai_control(value):
+    """{printer_key: "pause" | "full"} as stored; "off" is the default and not kept. None when not a dict."""
+    if not isinstance(value, dict):
+        return None
+    return {printer_key(k): v for k, v in value.items() if isinstance(k, str) and printer_key(k) and v in AI_LEVELS[1:]}
 
 
 def printer_choices(cfg, default_host="", default_key=""):
@@ -314,6 +329,7 @@ class Store:
             if not valid_refresh(out["spoolman_refresh_s"]):
                 out["spoolman_refresh_s"] = EXTRA["spoolman_refresh_s"]
             out["printers"] = clean_printers(out["printers"]) or []
+            out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):
@@ -364,6 +380,10 @@ class Store:
                                         same_printer(o.get("host"), q["host"]) for j, (o, q) in enumerate(zip(old, clean)) if j != i):
                                     was = old[i]   # only this row changed: its address edited in place
                                 p["api_key"] = (was or {}).get("api_key", "")
+                        data[key] = clean
+                elif key == "ai_control":
+                    clean = clean_ai_control(value)
+                    if clean is not None:
                         data[key] = clean
                 elif key == "dashboard":
                     clean = clean_dashboard(value)

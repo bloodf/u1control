@@ -384,7 +384,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             status = client.query(u1.STATUS_OBJECTS)
             if not self._current(gen):
                 return   # the target changed while we were asking: this answer is about the old printer
-            view = u1.summarize(status)
+            view = u1.with_ace_labels(u1.summarize(status), client)
             view["busy"] = u1.machine_busy(view)
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])

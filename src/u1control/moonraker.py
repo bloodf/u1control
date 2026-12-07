@@ -185,18 +185,18 @@ class Moonraker:
 
     # ---------------------------------------------------------------- transport
 
-    def _headers(self, extra=None):
+    def _headers(self, extra=None, key=True):
         headers = {"Accept": "application/json"}
-        if self.api_key:
+        if self.api_key and key:
             headers["X-Api-Key"] = self.api_key
         headers.update(extra or {})
         return headers
 
-    def raw(self, method, path, body=None, headers=None, timeout=None, base=None, limit=MAX_BODY):
+    def raw(self, method, path, body=None, headers=None, timeout=None, base=None, limit=MAX_BODY, key=True):
         """One HTTP request against one base URL. Returns (bytes, response headers); an answer of more than
-        `limit` bytes is refused."""
+        `limit` bytes is refused. key=False leaves the API key out (a page that is not Moonraker's)."""
         req = urllib.request.Request((base or self.base or self.candidates[0]) + path, data=body,
-                                     method=method, headers=self._headers(headers))
+                                     method=method, headers=self._headers(headers, key))
         try:
             with self._open(req, timeout=timeout or self.timeout) as resp:
                 data = resp.read(limit + 1)

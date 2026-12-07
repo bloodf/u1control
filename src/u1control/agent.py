@@ -181,28 +181,100 @@ def _rgba(colour):
     return (c[1:] if c else "FFFFFF") + "FF"
 
 
-def ams_block(heads, preferred=None):
-    """The four toolheads as one four-tray unit (MRA build_ams_payload: id "0", info "0002"), tray id = toolhead.
-    tray_info_idx is what OrcaSlicer's AMS sync matches presets on (filament_id): preferred(head) first (the preset
-    the toolhead card shows: "" or its filament_id, or (filament_id, filament_type)), then Snapmaker's own preset for
-    a Snapmaker spool, else the Generic preset of the head's material. tray_type is the preferred preset's type when
-    it gives one, else the head's."""
-    trays, bits = [], 0
-    for h in heads[:u1.TOOLHEADS]:
-        tray = {"id": str(h["index"]), "tag_uid": "0000000000000000"}
-        if h.get("loaded"):
-            bits |= 1 << h["index"]
-            kind = str(h.get("type") or "").strip() or "PLA"
-            pick = (preferred(h) if preferred else "") or ""
-            fid, ptype = (pick, "") if isinstance(pick, str) else (pick[0] or "", pick[1] or "")
-            material = ptype.upper() if fid and ptype else tray_type(kind, h.get("sub_type"))
-            colour = _rgba(h.get("colour"))
-            colours = [_rgba(c) for c in h.get("colours") or []] or [colour]
-            tray.update(tray_type=material, tray_color=colour, cols=colours, ctype=1, remain=-1,
-                        tray_info_idx=fid or snapmaker_filament_id(h) or generic_filament_id(kind, h.get("sub_type")))
-        else:
-            tray.update(tray_info_idx="", tray_type="", tray_color="00000000", tray_slot_placeholder="1")
-        trays.append(tray)
+EMPTY_TRAY = {"tray_info_idx": "", "tray_type": "", "tray_color": "00000000", "tray_slot_placeholder": "1"}
+
+
+def ace_slot_loaded(slot):
+    status = str(slot.get("status") or "").strip().lower()
+    if status in ("empty", "none"):
+        return False
+    return bool(slot.get("material")) or status not in ("", "unknown")
+
+
+def ace_direct_heads(ace, heads):
+    """The toolheads no ACE feeds in multiACE's head mode (side feeder; without head_feeder, outside ace_heads or with
+    no source): they print as plain U1 heads. None in multi mode."""
+    if (ace or {}).get("mode") != "head":
+        return []
+    feeders, ace_heads, sources = ace.get("head_feeder") or {}, set(ace.get("ace_heads") or []), ace.get("heads") or {}
+    if feeders:
+        return [h for h in heads[:u1.TOOLHEADS] if feeders.get(str(h["index"]))]
+    if ace_heads:
+        return [h for h in heads[:u1.TOOLHEADS] if h["index"] not in ace_heads]
+    return [h for h in heads[:u1.TOOLHEADS] if sources.get(str(h["index"])) is None]
+
+
+def _head_tray(tray_id, h, preferred):
+    """One toolhead's tray. tray_info_idx is what OrcaSlicer's AMS sync matches presets on (filament_id):
+    preferred(head) first (the preset the toolhead card shows: "" or its filament_id, or (filament_id,
+    filament_type)), then Snapmaker's own preset for a Snapmaker spool, else the Generic preset of the head's material.
+    tray_type is the preferred preset's type when it gives one, else the head's."""
+    tray = {"id": tray_id, "tag_uid": "0000000000000000"}
+    if not h.get("loaded"):
+        return {**tray, **EMPTY_TRAY}
+    kind = str(h.get("type") or "").strip() or "PLA"
+    pick = (preferred(h) if preferred else "") or ""
+    fid, ptype = (pick, "") if isinstance(pick, str) else (pick[0] or "", pick[1] or "")
+    colour = _rgba(h.get("colour"))
+    return {**tray, "tray_type": ptype.upper() if fid and ptype else tray_type(kind, h.get("sub_type")),
+            "tray_color": colour, "cols": [_rgba(c) for c in h.get("colours") or []] or [colour], "ctype": 1,
+            "remain": -1, "tray_info_idx": fid or snapmaker_filament_id(h) or generic_filament_id(kind, h.get("sub_type"))}
+
+
+def _slot_tray(tray_id, slot):
+    """One multiACE slot's tray: its material, brand and colour as the spool (or multiACE's label) gives them."""
+    tray = {"id": tray_id, "tag_uid": "0000000000000000"}
+    if not ace_slot_loaded(slot):
+        return {**tray, **EMPTY_TRAY}
+    kind = str(slot.get("material") or "").strip() or "PLA"
+    colour = _rgba(slot.get("colour"))
+    return {**tray, "tray_type": tray_type(kind), "tray_color": colour, "cols": [colour], "ctype": 1, "remain": -1,
+            "tray_info_idx": snapmaker_filament_id({"vendor": slot.get("brand") or "", "type": kind, "sub_type": ""})
+            or generic_filament_id(kind)}
+
+
+def _climate(value, as_int=False):
+    return str(int(value) if as_int else value) if isinstance(value, (int, float)) and not isinstance(value, bool) else "0"
+
+
+def _ace_units(ace, heads, preferred, extruders):
+    """multiACE: one AMS unit per ACE unit, id = its index so tray id * 4 + slot is multiACE's tool number, with its
+    temperature and humidity; in head mode a "U1 Direct" unit after them for the side-feeder heads (tray = head)."""
+    units, bits = [], 0
+    for u in ace["units"]:
+        slots = (u.get("slots") or [])[:4]
+        trays = [_slot_tray(str(n), slots[n] if n < len(slots) else {}) for n in range(4)]
+        name = u.get("name") or "ACE %d" % (u["index"] + 1)
+        if u.get("toolheads"):
+            name += " (%s)" % ",".join("T%d" % (t + 1) for t in u["toolheads"])
+        units.append({"id": str(u["index"]), "info": "0002", "display_name": name, "tray": trays,
+                      "humidity": _climate(u.get("humidity"), True), "temp": _climate(u.get("temp"))})
+    direct_id = max(u["index"] for u in ace["units"]) + 1
+    direct = {h["index"]: h for h in ace_direct_heads(ace, heads)}
+    if direct:
+        units.append({"id": str(direct_id), "info": "0002", "display_name": "U1 Direct",
+                      "tray": [_head_tray(str(n), direct.get(n, {}), preferred) for n in range(4)]})
+    for u in units:
+        bits |= sum(1 << (int(u["id"]) * 4 + n) for n, t in enumerate(u["tray"]) if "tray_slot_placeholder" not in t)
+    now = "255"   # tray_now: the active toolhead's unit * 4 + slot
+    active = next((i for i, e in enumerate(extruders or []) if e.get("active")), None)
+    src = (ace.get("heads") or {}).get(str(active))
+    if isinstance(src, list) and len(src) == 2 and all(isinstance(x, int) for x in src) \
+            and any(u["index"] == src[0] for u in ace["units"]):
+        now = str(src[0] * 4 + src[1])
+    elif active in direct:
+        now = str(direct_id * 4 + active)
+    return {"ams": {"ams": units, "ams_exist_bits": "%X" % sum(1 << int(u["id"]) for u in units),
+                    "tray_exist_bits": "%X" % bits, "tray_now": now}}
+
+
+def ams_block(heads, preferred=None, ace=None, extruders=None):
+    """The print.ams payload. Without multiACE the four toolheads as one four-tray unit (MRA build_ams_payload: id "0",
+    info "0002"), tray id = toolhead; with it, one unit per ACE unit (_ace_units)."""
+    if ace and ace.get("units"):
+        return _ace_units(ace, heads, preferred, extruders)
+    bits = sum(1 << h["index"] for h in heads[:u1.TOOLHEADS] if h.get("loaded"))
+    trays = [_head_tray(str(h["index"]), h, preferred) for h in heads[:u1.TOOLHEADS]]
     # Nested as DevFilaSystemParser::ParseV1_0 reads it: print.ams.ams, print.ams.tray_exist_bits (MRA build_ams_payload)
     # display_name: the unit's name in the Device tab and the dialog's slot picker (DevFilaSystem.cpp ParseV1_0), else
     # it is called after a Bambu AMS type
@@ -255,7 +327,7 @@ def push_status(view, preferred=None, thumbnail="", printer_type=U1_MODEL_ID):
         "layer_num": int(view.get("layer") or 0), "total_layer_num": int(view.get("total_layers") or 0),
         "spd_lvl": speed_level(view.get("speed_factor")),
         "lights_report": [{"node": CHAMBER_LIGHT, "mode": "on" if view.get("light") else "off"}],
-        **ams_block(view.get("heads") or [], preferred),
+        **ams_block(view.get("heads") or [], preferred, view.get("ace"), view.get("extruders")),
     }
     if isinstance(view.get("chamber"), (int, float)):   # DevConfig: the Device tab shows it only when told to
         p.update(chamber_temper=view["chamber"], support_chamber_temp_display=True)
