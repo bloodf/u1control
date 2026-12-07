@@ -2,12 +2,20 @@
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-07
+
 ### Added
 - **Each multiACE unit in OrcaSlicer's filament view.** With multiACE, the printer's filament view and the print
   dialog's slot picker show every ACE unit as its own unit with its four slots, temperature and humidity, and which
   slot is printing. In head mode, the toolheads on their side feeders show as a "U1 Direct" unit. Syncing toolheads to
   the project fills the project's filaments from the ACE slots, in multiACE's tool order. Slot labels you set by hand
   in multiACE's own page show too. Thanks to @Veisen (#207).
+
+### Fixed
+- **A U1 that asks for a login can be added from the network search.** If your U1's Moonraker needs an API key, the
+  search used to skip it as if it weren't a U1. It now lists it with a box for its API key; type the key and press
+  Use. A wrong or missing key says so. Saved U1s are checked with their own key on every search, so they're still
+  followed to a new address. The key is never written to the log.
 
 ## [0.34.0] - 2026-12-06
 
