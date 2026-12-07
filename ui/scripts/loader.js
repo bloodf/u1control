@@ -90,33 +90,49 @@
     var done = m && m.type === 'reply' && waiting[m.id];
     if (done) { delete waiting[m.id]; done(m); }
   };
-  var send, stop = function () {};
-  if (window.orca) {
+  // Picked at the first message, not when the shell starts: OrcaSlicer may inject window.orca a little later.
+  var route = null, stop = function () {};
+  function orcaRoute() {
     window.orca.onMessage(receive);
-    send = function (m) { window.orca.postMessage(m); return Promise.resolve(); };
-  } else if (/^https?:$/.test(location.protocol)) {
+    return function (m) { window.orca.postMessage(m); return Promise.resolve(); };
+  }
+  function channelRoute() {
     var session = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (x) { return (x + 256).toString(16).slice(1); }).join('');
-    var polling = true;
-    var call = function (path, body) {
-      return fetch(path, { method: 'POST', cache: 'no-store', credentials: 'same-origin', body: JSON.stringify(body),
+    var polling = true, aborter = window.AbortController ? new AbortController() : null;
+    var call = function (path, body, signal) {
+      return fetch(path, { method: 'POST', cache: 'no-store', credentials: 'same-origin', body: JSON.stringify(body), signal: signal,
         headers: { 'Content-Type': 'application/json', 'X-Orca-Session': session } }).then(function (r) {
         if (r.status === 401 || r.status === 403) throw new Error('refused');
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r;
       });
     };
-    send = function (m) { return call('/orca/message', m); };
-    stop = function () { polling = false; };
+    // The poll's slot at the plugin (two at once) is given back at once: the app's own channel and a reload need it.
+    stop = function () { polling = false; if (aborter) aborter.abort(); };
     (function poll() {
       if (!polling) return;
-      call('/orca/poll', {}).then(function (r) { return r.json(); }).then(function (data) {
+      call('/orca/poll', {}, aborter && aborter.signal).then(function (r) { return r.json(); }).then(function (data) {
         (data && data.messages || []).forEach(receive);
         poll();
       }, function () { if (polling) setTimeout(poll, 1000); });
     })();
-  } else {
-    send = function () { return Promise.reject(new Error('no OrcaSlicer bridge')); };
+    return function (m) { return call('/orca/message', m); };
   }
+  function bridge() {
+    if (!route) {
+      route = new Promise(function (resolve, reject) {
+        var end = Date.now() + 2000;
+        (function look() {
+          if (window.orca) resolve(orcaRoute());
+          else if (/^https?:$/.test(location.protocol)) resolve(channelRoute());   // the Device tab: the print bridge's page
+          else if (Date.now() > end) reject(new Error('no OrcaSlicer bridge'));
+          else setTimeout(look, 50);
+        })();
+      });
+    }
+    return route;
+  }
+  var send = function (m) { return bridge().then(function (post) { return post(m); }); };
 
   var seq = 0;
   function ask(name, part, tries) {
@@ -162,9 +178,15 @@
     style.textContent = got[0];
     if (nonce) style.setAttribute('nonce', nonce);
     document.head.appendChild(style);
-    var app = document.getElementById('app');
-    // The loading line goes once the app shows something (Vue fills #app when it mounts).
-    new MutationObserver(function (_, seen) { if (app.firstChild) { box.remove(); seen.disconnect(); } }).observe(app, { childList: true });
+    var app = document.getElementById('app'), started = false;
+    // The loading line goes once the app shows something (Vue fills #app when it mounts). An error before that, or no
+    // app after WAIT, shows the error instead of "Loading…" for ever.
+    var mounted = function () { started = true; box.remove(); seen.disconnect(); clearTimeout(timer); removeEventListener('error', broke); };
+    var broke = function (e) { if (!started) { started = true; seen.disconnect(); clearTimeout(timer); removeEventListener('error', broke); fail('app.js: ' + (e && e.message || 'error')); } };
+    var seen = new MutationObserver(function () { if (app.firstChild && !started) mounted(); });
+    var timer = setTimeout(function () { broke({ message: 'did not start' }); }, WAIT);
+    seen.observe(app, { childList: true });
+    addEventListener('error', broke);
     var script = document.createElement('script');
     script.type = 'module';
     if (nonce) script.setAttribute('nonce', nonce);

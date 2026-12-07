@@ -247,8 +247,10 @@ class DeviceTab(unittest.TestCase):
         self.assertEqual((page["violations"], page["errors"], page["rejections"]), ([], [], []))
         # the page shell's loader fetched app.js and app.css over the bridge and inserted them under the nonce CSP
         self.assertEqual(page["shell"], {"loading": False, "loader": True, "module": [True], "styles": True})
+        self.assertEqual(page["polls"], {"sessions": 2, "aborted": 1})   # the loader's and the app's; the loader's poll aborted
         bare = out["withoutKey"]
         self.assertIn("only works in OrcaSlicer", bare["refused"])
+        self.assertTrue(bare["fromShell"])   # /orca/message refused (401): the shell's own localized message
         self.assertFalse(bare["app"])   # without the key the shell's loader gets no parts: it says where the page works
         self.assertEqual((bare["violations"], bare["errors"]), ([], []))
 

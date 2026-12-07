@@ -21,7 +21,15 @@ const ORCA_KEY_SCRIPT = `
 const PROBES = `window.__t = { violations: [], errors: [], rejections: [] };
   document.addEventListener('securitypolicyviolation', e => __t.violations.push(e.violatedDirective + ' ' + e.blockedURI));
   window.addEventListener('error', e => __t.errors.push(String(e.message)));
-  window.addEventListener('unhandledrejection', e => __t.rejections.push(String(e.reason)));`;
+  window.addEventListener('unhandledrejection', e => __t.rejections.push(String(e.reason)));
+  // Each session's last poll: the shell's loader must abort its own when it is done, so it gives its slot at the
+  // plugin back at once (pagehost lets two polls wait, up to 25 s each) instead of when the plugin next answers.
+  __t.polls = {};
+  { const f = window.fetch; window.fetch = function (input, init = {}) {
+    const sid = init.headers && init.headers['X-Orca-Session'];
+    if (String(input).endsWith('/orca/poll') && sid) __t.polls[sid] = init.signal || null;
+    return f.call(this, input, init);
+  }; }`;
 
 const until = `async function until(fn, what, ms = 20000) {
   const end = Date.now() + ms;
@@ -44,6 +52,7 @@ try {
       syncDisabled: sync.disabled, syncTitle: sync.title, refused: !!document.querySelector('[data-test="devicetab-refused"]'),
       violations: __t.violations, errors: __t.errors, rejections: __t.rejections,
       // The shell's loader put the app's script and styles in under the response's nonce CSP: they ran, nothing blocked.
+      polls: { sessions: Object.keys(__t.polls).length, aborted: Object.values(__t.polls).filter(s => s && s.aborted).length },
       shell: { loading: !!document.querySelector('#u1-load'), loader: !!document.querySelector('script:not([type])')?.nonce,
         module: [...document.querySelectorAll('script[type=module]')].map(s => !!s.nonce && s.text.length > 100000),
         styles: [...document.querySelectorAll('style')].some(s => s.textContent.length > 100000) } };
@@ -55,7 +64,7 @@ try {
   await q.goto(url);
   out.withoutKey = await q.evaluate(`(async () => { ${until}
     await until(() => document.querySelector('[data-test="devicetab-refused"]'), 'refused banner');
-    return { refused: ${text('[data-test="devicetab-refused"]')}, app: !!document.querySelector('#app > *'), violations: __t.violations, errors: __t.errors, rejections: __t.rejections };
+    return { refused: ${text('[data-test="devicetab-refused"]')}, fromShell: !!document.querySelector('#u1-load[role=alert][data-test="devicetab-refused"]'), app: !!document.querySelector('#app > *'), violations: __t.violations, errors: __t.errors, rejections: __t.rejections };
   })()`);
   await q.close();
 } finally {

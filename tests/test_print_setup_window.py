@@ -127,6 +127,21 @@ class WindowTests(unittest.TestCase):   # noqa: D101
         self.assertEqual(replies["a1"]["result"]["text"], self.ns["_asset"]("app.css")[:self.ns["ASSET_PART"]])
         self.assertIn("error", replies["a2"])
 
+    def test_asset_asked_before_create_window_returns_is_answered(self):
+        """OrcaSlicer may deliver the page's first messages before create_window returns: the replies wait for the
+        window instead of being dropped."""
+        windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
+        create = self.orca.host.ui.create_window
+
+        def early(html, on_message=None, **kw):
+            on_message({"type": "__asset", "id": "early", "name": "app.css", "part": 0})
+            return create(html, on_message=on_message, **kw)
+        self.orca.host.ui.create_window = early
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+        replies = [m for m in windows[0].posted if m.get("type") == "reply" and m.get("id") == "early"]
+        self.assertEqual(len(replies), 1)
+        self.assertEqual(replies[0]["result"]["text"], self.ns["_asset"]("app.css")[:self.ns["ASSET_PART"]])
+
     def test_answer_keeps_levels_and_fans_and_drops_what_was_not_offered(self):
         self.answer({"map": {}, "prefs": {"tangle_level": "high", "exhaust_fan": 35, "made_up": True},
                      "purifier": "strong"})

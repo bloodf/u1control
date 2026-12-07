@@ -146,6 +146,10 @@ class KeyedMove(unittest.TestCase):
         self.ns["_ignored"].clear()
         self.ns["scan_network"](self.store, force=True)   # held again after the banner went: shown again
         self.assertEqual(self.held(), [HELD])
+        self.posted.clear()
+        self.store.update({"printers": [{**KEYED, "name": "Bench"}]})   # renamed meanwhile
+        self.ns["scan_network"](self.store, force=True)   # same address, the held move changed: shown again
+        self.assertEqual([m["name"] for m in [m for m in self.posted if m.get("type") == "held"][-1]["items"]], ["Bench"])
 
     def test_a_merge_that_takes_the_key_to_the_new_address_waits_too(self):
         self.keyed({"name": "Typed", "host": "10.0.0.7", "api_key": ""})

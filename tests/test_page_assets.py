@@ -61,6 +61,34 @@ class PageAssets(unittest.TestCase):
             self.assertEqual(joined, text, name)
         self.assertGreater(self.ask("app.js")["result"]["parts"], 1)   # the script needs several
 
+    def test_parts_split_by_code_point(self):
+        """A character outside the BMP right at the part boundary stays whole: parts are cut by code point (Python
+        str), each part is valid text, and the joined text hashes to the whole file's sha256."""
+        size = self.ns["ASSET_PART"]
+        text = "a" * (size - 1) + "\U0001F600" + "b" * 10
+        self.ns["_asset"] = lambda name: text
+        self.ns["_asset_parts"].clear()
+        first, second = self.ask("app.js")["result"], self.ask("app.js", 1)["result"]
+        self.assertEqual((first["parts"], len(first["text"]), first["text"][-1]), (2, size, "\U0001F600"))
+        self.assertEqual(second["text"], "b" * 10)
+        joined = (first["text"] + second["text"]).encode("utf-8")
+        self.assertEqual(first["sha256"], hashlib.sha256(joined).hexdigest())
+        self.assertEqual(json.loads(json.dumps(first))["text"][-1], "\U0001F600")   # survives the JSON trip
+
+    def test_dev_mode_keeps_line_ends(self):
+        """From the source tree (not the wheel) the text is read as stored: a CRLF stays CRLF, so the hash matches."""
+        import plugin
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "ui"))
+            with open(os.path.join(tmp, "ui", "app.css"), "wb") as f:
+                f.write(b"a{}\r\nb{}\r\n")
+            real = plugin.__file__
+            plugin.__file__ = os.path.join(tmp, "plugin.py")
+            try:
+                self.assertEqual(plugin._asset("app.css"), "a{}\r\nb{}\r\n")
+            finally:
+                plugin.__file__ = real
+
     def test_only_the_allow_listed_names(self):
         for name in ("app.html", "../plugin.py", "/etc/passwd", "ui/app.js", "APP.JS", "icon.png", "", None, ["app.js"], 7):
             self.assertIn("error", self.ask(name), name)

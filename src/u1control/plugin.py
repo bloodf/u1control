@@ -87,7 +87,7 @@ def _asset(name):
     if name.endswith((".png", ".webp")):
         with open(path, "rb") as f:
             return f.read()
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", newline="") as f:   # as stored: a CRLF checkout keeps the hash the shell expects
         return f.read()
 
 
@@ -1865,6 +1865,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     done, alive, wanted, stop, page_ready = (threading.Event() for _ in range(5))
     result = {}
     window_box = []
+    early, early_lock = [], threading.Lock()   # the page shell's asset replies asked for before window_box is filled
     shown = [heads]   # the toolheads the window shows now; the choice is checked against them
     shown_on = [cur["i"]]   # the printer each of them came from
     # Per printer: its command list, multiACE mode, offered options and stored PA; a picked one's are read with its heads.
@@ -1904,9 +1905,12 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         if not isinstance(msg, dict):
             return
         reply = asset_reply(msg)
-        if reply is not None:   # the page shell's parts (window_box: filled as soon as create_window returns)
-            if window_box:
-                window_box[0].post(reply)
+        if reply is not None:   # the page shell's parts; asked before create_window returned: sent once it has
+            with early_lock:
+                if not window_box:
+                    early.append(reply)
+                    return
+            window_box[0].post(reply)
             return
         if msg.get("shown") or msg.get("ready"):
             alive.set()
@@ -1941,7 +1945,11 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
 
     window = ui.create_window(html, title=tr("U1 Control — print setup"), width=900, height=820,
                               on_message=on_message, on_close=done.set, on_submit=on_submit, style=ui.WINDOW_MODAL)
-    window_box.append(window)
+    with early_lock:
+        window_box.append(window)
+        waiting, early[:] = list(early), []
+    for reply in waiting:
+        window.post(reply)
     threading.Thread(target=refresher, name="u1control-refresh", daemon=True).start()
     if extras.get("top_view") is not None:
         threading.Thread(target=_post_top_view, args=(window, extras["top_view"], page_ready, stop),
@@ -2215,7 +2223,7 @@ def _apply_scan(store, found, merge=False, held=True):
     before = _pending
     _pending = {**(_pending if merge else {}),
                 **{m["ip"]: m for m in ask or [] if (m["serial"], m["ip"]) not in _ignored}}
-    if set(_pending) - set(before):   # a new held move: the open pages show the banner now, not at the next hello
+    if any(before.get(ip) != m for ip, m in _pending.items()):   # a new or changed held move: shown now, not at the next hello
         page = _page_ref()
         to_pages({"type": "held", "items": pending_moves()}, page.post_message if page is not None else None)
     if new is not None:

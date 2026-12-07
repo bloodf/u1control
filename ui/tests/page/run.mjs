@@ -4119,6 +4119,31 @@ test('shell refuses a part from another version', `
   assert(text(q('#u1-load')).includes('another version'), text(q('#u1-load')));
 `, { noMount: true, init: '__assets["app.css"].sha256 = "0".repeat(64);' });
 
+test('shell refuses a part whose text was changed on the way', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown');
+  assert(text(q('#u1-load')).includes('app.css: damaged'), text(q('#u1-load')));
+  assert(!q('#app > *'), 'no app');
+`, { noMount: true, init: '__t.assetTamper = "app.css:0";' });
+
+// The app's module, swapped as the shell inserts it: one that throws, one that never mounts.
+const SWAP_MODULE = code => `{ const add = HTMLHeadElement.prototype.appendChild;
+  HTMLHeadElement.prototype.appendChild = function (el) { if (el.type === 'module') el.textContent = ${JSON.stringify(code)}; return add.call(this, el); }; }`;
+test('shell shows its error when the app script throws before it mounts', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown');
+  assert(text(q('#u1-load')).startsWith('U1 Control couldn’t load') && text(q('#u1-load')).includes('boom'), text(q('#u1-load')));
+  __t.errors.length = 0;   // the thrown error is the point here
+`, { noMount: true, init: SWAP_MODULE('throw new Error("boom")') });
+
+test('shell shows its error when the app never mounts', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown');
+  assert(text(q('#u1-load')).includes('did not start'), text(q('#u1-load')));
+`, { noMount: true, init: 'window.__u1AssetWait = 500;' + SWAP_MODULE('/* nothing */') });
+
+test('shell finds window.orca injected after it starts', `
+  await until(() => q('#app > *'), 'app mounted');
+  await connect();
+`, { noMount: true, init: '{ const o = window.orca; delete window.orca; setTimeout(() => { window.orca = o; }, 300); }' });
+
 // ------------------------------------------------------------------ runner
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];

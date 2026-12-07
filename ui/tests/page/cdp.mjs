@@ -18,18 +18,21 @@ const ASSETS = Object.fromEntries(await Promise.all(['app.js', 'app.css'].map(as
 
 /** Installed before the page's own scripts: a scripted OrcaSlicer bridge plus probes for CSP, errors and rejections.
  *  The shell's loader registers its handler first (__t.loader, asset replies only); the app's is __t.handler.
- *  __t.assetHold: asset replies wait until __t.releaseAssets(); __t.assetDrop: "name:part" never answered. */
+ *  __t.assetHold: asset replies wait until __t.releaseAssets(); __t.assetDrop: "name:part" never answered;
+ *  __t.assetTamper: "name:part" answered with its first character changed (same size, right sha256 claimed). */
 export const MOCK_HOST = `
 window.__assets = ${JSON.stringify(ASSETS).replace(/</g, '\\u003c')};
 window.__t = { sent: [], handler: null, loader: null, submits: [], violations: [], rejections: [], errors: [], acks: new Set(), seq: 0,
-  assetHold: false, assetDrop: null, assetAsked: [], assetQueue: [],
+  assetHold: false, assetDrop: null, assetTamper: null, assetAsked: [], assetQueue: [],
   releaseAssets() { __t.assetHold = false; __t.assetQueue.splice(0).forEach(f => f()); } };
 window.orca = {
   postMessage(m) {
     if (m && m.type === '__asset') {
       __t.assetAsked.push(m.name + ':' + m.part);
       if (__t.assetDrop === m.name + ':' + m.part) return;
-      const a = __assets[m.name], text = a && a.parts[m.part];
+      const a = __assets[m.name];
+      let text = a && a.parts[m.part];
+      if (text !== undefined && __t.assetTamper === m.name + ':' + m.part) text = (text[0] === 'x' ? 'y' : 'x') + text.slice(1);
       const r = text === undefined ? { type: 'reply', id: m.id, error: 'no such asset' }
         : { type: 'reply', id: m.id, result: { text, parts: a.parts.length, sha256: a.sha256 } };
       const answer = () => setTimeout(() => __t.loader && __t.loader(r), 0);
