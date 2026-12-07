@@ -12,7 +12,7 @@ TOP_LAYERS = 40      # always all of them: the top surface the view shows comes 
 SKIPPED = ("prime tower", "wipe tower", "skirt", "brim", "custom")   # not the print itself: the view zooms on the parts
 MOVE_RE = re.compile(r"^G[0-3](?:\s|$)")
 WORD_RE = re.compile(r"([XYE])(-?\d*\.?\d+)")
-TOOL_RE = re.compile(r"^T(\d+)\s*(?:;.*)?$")
+TOOL_RE = re.compile(r"^T(1?\d?\d|2[0-4]\d|25[0-4])\s*(?:;.*)?$")   # 0-254: a cell keeps one byte, 255 is "empty"
 LAYER_RE = re.compile(r"^\s*;\s*(CHANGE_LAYER|LAYER_CHANGE)\s*$")
 TYPE_RE = re.compile(r"^;\s*(?:TYPE|FEATURE):\s*(.*)$")
 

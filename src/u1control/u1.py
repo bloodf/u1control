@@ -78,6 +78,7 @@ DRIVERS = (("X", "tmc2240 stepper_x"), ("Y", "tmc2240 stepper_y"), ("Z", "tmc220
 # multiACE's `ace` status object, the fields its ENGINE_API (api_version 1) calls stable. Not the spool tables.
 ACE_FIELDS = ("api_version", "mode", "head_source", "head_feeder", "head_ace", "ace_heads", "swap_in_progress", "aces")
 ACE_API = 1
+ACE_UNITS_MAX = 16   # unit indexes accepted from multiACE: more would be a bad answer, not a farm of ACEs
 ACE_DRY_PROBE = "ACE_DRY"   # the printer's command list has it with multiACE installed
 
 STATUS_OBJECTS = {
@@ -709,9 +710,9 @@ def time_left(view):
         p = view.get("progress")
     if not _fraction(p):
         return None
-    if not isinstance(est, bool) and isinstance(est, (int, float)) and est > 0:
+    if not isinstance(est, bool) and isinstance(est, (int, float)) and 0 < est < math.inf:
         return math.ceil(est * (1 - p) / 60) * 60
-    if not isinstance(spent, bool) and isinstance(spent, (int, float)) and spent > 0 and p > 0.01:
+    if not isinstance(spent, bool) and isinstance(spent, (int, float)) and 0 < spent < math.inf and p > 0.01:
         return spent * (1 - p) / p
     return None
 
@@ -764,6 +765,12 @@ def _rgb(value):
     return norm_colour(value)
 
 
+def _ace_idx(unit, place):
+    """The unit's idx as multiACE gives it, or its place in the list when that is no small whole number."""
+    idx = unit.get("idx")
+    return idx if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < ACE_UNITS_MAX else place
+
+
 def ace_view(ace):
     """multiACE's ace object for the page and the print setup, or None when it is absent, off (mode "normal") or
     speaks another api_version. units: one per place; heads: {"0".."3": [unit, slot] | None}."""
@@ -779,7 +786,7 @@ def ace_view(ace):
                   "brand": str(sl.get("brand") or ""),
                   "colour": _rgb(sl.get("color")) if sl.get("material") or sl.get("color") not in ([0, 0, 0], None) else None}
                  for sl in (a.get("slots") or []) if isinstance(sl, dict)]
-        units.append({"index": a.get("idx", i), "name": str(a.get("unit_name") or ""), "connected": bool(a.get("connected")),
+        units.append({"index": _ace_idx(a, i), "name": str(a.get("unit_name") or ""), "connected": bool(a.get("connected")),
                       "temp": a.get("temp"), "humidity": a.get("humidity"), "slots": slots,
                       "dryer": bool((a.get("caps") or {}).get("has_dryer", True)),
                       "drying": {"temp": dryer.get("target_temp"), "left": dryer.get("remain_time")} if drying else None})
@@ -860,7 +867,7 @@ def ace_with_labels(ace, state):
     """A copy of ace_view() with multiACE's hand-set slot labels (multiace_labels) filled in."""
     if not isinstance(ace, dict) or not isinstance(state, dict):
         return ace
-    by_idx = {a.get("idx", i): a for i, a in enumerate(state.get("aces") or []) if isinstance(a, dict)}
+    by_idx = {_ace_idx(a, i): a for i, a in enumerate(state.get("aces") or []) if isinstance(a, dict)}
     units = []
     for u in ace.get("units") or []:
         src = by_idx.get(u.get("index"))

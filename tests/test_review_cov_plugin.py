@@ -2,6 +2,7 @@
 print setup window, file-system errors, and the printer agent's job entry points. The built wheel against a fake
 orca module; printers are FakePrinter on 127.0.0.1 or plain stand-ins. Nothing talks to a real U1."""
 
+import contextlib
 import io
 import json
 import os
@@ -680,7 +681,8 @@ class SetupHelperTests(Base):
 
     def _svc(self, host):
         svc = types.SimpleNamespace(target=types.SimpleNamespace(ident=self.ns["usage"].printer_ident(host)),
-                                    cmd_spools=lambda: ["spool"])
+                                    cmd_spools=lambda: ["spool"], _bound=lambda *a: contextlib.nullcontext())
+        svc._snapshot = lambda: (1, None, svc.target)
         self.ns["_service"] = svc
         self.addCleanup(self.ns.__setitem__, "_service", None)
         return svc

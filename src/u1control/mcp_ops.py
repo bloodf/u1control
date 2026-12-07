@@ -12,6 +12,7 @@ drive this plugin's page, so whoever reaches OrcaSlicer's MCP can change this se
 
 import base64
 import collections
+import math
 import os
 import re
 import threading
@@ -224,7 +225,7 @@ class Ops:
     def set_temperature(self, printer, args):
         heater = str(args.get("heater") or "")
         target = args.get("target")
-        if type(target) not in (int, float) or target < 0:
+        if type(target) not in (int, float) or not 0 <= target < math.inf:
             raise ValueError("target is a temperature in °C (0 turns the heater off)")
         if heater == "bed":
             line = "M140 S%d" % min(int(target), u1.BED_MAX)

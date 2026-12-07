@@ -17,7 +17,7 @@ from i18n import tr
 
 API = "/firmware-config/api"
 SETTING_ID_RE = re.compile(r"^[a-z0-9_-]{1,64}\Z")
-VALUE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}\Z")
+VALUE_RE = re.compile(r"^(?!\.{1,2}\Z)[A-Za-z0-9_.:-]{1,64}\Z")   # "." and ".." would be path segments in the URL
 INPUT_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}\Z")
 INPUT_MAX = 512
 ACTIONS = ("restart-klipper", "restart-moonraker", "reboot-system")

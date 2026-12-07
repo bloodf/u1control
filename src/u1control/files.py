@@ -7,6 +7,7 @@ import os
 import posixpath
 import re
 
+import locks
 from moonraker import DownloadTooLarge, PrinterError
 from i18n import tr
 
@@ -16,6 +17,7 @@ THUMB_RE = re.compile(r"^[^/\\\x00-\x1f]+(/[^/\\\x00-\x1f]+)*\.(png|jpg|jpeg)\Z"
 FILE_ROOTS = ("gcodes", "camera")   # camera = U1 timelapse videos and snapshots
 GCODE_EXTS = (".gcode", ".gco", ".g")
 NAME_MAX = 200
+RESERVED_NAME_RE = re.compile(r"(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)")
 UNSAFE_NAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')   # separators, drive colons, Windows-reserved, control
 # The U1 shares its time-lapse folder under two roots: `camera` (read only: Moonraker answers 405 to a DELETE
 # there) and `timelapse` (read and write). The time-lapse commands only take `timelapse/...`; the file manager
@@ -63,7 +65,8 @@ class FilesMixin:
         if not THUMB_RE.match(thumb) or ".." in thumb.split("/"):
             raise ValueError(tr("bad thumbnail path"))
         data = self._client().thumbnail(folder + thumb)
-        return "data:image/png;base64," + base64.b64encode(data).decode()
+        mime = "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/png"
+        return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode())
 
     def cmd_delete(self, path, is_dir=False):
         path = _safe_path(path)
@@ -268,6 +271,8 @@ def _local_name(path):
     """The printer file's name as saved here. The printer names its files (Linux allows '\\' and ':'); on
     Windows those would point into another folder or drive, so they become '_'."""
     name = _fit(UNSAFE_NAME_RE.sub("_", path.rsplit("/", 1)[-1]).strip(), NAME_BYTES)
+    if RESERVED_NAME_RE.match(name):   # CON, NUL, COM1... are devices on Windows, whatever the extension
+        name = "_" + name
     return name if name.strip(".") else "download"   # checked after the cut: it can leave only dots
 
 
@@ -311,7 +316,11 @@ def _link_new(src, dst):
     except OSError:   # no hard links here: reserve the name, then move the data over our own empty file
         with open(dst, "xb"):
             pass
-        os.replace(src, dst)
+        try:
+            locks.replace(src, dst)
+        except OSError:
+            _remove_quietly(dst)   # no empty file left under the name
+            raise
         return
     os.unlink(src)
 

@@ -29,6 +29,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+import locks
 from i18n import tr
 
 SCHEMA = "orca-plugin-presence"
@@ -94,7 +95,7 @@ def write_json(path, value):
     try:
         with open(tmp, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:   # API keys
             json.dump(value, f, separators=(",", ":"))
-        os.replace(tmp, path)   # no fsync: a presence is rewritten every few seconds and only lives that long
+        locks.replace(tmp, path)   # no fsync: a presence is rewritten every few seconds and only lives that long
     except OSError:
         try:
             os.remove(tmp)

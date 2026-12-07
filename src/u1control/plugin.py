@@ -1665,9 +1665,12 @@ def _run_setup_command(window, host, msg, refresh, stop):
             svc = _service
         if cmd not in SETUP_COMMANDS or not isinstance(args, dict):
             raise ValueError(tr("unknown command"))
-        if svc is None or svc.target is None or svc.target.ident != usage.printer_ident(host):
+        gen, client, target = svc._snapshot() if svc is not None else (None, None, None)
+        if target is None or target.ident != usage.printer_ident(host):
             raise PrinterError(tr("open the U1 Control tab for this printer to change its toolheads"))
-        reply = {"type": "reply", "id": rid, "result": getattr(svc, "cmd_" + cmd)(**args)}
+        with svc._bound(gen, client, target):   # refused, as the tab's own commands are, once the tab switched printer
+            result = getattr(svc, "cmd_" + cmd)(**args)
+        reply = {"type": "reply", "id": rid, "result": result}
     except Exception as e:
         reply = {"type": "reply", "id": rid, "error": str(e)}
     if stop.is_set():

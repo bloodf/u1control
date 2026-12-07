@@ -251,9 +251,9 @@ def whole_bed_mesh(lines):
 
 
 SEQUENCE_RE = re.compile(r"^;\s*print_sequence\s*=?\s*(.*?)\s*$")
-MAX_HEIGHT_RE = re.compile(r"^;\s*max_print_height\s*=?\s*([\d.]+)")
+MAX_HEIGHT_RE = re.compile(r"^;\s*max_print_height\s*=?\s*(\d*\.?\d+)")
 TOOL_CHANGE_RE = re.compile(r"^;\s*Change Tool\d+\s*->")
-LIFT_RE = re.compile(r"^G1 Z([\d.]+) F600\s*$")
+LIFT_RE = re.compile(r"^G1 Z(\d*\.?\d+) F600\s*$")
 
 
 def _print_facts(lines, cfg=None):

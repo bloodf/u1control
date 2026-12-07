@@ -173,7 +173,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if changed:
             self.load_spool_cache(target)
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
-        if not target.spoolman_report_usage or not target.spoolman_url:
+        if not target.spoolman_report_usage or not self._spoolman_url(target):
             self.ledger.forget_pending()   # reporting off or no Spoolman: stop waiting (and retrying) silently
 
     def clear_target(self):
@@ -430,7 +430,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def _estimate(self, client, filename):
         """The slicer's estimated_time of filename (file metadata), or None; asked once per file."""
-        if not filename or self.job_estimate[0] == filename:
+        if not filename:   # idle: the last print's estimate is no longer this one's
+            self.job_estimate = (None, None)
+            return None
+        if self.job_estimate[0] == filename:
             return self.job_estimate[1]
         try:
             est = (client.metadata(filename.lstrip("/")) or {}).get("estimated_time")
@@ -518,6 +521,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.screen_at = time.monotonic() + SCREEN_INTERVAL
         if self.firmware["kind"] != "extended":
             return
+        gen = (getattr(self._op, "ctx", None) or self._snapshot())[0]
         try:
             gen, client, _ = self._ctx()
             data, _ = client.raw("GET", EXT_SCREEN, headers=NO_CACHE, timeout=4)
@@ -526,7 +530,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         except Exception as e:   # the screen has its own error and retry: it must never stop the monitor thread
             self.screen_at = time.monotonic() + SCREEN_RETRY
             self.screen_digest = None
-            self.publish({"type": "screen_error", "error": str(e)})
+            if self._current(gen):
+                self.publish({"type": "screen_error", "error": str(e)})
             return
         digest = hashlib.sha1(data).digest()
         if digest == self.screen_digest or not self._current(gen):
@@ -541,7 +546,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             if self.spoolman is not None and self.spoolman_gen == gen:
                 return self.spoolman
-        url = target.spoolman_url or self.spooler_spoolman()   # none set here: the one Spooler uses, if it runs
+        url = self._spoolman_url(target)
         smc = sm.Spoolman(url, client)
         try:
             smc.connect()
@@ -558,6 +563,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self.spoolman_link = "moonraker" if smc.via_moonraker else "direct"
         return smc
 
+    def _spoolman_url(self, target):
+        """target's Spoolman address; none set here: the one Spooler uses, if it runs ("" without either)."""
+        return target.spoolman_url or self.spooler_spoolman()
+
     def _spoolman_follow(self, view, gen):
         """Keep toolhead bindings in sync when a head's filament changes on the printer."""
         heads = view["heads"]
@@ -572,7 +581,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 # bind needs an idle U1 too). The change stays pending (last_heads kept) until it can go.
                 return
             previous, self.last_heads = self.last_heads, heads
-            if not target or (not target.spoolman_url and kind != "extended"):
+            # ponytail: with no address set, Spooler's file is read under the lock on each status; cache it if that shows
+            if not target or (kind != "extended" and not self._spoolman_url(target)):
                 return
             if kind == "extended" and isinstance(view.get("spool_ids"), list):
                 self.bindings = {t: sid for t, sid in enumerate(view["spool_ids"]) if sid}

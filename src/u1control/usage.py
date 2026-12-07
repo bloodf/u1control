@@ -164,7 +164,7 @@ class LedgerStore:
     def _set_aside(self, why):
         aside = "%s.bad-%d" % (self.path, int(time.time()))
         try:
-            os.replace(self.path, aside)
+            locks.replace(self.path, aside)
         except OSError as e:
             return tr("the print ledger %s is %s and could not be moved aside (%s); it was not used") % (self.path, why, e)
         return tr("the print ledger was %s; it was kept as %s and not used. Check Spoolman for prints that " \
@@ -184,7 +184,7 @@ class LedgerStore:
                 json.dump(doc, f, separators=(",", ":"))
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, self.path)
+            locks.replace(tmp, self.path)
         except OSError:
             try:
                 os.remove(tmp)
@@ -440,6 +440,7 @@ class UsageMixin:
         name = opts.get("printer_name") or (target.name if target else settings.CONNECTION["printer_name"])
         others = opts["others"] if "others" in opts else (target.others if same else ())
         url = opts["spoolman_url"] if "spoolman_url" in opts else (target.spoolman_url if target else "")
+        url = url or self.spooler_spoolman()   # none set: the one Spooler uses, as _spoolman_url
         report = opts.get("spoolman_report_usage", target.spoolman_report_usage if target else True)
         if not report or not url or (same and kind == "extended"):
             return None   # nothing to book: usage is off, no Spoolman URL, or SpoolLink books it
@@ -455,19 +456,22 @@ class UsageMixin:
     def _track(self):
         """Follow every printer with a pending job, whether the page is open or not."""
         while not self._closing.wait(JOB_POLL):
-            for job in self.ledger.due():
-                self._settle(job, "book")
-            for host, key in self.ledger.hosts():
-                if time.monotonic() - self.ledger.seen.get(host, 0.0) < JOB_POLL:
-                    continue   # the page's own status already looked at it
-                try:
-                    stats = (self.client_factory(host, key).query({"print_stats": ["state", "filename"]})
-                             .get("print_stats") or {})
-                except Exception as e:
-                    self.log("u1control: job check on %s failed: %s" % (host, e))
-                    continue
-                for job, outcome in self.ledger.observe(host, stats.get("state"), stats.get("filename")):
-                    self._settle(job, outcome)
+            try:
+                for job in self.ledger.due():
+                    self._settle(job, "book")
+                for host, key in self.ledger.hosts():
+                    if time.monotonic() - self.ledger.seen.get(host, 0.0) < JOB_POLL:
+                        continue   # the page's own status already looked at it
+                    try:
+                        stats = (self.client_factory(host, key).query({"print_stats": ["state", "filename"]})
+                                 .get("print_stats") or {})
+                    except Exception as e:
+                        self.log("u1control: job check on %s failed: %s" % (host, e))
+                        continue
+                    for job, outcome in self.ledger.observe(host, stats.get("state"), stats.get("filename")):
+                        self._settle(job, outcome)
+            except Exception as e:   # never let the tracker die: no print would be booked again until a restart
+                self.log("u1control: job tracking round failed: %s\n%s" % (e, traceback.format_exc()))
 
     def _settle(self, job, outcome):
         if outcome == "book":
@@ -529,14 +533,16 @@ class UsageMixin:
         for head in sorted(job.per_head):
             grams, sid = job.per_head[head], bindings.get(head)
             if not sid:
-                job.per_head.pop(head)
+                with self.ledger.lock:   # the ledger saves per_head from other threads
+                    job.per_head.pop(head)
                 unlinked.append("T%d" % (head + 1))
                 continue
             if not self.ledger.begin_use(job, head, grams):
                 self.ledger.retry_later(job)   # nothing sent for this head; try again once the file can be saved
                 self._notice(tr("Spoolman usage for %s waits: %s.") % (job.path, self.ledger.save_error))
                 return
-            job.per_head.pop(head)
+            with self.ledger.lock:
+                job.per_head.pop(head)
             try:
                 smc.use_weight(sid, grams)
             except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
@@ -571,7 +577,7 @@ class UsageMixin:
     def cmd_usage(self):
         """What the page shows about filament use: unconfirmed entries (with identity), the last acknowledged
         ones, and notices about the ledger file (set aside, unreadable entries, can't be saved)."""
-        return {"pending": [{"file": j.path, "printer": j.host, "grams": j.per_head} for j in self.ledger.pending()],
+        return {"pending": [{"file": j.path, "printer": j.host, "grams": dict(j.per_head)} for j in self.ledger.pending()],
                 "unconfirmed": list(self.ledger.unconfirmed), "acknowledged": list(self.ledger.acknowledged[-5:]),
                 "acknowledged_total": len(self.ledger.acknowledged),
                 "save_error": self.ledger.save_error, "restore_notice": self.ledger.restore_notice}
