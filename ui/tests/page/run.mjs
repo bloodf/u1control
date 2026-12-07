@@ -4139,6 +4139,40 @@ test('shell shows its error when the app never mounts', `
   assert(text(q('#u1-load')).includes('did not start'), text(q('#u1-load')));
 `, { noMount: true, init: 'window.__u1AssetWait = 500;' + SWAP_MODULE('/* nothing */') });
 
+// Runs `code` as the shell inserts the app's module (before the app runs), then inserts it.
+const ON_MODULE = code => `{ const add = HTMLHeadElement.prototype.appendChild;
+  HTMLHeadElement.prototype.appendChild = function (el) { if (el.type === 'module') { ${code} } return add.call(this, el); }; }`;
+test('shell: an unrelated window error before the app mounts leaves the app shown, no alert', `
+  await until(() => q('#app > *'), 'app mounted');
+  await until(() => !q('#u1-load'), 'loading box gone');
+  assert(!q('[role=alert]') || !text(q('[role=alert]')).includes('couldn'), 'no load error');
+  await connect();
+  __t.errors.length = 0;   // the host's own error is the point here
+`, { noMount: true, init: ON_MODULE("dispatchEvent(new ErrorEvent('error', { message: 'ResizeObserver loop completed with undelivered notifications.' }));") });
+
+test('shell: an app that mounts after the start timer still replaces the error', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown first');
+  await until(() => q('#app > *'), 'app mounted later', 8000);
+  await until(() => !q('#u1-load'), 'error gone once the app shows');
+  await connect();
+`, { noMount: true, init: 'window.__u1AssetWait = 400;' + ON_MODULE("el.textContent = 'await new Promise(r => setTimeout(r, 1200));' + el.textContent;") });
+
+test('shell: a failure while starting the app is shown once', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown');
+  await sleep(900);   // past the start timer
+  eq(qa('#u1-load strong').length, 1, 'one error, not two');
+  assert(text(q('#u1-load')).includes('no head'), text(q('#u1-load')));
+`, { noMount: true, init: 'window.__u1AssetWait = 300;' + ON_MODULE("throw new Error('no head');") });
+
+test('shell: a send that fails after its part timed out does not stop the retry', `
+  await until(() => q('#app > *'), 'app mounted', 8000);
+  assert(!q('#u1-load'), 'no error');
+  await connect();
+`, { noMount: true, init: `window.__u1AssetWait = 300;
+  { const o = window.orca, post = o.postMessage; let first = true; delete window.orca;
+    o.postMessage = function (m) { if (m && m.type === '__asset' && first) { first = false; throw new Error('late send failure'); } return post.call(this, m); };
+    setTimeout(() => { window.orca = o; }, 500); }` });
+
 test('shell finds window.orca injected after it starts', `
   await until(() => q('#app > *'), 'app mounted');
   await connect();

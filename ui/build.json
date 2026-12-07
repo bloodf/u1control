@@ -1,9 +1,9 @@
 {
   "app.html": {
     "file": "src/u1control/ui/app.html",
-    "sha256": "35b35ddb31800260a69c77d082ca58f91c58baf03c3d18b5107c29b51d6f7da0",
-    "bytes": 11449,
-    "gzip": 4886
+    "sha256": "895fd943b56f4f93cb635dc7cbad03c273c2b3c6a953d04836e4b837537a59c7",
+    "bytes": 11588,
+    "gzip": 4977
   },
   "app.js": {
     "file": "src/u1control/ui/app.js",

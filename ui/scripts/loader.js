@@ -43,7 +43,15 @@
   document.documentElement.lang = lang;
   box.textContent = T[0];
 
+  // What watches the app start (armed once its script is in): torn down by fail() and once the app shows.
+  var app = document.getElementById('app'), seen = null, timer = null, failed = false;
+  var broke = function (e) { fail('app.js: ' + (e && e.message || 'error')); };
+  function disarm() { clearTimeout(timer); removeEventListener('error', broke); }
+
   function fail(detail, refused) {
+    disarm();
+    if (failed) return;   // the first reason stands
+    failed = true;
     box.textContent = '';
     box.setAttribute('role', 'alert');
     if (refused) box.setAttribute('data-test', 'devicetab-refused');
@@ -138,7 +146,9 @@
   function ask(name, part, tries) {
     return new Promise(function (resolve, reject) {
       var id = '__asset:' + name + ':' + part + ':' + (++seq);
+      var timedOut = false;
       var timer = setTimeout(function () {
+        timedOut = true;
         delete waiting[id];
         if (tries > 1) ask(name, part, tries - 1).then(resolve, reject);
         else reject(new Error(name + ' part ' + (part + 1) + ': no answer'));
@@ -149,6 +159,7 @@
         else resolve(m.result || {});
       };
       send({ type: '__asset', id: id, name: name, part: part }).catch(function (e) {
+        if (timedOut) return;   // this attempt is over: the retry (or its own "no answer") decides
         clearTimeout(timer);
         delete waiting[id];
         reject(e);
@@ -178,14 +189,16 @@
     style.textContent = got[0];
     if (nonce) style.setAttribute('nonce', nonce);
     document.head.appendChild(style);
-    var app = document.getElementById('app'), started = false;
-    // The loading line goes once the app shows something (Vue fills #app when it mounts). An error before that, or no
-    // app after WAIT, shows the error instead of "Loading…" for ever.
-    var mounted = function () { started = true; box.remove(); seen.disconnect(); clearTimeout(timer); removeEventListener('error', broke); };
-    var broke = function (e) { if (!started) { started = true; seen.disconnect(); clearTimeout(timer); removeEventListener('error', broke); fail('app.js: ' + (e && e.message || 'error')); } };
-    var seen = new MutationObserver(function () { if (app.firstChild && !started) mounted(); });
-    var timer = setTimeout(function () { broke({ message: 'did not start' }); }, WAIT);
+    // The loading line (or an error shown meanwhile: a host script's error, a slow start) goes once the app shows
+    // something (Vue fills #app when it mounts). An error before that, or no app after WAIT, shows the error.
+    seen = new MutationObserver(function () {
+      if (!app.firstChild) return;
+      seen.disconnect();
+      disarm();
+      box.remove();
+    });
     seen.observe(app, { childList: true });
+    timer = setTimeout(function () { broke({ message: 'did not start' }); }, WAIT);
     addEventListener('error', broke);
     var script = document.createElement('script');
     script.type = 'module';
