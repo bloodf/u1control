@@ -2167,8 +2167,12 @@ def _apply_scan(store, found, merge=False, held=True):
     global _pending
     ask = [] if held else None
     new, offers, moves = discover.reconcile(store.effective()["printers"], found, ask)
+    before = _pending
     _pending = {**(_pending if merge else {}),
                 **{m["ip"]: m for m in ask or [] if (m["serial"], m["ip"]) not in _ignored}}
+    if set(_pending) - set(before):   # a new held move: the open pages show the banner now, not at the next hello
+        page = _page_ref()
+        to_pages({"type": "held", "items": pending_moves()}, page.post_message if page is not None else None)
     if new is not None:
         changes = {"printers": new}
         active = store.raw().get("active_printer")

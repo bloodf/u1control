@@ -131,6 +131,22 @@ class KeyedMove(unittest.TestCase):
         self.assertEqual(self.keys, [("10.0.0.7", "")])
         self.assertEqual(self.held(self.ns["pending_moves"]()), [HELD])   # left for the banner
 
+    def test_a_search_outside_the_page_shows_the_banner_at_once(self):
+        """Print and Send's forced search (relocated) or a background search, the tab already open: the held move
+        reaches the open pages at once, with no hello."""
+        import weakref
+        self.ns["_page_ref"] = weakref.ref(self.page)
+        self.keyed()
+        self.ns["relocated"](dict(KEYED))
+        self.assertEqual(self.held(), [HELD])
+        self.posted.clear()
+        self.ns["scan_network"](self.store, force=True)   # the same move again: nothing new to show
+        self.assertEqual([m for m in self.posted if m.get("type") == "held"], [])
+        self.ns["ignore_move"]("10.0.0.7")
+        self.ns["_ignored"].clear()
+        self.ns["scan_network"](self.store, force=True)   # held again after the banner went: shown again
+        self.assertEqual(self.held(), [HELD])
+
     def test_a_merge_that_takes_the_key_to_the_new_address_waits_too(self):
         self.keyed({"name": "Typed", "host": "10.0.0.7", "api_key": ""})
         reply = self.send(type="discover", force=True)
