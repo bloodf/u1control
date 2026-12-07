@@ -345,8 +345,9 @@ def camera_source(webcams, base):
     """(CameraStreamMode name, absolute URL) for the Device tab, from a /server/webcams/list result: the first enabled
     webcam's MJPEG or RTSP stream (OrcaSlicer plays those), else its snapshot; with no webcam (the stock firmware lists
     none) the stock camera picture, which needs camera.start_monitor to stay current (monitor_due)."""
-    def absolute(url):
-        return urllib.parse.urljoin(base.rstrip("/") + "/", url.strip()) if isinstance(url, str) and url.strip() else ""
+    def absolute(url):   # network streams only: never a local file or a script
+        url = urllib.parse.urljoin(base.rstrip("/") + "/", url.strip()) if isinstance(url, str) and url.strip() else ""
+        return url if url.lower().startswith(("http://", "https://", "rtsp://")) else ""
     cams = webcams.get("webcams") if isinstance(webcams, dict) else None
     for cam in cams if isinstance(cams, list) else []:
         if not isinstance(cam, dict) or not cam.get("enabled", True):
@@ -447,23 +448,32 @@ WHILE_BUSY = ("M104", "M140")
 DEVICE_FANS = {1: "part", 2: "aux"}
 
 
+GCODE_WORDS = re.compile(r"([A-Z_]+|[A-Z*])")   # Klipper's gcode.py args_r
+
+
 def guarded_line(script):
     """[(line, code, {letter: number or None})] for the Device tab home, heater and fan lines in script (any line of
-    it, comments dropped); empty when there are none and the script runs as given."""
+    it, comments dropped); empty when there are none and the script runs as given. Read as Klipper reads a line:
+    "M104S500" and "N10 M104 S500" are M104 S500."""
     out = []
     for line in str(script or "").splitlines():
-        words = line.split(";", 1)[0].upper().split()
-        if not words or words[0] not in GUARDED:
+        parts = GCODE_WORDS.split(line.split(";", 1)[0].upper())
+        first = 3 if len(parts) >= 5 and parts[1] == "N" else 1   # a line number first is skipped
+        if len(parts) < first + 2 or parts[first] == "N":
+            continue
+        code = parts[first] + parts[first + 1].strip()
+        if code not in GUARDED:
             continue
         args = {}
-        for w in words[1:]:
+        for i in range(first + 2, len(parts) - 1, 2):
+            word, value = parts[i][0], parts[i][1:] + parts[i + 1].strip()   # "SNAN": S nan, refused (stricter)
             try:
-                args[w[0]] = float(w[1:]) if len(w) > 1 else None
-                if args[w[0]] is not None and not math.isfinite(args[w[0]]):
-                    args[w[0]] = None   # nan / inf: no number
+                args[word] = float(value) if value else None
+                if args[word] is not None and not math.isfinite(args[word]):
+                    args[word] = None   # nan / inf: no number
             except ValueError:
-                args[w[0]] = None
-        out.append((" ".join(line.split()), words[0], args))
+                args[word] = None
+        out.append((" ".join(line.split()), code, args))
     return out
 
 

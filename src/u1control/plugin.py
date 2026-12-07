@@ -728,6 +728,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "discover_add":   # the user picked a found U1: OrcaSlicer's dialog here, then saved
                 ip = str(data.get("ip") or "")
                 allow_found(ip)
+                ask_bridge(extra=1)   # a second saved U1 starts the print bridge: its permission asked here
                 self._add_found(data.get("id"), ip, data.get("use") is True, str(data.get("api_key") or ""))
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
@@ -2021,6 +2022,17 @@ def allow_host(host):
         moonraker.ask_host_wide("http://" + host)
 
 
+def ask_bridge(extra=0):
+    """UI thread: OrcaSlicer's dialog for the print bridge's address when the bridge is (or, with `extra` more saved
+    U1s, will be) wanted. sync_bridge often runs on a worker thread, where OrcaSlicer refuses and asks later."""
+    cfg = get_store(None).effective()
+    if bridge_wanted({**cfg, "printers": list(cfg.get("printers") or []) + [None] * extra}):
+        try:
+            allow_host(bridge.HOST)
+        except PermissionError as e:   # sync_bridge says why the bridge didn't start
+            log("print bridge: %s not allowed yet (%s)" % (bridge.HOST, e))
+
+
 def allow_search(store, force, browser=False):
     """Before a network search: the mDNS group is asked for the first time a search runs, never at load (GitHub #198).
     False: an automatic search (a saved U1 there, or the user said no this session) skipped without a dialog.
@@ -3006,6 +3018,24 @@ def _guide_ask(args):
     allow_search(get_store(None), True)
 
 
+def _guide_ask_printer(args):
+    """The guide window's UI thread, before its printer check (a worker): the printer's address asked for there."""
+    host = clean(get_store(None).effective().get("host"))
+    if host:
+        try:
+            allow_host(host)
+        except PermissionError:
+            raise ValueError(tr(NOT_ALLOWED) % host) from None
+
+
+def _guide_ask_send(args):
+    """The guide window's UI thread, before its Print and Send check: the print bridge's address."""
+    ask_bridge()
+
+
+GUIDE_BEFORE = {"find_printers": _guide_ask, "check_printer": _guide_ask_printer, "check_send": _guide_ask_send}
+
+
 def guide_actions():
     return guide.actions(lambda: get_store(None), _guide_scan, _check_rows,
                          _send_rows, on_saved=_printer_saved)
@@ -3029,7 +3059,7 @@ class _HostUi:
 
 def make_guide(folder):
     return wizard.Wizard(guide.spec(), _HostUi(), os.path.join(folder, GUIDE_FILE), actions=guide_actions(), mesh=_mesh,
-                         before={"find_printers": _guide_ask},
+                         before=GUIDE_BEFORE,
                          lang=i18n.language(), theme=GUIDE_THEME, log=log, art=guide_art())
 
 

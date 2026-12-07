@@ -53,9 +53,13 @@ def _failed(code, detail):
 
 class Spoolman:
     def __init__(self, url="", moonraker=None, timeout=5.0, opener=None):
-        self.url = (url or "").rstrip("/")
+        self.url = (url or "").strip().rstrip("/")
         if self.url and "://" not in self.url:
             self.url = "http://" + self.url
+        if not self.url.lower().startswith(("http://", "https://")):
+            self.url = ""   # file:// and the like: no Spoolman address
+        parts = urllib.parse.urlsplit(self.url)
+        self.shown = parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()   # for the log: no password
         self.mr = moonraker
         self.timeout = timeout
         self._open = (opener or _NO_PROXY).open
@@ -99,13 +103,13 @@ class Spoolman:
             with self._open(req, timeout=self.timeout) as resp:
                 raw = resp.read(32 * 1024 * 1024)
         except urllib.error.HTTPError as e:
-            raise _failed("rejected", "%s said HTTP %d" % (self.url, e.code))
+            raise _failed("rejected", "%s said HTTP %d" % (self.shown, e.code))
         except (OSError, ValueError, http.client.HTTPException) as e:
-            raise _failed(reach_kind(e), "can't reach %s (%s)" % (self.url, getattr(e, "reason", e)))
+            raise _failed(reach_kind(e), "can't reach %s (%s)" % (self.shown, getattr(e, "reason", e)))
         try:
             return json.loads(raw.decode("utf-8")) if raw else None
         except ValueError as e:   # a proxy's login page, or not Spoolman at that address
-            raise _failed("wrong", "%s didn't answer like Spoolman (%s)" % (self.url, e)) from e
+            raise _failed("wrong", "%s didn't answer like Spoolman (%s)" % (self.shown, e)) from e
 
     # ------------------------------------------------------------------ api
 

@@ -510,7 +510,7 @@ def _ws_send(sock, text, opcode=0x1):
 
 def _ws_recv(reader, limit=4 * 1024 * 1024):
     """Next text message (fragments joined; pings answered, binary frames ignored)."""
-    parts, binary = [], False
+    parts, binary, size = [], False, 0
     while True:
         b1, b2 = reader.exact(2)
         opcode, n = b1 & 0x0F, b2 & 0x7F
@@ -518,7 +518,7 @@ def _ws_recv(reader, limit=4 * 1024 * 1024):
             n = struct.unpack("!H", reader.exact(2))[0]
         elif n == 127:
             n = struct.unpack("!Q", reader.exact(8))[0]
-        if n > limit:
+        if n > limit or (opcode in (0x0, 0x1) and size + n > limit):   # fragments count together
             raise PrinterError(tr("websocket message too large"))
         mask = reader.exact(4) if b2 & 0x80 else None
         payload = reader.exact(n)
@@ -535,9 +535,10 @@ def _ws_recv(reader, limit=4 * 1024 * 1024):
             binary = True
         elif opcode == 0x1:
             binary = False
-            parts = []
+            parts, size = [], 0
         if not binary:
             parts.append(payload)
+            size += n
         if b1 & 0x80:
             if binary:
                 binary = False

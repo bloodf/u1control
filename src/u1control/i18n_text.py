@@ -140,6 +140,11 @@ MESSAGES = {
         "Hay otra copia de U1 Control instalada en %s. OrcaSlicer ejecuta solo una copia (la otra falla con \"Capability collision\"): quita una en la ventana Plugins de OrcaSlicer y reinicia OrcaSlicer.",
         "Eine weitere Kopie von U1 Control ist unter %s installiert. OrcaSlicer führt nur eine Kopie aus (die andere scheitert mit \"Capability collision\"): Entferne eine im Plugins-Fenster von OrcaSlicer und starte OrcaSlicer neu.",
         "另一个 U1 Control 副本安装在 %s。OrcaSlicer 只运行一个副本（另一个会报错 \"Capability collision\"）：请在 OrcaSlicer 的插件窗口中移除其中一个，然后重启 OrcaSlicer。"),
+    "Settings not saved: %s can't be read. Check its permissions and try again.": _m(
+        "Configurações não salvas: não foi possível ler %s. Verifique as permissões do arquivo e tente de novo.",
+        "Ajustes no guardados: no se puede leer %s. Revisa sus permisos y vuelve a intentarlo.",
+        "Einstellungen nicht gespeichert: %s kann nicht gelesen werden. Prüfe die Dateirechte und versuche es erneut.",
+        "设置未保存：无法读取 %s。请检查文件权限后重试。"),
     "AI control was not changed": _m(
         "o controle por IA não foi alterado",
         "el control por IA no se cambió",

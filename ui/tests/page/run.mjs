@@ -714,6 +714,22 @@ test('setup: a picked printer brings its own multiACE, options and stored PA', `
 `, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
   printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
 
+test('setup: Heads settings follow a picked printer (NEON M20)', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  await click(byTest('heads'));
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  eq(q('#hs-v-0').value, 'Generic', "the first printer's T1");
+  await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  await until(() => sent().some(m => m.printer === 1), 'pick posted');
+  assert(!q('#hs-v-0'), 'no edits while the picked printer is read: the old form is gone');
+  const other = ${JSON.stringify(SETUP_FULL.heads)}.map((h, i) => i === 0 ? {...h, vendor: 'Sunlu', type: 'ASA'} : h);
+  await post({printer: 1, heads: other, busy: false, map: ${JSON.stringify(SETUP_FULL.map)}});
+  await until(() => q('#hs-v-0') && q('#hs-v-0').value === 'Sunlu', "the picked printer's T1: " + (q('#hs-v-0') || {}).value);
+  assert(!q('#hs-v-0').disabled, 'editable again');
+`, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
+  printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
+
 test('setup: a printer that can\'t be picked puts the choice back', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');
@@ -2578,26 +2594,26 @@ test('settings: says whether the process preset runs the toolhead choice and whe
   const cfg = (pipeline, dialog, auto = true) => post({type: 'config', mode: 'automagic', stored: {}, version: '0.7.0', spooler: {}, automations: [],
     settings: {mode: 'automagic', print_dialog: dialog, auto_add_pipeline: auto}, pipeline});
   await tab('settings');
-  await cfg({preset: '0.20 Standard @U1', on: false}, 'auto');
+  await cfg({preset: '0.20 Standard @U1', on: false}, false);
   assert(byTest('ps-off') && text(byTest('ps-off')).includes('0.20 Standard @U1') && text(byTest('ps-off')).includes('without choosing toolheads'), 'missing step is a warning: ' + text(byTest('ps-off')));
   assert(byTest('ps-off').classList.contains('oui-banner') && byTest('ps-off').dataset.tone === 'warn', 'shown as a warning');
   assert(text(byTest('ps-off')).includes('once per OrcaSlicer session'), 'auto-add on: says when it is added');
-  await cfg({preset: '0.20 Standard @U1', on: false}, 'auto', false);
+  await cfg({preset: '0.20 Standard @U1', on: false}, false, false);
   assert(text(byTest('ps-off')).includes('Adding it automatically is off') && !text(byTest('ps-off')).includes('U1 Control adds it'), 'auto-add off: no promise it is added: ' + text(byTest('ps-off')));
-  assert(text(byTest('ps-rule')).includes('only when a choice is needed') && text(byTest('ps-rule')).includes('always'), 'auto rule and how to always ask');
+  assert(text(byTest('ps-rule')).includes('never opens'), 'off: the never rule (NEON M12, the plugin sends a boolean): ' + text(byTest('ps-rule')));
   assert(text(byTest('print-setup')).includes('Use printer agents instead of print hosts'), 'names the OrcaSlicer option that skips it');
   assert(text(byTest('ps-agent')).includes('Printer Agent to u1control'), 'says how to pick U1 Control as the printer agent: ' + text(byTest('ps-agent')));
   assert(text(byTest('ps-agent')).includes('start ticked'), 'says the dialog boxes start ticked and the settings decide');
   assert(text(byTest('ps-agent')).includes('OrcaSlicer remembers the box'), 'says OrcaSlicer keeps an unticked box');
   eq(qa('details', byTest('print-setup')).map(d => [text(q('summary', d)), d.open]), [['When it runs', false], ['With printer agents (optional)', false]], 'the long texts sit behind two closed disclosures');
   assert(!byTest('ps-rule').checkVisibility() && !byTest('ps-agent').checkVisibility(), 'closed: not on screen');
-  await cfg({preset: '0.20 Standard @U1', on: true}, 'always');
+  await cfg({preset: '0.20 Standard @U1', on: true}, true);
   assert(!byTest('ps-off') && text(byTest('ps-on')).includes('runs for the process preset'), 'running: a status line');
   eq(text(q('.oui-status', byTest('ps-on'))), 'On', 'with an On chip');
   await click(q('summary', byTest('ps-when')));
   assert(byTest('ps-rule').checkVisibility(), 'opens on a click');
   assert(text(byTest('ps-rule')).includes('every print'), 'always rule');
-  await cfg(null, 'never');
+  await cfg(null, false);
   assert(!byTest('ps-off') && !byTest('ps-on'), 'no U1 preset: nothing claimed about it');
 `);
 
@@ -3114,6 +3130,17 @@ test('settings pages: Open Settings with no printer opens Connection', PAGES_JS 
 `, { lastPage: 'about' });
 const SAVE_CFG = `post({type: 'config', mode: 'automagic', stored: {}, version: '0.7.0', spooler: {}, automations: [{key: 'purifier', label: 'Top cover', help: 'h', automagic: 'auto', choices: ['auto', 'keep-warm', 'off']}],
   settings: {mode: 'automagic', host: 'u1.saved', api_key: '', printer_name: 'Bench U1', spoolman_url: '', purifier: 'auto'}})`;
+test('settings pages: saved but the printer did not answer is no error (NEON M26)', PAGES_JS + `
+  await connect(); await ${SAVE_CFG};
+  await tab('settings');
+  await click(link('connection'));
+  await type(q('#c-host'), '192.0.2.10');
+  await click(byTest('save'));
+  await reply(last('save_settings'), {saved: true, connect_error: 'timed out'});
+  await until(() => toasts().includes('timed out'), 'the reason is shown: ' + toasts());
+  const toast = qa('.oui-toast').find(m => text(m).includes('timed out'));
+  assert(toast.dataset.toastTone !== 'error', 'saved, so not in an error tone: ' + toast.dataset.toastTone);
+`, { lastPage: 'about' });
 test('settings pages: Save is off until something changed; the bar shows only where there is something to save, or a change waits', PAGES_JS + `
   await connect(); await ${SAVE_CFG};
   await tab('settings');

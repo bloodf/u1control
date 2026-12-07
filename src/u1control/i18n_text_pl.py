@@ -63,6 +63,7 @@ PL = {
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "ustawienia druku mają ostrzeżenia (%s), których nie potwierdzono dla tych głowic; niczego nie wysłano",
     "the printer address changed while the print setup was open; nothing was sent": "adres drukarki zmienił się, gdy ustawienia druku były otwarte; niczego nie wysłano",
     "Another copy of U1 Control is installed at %s. OrcaSlicer runs only one copy (the other fails with \"Capability collision\"): remove one in OrcaSlicer's Plugins window, then restart OrcaSlicer.": "Inna kopia U1 Control jest zainstalowana w %s. OrcaSlicer uruchamia tylko jedną kopię (druga kończy się błędem \"Capability collision\"): usuń jedną w oknie Plugins OrcaSlicera, a potem uruchom OrcaSlicer ponownie.",
+    "Settings not saved: %s can't be read. Check its permissions and try again.": "Nie zapisano ustawień: nie można odczytać %s. Sprawdź uprawnienia pliku i spróbuj ponownie.",
     "AI control was not changed": "kontrola AI nie została zmieniona",
     "the printer list was not saved: it is not a valid list of printers": "lista drukarek nie została zapisana: to nie jest prawidłowa lista drukarek",
     "the picked printer's toolheads weren't read yet; nothing was sent": "głowice wybranej drukarki nie zostały jeszcze odczytane; niczego nie wysłano",

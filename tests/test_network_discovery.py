@@ -92,6 +92,43 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.send(type="discover_add", ip="10.0.0.8")["result"], {"host": "10.0.0.8"})
         self.assertEqual([p["id"] for p in self.saved()], ["SNA", "SNB"])
 
+    def asks(self):
+        """moonraker.ask_host_wide calls as (origin, on the calling thread), granted at once."""
+        import threading
+        calls, main = [], threading.current_thread()
+        mr = self.ns["moonraker"]
+
+        def ask(url):
+            calls.append((mr.permission_origin(url), threading.current_thread() is main))
+            mr._host_wide.add(mr.permission_origin(url))
+        mr.ask_host_wide = ask
+        self.addCleanup(mr._host_wide.clear)
+        return calls
+
+    def test_the_second_saved_u1_asks_for_the_print_bridge_on_the_ui_thread(self):
+        """NEON H3: OrcaSlicer asks for a permission only on its UI thread; the bridge's grant used to be asked on
+        the add's worker thread, where OrcaSlicer refuses."""
+        self.grant("10.0.0.7", "10.0.0.8")
+        self.send(type="discover", force=True)
+        calls = self.asks()
+        self.send(type="discover_add", ip="10.0.0.7")
+        self.assertNotIn(("http://127.0.0.1", False), calls)
+        self.send(type="discover_add", ip="10.0.0.8")
+        self.assertIn(("http://127.0.0.1", True), calls)
+        self.assertNotIn(("http://127.0.0.1", False), calls)
+
+    def test_the_guide_asks_for_the_printer_and_the_bridge_on_the_ui_thread(self):
+        """NEON H3: the guide's checks run on a worker; their grants are asked before, on the guide's UI thread."""
+        calls = self.asks()
+        self.store.update({"host": "10.0.0.9", "printers": [{"name": "A", "host": "10.0.0.7", "api_key": ""},
+                                                            {"name": "B", "host": "10.0.0.8", "api_key": ""}]})
+        before = self.ns["GUIDE_BEFORE"]
+        before["check_printer"]({})
+        before["check_send"]({})
+        self.assertIn(("http://10.0.0.9", True), calls)
+        self.assertIn(("http://127.0.0.1", True), calls)
+        self.assertEqual(sorted(before), ["check_printer", "check_send", "find_printers"])
+
     def test_add_refuses_what_was_not_offered_or_is_no_u1(self):
         self.assertIn("not among the ones found", self.send(type="discover_add", ip="10.0.0.8")["error"])
         self.answers.append({"ip": "10.0.0.20", "name": "Voron", "serial": ""})

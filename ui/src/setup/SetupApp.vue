@@ -279,7 +279,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
         <Button size="small" severity="secondary" :label="t('setup.headsSettings')" data-test="heads" :aria-expanded="editing" aria-controls="su-heads-edit"
                 :disabled="sent" @click="editing = !editing"><template #icon><OuiIcon :icon="wrench" :size="14" /></template></Button>
       </div>
-      <div id="su-heads-edit"><HeadsSettings v-if="editing" :heads="heads" :tags="tags" :disabled="busy || sent" /></div>
+      <div id="su-heads-edit"><HeadsSettings v-if="editing && !switching" :key="printerIndex" :heads="heads" :tags="tags" :disabled="busy || sent" /></div>
     </section>
 
     <section v-if="warnings.length" class="oui-stack su-warn" aria-labelledby="su-w">

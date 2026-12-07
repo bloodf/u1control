@@ -50,7 +50,7 @@ export async function save(): Promise<void> {
   try {
     const r = await bridge.request({ type: 'save_settings', settings });
     form.draft = {};
-    if (r?.connect_error) tracker.notify('error', t('settings.savedBut', { error: r.connect_error }));
+    if (r?.connect_error) tracker.notify('unknown', t('settings.savedBut', { error: r.connect_error }));   // saved: never an error tone
     else tracker.notify('success', t('ok.settings'));
     void hello();
   } catch (e) {

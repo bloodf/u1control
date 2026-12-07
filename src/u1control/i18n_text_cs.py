@@ -64,6 +64,7 @@ CS = {
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "příprava tisku má upozornění (%s), která nebyla pro tyto hlavy potvrzena; nic nebylo odesláno",
     "the printer address changed while the print setup was open; nothing was sent": "adresa tiskárny se změnila, zatímco byla příprava tisku otevřená; nic nebylo odesláno",
     "Another copy of U1 Control is installed at %s. OrcaSlicer runs only one copy (the other fails with \"Capability collision\"): remove one in OrcaSlicer's Plugins window, then restart OrcaSlicer.": "Další kopie U1 Control je nainstalována v %s. OrcaSlicer spouští jen jednu kopii (druhá skončí chybou \"Capability collision\"): jednu odeberte v okně Plugins v OrcaSliceru a OrcaSlicer restartujte.",
+    "Settings not saved: %s can't be read. Check its permissions and try again.": "Nastavení nebylo uloženo: %s nelze přečíst. Zkontrolujte oprávnění souboru a zkuste to znovu.",
     "AI control was not changed": "ovládání AI nebylo změněno",
     "the printer list was not saved: it is not a valid list of printers": "seznam tiskáren nebyl uložen: není to platný seznam tiskáren",
     "the picked printer's toolheads weren't read yet; nothing was sent": "hlavy vybrané tiskárny ještě nebyly načteny; nic nebylo odesláno",

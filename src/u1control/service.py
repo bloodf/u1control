@@ -842,6 +842,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self._gcode(single(head))
             return {"ok": True, "heads": order, "batch": False}
         start, steps, end = batch(order)
+        client = self._client()   # the end goes to this printer even when another one is picked meanwhile
         self._gcode(start)
         try:
             for lines in steps:
@@ -849,7 +850,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     self._gcode(line)
         finally:
             try:
-                self._gcode(end)
+                client.gcode(end, timeout=600)
             except Exception as error:   # the step's own error matters more
                 self.log("u1control: feeding batch: ending it failed: %s" % error)
         return {"ok": True, "heads": order, "batch": True}

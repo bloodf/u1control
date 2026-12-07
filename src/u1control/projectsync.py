@@ -69,6 +69,11 @@ def _colour_route(host):
     tools = getattr(host, "tools", None)
     if tools is not None and hasattr(tools, "call"):
         return lambda n, c: tools.call("filament_set_colour", {"filament_slot": n, "colour": c})
+    return _slot_colour_route(host)
+
+
+def _slot_colour_route(host):
+    """orca.host.preset.filament.set_slot_color as a colour route, or None."""
     api = getattr(getattr(getattr(host, "preset", None), "filament", None), "set_slot_color", None)
     return (lambda n, c: api(n, [c])) if api else None
 
@@ -127,8 +132,17 @@ def apply(planned, orca, log=print):
                         route(n, colour)
                     except Exception as e:
                         log("projectsync: colour of filament %d refused: %s" % (n, e))
-                        route, colour = None, None
-                        tx_colour = False   # a host with a colour route refuses filament_colour in transactions
+                        fallback = _slot_colour_route(host)   # tools refused (not allowed): set_slot_color, if any
+                        route = fallback if fallback is not None and fallback is not route else None
+                        try:
+                            if route is None:
+                                raise LookupError("no other colour route")
+                            route(n, colour)
+                        except Exception as e2:
+                            if route is not None:
+                                log("projectsync: colour of filament %d refused: %s" % (n, e2))
+                            route, colour = None, None
+                            tx_colour = False   # a host with a colour route refuses filament_colour in transactions
                 elif colour:
                     colour = None
             missed = missed or bool(step["colour"] and not colour)

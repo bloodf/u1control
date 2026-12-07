@@ -233,6 +233,11 @@ def _valid(kind, value):
     return isinstance(value, bool) if kind == "bool" else value in kind
 
 
+def private(path, flags):
+    """open()'s opener for files holding API keys: readable by this user only (0600)."""
+    return os.open(path, flags, 0o600)
+
+
 class Busy(OSError):
     """A save refused because the lock between OrcaSlicer windows couldn't be had: nothing was written."""
 
@@ -246,6 +251,7 @@ class Store:
         self.lock = threading.RLock()
         self._bad = None   # the damaged file's text, copied to settings.json.bak by the next save
         self.data = self._read()
+        self._known = self.data is not None   # read once: an unreadable file later keeps what this one has
         if self.data is None:
             self.data = {}
 
@@ -284,7 +290,7 @@ class Store:
             return
         bak = self.path + ".bak"
         try:
-            with open(bak, "w", encoding="utf-8") as f:
+            with open(bak, "w", encoding="utf-8", opener=private) as f:
                 f.write(text)
             self.log("u1control: the damaged %s was kept as %s" % (self.path, bak))
         except OSError as e:
@@ -299,7 +305,7 @@ class Store:
             # one name per writer: two windows (or threads) saving at once never share a temp file
             tmp = "%s.%d.%d.tmp" % (self.path, os.getpid(), threading.get_ident())
             try:
-                with open(tmp, "w", encoding="utf-8") as f:
+                with open(tmp, "w", encoding="utf-8", opener=private) as f:
                     f.write(text)
                 locks.replace(tmp, self.path)
             except OSError:
@@ -355,7 +361,9 @@ class Store:
             # a file that can't be used now keeps what this one has
             stored = self._read()
             if stored is not None:
-                self.data = stored
+                self.data, self._known = stored, True
+            elif self.path and self._bad is None and not self._known:   # there but unreadable (not damaged): never replaced by a save
+                raise Busy(tr("Settings not saved: %s can't be read. Check its permissions and try again.") % self.path)
             data = dict(self.data)
             kinds = {k: kind for k, _, _, _, kind in AUTOMATIONS}
             for key, value in (changes or {}).items():
@@ -389,6 +397,10 @@ class Store:
                                     was = old[i]   # only this row changed: its address edited in place
                                 p["api_key"] = (was or {}).get("api_key", "")
                         data[key] = clean
+                        gone = {printer_key(o.get("host")) for o in old if isinstance(o, dict)} - \
+                            {printer_key(p["host"]) for p in clean}
+                        if gone and isinstance(data.get("ai_control"), dict):   # a deleted printer's AI level goes too
+                            data["ai_control"] = {k: v for k, v in data["ai_control"].items() if printer_key(k) not in gone}
                 elif key == "ai_control":
                     clean = clean_ai_control(value)
                     if clean is not None:

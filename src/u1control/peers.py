@@ -92,7 +92,7 @@ def write_json(path, value):
     os.makedirs(folder, exist_ok=True)
     tmp = os.path.join(folder, ".%s.%d.%d.tmp" % (os.path.basename(path), os.getpid(), threading.get_ident()))
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:   # API keys
             json.dump(value, f, separators=(",", ":"))
         os.replace(tmp, path)   # no fsync: a presence is rewritten every few seconds and only lives that long
     except OSError:

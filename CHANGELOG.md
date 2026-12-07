@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.34.3] - 2026-12-07
+
+### Fixed
+- **Permissions are asked where OrcaSlicer can show them.** Adding a second U1 from the network search, and the
+  setup guide's printer and Print and Send checks, now ask for OrcaSlicer's network permission in OrcaSlicer's own
+  window thread. Before, the print bridge and the guide's printer check could fail with no dialog shown.
+- **Unloading or loading several toolheads ends cleanly after you switch printers.** If you pick another printer
+  while a batch runs, the batch is still ended on the printer it started on, so no nozzle stays hot.
+- **The print setup's Heads settings follow the printer you pick.** The previous printer's toolheads no longer stay
+  in the form; it shows again once the picked printer's toolheads are read.
+- **Deleting a printer also deletes its AI control level**, so a new U1 at the same address starts at Off.
+- **Settings that can't be read are never overwritten.** If settings.json can't be read (for example its
+  permissions changed), a save is refused with a message instead of replacing it with only the changed settings.
+- **The settings file is private.** settings.json, its backup and the plugin's shared files with API keys are
+  now readable by your user only.
+- **The Device tab's G-code limits can't be bypassed** with `M104S500` or a line number (`N10 M104 S500`): lines are
+  read the way Klipper reads them.
+- **Only network addresses are used for the camera and Spoolman.** A `file://` or other non-network address is
+  ignored, and a password in the Spoolman address no longer shows in the log.
+- **Project filament colours with plugin tools not allowed.** When OrcaSlicer refuses the tools call, the colours
+  are set through the filament slot instead of being left for you to set by hand (ui-foundation 5.22.4).
+- **"Saved, but the printer didn't answer" is no longer shown as an error**: the settings were saved.
+- **Settings > Printing shows when the print setup opens again** ("every print" or "never").
+
 ## [0.34.2] - 2026-12-07
 
 ### Fixed
