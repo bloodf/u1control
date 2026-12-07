@@ -33,6 +33,7 @@ const show = computed(() => ({
   noStatus: !offline.value && s.phase === 'connected' && !s.status,
   stale: !offline.value && s.phase === 'connected' && !!s.status && statusAge.value > STALE_STATUS_S,
   busy: !controlsOff.value && busy.value,
+readOnly: !offline.value && !!s.status?.read_only,   // Snapmaker Cloud through Snapmaker Orca: nothing can be sent
 }));
 const close = computed(() => t('common.close'));
 </script>
@@ -65,6 +66,9 @@ const close = computed(() => t('common.close'));
         <OuiBanner :show="show.stale" role="none" tone="warn" :title="t('target.staleTitle')" data-test="stale"
                    dismissible :dismiss-key="`stale:${addr}`" :close-label="close">
           <span class="u1-stale-age" aria-hidden="true">{{ t('target.staleAge', { age: fmt.ago(s.statusAt / 1000, s.now / 1000) }) }}</span></OuiBanner>
+        <OuiBanner :show="show.readOnly" id="heads-why" role="none" data-test="heads-why" tone="info" dismissible :dismiss-key="`read-only:${addr}`"
+                   :close-label="close" :title="s.status?.read_only ?? ''" />
+
         <!-- A print is the normal case: while one runs the reason is kept for the controls that point at it, and not
              drawn. Busy without a print (loading, calibrating) is shown. -->
         <div :class="{ 'oui-sr': printing }" :inert="printing || undefined" data-test="busy-wrap">

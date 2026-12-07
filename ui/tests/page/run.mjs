@@ -3039,7 +3039,7 @@ test('notices: dismissals are keyed on the condition, survive a remount and are 
 `);
 
 // ------------------------------------------------------------------ settings pages (one page per section)
-const PAGES = ['general', 'printing', 'connection', 'printers', 'ai', 'printer', 'about'];
+const PAGES = ['general', 'printing', 'connection', 'printers', 'ai', 'cloud', 'printer', 'about'];
 const PAGES_JS = `
 const PAGES = ${JSON.stringify(PAGES)};
 const link = id => q('.oui-settings-link[data-section="' + id + '"]');
@@ -3081,6 +3081,33 @@ test('AI assistants: each printer\'s AI control is sent on its own; the warning 
   assert(text(rows[0]).includes('pause') && !q('[data-state="error"]', rows[0]), 'a refusal is a warning, never an error: ' + text(rows[0]));
   assert(q('[data-state="ok"]', rows[1]), 'a call that was done is ok');
 `);
+test('Snapmaker Cloud: read-only status turns controls and E-stop off with the reason', `
+  await connect();
+  const why = "Not available through Snapmaker Orca's connection";
+  await post({type: 'status', data: VIEW({read_only: why})});
+  for (const sel of ['[data-load="0"]', '[data-unload="0"]', '[data-edit="0"]']) assert(q(sel).disabled, sel + ' disabled');
+  assert(text(byTest('heads-why')).includes(why), 'the reason is shown: ' + text(byTest('heads-why')));
+  assert(q('[data-test="estop"]').disabled, 'E-stop off too: nothing can be sent');
+`);
+test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Orca shows', PAGES_JS + `
+  await connect();
+  const cloudCfg = on => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: on, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Read-only.', enable: "Use Snapmaker Orca's connection", note: 'Note.'}}});
+  await cloudCfg(false);
+  await tab('settings');
+  await click(link('cloud'));
+  eq(shown(), ['cloud'], 'its own page');
+  assert(!byTest('cloud-chip'), 'off: no chip');
+  await click(q('#c-cloud'));
+  await until(() => last('save_settings'), 'saved at once');
+  eq(last('save_settings').settings.snapmaker_cloud, true, 'the switch is sent');
+  await reply(last('save_settings'), {saved: true});
+  await cloudCfg(true);
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud.'});
+  await until(() => byTest('cloud-chip'), 'chip shown');
+  assert(text(byTest('cloud-chip')).includes('Sign in'), 'the state in words: ' + text(byTest('cloud-chip')));
+`, { lastPage: 'about' });
 test('settings pages: narrow shows the list, then one page with Back', PAGES_JS + `
   await connect(); await CFG();
   await tab('settings');

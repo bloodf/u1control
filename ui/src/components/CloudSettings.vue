@@ -30,7 +30,7 @@ function toggle(on: boolean): void {
 </script>
 
 <template>
-  <OuiFormSection v-if="text.title" id="cloud" :icon="external" tone="teal" :title="text.title" :aria-label="text.title" :description="text.help">
+  <OuiFormSection id="cloud" :icon="external" tone="teal" :title="text.title ?? 'Snapmaker Cloud'" :aria-label="text.title ?? 'Snapmaker Cloud'" :description="text.help">
     <template v-if="saved && state" #status><OuiStatus :state="tone" data-test="cloud-chip">{{ state.text }}</OuiStatus></template>
     <OuiFormRow :label="text.enable" for="c-cloud" :hint="text.note">
       <ToggleSwitch :model-value="saved" input-id="c-cloud" :disabled="saving" data-test="cloud-enable" @update:model-value="toggle($event as boolean)" />

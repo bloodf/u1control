@@ -158,6 +158,7 @@ const sections = computed<OuiSettingsSection[]>(() => [
   { id: 'connection', label: t('conn.title'), icon: plug },
   { id: 'printers', label: t('conn.printers'), icon: printer },
   { id: 'ai', label: t('ai.title'), icon: shieldCheck },
+  { id: 'cloud', label: config.value?.settings.cloud_text?.title ?? 'Snapmaker Cloud', icon: external },
   { id: 'printer', label: t('settings.printer'), icon: target },
   { id: 'about', label: t('about.title'), icon: info },
 ]);

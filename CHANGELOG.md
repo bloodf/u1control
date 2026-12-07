@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-07
+
 ### Added
 - **Snapmaker Cloud through Snapmaker Orca (experimental, off by default).** Settings > Snapmaker Cloud shows the U1
   selected in Snapmaker Orca, also away from your network: status, temperatures, progress, time left and toolheads.
