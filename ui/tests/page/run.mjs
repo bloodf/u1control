@@ -3008,7 +3008,7 @@ test('notices: dismissals are keyed on the condition, survive a remount and are 
 `);
 
 // ------------------------------------------------------------------ settings pages (one page per section)
-const PAGES = ['general', 'printing', 'connection', 'printers', 'printer', 'about'];
+const PAGES = ['general', 'printing', 'connection', 'printers', 'ai', 'printer', 'about'];
 const PAGES_JS = `
 const PAGES = ${JSON.stringify(PAGES)};
 const link = id => q('.oui-settings-link[data-section="' + id + '"]');
@@ -3032,6 +3032,23 @@ test('settings pages: list beside one page; a page opens with focus on its headi
   eq([shown(), document.activeElement.dataset.section], [['about'], 'about'], 'arrow keys move along the list');
   await click(link('general'));
   eq(qa('[data-test="save"]').length, 1, 'one save bar');
+`);
+test('AI assistants: each printer\'s AI control is sent on its own; the warning is a note, not a banner; calls are listed', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    ai: {available: true, printers: [{name: 'Garage U1', address: '10.0.0.5', level: 'off'}]}}});
+  await tab('settings');
+  await click(link('ai'));
+  eq(shown(), ['ai'], 'AI assistants page');
+  assert(byTest('ai-warn') && !q('#ai .oui-banner') && !byTest('ai-needs'), 'a plain warning, no banner; 2.6 needs no note');
+  assert(text(byTest('ai-activity-none')).length > 0, 'no calls yet');
+  await pick(q('[data-ai="10.0.0.5"]'), 'Full');
+  eq([last('ai_control').host, last('ai_control').value], ['10.0.0.5', 'full'], 'the level for that printer');
+  await post({type: 'ai_activity', items: [{at: 1700000000, op: 'pause', printer: 'Garage U1', ok: false}, {at: 1700000000, op: 'status', printer: 'Garage U1', ok: true}]});
+  const rows = qa('[data-test="ai-activity"] li');
+  eq(rows.length, 2, 'two calls listed');
+  assert(text(rows[0]).includes('pause') && !q('[data-state="error"]', rows[0]), 'a refusal is a warning, never an error: ' + text(rows[0]));
+  assert(q('[data-state="ok"]', rows[1]), 'a call that was done is ok');
 `);
 test('settings pages: narrow shows the list, then one page with Back', PAGES_JS + `
   await connect(); await CFG();

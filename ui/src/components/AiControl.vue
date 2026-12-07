@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import Select from 'primevue/select';
-import { OuiBanner, OuiFormRow, OuiFormSection, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
+import { OuiFormRow, OuiFormSection, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { shieldCheck } from '@orca-plugins/ui-foundation/src/icons';
 import { s, tracker } from '../app/store';
 import { config } from '../app/settings';
@@ -28,8 +28,8 @@ async function setLevel(p: AiPrinter, value: string) {
 <template>
   <OuiFormSection id="ai" :icon="shieldCheck" :title="t('ai.title')" :aria-label="t('ai.title')" :description="t('ai.help')">
     <div class="oui-stack u1-pad">
-      <OuiBanner :show="!!config && !ai.available" role="note" tone="info" :title="t('ai.needs')" data-test="ai-needs" />
-      <OuiBanner role="note" tone="warn" :title="t('ai.warn')" data-test="ai-warn" />
+      <p v-if="config && !ai.available" role="note" class="oui-meta" data-test="ai-needs">{{ t('ai.needs') }}</p>
+      <p role="note" class="u1-ai-warn" data-test="ai-warn"><OuiStatus state="warn" variant="plain">{{ t('ai.warn') }}</OuiStatus></p>
       <p v-if="deviceTab" class="oui-meta">{{ t('devicetab.tabOnly') }}</p>
       <p v-else-if="!ai.printers.length" class="oui-meta" data-test="ai-none">{{ t('ai.noPrinters') }}</p>
     </div>
@@ -54,4 +54,5 @@ async function setLevel(p: AiPrinter, value: string) {
 
 <style>
 .u1-ai-head { margin: 0; font-size: inherit; }
+.u1-ai-warn { margin: 0; }
 </style>
