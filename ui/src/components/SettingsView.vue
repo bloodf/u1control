@@ -65,9 +65,11 @@ async function editPrinter(e: { id: string; name: string; address: string; api_k
     tracker.notify('error', message(err));
   }
 }
-// The same address check as the plugin's: a host name or IP, with an optional http(s):// and :port.
-const ADDRESS = /^(https?:\/\/)?(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:\d{1,5})?\/?$/i;
-const checkAddress = (e: { address: string }) => (ADDRESS.test(e.address.trim().replace(/^"|"$/g, '')) ? undefined : t('conn.addressBad'));
+// The same address check as the plugin's (settings.valid_address): a host name or IP, an optional :port (1-65535) and
+// http(s)://; with the scheme, a reverse proxy's path prefix too.
+const ADDRESS = /^(https?:\/\/)?(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?(\/[a-z0-9._~%\/-]*)?$/i;
+const validAddress = (a: string) => { const m = ADDRESS.exec(a.trim().replace(/^"|"$/g, '')); return !!m && (!m[4] || (+m[4] >= 1 && +m[4] <= 65535)) && (!!m[1] || !(m[5] ?? '').replace(/\//g, '')); };
+const checkAddress = (e: { address: string }) => (validAddress(e.address) ? undefined : t('conn.addressBad'));
 const autos = computed(() => config.value?.automations ?? []);
 const autoLabel = (a: Automation) => tMaybe(`auto.${a.key}`, a.label);
 const choiceLabel = (v: unknown) => (typeof v === 'boolean' ? t(v ? 'mode.on' : 'mode.off') : tMaybe(`choice.${v}`, String(v)));

@@ -136,15 +136,18 @@ def clean_printers(value, notes=None):
     return out
 
 
-_ADDRESS = re.compile(r"(https?://)?(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:\d{1,5})?/?", re.I)
+_ADDRESS = re.compile(r"(https?://)?(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?"
+                      r"(/[a-z0-9._~%/-]*)?", re.I)
 
 
 _SERIAL = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def valid_address(host):
-    """A printer address as typed: a host name or IP, an optional http(s):// and :port. No spaces or paths."""
-    return bool(_ADDRESS.fullmatch(str(host or "").strip().strip('"')))
+    """A printer address as typed: a host name or IP, an optional :port (1-65535) and http(s)://; with the scheme, a
+    reverse proxy's path prefix too (https://u1.example.com/u1). No spaces."""
+    m = _ADDRESS.fullmatch(str(host or "").strip().strip('"'))
+    return bool(m) and (m[4] is None or 1 <= int(m[4]) <= 65535) and bool(m[1] or not (m[5] or "").strip("/"))
 
 
 def edit_printer(printers, old_host, name, address, api_key=None):

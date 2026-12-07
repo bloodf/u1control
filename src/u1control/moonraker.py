@@ -111,7 +111,9 @@ def normalize_host(host):
     except ValueError:
         raise PrinterError(tr("can't read printer address %r") % host) from None
     scheme = parts.scheme.lower()
-    if scheme not in ("http", "https") or not parts.hostname:
+    # A space or control character in the prefix would break the websocket's hand-made request line (ws_call).
+    bad_path = any(c.isspace() or not c.isprintable() for c in parts.path)
+    if scheme not in ("http", "https") or not parts.hostname or bad_path:
         raise PrinterError(tr("can't read printer address %r") % host)
     netloc = parts.netloc.rpartition("@")[2]   # user:password@ never travels on (Moonraker on the U1 takes no login)
     return "%s://%s%s" % (scheme, netloc, parts.path.rstrip("/"))
@@ -138,16 +140,17 @@ _host_lock = threading.Lock()
 HOST_ASK_RETRY, HOST_ASK_RETRY_MAX = 10.0, 60.0
 
 
-def ask_host_wide(url):
+def ask_host_wide(url, force=False):
     """Raise PermissionError until OrcaSlicer lets scheme://host of url through. Asked again only after a back-off:
-    OrcaSlicer 2.5.1 shows one dialog per refused attempt, and there is no way to ask whether a grant exists."""
+    OrcaSlicer 2.5.1 shows one dialog per refused attempt, and there is no way to ask whether a grant exists.
+    force: the user's own click on the UI thread (Allow, Search again) asks at once."""
     origin = permission_origin(url)
     if not origin or origin in _host_wide:
         return
     now = time.monotonic()
     with _host_lock:
         last, wait = _host_asked.get(origin, (None, 0.0))
-        if last is not None and now - last < wait:
+        if not force and last is not None and now - last < wait:
             raise PermissionError(tr("waiting for your answer to OrcaSlicer's network permission for %s") % origin)
         _host_asked[origin] = (now, min(max(wait * 2, HOST_ASK_RETRY), HOST_ASK_RETRY_MAX))
     _PROBE.open(origin)   # OrcaSlicer raises PermissionError while the answer is pending or no
@@ -164,7 +167,20 @@ class _AskHostWide(urllib.request.BaseHandler):
     https_request = http_request
 
 
-_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}), _AskHostWide())
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is answered as the HTTP error it is: following it would carry X-Api-Key to wherever it points."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# http(s) only: no file:, ftp: or data: handlers, no redirects, no system proxy.
+_NO_PROXY = urllib.request.OpenerDirector()
+for _h in (urllib.request.ProxyHandler({}), _AskHostWide(), urllib.request.UnknownHandler(),
+           urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(), urllib.request.HTTPDefaultErrorHandler(),
+           _NoRedirect(), urllib.request.HTTPErrorProcessor()):
+    _NO_PROXY.add_handler(_h)
+del _h
 
 
 class Moonraker:

@@ -77,9 +77,9 @@ class Packet(unittest.TestCase):
         self.assertEqual(discover.parse(b"\xff" * 40), [])
 
     def test_lan_addresses_only(self):
-        for ip in ("10.0.0.5", "192.168.1.2", "172.16.0.9", "169.254.1.1", "127.0.0.1"):
+        for ip in ("10.0.0.5", "192.168.1.2", "172.16.0.9", "169.254.1.1"):
             self.assertTrue(discover.lan_address(ip), ip)
-        for ip in ("8.8.8.8", "224.0.0.251", "0.0.0.0", "nope", ""):
+        for ip in ("8.8.8.8", "224.0.0.251", "0.0.0.0", "127.0.0.1", "nope", ""):   # loopback: NEON H2
             self.assertFalse(discover.lan_address(ip), ip)
 
 

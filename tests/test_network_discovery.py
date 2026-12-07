@@ -98,7 +98,7 @@ class Discovery(unittest.TestCase):
         calls, main = [], threading.current_thread()
         mr = self.ns["moonraker"]
 
-        def ask(url):
+        def ask(url, force=False):
             calls.append((mr.permission_origin(url), threading.current_thread() is main))
             mr._host_wide.add(mr.permission_origin(url))
         mr.ask_host_wide = ask

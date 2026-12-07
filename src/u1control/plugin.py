@@ -987,6 +987,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def on_unload(self):
         global _service
+        _granted.clear()   # asked for at this load only
         stop_link()
         leave_mesh()
         stop_bridge()
@@ -2040,11 +2041,12 @@ def reachable(ip):
     return origin in _granted or origin in moonraker._host_wide
 
 
-def allow_host(host):
+def allow_host(host, force=False):
     """Raise PermissionError until OrcaSlicer lets the plugin reach host (asked for at load, or allowed since). On the
-    UI thread OrcaSlicer asks there; elsewhere it asks later and this raises meanwhile (moonraker.ask_host_wide)."""
+    UI thread OrcaSlicer asks there; elsewhere it asks later and this raises meanwhile (moonraker.ask_host_wide).
+    force: the user's own click, asked again at once (no back-off)."""
     if not reachable(host):
-        moonraker.ask_host_wide("http://" + host)
+        moonraker.ask_host_wide("http://" + host, force)
 
 
 def ask_bridge(extra=0):
@@ -2069,7 +2071,7 @@ def allow_search(store, force, browser=False):
     if browser:   # OrcaSlicer asks on its UI thread only
         raise TabOnly()
     try:
-        allow_host(discover.MDNS_GROUP)
+        allow_host(discover.MDNS_GROUP, force)
     except PermissionError:
         _scan["refused"] = True
         raise ValueError(tr(SEARCH_NOT_ALLOWED)) from None
@@ -2081,11 +2083,10 @@ AUTH_STATUS = (401, 403)
 NEEDS_KEY = "the U1 at %s asks for a login: type its API key (Moonraker's API key) and try again"
 
 
-def _saved_key(store, found):
-    """The API key of the saved printer at that address or with that serial ("" for none): sent as X-Api-Key."""
-    ip, serial = found["ip"], found.get("serial") or ""
-    return next((p["api_key"] for p in store.effective()["printers"]
-                 if discover.host_name(p["host"]) == ip or (serial and p.get("id") == serial)), "")
+def _saved_key(store, ip):
+    """The API key of the saved printer at that address ("" for none): sent as X-Api-Key. Never by an mDNS serial:
+    anything on the network can claim one, so a saved U1 at a new address is probed without its key."""
+    return next((p["api_key"] for p in store.effective()["printers"] if discover.host_name(p["host"]) == ip), "")
 
 
 def scan_network(store, force=False, search=None, probe=None):
@@ -2108,7 +2109,8 @@ def scan_network(store, force=False, search=None, probe=None):
         for f in replies:
             if reachable(f["ip"]):
                 try:
-                    f = {**f, **{k: v for k, v in probe(f["ip"], _saved_key(store, f)).items() if v}, "confirmed": True}
+                    info = probe(f["ip"], _saved_key(store, f["ip"]))
+                    f = {**f, **{k: v for k, v in info.items() if v}, "confirmed": True}
                 except PrinterError as e:
                     if getattr(e, "status", None) not in AUTH_STATUS:
                         log("discovery: %s skipped (%s)" % (f["ip"], e))
@@ -2153,7 +2155,7 @@ def add_found(store, ip, use=False, probe=None, api_key=""):
         offer = _scan["offers"].get(ip)
     if offer is None:
         raise ValueError(tr(NOT_OFFERED))
-    key = clean(api_key) or _saved_key(store, {"ip": ip, "serial": ""})
+    key = clean(api_key) or _saved_key(store, ip)
     try:
         info = probe(ip, key)
     except ValueError:
@@ -2192,7 +2194,7 @@ def allow_found(ip):
     if reachable(ip):
         return
     try:
-        moonraker.ask_host_wide("http://" + ip)
+        moonraker.ask_host_wide("http://" + ip, force=True)
     except PermissionError:
         raise ValueError(tr(NOT_ALLOWED) % ip) from None
 
@@ -3783,9 +3785,9 @@ class U1Control(orca.base):
         # at the first project sync (OrcaSlicer asks at that call), the mDNS group at the first search (allow_search),
         # 127.0.0.1 when a second U1 is saved (sync_bridge).
         network = network_grants(self)
-        _granted.update(network)
         try:
             orca.request_permissions(**grants, network_http=network)
+            _granted.update(network)
         except TypeError:   # without network targets: each URL is asked for when first used
             orca.request_permissions(**grants)
         # From here on the mesh and the guide may write (the presence file, the guide's state).

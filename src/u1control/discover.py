@@ -28,12 +28,14 @@ MAX_HOPS = 40          # name compression pointers followed per name
 
 
 def lan_address(ip):
-    """True for an IPv4 address a printer on the LAN can have (private, link-local or loopback)."""
+    """True for an IPv4 address a printer on the LAN can have (private or link-local). Never loopback: a program on
+    this computer is no printer."""
     try:
         addr = ipaddress.IPv4Address(ip)
     except ValueError:
         return False
-    return (addr.is_private or addr.is_link_local or addr.is_loopback) and not (addr.is_multicast or addr.is_unspecified)
+    return (addr.is_private or addr.is_link_local) and not (addr.is_loopback or addr.is_multicast
+                                                             or addr.is_unspecified)
 
 
 def _labels(name):
@@ -169,7 +171,7 @@ def _collect(sock, addr, timeout):
             replies += 1
             continue
         replies += 1
-        if port != addr[1] or ip in found or not lan_address(ip):
+        if port != addr[1] or ip in found or not (lan_address(ip) or ip == addr[0]):   # or the very address asked
             continue
         for u1 in parse(data[:MAX_REPLY])[:1]:
             found[ip] = {"ip": ip, "name": u1["name"][:80], "serial": u1["serial"][:64]}
