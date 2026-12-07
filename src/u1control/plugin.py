@@ -1497,7 +1497,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if not host:
             raise PrinterError(tr("no U1 address set: click the Wi-Fi icon next to the printer and enter its IP"))
         status = asking.result()
-        view = u1.summarize(status)
+        view = u1.with_ace_labels(u1.summarize(status), client)
         log("print setup: G-code read and U1 status in %.2f s" % (time.monotonic() - started))
         # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
         # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
@@ -1505,8 +1505,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             return tr("U1 print setup already done for this G-code; nothing sent again")
         filaments = gcode.filaments(lines, cfg)
         heads = view["heads"]
-        ace = u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
-        mapping = {} if ace else u1.auto_map(filaments, heads)
+        ace = u1.multiace(view)
+        mapping = u1.ace_auto_map(filaments, heads, view.get("ace")) if ace else u1.auto_map(filaments, heads)
         prefs = self._offered_prefs(options, view["options"])
         purifier, commands, choice = settings.setup_purifier(options), False, None
         if options["print_dialog"]:
@@ -1525,13 +1525,12 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             if choice.get("printer"):
                 host, key, client = choice["printer"]["host"], choice["printer"]["api_key"], choice["printer"]["client"]
         else:
-            problems = u1.mapping_warnings(filaments, heads, mapping)
+            problems = [] if ace else u1.mapping_warnings(filaments, heads, mapping)
             if problems:
                 raise PrinterError(tr("%s. Turn on \"Show print setup before sending\" to choose toolheads.") % "; ".join(problems))
-        if not ace:
-            lines, mode = gcode.process(lines, cfg, {**options, **cover_fans(prefs), "purifier": purifier}, mapping,
-                                        heads, VERSION)
-            lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
+        lines, mode = gcode.process(lines, cfg, {**options, **cover_fans(prefs), "purifier": purifier}, mapping,
+                                    heads, VERSION)
+        lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
         now = _still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
         busy = u1.machine_busy(now)
         elsewhere = not bridged and not settings.same_printer(host, preset_host)
@@ -1542,14 +1541,17 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             agent.refuse_running_name(now, filename)
         except agent.JobError as e:
             raise PrinterError(str(e)) from None
+        ace_cmds = [] if busy or not ace else u1.ace_preload_commands(filaments, heads, view.get("ace"), mapping)
+        if ace_cmds:
+            ace_script = "\n".join(ace_cmds)
+            run_off_thread(lambda: client.gcode(ace_script, timeout=300), timeout=310)
         script = "" if busy else u1.preprint_script(mapping, prefs, commands)   # never into a running print
         if script:
             run_off_thread(lambda: client.gcode(script))
         # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
         # the last line names the U1 picked, and the bridge sends it there.
-        if not ace or bridged:
-            gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else [agent.SETUP_DONE])
-                        + ([bridge.route_line(host, bridge_key())] if bridged else []), newline)
+        gcode.write(ctx.gcode_path, lines + ([] if elsewhere or busy else [agent.SETUP_DONE])
+                    + ([bridge.route_line(host, bridge_key())] if bridged else []), newline)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself.
             # Stored, never started: this step isn't told whether Print or Send was pressed (the bridge is).
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
@@ -1741,7 +1743,8 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
         cmds = printer_commands(picked_client) if cmds is None else cmds
         ace = u1.multiace(picked_view)
         own = {**U1PrintSetup._offered_prefs(options, picked_view["options"]), **{k: v for k, v in prefs.items() if k in basic}}
-        return {"commands": cmds, "multiace": ace, "prefs": {**own, **u1.offered_extras(saved, picked_view, cmds)},
+        return {"commands": cmds, "multiace": ace, "ace": picked_view.get("ace"),
+                "prefs": {**own, **u1.offered_extras(saved, picked_view, cmds)},
                 "pa": {} if ace else setup_pa(picked_view["heads"], setup_spools(picked_host), picked_client)}
     extras["reread"] = reread
     if pa_later is not None:
@@ -1809,7 +1812,7 @@ def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_d
                 and int(f) in mapping:
             chosen[int(f)] = t
     final = {**mapping, **chosen}
-    warned = u1.warning_ids(filaments, shown, final)
+    warned = [] if ace else u1.warning_ids(filaments, shown, final)
     acked = answer.get("acknowledged")
     if warned and (not isinstance(acked, list) or sorted(str(x) for x in acked) != sorted(warned)):
         raise PrinterError(tr("the print setup has warnings (%s) that weren't confirmed for these toolheads; "
@@ -1889,7 +1892,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
             wanted.clear()
             asked = dict(cur)
             try:
-                view = u1.summarize(asked["client"].query(u1.STATUS_OBJECTS))
+                view = u1.with_ace_labels(u1.summarize(asked["client"].query(u1.STATUS_OBJECTS)), asked["client"])
                 if asked["i"] not in info:
                     try:
                         info[asked["i"]] = extras["reread"](asked["client"], asked["host"], view)
@@ -1988,7 +1991,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         raise PrinterError(tr("the picked printer's toolheads weren't read yet; nothing was sent"))
     moved, own = cur["i"] != first, info[cur["i"]]   # read with the heads shown last (shown_on)
     if moved:   # the picked printer's own toolheads (or multiACE) and options
-        mapping = {} if own["multiace"] else u1.auto_map(filaments, shown[-1])
+        mapping = u1.ace_auto_map(filaments, shown[-1], own.get("ace")) if own["multiace"] else u1.auto_map(filaments, shown[-1])
     answer = _clean_answer(reply, filaments, mapping, shown[-1], own["prefs"], purifier, data["remember"], own["multiace"])
     if printers:   # where to send: the printer picked last
         answer["printer"] = {**printers[cur["i"]], "client": cur["client"]}

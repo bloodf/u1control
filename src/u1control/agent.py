@@ -645,20 +645,20 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
             raise JobError(tr("this G-code was not sliced for a Snapmaker U1"))
         mapping, filaments, heads, choice = None, gcode.filaments(lines, cfg), None, None
         done = setup_done(lines)
-        ace = u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
+        ace = u1.multiace(view)
         if view is not None:
             heads = view["heads"]
-            mapping = {} if ace else job_mapping(ams_mapping, filaments, heads)
+            mapping = u1.ace_auto_map(filaments, heads, view.get("ace")) if ace else job_mapping(ams_mapping, filaments, heads)
             choice = choose(view, filaments, mapping, prefs, lines, cfg) if choose and not done else None
             if choice:
                 mapping, heads, ace = choice["map"], choice.get("heads") or heads, choice.get("multiace", ace)
                 fans = {k: choice["prefs"][k] for k in u1.COVER_FANS if k in choice["prefs"]}
                 options = {**options, **fans, "purifier": choice["purifier"]}
             else:
-                problems = u1.mapping_warnings(filaments, heads, mapping)
+                problems = [] if ace else u1.mapping_warnings(filaments, heads, mapping)
                 if problems:
                     raise JobError(tr("%s. Pick other slots in the print dialog, or load the filament.") % "; ".join(problems))
-        if not done and not ace:
+        if not done:
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)
@@ -717,7 +717,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
     printer. switchable: the print setup can pick another printer (its answer's "printer" has the client), so a
     busy first printer is left to it. Returns {"filename", "mapping", "filaments", "script", "choice"}. Raises
     JobError, Cancelled or moonraker.PrinterError."""
-    view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+    view = u1.with_ace_labels(u1.summarize(client.query(u1.STATUS_OBJECTS)), client)
     if u1.machine_busy(view) and not switchable:
         raise JobError(_busy_reason(view))
     prefs = job_prefs(offered_prefs(view), task.get("bed_leveling"), task.get("flow_cali"), task.get("timelapse"))
@@ -750,6 +750,11 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                                "Print again.") % (t + 1, u1.head_change(view["heads"][t], after["heads"][t])))
         if stage:
             stage("start")
+        ace_cmds = u1.ace_preload_commands(filaments, view["heads"], view.get("ace"), mapping) if u1.multiace(view) else []
+        if ace_cmds:
+            client.gcode("\n".join(ace_cmds), timeout=300)
+        if cancelled and cancelled():
+            raise Cancelled()
         if script:
             client.gcode(script)
         if cancelled and cancelled():

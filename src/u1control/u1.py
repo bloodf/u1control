@@ -581,6 +581,94 @@ def auto_map(filaments, heads):
     return mapping
 
 
+def _ace_slot_heads(ace):
+    """Mapuje ace_index -> seznam přiřazených fyzických hlav (0..3) v head módu."""
+    if not isinstance(ace, dict):
+        return {}
+    feeders = ace.get("head_feeder") or {}
+    head_ace = ace.get("head_ace") or {}
+    by_ace = {}
+    for u in ace.get("units") or []:
+        uidx = u.get("index")
+        if isinstance(uidx, int) and not isinstance(uidx, bool):
+            heads_list = [int(h) for h in (u.get("toolheads") or []) if isinstance(h, int)]
+            if not heads_list:
+                for h in range(TOOLHEADS):
+                    if not (feeders.get(str(h)) if feeders else False) and head_ace.get(str(h)) == uidx:
+                        heads_list.append(h)
+            if heads_list:
+                by_ace[uidx] = heads_list
+    return by_ace
+
+
+def ace_auto_slots(filaments, heads, ace):
+    """Vrátí {filament_index: (head_index, ace_index, slot_index)} pro obsazené sloty v multiACE."""
+    if not isinstance(ace, dict) or not ace.get("units"):
+        return {}
+    ace_heads = _ace_slot_heads(ace)
+    candidates = []
+    for u in ace.get("units") or []:
+        uidx = u.get("index")
+        target_heads = ace_heads.get(uidx) or []
+        if not target_heads:
+            continue
+        for s_idx, sl in enumerate((u.get("slots") or [])[:4]):
+            mat = str((sl or {}).get("material") or "").strip()
+            status = str((sl or {}).get("status") or "").strip().lower()
+            if mat and status not in ("empty", "none"):
+                slot_info = {"type": mat, "colour": (sl or {}).get("colour") or ""}
+                for h_idx in target_heads:
+                    if 0 <= h_idx < len(heads):
+                        candidates.append((h_idx, uidx, s_idx, slot_info))
+    if not candidates:
+        return {}
+    out = {}
+    for f in filaments:
+        fi = f["index"]
+        best = min(candidates, key=lambda item: (match_cost(f, item[3]), item[0], item[1], item[2]))
+        out[fi] = (best[0], best[1], best[2])
+    return out
+
+
+def ace_auto_map(filaments, heads, ace):
+    """{filament_index: toolhead_index} podle obsazených slotů v multiACE; fallback na auto_map."""
+    fallback = auto_map(filaments, heads)
+    slots = ace_auto_slots(filaments, heads, ace)
+    if not slots:
+        return fallback
+    return {fi: info[0] for fi, info in slots.items()}
+
+
+def ace_preload_commands(filaments, heads, ace, mapping=None):
+    """G-code příkazy pro zavedení / přepnutí slotu v multiACE na cílové hlavě před startem tisku."""
+    slots = ace_auto_slots(filaments, heads, ace)
+    if not slots:
+        return []
+    current_sources = (ace or {}).get("heads") or {}
+    cmds = []
+    seen_heads = set()
+    for f in filaments:
+        fi = f["index"]
+        if fi not in slots:
+            continue
+        head_idx, ace_idx, slot_idx = slots[fi]
+        if mapping and mapping.get(fi) is not None and mapping[fi] != head_idx:
+            continue
+        if head_idx in seen_heads:
+            continue
+        seen_heads.add(head_idx)
+        cur = current_sources.get(str(head_idx))
+        if cur == [ace_idx, slot_idx]:
+            continue
+        if cur is None:
+            cmds.append("ACE_LOAD_HEAD HEAD=%d ACE=%d SLOT=%d" % (head_idx, ace_idx, slot_idx))
+        else:
+            cmds.append("ACE_SWAP_HEAD HEAD=%d ACE=%d SLOT=%d" % (head_idx, ace_idx, slot_idx))
+    if cmds:
+        cmds.append("M400")
+    return cmds
+
+
 def mapping_warnings(filaments, heads, mapping):
     """Human-readable problems with a mapping (empty head, other material)."""
     out = []
