@@ -156,6 +156,12 @@ No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, ti
 </details>
 
 <details>
+<summary>OrcaSlicer says "Capability collision" (or "Capability conflict") for "U1 print setup". What is wrong?</summary>
+
+Two copies of U1 Control are installed, and OrcaSlicer runs only one. This happens after installing from a file and also subscribing on Orca Cloud, or after installing a second download that the browser saved as `u1control_any (1).whl`. Keep one: in OrcaSlicer's **Plugins** dialog, remove the other copy, then restart OrcaSlicer. **Settings > Requirements** in the U1 Control tab shows where the other copy is installed. To update a file install, install the new `u1control_any.whl` under the same file name, so it replaces the old copy.
+</details>
+
+<details>
 <summary>Why do I see two windows when I press Print?</summary>
 
 OrcaSlicer always opens its own Print dialog first, and no plugin can replace it. U1 Control's print setup opens next, already filled in from what you picked, so you can check the heads and options before anything is sent. To skip it, switch to Expert and turn off **Show print setup before sending**; a different material or a busy U1 is still refused.

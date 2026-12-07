@@ -67,6 +67,8 @@ export const s = reactive({
   usageError: '',
   requirements: [] as Requirement[],
   reqChecking: false,
+  /** One line per other installed U1 Control copy, in the plugin's words (OrcaSlicer runs only one of them). */
+  copies: [] as string[],
   syncing: false,                   // "Apply to project filaments" sent, no answer yet
   /** Each loaded toolhead's preset for Apply to project filaments, by head index (preset_matches). */
   matches: {} as Record<string, PresetMatch>,
@@ -350,7 +352,7 @@ function onMessage(m: any): void {
     case 'camera_error': if (s.camOn) { s.camError = String(m.error ?? ''); s.frame = ''; } break;
     case 'screen': s.screen = m.image; s.screenError = ''; break;
     case 'screen_error': if (s.scrOn) { s.screen = ''; s.screenError = String(m.error ?? ''); } break;
-    case 'requirements': if (Array.isArray(m.items)) { s.requirements = m.items; s.reqChecking = false; clearTimeout(reqTimer); } break;
+    case 'requirements': if (Array.isArray(m.items)) { s.requirements = m.items; s.copies = Array.isArray(m.copies) ? m.copies.filter((c: unknown) => typeof c === 'string') : []; s.reqChecking = false; clearTimeout(reqTimer); } break;
     case 'notice': tracker.notify('info', String(m.text ?? '')); break;
     case 'ai_activity': if (Array.isArray(m.items)) s.aiActivity = m.items; break;
     case 'config': s.config = m; configHandlers.forEach(h => h(m)); break;

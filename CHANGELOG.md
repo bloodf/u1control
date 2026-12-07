@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-07
+
+### Fixed
+- **Print setup remembers your Top cover mode.** With **Remember these options** on, the print setup kept every
+  choice except the Top cover (purifier) mode in Automagic mode. It now remembers that one too, in both modes. If you
+  pick Auto, it stays Auto and U1 Control works out the mode again for each print from the filaments' softening
+  temperature, as before.
+- **Time left matches the U1's screen.** U1 Control now works out the time left the way the U1's own screen does:
+  the slicer's estimate times the part of the file still to print, rounded up to the minute. Before, it used the
+  progress the slicer writes into the G-code, which could be off by half an hour or more on long prints. The U1
+  doesn't report a time left of its own, so this is the closest match.
+- **Another installed copy of U1 Control is shown.** OrcaSlicer runs only one copy of a plugin and refuses the
+  other with "Capability collision" (or "conflict") for "U1 print setup". This happens after installing from a file
+  and also subscribing on Orca Cloud, or after installing a second download saved as `u1control_any (1).whl`.
+  **Settings > Requirements** now says where the other copy is installed, so you can remove it in OrcaSlicer's
+  **Plugins** dialog. The FAQ explains it too.
+
 ## [0.34.1] - 2026-12-07
 
 ### Added

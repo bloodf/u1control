@@ -24,6 +24,26 @@ class TimeLeftTests(unittest.TestCase):
         self.assertAlmostEqual(u1.time_left(view), 32400)
         self.assertEqual(agent.push_status({**view, "state": "printing"})["print"]["mc_remaining_time"], 540)
 
+    def test_matches_the_u1_screen(self):
+        """Orca Cloud comment: the U1 showed 4h18 left, U1 Control 4h46. The U1's screen reads the slicer's estimate
+        times the share of the file still to print (virtual_sdcard.progress, the file position), not the slicer's
+        M73 progress, rounded up to the minute. Seen on two U1s printing on 2026-12-07: "Remaining 9h4m" and
+        "Remaining 6h51m" for these numbers."""
+        cases = [({"progress": 0.21, "file_progress": 0.2183, "estimated_time": 41709}, 9 * 3600 + 4 * 60),
+                 ({"progress": 0.5, "file_progress": 0.505948, "estimated_time": 49909}, 6 * 3600 + 51 * 60)]
+        for view, left in cases:
+            with self.subTest(view=view):
+                self.assertEqual(u1.time_left(view), left)
+
+    def test_m73_progress_when_the_file_position_is_unknown(self):
+        self.assertEqual(u1.time_left({"progress": 0.5, "estimated_time": 3600}), 1800)
+        self.assertEqual(u1.time_left({"progress": 0.5, "file_progress": None, "estimated_time": 3600}), 1800)
+
+    def test_status_reads_the_file_position(self):
+        view = u1.summarize({"print_stats": {"state": "printing"}, "display_status": {"progress": 0.21},
+                             "virtual_sdcard": {"progress": 0.2183}})
+        self.assertEqual((view["progress"], view["file_progress"]), (0.21, 0.2183))
+
     def test_without_an_estimate_time_spent_is_extrapolated(self):
         self.assertAlmostEqual(u1.time_left({"progress": 0.25, "print_duration": 600}), 1800)
         self.assertAlmostEqual(u1.time_left({"progress": 0.25, "print_duration": 600, "estimated_time": 0}), 1800)
@@ -52,7 +72,8 @@ class ServiceTests(unittest.TestCase):
         self.svc._push_status()
         view = self.statuses()[-1]
         self.assertEqual(view["estimated_time"], 36000)
-        self.assertAlmostEqual(view["left"], 36000 * (1 - view["progress"]))
+        self.assertEqual(view["left"], u1.time_left(view))
+        self.assertIsNotNone(view["left"])
 
     def test_monitor_survives_a_failing_round_and_logs_the_outage_once(self):
         real = self.svc._push_status

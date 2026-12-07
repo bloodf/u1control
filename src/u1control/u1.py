@@ -417,6 +417,7 @@ def summarize(status):
         "message": stats.get("message") or (status.get("webhooks") or {}).get("state_message", ""),
         "filename": stats.get("filename") or "",
         "progress": (status.get("display_status") or {}).get("progress", sd.get("progress")),
+        "file_progress": sd.get("progress"),   # the file position: what the U1's screen counts time left by
         "print_duration": stats.get("print_duration"),
         "total_duration": stats.get("total_duration"),
         "filament_used": stats.get("filament_used"),
@@ -698,18 +699,25 @@ def nozzle_differs(f, h):
 
 
 def time_left(view):
-    """Seconds left of the print in view, or None. With the slicer's estimate (file metadata estimated_time):
-    its share still to print, as the slicer's own remaining-time count says it. Progress is the slicer's M73 P when
-    the G-code has it (OrcaSlicer writes it), else the file position. Without an estimate: time spent per progress,
-    which the start sequence (heating, calibration, purge) inflates early in a print."""
-    p, est, spent = view.get("progress"), view.get("estimated_time"), view.get("print_duration")
-    if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p < 1:
+    """Seconds left of the print in view, or None, as the U1's own screen shows it: the slicer's estimate (file
+    metadata estimated_time) times the share of the file still to print (virtual_sdcard.progress, "file_progress"),
+    rounded up to the minute. The printer reports no time left of its own; checked against the screens of two U1s
+    printing (2026-12-07). Without the file position: the slicer's M73 progress. Without an estimate: time spent per
+    progress, which the start sequence (heating, calibration, purge) inflates early in a print."""
+    p, est, spent = view.get("file_progress"), view.get("estimated_time"), view.get("print_duration")
+    if not _fraction(p):
+        p = view.get("progress")
+    if not _fraction(p):
         return None
     if not isinstance(est, bool) and isinstance(est, (int, float)) and est > 0:
-        return est * (1 - p)
+        return math.ceil(est * (1 - p) / 60) * 60
     if not isinstance(spent, bool) and isinstance(spent, (int, float)) and spent > 0 and p > 0.01:
         return spent * (1 - p) / p
     return None
+
+
+def _fraction(value):
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and 0 <= value < 1
 
 
 def _pa_value(value):

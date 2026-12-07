@@ -135,6 +135,11 @@ MESSAGES = {
         "la dirección de la impresora cambió con la preparación de la impresión abierta; no se envió nada",
         "die Druckeradresse hat sich geändert, während die Druckvorbereitung geöffnet war; es wurde nichts gesendet",
         "打印准备窗口打开期间打印机地址发生了变化；未发送任何内容"),
+    "Another copy of U1 Control is installed at %s. OrcaSlicer runs only one copy (the other fails with \"Capability collision\"): remove one in OrcaSlicer's Plugins window, then restart OrcaSlicer.": _m(
+        "Outra cópia do U1 Control está instalada em %s. O OrcaSlicer roda só uma cópia (a outra falha com \"Capability collision\"): remova uma na janela Plugins do OrcaSlicer e reinicie o OrcaSlicer.",
+        "Hay otra copia de U1 Control instalada en %s. OrcaSlicer ejecuta solo una copia (la otra falla con \"Capability collision\"): quita una en la ventana Plugins de OrcaSlicer y reinicia OrcaSlicer.",
+        "Eine weitere Kopie von U1 Control ist unter %s installiert. OrcaSlicer führt nur eine Kopie aus (die andere scheitert mit \"Capability collision\"): Entferne eine im Plugins-Fenster von OrcaSlicer und starte OrcaSlicer neu.",
+        "另一个 U1 Control 副本安装在 %s。OrcaSlicer 只运行一个副本（另一个会报错 \"Capability collision\"）：请在 OrcaSlicer 的插件窗口中移除其中一个，然后重启 OrcaSlicer。"),
     "AI control was not changed": _m(
         "o controle por IA não foi alterado",
         "el control por IA no se cambió",

@@ -55,6 +55,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "overrides_migrated": False,   # profile_overrides copied into matches.json once (filmatch); then read no more
          "show_preset_match": True,   # the toolhead cards show the preset each head gets (off: hidden, still used)
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
+         "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
@@ -215,6 +216,13 @@ def other_labels(locations, host):
 def chosen_printer(cfg, choices):
     """The printer last picked when it is still offered, else the first one; None without choices."""
     return next((p for p in choices if same_printer(p["host"], cfg.get("active_printer"))), choices[0] if choices else None)
+
+
+def setup_purifier(options):
+    """The top cover mode the print setup starts from: the one last picked with "Remember these options" on (in both
+    modes), else the setting. "auto" is kept as "auto", so Snapmaker's rule is worked out again for each print."""
+    last = options.get("purifier_last")
+    return last if options.get("remember_print_options") and last in PURIFIER_CHOICES else options["purifier"]
 
 
 def automagic_values():

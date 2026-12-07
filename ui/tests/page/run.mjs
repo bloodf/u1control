@@ -2659,6 +2659,21 @@ test('requirements: one section; each row says status, why and how; Check again 
   assert(cmds('spools').length > before, 'and asks the printer for its Spoolman link again');
 `);
 
+test('requirements: another installed copy of U1 Control says where it is', `
+  await connect('stock');
+  await tab('settings');
+  await until(() => last('requirements'), 'the page asks which requirements are there');
+  await post({type: 'requirements', items: REQS('ok', 'ok', 'ok')});
+  eq(qa('[data-test="req-copies"]').length, 0, 'alone: no warning');
+  await post({type: 'requirements', items: REQS('ok', 'ok', 'ok'), copies: ['Another copy of U1 Control is installed at /data/orca_plugins/u1control_any (1).whl. Remove one in Plugins.']});
+  eq(qa('[data-test="req-copies"]').length, 1, 'one warning per other copy');
+  const w = text(byTest('req-copies'));
+  assert(w.includes('Another copy of U1 Control is installed at /data/orca_plugins/u1control_any (1).whl'), 'names the folder: ' + w);
+  assert(w.includes('Remove one in Plugins'), 'says how to remove one: ' + w);
+  await post({type: 'requirements', items: REQS('ok', 'ok', 'ok'), copies: []});
+  eq(qa('[data-test="req-copies"]').length, 0, 'gone once removed');
+`);
+
 test('requirements: printer screen stays on stock firmware, off, with its reason', `
   await connect('stock');
   await post({type: 'status', data: VIEW()});

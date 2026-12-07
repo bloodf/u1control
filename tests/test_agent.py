@@ -636,6 +636,34 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(self.agent.start_local_print(self.params(task_bed_leveling=True), self.update, None), 0)
         self.assertIs(self.ns["get_store"](self.agent).effective()["prefs"]["bed_level"], False)
 
+    def boot(self, window):
+        return json.loads(re.search(r'id="u1-boot">(.*?)</script>', window.html, re.S).group(1))["data"]
+
+    def test_print_setup_remembers_the_top_cover_mode(self):
+        """Orca Cloud comment: "Remember these options" kept every option but the top cover (purifier) mode."""
+        for mode in ("automagic", "expert"):
+            with self.subTest(mode=mode):
+                self.ns["get_store"](self.agent).update({"mode": mode, "purifier_last": ""})
+                windows = self.answer({"map": {}, "prefs": {}, "purifier": "strong", "remember": True})
+                self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+                self.assertEqual(self.boot(windows[0])["purifier"], "auto")
+                windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto", "remember": True})
+                self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+                self.assertEqual(self.boot(windows[0])["purifier"], "strong")   # the last choice, remembered
+                windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto", "remember": False})
+                self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+                self.assertEqual(self.boot(windows[0])["purifier"], "auto")   # "auto" stored as auto, not as its result
+                data = self.boot(windows[0])
+                self.assertIn(data["auto_purifier"], ("off", "keep-warm", "weak", "strong"))   # worked out per print
+
+    def test_print_setup_forgets_the_top_cover_mode_when_remember_is_off(self):
+        store = self.ns["get_store"](self.agent)
+        store.update({"purifier_last": "weak"})
+        store.update({"mode": "expert", "remember_print_options": False})
+        windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+        self.assertEqual(self.boot(windows[0])["purifier"], "auto")
+
     def test_print_setup_setting_off_and_on(self):
         windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
         self.setting(print_dialog=False)

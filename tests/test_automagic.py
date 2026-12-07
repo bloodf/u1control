@@ -305,6 +305,7 @@ class PipelineTests(PluginBase):
         self.assertFalse(config[0]["spooler"]["installed"])
         items = next(m for m in page.posted if m["type"] == "requirements")["items"]
         self.assertEqual(next(i for i in items if i["id"] == "spooler")["status"], "missing")
+        self.assertEqual(next(m for m in page.posted if m["type"] == "requirements")["copies"], [])   # alone
         self.assertFalse([m for m in page.posted if m["type"] == "cmd"])   # the printer is not touched
 
     def test_camera_fps_message_paces_frames(self):

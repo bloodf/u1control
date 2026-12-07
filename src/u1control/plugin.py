@@ -27,6 +27,7 @@ import mesh
 import moonraker
 import peers
 import requirements
+import copies
 import settings
 import spoolman as sm
 import spooler_bridge
@@ -687,7 +688,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 threading.Thread(target=matches_job, name="u1control-matches", daemon=True).start()
             elif kind == "requirements":   # Settings > Requirements; recheck: its "Check again" (also looks for Spooler again)
                 recheck = bool(data.get("recheck"))
-                self._post({"type": "requirements", "items": requirements_state(svc, self._config(), recheck)})
+                self._post({"type": "requirements", "items": requirements_state(svc, self._config(), recheck),
+                            "copies": [tr(COPY_TEXT) % c for c in other_copies()]})
                 if recheck:   # the Spooler hints elsewhere on the page read the config message
                     self._post(self._config_message())
             elif kind == "open_wizard":   # Settings > General: the setup guide again (a window of OrcaSlicer's)
@@ -1025,6 +1027,22 @@ def requirements_state(svc, cfg, recheck=False):
     with svc.lock:
         firmware, link = dict(svc.firmware), svc.spoolman_link
     return requirements.check(printer_agents_on(recheck), firmware, clean(cfg.get("spoolman_url")), link, spooler_state())
+
+
+COPY_TEXT = ("Another copy of U1 Control is installed at %s. OrcaSlicer runs only one copy (the other fails with "
+             "\"Capability collision\"): remove one in OrcaSlicer's Plugins window, then restart OrcaSlicer.")
+
+
+def other_copies():
+    """Folders of other installed U1 Control copies (OrcaSlicer refuses all but one: "Capability collision")."""
+    try:
+        found = copies.other_copies(__file__)
+    except Exception as e:
+        log("looking for other copies failed: %s" % e)
+        return []
+    for folder in found:
+        log("another copy of U1 Control is installed at %s; remove one" % folder)
+    return found
 
 
 # ====================================================================== print setup
@@ -1386,7 +1404,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         ace = u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
         mapping = {} if ace else u1.auto_map(filaments, heads)
         prefs = self._offered_prefs(options, view["options"])
-        purifier, commands, choice = options["purifier"], False, None
+        purifier, commands, choice = settings.setup_purifier(options), False, None
         if options["print_dialog"]:
             cancel = getattr(ctx, "cancelled", None) or getattr(ctx, "canceled", None)
 
@@ -1579,7 +1597,7 @@ def doing(view):
 def remember_choice(store, options, choice):
     """"Remember these options" ticked: the next print setup starts from these options."""
     if choice.get("remember"):
-        store.update({"prefs": choice["prefs"], "stored_pa": bool(choice.get("stored_pa")),
+        store.update({"prefs": choice["prefs"], "stored_pa": bool(choice.get("stored_pa")), "purifier_last": choice["purifier"],
                       **({"purifier": choice["purifier"]} if options["mode"] == settings.EXPERT else {})})
 
 
@@ -1630,7 +1648,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     log("print setup: window data ready in %.2f s (commands %s)"
         % (time.monotonic() - started, "from the tab" if known is not None else "asked"))
     choice = ask_setup(job, cancelled, filaments, view["heads"], mapping, offered,
-                       options["purifier"], client, extras, options["ui_language"], host)
+                       settings.setup_purifier(options), client, extras, options["ui_language"], host)
     return {"commands": commands, **choice}   # remembered by the caller once the print was accepted
 
 
