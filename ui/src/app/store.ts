@@ -75,6 +75,8 @@ export const s = reactive({
   searching: false,
   searched: false,
   adding: '',   // the found U1 being added (its address)
+  /** Settings > AI assistants: the calls AI assistants made through OrcaSlicer's MCP this session, newest first. */
+  aiActivity: [] as { at: number; op: string; printer: string; ok: boolean }[],
 });
 
 export const tracker = new Tracker(
@@ -349,6 +351,7 @@ function onMessage(m: any): void {
     case 'screen_error': if (s.scrOn) { s.screen = ''; s.screenError = String(m.error ?? ''); } break;
     case 'requirements': if (Array.isArray(m.items)) { s.requirements = m.items; s.reqChecking = false; clearTimeout(reqTimer); } break;
     case 'notice': tracker.notify('info', String(m.text ?? '')); break;
+    case 'ai_activity': if (Array.isArray(m.items)) s.aiActivity = m.items; break;
     case 'config': s.config = m; configHandlers.forEach(h => h(m)); break;
     case 'rfid': rfidHandlers.forEach(h => h(m)); break;
     case 'selection_changed': void hello(); break;

@@ -78,6 +78,7 @@ class FakePrinter:
         ]
         self.patches, self.uses = [], []
         self.screen = None   # PNG bytes served at /screen/snapshot (Extended Firmware remote screen)
+        self.camera = None   # JPEG bytes served at /webcam/snapshot.jpg (Extended Firmware camera)
         self.taps = []
         self.fail_touch = None   # touch action (e.g. "move") answered with a 500
         self.made, self.moved = [], []
@@ -197,6 +198,8 @@ class FakePrinter:
                     if fake.extended:
                         return self._send(200, {"Version": fake.version, "Profile": "extended"})
                     return self._send(200, b"<html>fluidd</html>", "text/html")
+                if u.path == "/webcam/snapshot.jpg" and fake.camera:
+                    return self._send(200, fake.camera, "image/jpeg")
                 if u.path == "/screen/snapshot" and fake.screen:
                     return self._send(200, fake.screen, "image/png")
                 if u.path == "/firmware-config/api/settings":

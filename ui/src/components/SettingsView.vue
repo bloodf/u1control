@@ -7,10 +7,11 @@ import SelectButton from 'primevue/selectbutton';
 import Checkbox from 'primevue/checkbox';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { OuiBanner, OuiDisclosure, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon, OuiPrinterList, OuiRequirement, OuiRequirementList, OuiSettingsPages, OuiStatus, type OuiSettingsSection } from '@orca-plugins/ui-foundation/src/components';
-import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, printer, refresh, save as saveIcon, settings as settingsIcon, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
+import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, printer, refresh, save as saveIcon, settings as settingsIcon, shieldCheck, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
 import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
 import FoundPrinters from './FoundPrinters.vue';
+import AiControl from './AiControl.vue';
 import { message } from '../core/tracker';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
 import { config, form, dirty, saving, save, discard, valueOf } from '../app/settings';
@@ -152,6 +153,7 @@ const sections = computed<OuiSettingsSection[]>(() => [
   { id: 'printing', label: t('settings.printing'), icon: printer, ...(pipe.value && !pipe.value.on ? { state: 'warn' as const } : {}) },
   { id: 'connection', label: t('conn.title'), icon: plug },
   { id: 'printers', label: t('conn.printers'), icon: printer },
+  { id: 'ai', label: t('ai.title'), icon: shieldCheck },
   { id: 'printer', label: t('settings.printer'), icon: target },
   { id: 'about', label: t('about.title'), icon: info },
 ]);
@@ -281,6 +283,8 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
       </OuiPrinterList>
       <FoundPrinters v-if="!deviceTab" />
     </OuiFormSection>
+
+    <AiControl />
 
     <div id="printer" class="u1-page">
       <OuiFormSection id="calibration" :icon="target" tone="cobalt" :title="t('cal.title')" :aria-label="t('cal.title')" :description="busy && !controlsOff ? t('cal.busy') : t('cal.help')">

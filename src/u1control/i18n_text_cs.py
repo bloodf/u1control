@@ -63,6 +63,7 @@ CS = {
     "the print setup window didn't open (OrcaSlicer was busy); nothing was sent": "okno přípravy tisku se neotevřelo (OrcaSlicer byl zaneprázdněný); nic nebylo odesláno",
     "the print setup has warnings (%s) that weren't confirmed for these toolheads; nothing was sent": "příprava tisku má upozornění (%s), která nebyla pro tyto hlavy potvrzena; nic nebylo odesláno",
     "the printer address changed while the print setup was open; nothing was sent": "adresa tiskárny se změnila, zatímco byla příprava tisku otevřená; nic nebylo odesláno",
+    "AI control was not changed": "ovládání AI nebylo změněno",
     "the printer list was not saved: it is not a valid list of printers": "seznam tiskáren nebyl uložen: není to platný seznam tiskáren",
     "the picked printer's toolheads weren't read yet; nothing was sent": "hlavy vybrané tiskárny ještě nebyly načteny; nic nebylo odesláno",
     "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": "tiskne na %s. Vlastní nahrávání OrcaSliceru bylo zastaveno, proto to hlásí jako chybu.",
