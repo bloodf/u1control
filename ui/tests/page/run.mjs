@@ -3877,6 +3877,25 @@ test('found: Settings > Printers: search the network on demand; saved U1s are no
   assert(text(byTest('found-none')).includes('No new U1 answered'), 'nothing new: said, not an empty box');
   assert(!q('.oui-toast[data-toast-tone="error"]'), 'not an error');
 `);
+test('found: a U1 that asks for a login: its API key typed in and sent with Use', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'Select a Snapmaker U1 printer', {no_target: true});
+  await until(() => last('discover'));
+  await reply(last('discover'), {printers: [{ip: '10.0.0.7', name: 'Workshop', state: 'new', needs_allow: false, needs_key: true},
+    {ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: false}], moved: []});
+  const key = q('[data-found-key="10.0.0.7"]');
+  assert(key && key.type === 'password', 'a hidden key field for the U1 with a login');
+  eq(key.getAttribute('aria-label'), 'API key', 'labelled');
+  assert(!q('[data-found-key="10.0.0.8"]'), 'none for the open one');
+  key.value = ' sekret '; key.dispatchEvent(new Event('input'));
+  await click(q('[data-found-add="10.0.0.7"]'));
+  const add = last('discover_add');
+  eq([add.ip, add.api_key], ['10.0.0.7', 'sekret'], 'the key goes with the pick');
+  await fail(add, 'the U1 at 10.0.0.7 asks for a login: type its API key');
+  assert(toasts().includes('asks for a login'), 'a wrong key says so: ' + toasts());
+  await click(q('[data-found-add="10.0.0.8"]'));
+  eq(last('discover_add').api_key, '', 'no key for the open one');
+`);
 test('found: list in every language', `
   await until(() => last('hello'));
   await fail(last('hello'), 'x', {no_target: true});

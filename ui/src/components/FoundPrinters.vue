@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, reactive } from 'vue';
 import Button from 'primevue/button';
+import InputText from 'primevue/inputtext';
 import { OuiIcon } from '@orca-plugins/ui-foundation/src/components';
 import { printer, refresh } from '@orca-plugins/ui-foundation/src/icons';
 import { s, findPrinters, addFound } from '../app/store';
@@ -11,7 +12,8 @@ import { t } from '../core/i18n';
 // `moved`: only saved U1s at a new address OrcaSlicer was not asked about yet (the offline panel); `auto`: search when
 // shown (at most once a minute, the plugin's rule).
 const props = defineProps<{ moved?: boolean; auto?: boolean }>();
-const rows = computed(() => s.found.filter(f => (props.moved ? f.state === 'moved' : f.state !== 'saved') && (f.state === 'new' || f.needs_allow)));
+const rows = computed(() => s.found.filter(f => (props.moved ? f.state === 'moved' : f.state !== 'saved') && (f.state === 'new' || f.needs_allow || f.needs_key)));
+const keys = reactive<Record<string, string>>({});   // typed API keys, per address: sent with Use, never kept
 onMounted(() => { if (props.auto) void findPrinters(false); });
 </script>
 
@@ -24,8 +26,10 @@ onMounted(() => { if (props.auto) void findPrinters(false); });
           <span class="u1-found-id"><span class="oui-strong">{{ f.name || 'U1' }}</span><span class="oui-meta oui-mono">{{ f.ip }}</span></span>
         </div>
         <div class="oui-listrow-actions">
+          <InputText v-if="f.needs_key" v-model="keys[f.ip]" type="password" size="small" class="oui-mono" autocomplete="off"
+                     :aria-label="t('conn.key')" :placeholder="t('conn.key')" :data-found-key="f.ip" />
           <Button size="small" :label="t(f.needs_allow ? 'found.allow' : 'found.use')" :loading="s.adding === f.ip" :disabled="!!s.adding"
-                  :data-found-add="f.ip" @click="addFound(f)" />
+                  :data-found-add="f.ip" @click="addFound(f, keys[f.ip] || '')" />
         </div>
       </li>
     </ul>

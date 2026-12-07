@@ -854,6 +854,11 @@ MESSAGES = {
         'OrcaSlicer no permitió que U1 Control busque en la red; busque de nuevo para que se lo pregunte otra vez, o escriba la dirección de la U1',
         'OrcaSlicer hat U1 Control die Suche im Netzwerk nicht erlaubt; suchen Sie erneut, um wieder gefragt zu werden, oder geben Sie die Adresse des U1 ein',
         'OrcaSlicer 未允许 U1 Control 搜索网络；再次搜索可重新询问，或输入 U1 的地址'),
+    "the U1 at %s asks for a login: type its API key (Moonraker's API key) and try again": _m(
+        "a U1 em %s pede login: digite a chave de API dela (a chave de API do Moonraker) e tente de novo",
+        "la U1 en %s pide inicio de sesión: escribe su clave de API (la clave de API de Moonraker) y vuelve a intentarlo",
+        "der U1 unter %s verlangt eine Anmeldung: Geben Sie seinen API-Schlüssel (den API-Schlüssel von Moonraker) ein und versuchen Sie es erneut",
+        "%s 上的 U1 需要登录：请输入它的 API 密钥（Moonraker 的 API 密钥）后重试"),
     'the device at %s is not a Snapmaker U1': _m(
         'o dispositivo em %s não é uma Snapmaker U1',
         'el dispositivo en %s no es una Snapmaker U1',

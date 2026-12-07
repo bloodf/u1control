@@ -255,5 +255,6 @@ def reconcile(printers, found):
                 changed = changed or bool(same and (len(same) > 1 or keep is not here)) or keep.get("id") != serial
                 keep["id"], state = serial, "saved"
         offers.append({"ip": ip, "name": f.get("name") or (mine or here or {}).get("name", ""), "state": state,
-                       "needs_allow": not f.get("confirmed")})
+                       "needs_allow": not f.get("confirmed") and not f.get("needs_key"),
+                       **({"needs_key": True} if f.get("needs_key") else {})})
     return (out if changed else None), offers, moves

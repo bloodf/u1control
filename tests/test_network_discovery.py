@@ -112,6 +112,64 @@ class Discovery(unittest.TestCase):
         self.send(type="discover", force=True)
         self.assertEqual(len(self.searches), 2)
 
+    # ---- a U1 whose Moonraker asks for a login (Spooler #175)
+
+    def locked(self, key):
+        """10.0.0.7 answers 401 unless asked with `key` (X-Api-Key); the logs are kept."""
+        self.logs, keys = [], []
+        self.ns["log"] = lambda *a: self.logs.append(" ".join(map(str, a)))
+        real = self.probe
+
+        def probe(client):
+            keys.append(client.api_key)
+            if client.hostname == "10.0.0.7" and client.api_key != key:
+                err = self.ns["moonraker"].PrinterError("printer said: access denied (Unauthorized)")
+                err.status = 401
+                raise err
+            return real(client)
+        self.ns["discover"].probe = probe
+        self.grant("10.0.0.7")
+        return keys
+
+    def test_a_u1_that_asks_for_a_login_is_offered_with_a_key_field(self):
+        self.locked("sekret")
+        offers = self.send(type="discover", force=True)["result"]["printers"]
+        self.assertEqual(offers[0], {"ip": "10.0.0.7", "name": "Workshop", "state": "new", "needs_allow": False,
+                                     "needs_key": True})
+        self.assertNotIn("needs_key", offers[1])
+        self.assertFalse(any("not a Snapmaker U1" in line for line in self.logs))
+
+    def test_adding_it_without_its_key_says_so(self):
+        self.locked("sekret")
+        self.send(type="discover", force=True)
+        error = self.send(type="discover_add", ip="10.0.0.7")["error"]
+        self.assertIn("API key", error)
+        self.assertNotIn("not a Snapmaker U1", error)
+        self.assertEqual(self.saved(), [])
+
+    def test_adding_it_with_its_key_saves_the_key_and_never_logs_it(self):
+        keys = self.locked("sekret")
+        self.send(type="discover", force=True)
+        reply = self.send(type="discover_add", ip="10.0.0.7", use=True, api_key=" sekret ")
+        self.assertEqual(reply["result"], {"host": "10.0.0.7"})
+        self.assertEqual(keys[-1], "sekret")
+        self.assertEqual(self.saved(), [{"name": "Workshop", "host": "10.0.0.7", "api_key": "sekret", "id": "SNA"}])
+        self.assertEqual(self.page._target().api_key, "sekret")
+        self.assertFalse(any("sekret" in line for line in self.logs))
+
+    def test_a_saved_u1_is_probed_again_with_its_key_on_each_search(self):
+        keys = self.locked("sekret")
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.7", "api_key": "sekret"}]})
+        offers = self.send(type="discover", force=True)["result"]["printers"]
+        self.assertEqual(offers[0], {"ip": "10.0.0.7", "name": "Workshop", "state": "saved", "needs_allow": False})
+        self.assertEqual(keys[0], "sekret")
+        self.assertEqual(self.saved()[0]["id"], "SNA")   # confirmed by its serial
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.7", "api_key": "old"}]})
+        offers = self.send(type="discover", force=True)["result"]["printers"]
+        self.assertTrue(offers[0]["needs_key"])   # a changed key shows again on the next search
+        self.assertEqual(self.send(type="discover_add", ip="10.0.0.7", api_key="sekret")["result"], {"host": "10.0.0.7"})
+        self.assertEqual([p["api_key"] for p in self.saved()], ["sekret"])   # the new key typed in replaces it
+
     # ---- address changes
 
     def test_saved_u1_follows_its_serial_to_a_new_address(self):

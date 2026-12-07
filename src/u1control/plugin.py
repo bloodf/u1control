@@ -659,7 +659,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "discover_add":   # the user picked a found U1: OrcaSlicer's dialog here, then saved
                 ip = str(data.get("ip") or "")
                 allow_found(ip)
-                self._add_found(data.get("id"), ip, data.get("use") is True)
+                self._add_found(data.get("id"), ip, data.get("use") is True, str(data.get("api_key") or ""))
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
                 if kind == "printers":
@@ -753,12 +753,12 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "selection_changed"})   # the page says hello again: the new address
         threading.Thread(target=job, name="u1control-discover", daemon=True).start()
 
-    def _add_found(self, rid, ip, use):
+    def _add_found(self, rid, ip, use, api_key=""):
         store = self._settings()
 
         def job():
             try:
-                host = add_found(store, ip, use)
+                host = add_found(store, ip, use, api_key=api_key)
             except Exception as e:
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
@@ -1953,12 +1953,23 @@ def allow_search(store, force, browser=False):
     return True
 
 
+AUTH_STATUS = (401, 403)
+NEEDS_KEY = "the U1 at %s asks for a login: type its API key (Moonraker's API key) and try again"
+
+
+def _saved_key(store, found):
+    """The API key of the saved printer at that address or with that serial ("" for none): sent as X-Api-Key."""
+    ip, serial = found["ip"], found.get("serial") or ""
+    return next((p["api_key"] for p in store.effective()["printers"]
+                 if discover.host_name(p["host"]) == ip or (serial and p.get("id") == serial)), "")
+
+
 def scan_network(store, force=False, search=None, probe=None):
     """Search the network for U1s; probe the reachable ones; saved printers follow their serial to a new address.
     Returns (offers, moved): the page's list ({ip, name, state, needs_allow}) and [(old, new)] saved printers that
     moved. At most one search per SCAN_EVERY seconds unless forced; meanwhile the last offers."""
     search = search or discover.search
-    probe = probe or (lambda ip: discover.probe(Moonraker(ip, timeout=3)))
+    probe = probe or (lambda ip, key="": discover.probe(Moonraker(ip, key, timeout=3)))
     if not reachable(discover.MDNS_GROUP):   # never a dialog from here (Print and Send, a worker): allow_search first
         raise PermissionError(tr(SEARCH_NOT_ALLOWED))
     if not _scan_lock.acquire(blocking=False):   # a search is running: its answer, not a second search
@@ -1973,8 +1984,14 @@ def scan_network(store, force=False, search=None, probe=None):
         for f in replies:
             if reachable(f["ip"]):
                 try:
-                    f = {**f, **{k: v for k, v in probe(f["ip"]).items() if v}, "confirmed": True}
-                except (PrinterError, OSError, ValueError) as e:   # not a U1, or not answering now
+                    f = {**f, **{k: v for k, v in probe(f["ip"], _saved_key(store, f)).items() if v}, "confirmed": True}
+                except PrinterError as e:
+                    if getattr(e, "status", None) not in AUTH_STATUS:
+                        log("discovery: %s skipped (%s)" % (f["ip"], e))
+                        continue
+                    log("discovery: %s asks for an API key" % f["ip"])   # a U1 with a login: offered, its key asked for
+                    f = {**f, "needs_key": True}
+                except (OSError, ValueError) as e:   # not a U1, or not answering now
                     log("discovery: %s skipped (%s)" % (f["ip"], e))
                     continue
             found.append(f)
@@ -2004,30 +2021,37 @@ def _apply_scan(store, found, merge=False):
     return offers, [{"name": name, "ip": ip} for ip, name in moved.items()] if new is not None else []
 
 
-def add_found(store, ip, use=False, probe=None):
+def add_found(store, ip, use=False, probe=None, api_key=""):
     """Worker thread, after allow_found: the U1 the user picked from the offers, saved (or a saved one followed to
     this address). Returns the saved printer's host. ValueError (shown) when it was not offered or is no U1."""
-    probe = probe or (lambda ip: discover.probe(Moonraker(ip, timeout=5)))
+    probe = probe or (lambda ip, key="": discover.probe(Moonraker(ip, key, timeout=5)))
     with _scan_lock:
         offer = _scan["offers"].get(ip)
     if offer is None:
         raise ValueError(tr(NOT_OFFERED))
+    key = clean(api_key) or _saved_key(store, {"ip": ip, "serial": ""})
     try:
-        info = probe(ip)
+        info = probe(ip, key)
     except ValueError:
         raise ValueError(tr(NOT_U1) % ip) from None
+    except PrinterError as e:
+        if getattr(e, "status", None) in AUTH_STATUS:
+            raise ValueError(tr(NEEDS_KEY) % ip) from None
+        raise
     with _scan_lock:
         _apply_scan(store, [{"ip": ip, "name": info["name"] or offer["name"], "serial": info["serial"], "confirmed": True}], merge=True)
     printers = store.effective()["printers"]
     here = next((p for p in printers if discover.host_name(p["host"]) == ip), None)
     if here is None:
-        entry = {"name": info["name"] or offer["name"] or "U1", "host": ip, "api_key": ""}
+        entry = {"name": info["name"] or offer["name"] or "U1", "host": ip, "api_key": key}
         if info["serial"]:
             entry["id"] = info["serial"]
         printers = store.update({"printers": printers + [entry]})["printers"]
         here = next((p for p in printers if discover.host_name(p["host"]) == ip), None)
         if here is None:   # refused by clean_printers (the list is full)
             raise ValueError(tr("the printer list was not saved: it is not a valid list of printers"))
+    elif clean(api_key) and here["api_key"] != key:   # a new key typed for a saved U1
+        store.update({"printers": [{**p, "api_key": key} if p is here else p for p in printers]})
     if use:
         store.update({"active_printer": here["host"]})
     remember_origins(store, ip)
