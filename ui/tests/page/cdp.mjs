@@ -1,15 +1,44 @@
 // Headless Chrome over the DevTools protocol through the shared foundation launcher (testing/chrome.mjs: real input
 // events, --use-mock-keychain --password-store=basic, a machine-wide cap). The page's mock host, helpers and CSP stay here.
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 export { launch, workers } from '@orca-plugins/ui-foundation/testing/chrome.mjs';   // one browser per run, at most 4 on the machine
 
 export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src data:";
 
-/** Installed before the page's own scripts: a scripted OrcaSlicer bridge plus probes for CSP, errors and rejections. */
+// The page is a shell whose loader asks for the app's script and styles ({type: "__asset", name, part}): the mock
+// answers from the built files in the plugin's parts (plugin.ASSET_PART characters, the whole text's sha256).
+const PART = 256 * 1024;
+const ASSETS = Object.fromEntries(await Promise.all(['app.js', 'app.css'].map(async name => {
+  const text = await readFile(new URL(`../../../src/u1control/ui/${name}`, import.meta.url), 'utf8');
+  const parts = [];
+  for (let i = 0; i < text.length; i += PART) parts.push(text.slice(i, i + PART));
+  return [name, { parts, sha256: createHash('sha256').update(text).digest('hex') }];
+})));
+
+/** Installed before the page's own scripts: a scripted OrcaSlicer bridge plus probes for CSP, errors and rejections.
+ *  The shell's loader registers its handler first (__t.loader, asset replies only); the app's is __t.handler.
+ *  __t.assetHold: asset replies wait until __t.releaseAssets(); __t.assetDrop: "name:part" never answered. */
 export const MOCK_HOST = `
-window.__t = { sent: [], handler: null, submits: [], violations: [], rejections: [], errors: [], acks: new Set(), seq: 0 };
+window.__assets = ${JSON.stringify(ASSETS).replace(/</g, '\\u003c')};
+window.__t = { sent: [], handler: null, loader: null, submits: [], violations: [], rejections: [], errors: [], acks: new Set(), seq: 0,
+  assetHold: false, assetDrop: null, assetAsked: [], assetQueue: [],
+  releaseAssets() { __t.assetHold = false; __t.assetQueue.splice(0).forEach(f => f()); } };
 window.orca = {
-  postMessage(m) { __t.sent.push(JSON.parse(JSON.stringify(m))); },
-  onMessage(h) { __t.handler = h; },
+  postMessage(m) {
+    if (m && m.type === '__asset') {
+      __t.assetAsked.push(m.name + ':' + m.part);
+      if (__t.assetDrop === m.name + ':' + m.part) return;
+      const a = __assets[m.name], text = a && a.parts[m.part];
+      const r = text === undefined ? { type: 'reply', id: m.id, error: 'no such asset' }
+        : { type: 'reply', id: m.id, result: { text, parts: a.parts.length, sha256: a.sha256 } };
+      const answer = () => setTimeout(() => __t.loader && __t.loader(r), 0);
+      if (__t.assetHold) __t.assetQueue.push(answer); else answer();
+      return;
+    }
+    __t.sent.push(JSON.parse(JSON.stringify(m)));
+  },
+  onMessage(h) { if (!__t.loader) __t.loader = h; else __t.handler = h; },
   submit(r) { __t.submits.push(JSON.parse(JSON.stringify(r))); },
 };
 document.addEventListener('securitypolicyviolation', e => __t.violations.push(e.violatedDirective + ' ' + e.blockedURI));

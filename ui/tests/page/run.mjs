@@ -4088,6 +4088,37 @@ test('extended settings: a printer pattern longer than 128 characters is not run
   eq(last('cmd', 'ext_set').args.inputs, {SPOOLMAN_URL: 'http://10.0.0.2:7912'}, 'the printer checks it');
 `, { needsGroups: true });
 
+// ------------------------------------------------------------------ the page shell (app.html) and its loader
+// The shell asks the plugin for app.js and app.css in parts (__asset): the mock answers from the built files.
+test('shell shows its loading line until the parts arrive, then the app', `
+  await until(() => __t.assetAsked.length >= 2, 'parts asked for');
+  await sleep(200);
+  const box = q('#u1-load');
+  eq(text(box), 'U1 Control wird geladen…', 'loading line in the page language');
+  assert(!box.getAttribute('role'), 'not an alert');
+  assert(!q('#app > *'), 'no app before its parts');
+  __t.releaseAssets();
+  await until(() => q('#app > *'), 'app mounted');
+  await until(() => !q('#u1-load'), 'loading line gone');
+  assert(__t.assetAsked.filter(a => a.startsWith('app.js:')).length > 1, 'the script came in several parts: ' + __t.assetAsked);
+  eq(qa('script[type=module]').length, 1, 'one inserted module script');
+  eq(sent().filter(m => m.type === '__asset'), [], 'the app never sees the parts');
+`, { noMount: true, pref: 'de', init: '__t.assetHold = true;' });
+
+test('shell says it could not load when a part never comes, in the page language', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown', 8000);
+  const box = q('#u1-load');
+  assert(text(box).startsWith('Não foi possível carregar o U1 Control'), 'localized: ' + text(box));
+  assert(text(box).includes('app.js part 2: no answer'), 'says which part: ' + text(box));
+  eq(__t.assetAsked.filter(a => a === 'app.js:1').length, 2, 'asked once more before giving up');
+  assert(!q('#app > *'), 'no half app');
+`, { noMount: true, lang: 'pt_BR', init: '__t.assetDrop = "app.js:1"; window.__u1AssetWait = 300;' });
+
+test('shell refuses a part from another version', `
+  await until(() => q('#u1-load[role=alert]'), 'error shown');
+  assert(text(q('#u1-load')).includes('another version'), text(q('#u1-load')));
+`, { noMount: true, init: '__assets["app.css"].sha256 = "0".repeat(64);' });
+
 // ------------------------------------------------------------------ runner
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];
@@ -4113,12 +4144,12 @@ try {
         await p.size(...(sc.size ?? [1280, 900]));
         // seed: the settings page remembered from an earlier visit (OuiSettings' own key: page path and its page ids)
         const seed = sc.lastPage ? `localStorage.setItem('oui-settings:' + location.pathname + ':' + ${JSON.stringify(PAGES.join(','))}, ${JSON.stringify(sc.lastPage)});` : '';
-        await p.init(MOCK_HOST + `try { localStorage.clear(); ${seed} } catch {}`);
+        await p.init(MOCK_HOST + `try { localStorage.clear(); ${seed} } catch {}` + (sc.init ?? ''));
         await p.goto(pathToFileURL(file).href);
         // A scenario may return { carry }; its `after` runs on the same page loaded again (what the plugin stored, CARRY).
         const body = (code, carry) => `(async () => { ${HELPERS} ${PRELUDE} const GROUPS = ${JSON.stringify(GROUPS)}; const HEADS = ${JSON.stringify(SETUP_DATA.heads)};
           const CARRY = ${JSON.stringify(carry ?? null)};
-          await until(() => document.querySelector('#app > *'), 'app mounted');
+          ${sc.noMount ? '' : "await until(() => document.querySelector('#app > *'), 'app mounted');"}
           const __r = await (async () => { ${code} })();
           await settle();
           return { carry: __r && __r.carry, violations: __t.violations, rejections: __t.rejections, errors: __t.errors };

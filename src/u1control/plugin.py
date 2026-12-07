@@ -1,6 +1,7 @@
 """OrcaSlicer glue: U1 Control tab, U1 print setup (slicing pipeline), the u1control printer agent and helper scripts."""
 
 import base64
+import hashlib
 import json
 import os
 import pkgutil
@@ -90,6 +91,37 @@ def _asset(name):
         return f.read()
 
 
+# The page is a small shell (app.html): its loader asks for the app's script and styles in parts ({"type": "__asset",
+# id, name, part}), since OrcaSlicer shows a page with SetPage and WebView2 caps that at about 2 MB. Only these names.
+ASSETS = ("app.js", "app.css")
+ASSET_PART = 256 * 1024   # characters of text per reply
+_asset_parts = {}         # name -> (text, sha256 of its UTF-8 bytes)
+
+
+def asset_reply(data):
+    """The reply to the shell's {"type": "__asset", id, name, part}, or None for any other message. Never a path from
+    the page: only the names in ASSETS, read from the package once. Needs no UI thread (the Device tab's page asks on a
+    bridge thread)."""
+    if not isinstance(data, dict) or data.get("type") != "__asset":
+        return None
+    name, part = data.get("name"), data.get("part")
+    try:
+        if not isinstance(name, str) or name not in ASSETS:
+            raise ValueError("unknown page asset")
+        kept = _asset_parts.get(name)
+        if kept is None:
+            text = _asset(name)
+            kept = _asset_parts[name] = (text, hashlib.sha256(text.encode("utf-8")).hexdigest())
+        text, digest = kept
+        parts = max(1, -(-len(text) // ASSET_PART))
+        if type(part) is not int or not 0 <= part < parts:
+            raise ValueError("no such part of %s" % name)
+        return {"type": "reply", "id": data.get("id"),
+                "result": {"text": text[part * ASSET_PART:(part + 1) * ASSET_PART], "parts": parts, "sha256": digest}}
+    except Exception as e:   # the shell shows its error with this reason
+        return {"type": "reply", "id": data.get("id"), "error": str(e)}
+
+
 _host_lang = None   # OrcaSlicer's UI language as last read
 
 
@@ -151,6 +183,10 @@ def device_page():
 
 def device_message(data):
     """Bridge thread: a message of the page in the Device tab, handled as the tab's own (U1ControlPage.handle)."""
+    reply = asset_reply(data)
+    if reply is not None:   # the page shell's parts need no tab
+        to_pages(reply)
+        return
     page = _page_ref()
     if page is not None:
         page.handle(data, browser=True)
@@ -608,6 +644,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         """A page message: the tab's (UI thread), or with browser=True the Device tab page's (a bridge thread: host
         reads give what the UI thread last read, ui_read; what needs OrcaSlicer itself raises TabOnly)."""
         if not isinstance(data, dict):
+            return
+        reply = asset_reply(data)
+        if reply is not None:
+            self._post(reply)
             return
         _device.page = browser
         try:
@@ -1862,6 +1902,11 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
 
     def on_message(msg):
         if not isinstance(msg, dict):
+            return
+        reply = asset_reply(msg)
+        if reply is not None:   # the page shell's parts (window_box: filled as soon as create_window returns)
+            if window_box:
+                window_box[0].post(reply)
             return
         if msg.get("shown") or msg.get("ready"):
             alive.set()

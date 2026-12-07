@@ -1,4 +1,4 @@
-// Copy the single-file build to the plugin's asset path and record its hash, so tests can tell the committed
+// Split the single-file build into the page shell, app.js and app.css at the plugin's asset path and record their hashes, so tests can tell the committed
 // page from a stale or hand-edited one. Usage: node scripts/emit.mjs (after vite build).
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -6,13 +6,34 @@ import { gzipSync } from 'node:zlib';
 
 const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
 if (html.split('__BOOT__').length !== 2) throw new Error('built page must contain __BOOT__ exactly once');
-// "@import" alone also matches PrimeVue 5's CSS sanitizer regex; only a real @import url(...)/"..." counts.
-if (/<script[^>]+src=|<link[^>]+href="http|@import\s*(?:url\(|['"])|url\(http/i.test(html)) throw new Error('built page references an external resource');
-if (/\bnew Function\b|\beval\(/.test(html)) throw new Error('built page uses eval / new Function');
-const out = new URL('../../src/u1control/ui/app.html', import.meta.url);
-await writeFile(out, html);
-const sha256 = createHash('sha256').update(html).digest('hex');
-const info = { file: 'src/u1control/ui/app.html', sha256, bytes: Buffer.byteLength(html), gzip: gzipSync(html, { level: 9 }).length };
+// OrcaSlicer shows a plugin page with SetPage (WebView2 caps it at about 2 MB): the page ships as a small shell plus the
+// app's own script and styles, byte for byte what vite inlined, which the shell's loader (scripts/loader.js) asks the
+// plugin for. The script's end is its first "</script>" (the HTML parser ends it there); the bundle's text holds
+// "<style" and "</style>" strings, so the stylesheet is looked for after it.
+const OPEN_JS = '<script type="module">', OPEN_CSS = '<style rel="stylesheet" crossorigin>';
+const js0 = html.indexOf(OPEN_JS), js1 = html.indexOf('</script>', js0);
+const css0 = html.indexOf(OPEN_CSS, js1), css1 = html.indexOf('</style>', css0);
+if (js0 < 0 || js1 < 0 || css0 < 0 || css1 < 0 || html.indexOf(OPEN_JS, js1) >= 0 || html.indexOf(OPEN_CSS, css1) >= 0)
+  throw new Error('built page must have one inline module script followed by one stylesheet');
+const assets = { 'app.js': html.slice(js0 + OPEN_JS.length, js1), 'app.css': html.slice(css0 + OPEN_CSS.length, css1) };
+const digest = text => createHash('sha256').update(text).digest('hex');
+const expected = Object.fromEntries(Object.entries(assets).map(([name, text]) => [name, [digest(text), Buffer.byteLength(text)]]));
+const loader = (await readFile(new URL('./loader.js', import.meta.url), 'utf8')).replace(/^\s*\/\/.*\n/gm, '').replace('__ASSETS__', () => JSON.stringify(expected));
+const body = '<div id="u1-load" aria-live="polite" style="font:14px/1.5 system-ui,sans-serif;padding:24px;max-width:640px"></div>\n<div id="app"></div>\n';
+const shell = (html.slice(0, js0) + `<script>${loader}</script>` + html.slice(js1 + '</script>'.length, css0) + html.slice(css1 + '</style>'.length))
+  .replace('<div id="app"></div>\n', () => body);
+if (!shell.includes('id="u1-load"') || shell.split('__BOOT__').length !== 2) throw new Error('shell not made');
+const files = { 'app.html': shell, ...assets };
+for (const [name, text] of Object.entries(files)) {
+  // "@import" alone also matches PrimeVue 5's CSS sanitizer regex; only a real @import url(...)/"..." counts.
+  if (/<script[^>]+src=|<link[^>]+href="http|@import\s*(?:url\(|['"])|url\(http/i.test(text)) throw new Error(`${name} references an external resource`);
+  if (/\bnew Function\b|\beval\(/.test(text)) throw new Error(`${name} uses eval / new Function`);
+}
+const info = {};
+for (const [name, text] of Object.entries(files)) {
+  await writeFile(new URL(`../../src/u1control/ui/${name}`, import.meta.url), text);
+  info[name] = { file: `src/u1control/ui/${name}`, sha256: digest(text), bytes: Buffer.byteLength(text), gzip: gzipSync(text, { level: 9 }).length };
+}
 await writeFile(new URL('../build.json', import.meta.url), JSON.stringify(info, null, 2) + '\n');
 console.log(JSON.stringify(info));
 // The shared filament matcher (Python) ships in the foundation package; the plugin keeps a committed copy among its

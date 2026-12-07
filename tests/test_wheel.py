@@ -17,7 +17,7 @@ import build  # noqa: E402
 
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
 DIST_INFO = "u1control-%s.dist-info/" % PROJECT["version"]
-EXPECTED = {"u1control/%s.py" % n for n in ("__init__", "_assets") + build.MODULES} | {"u1control/app.html"} | {
+EXPECTED = {"u1control/%s.py" % n for n in ("__init__", "_assets") + build.MODULES} | {"u1control/app.html", "u1control/app.js", "u1control/app.css"} | {
     "u1control/" + n for n in build.ART} | {
     DIST_INFO + n for n in ("METADATA", "WHEEL", "RECORD", "top_level.txt", "licenses/LICENSE", "licenses/NOTICE.md", "licenses/Lucide.txt",
                             "licenses/Manrope.txt", "licenses/PrimeUIX.txt", "licenses/PrimeVue.txt", "licenses/Vue.txt")}

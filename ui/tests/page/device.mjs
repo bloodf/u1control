@@ -42,7 +42,11 @@ try {
     const sync = await until(() => document.querySelector('[data-test="sync"]'), 'Apply to project filaments');
     return { orca: typeof window.orca, firmware: ${text('[data-test="firmware"]')}, state: ${text('[data-test="conn-state"]')},
       syncDisabled: sync.disabled, syncTitle: sync.title, refused: !!document.querySelector('[data-test="devicetab-refused"]'),
-      violations: __t.violations, errors: __t.errors, rejections: __t.rejections };
+      violations: __t.violations, errors: __t.errors, rejections: __t.rejections,
+      // The shell's loader put the app's script and styles in under the response's nonce CSP: they ran, nothing blocked.
+      shell: { loading: !!document.querySelector('#u1-load'), loader: !!document.querySelector('script:not([type])')?.nonce,
+        module: [...document.querySelectorAll('script[type=module]')].map(s => !!s.nonce && s.text.length > 100000),
+        styles: [...document.querySelectorAll('style')].some(s => s.textContent.length > 100000) } };
   })()`);
   await p.close();
 
@@ -51,7 +55,7 @@ try {
   await q.goto(url);
   out.withoutKey = await q.evaluate(`(async () => { ${until}
     await until(() => document.querySelector('[data-test="devicetab-refused"]'), 'refused banner');
-    return { refused: ${text('[data-test="devicetab-refused"]')}, violations: __t.violations, errors: __t.errors, rejections: __t.rejections };
+    return { refused: ${text('[data-test="devicetab-refused"]')}, app: !!document.querySelector('#app > *'), violations: __t.violations, errors: __t.errors, rejections: __t.rejections };
   })()`);
   await q.close();
 } finally {

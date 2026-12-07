@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.34.5] - 2026-12-07
+
+### Changed
+- **The page loads its parts from the plugin.** Nothing looks different, but the page OrcaSlicer opens is now small,
+  which leaves room for new features. If the page can't load, it tells you so and what to do, instead of staying blank.
+
+### Fixed
+- **The banner for a U1 found at a new address shows at once** when a search runs while U1 Control is open (for
+  example during Print and Send), instead of the next time you open the tab.
+
 ## [0.34.4] - 2026-12-07
 
 ### Changed

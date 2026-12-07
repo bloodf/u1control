@@ -1,7 +1,7 @@
 """Build the OrcaSlicer plugin as a pure-Python wheel: dist/u1control_any.whl.
 
 Layout inside the wheel: u1control/__init__.py (plugin.py), one module per helper, _assets.py (the PNG tab
-icon as a constant) and app.html (the compiled page as a plain file, read with pkgutil.get_data). The sources keep plain imports (`import u1`) so
+icon as a constant) and app.html, app.js, app.css (the compiled page's shell, script and styles as plain files, read with pkgutil.get_data). The sources keep plain imports (`import u1`) so
 they run and test in place; the build rewrites them to package-relative form in the wheel copies.
 Nothing is executed or compiled at load time; the wheel is plain importable source. Zip timestamps
 are fixed so equal sources give equal bytes.
@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "u1control"
 MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "preview", "agent", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "copies", "service", "mcp_ops")  # dependency order
 ART = ("toolhead-light-256.webp", "toolhead-dark-256.webp", "toolhead-filament-mask-256.webp")   # plugin.ART
+PAGE_ASSETS = ("app.js", "app.css")   # plugin.ASSETS: no WebView cap applies, they come over the page's messages
 PAGE_LIMIT = int(1_572_864 * 0.9)   # 90% of what OrcaSlicer's WebView2 on Windows shows (plugin.WEBVIEW_PAGE_LIMIT)
 
 
@@ -79,7 +80,9 @@ def wheel_files(project):
         text = strip_comments(relative_imports(text)) if name != "_assets" else text
         ast.parse(text, name + ".py")   # syntax check only
         files["u1control/%s.py" % name] = text.encode("utf-8")
-    files["u1control/app.html"] = page_html("app.html").encode("utf-8")   # the compiled Vue page (ui/, npm run build), as a plain file
+    files["u1control/app.html"] = page_html("app.html").encode("utf-8")   # the compiled Vue page's shell (ui/, npm run build), as a plain file
+    for name in PAGE_ASSETS:   # its script and styles, which the shell asks the plugin for (plugin.asset_reply)
+        files["u1control/" + name] = (SRC / "ui" / name).read_bytes()
     for name in ART:   # the start wizard's toolhead art (ui-foundation assets/toolhead), read with pkgutil like the page
         files["u1control/" + name] = (SRC / "ui" / name).read_bytes()
     return files

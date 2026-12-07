@@ -273,12 +273,14 @@ window.Date = class extends RealDate {
 window.addEventListener('error', e => { document.documentElement.dataset.renderError = e.message; });
 window.addEventListener('unhandledrejection', e => { document.documentElement.dataset.renderError = String(e.reason); });
 let handler = null;
-const emit = m => handler && handler(m);
+// the page shell's parts (plugin.asset_reply) go to the shell's loader, the first handler; the app's comes later
+const emit = (m, asset) => handler && handler(asset === undefined ? m : {...m, id: asset});
 window.orca = {
   onMessage: f => { handler = f; },
   submit: () => {},
   postMessage: m => setTimeout(() => {
-    if (m.type === "hello") { emit({type: "reply", id: m.id, result: DATA.hello}); emit({type: "config", ...DATA.config}); emit({type: "status", data: DATA.status}); }
+    if (m.type === "__asset") emit(DATA.assets[m.name + ":" + m.part] || {type: "reply", id: m.id, error: "no such part"}, m.id);
+    else if (m.type === "hello") { emit({type: "reply", id: m.id, result: DATA.hello}); emit({type: "config", ...DATA.config}); emit({type: "status", data: DATA.status}); }
     else if (m.type === "preset_matches") emit({type: "reply", id: m.id, result: DATA.matches});
     else if (m.type === "cmd") emit({type: "reply", id: m.id, result: m.cmd in DATA.cmds ? DATA.cmds[m.cmd] : {}});
   }, 0)
@@ -318,6 +320,17 @@ CLEAN_CUT = """(H=>{
   d.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99;top:" + Math.min(cut, H) + "px;background:" + getComputedStyle(document.body).backgroundColor;
   document.body.append(d);
 })(%d);"""
+
+
+def page_assets(ns):
+    """The plugin's replies to the page shell's asset requests, by "name:part" (plugin.asset_reply)."""
+    out = {}
+    for name in ns["ASSETS"]:
+        part, parts = 0, 1
+        while part < parts:
+            reply = ns["asset_reply"]({"type": "__asset", "id": None, "name": name, "part": part})
+            out["%s:%d" % (name, part)], parts, part = reply, reply["result"]["parts"], part + 1
+    return out
 
 
 def make_page(html, theme, stub_data, section=None, scroll=None, js=None, cut=None):
@@ -362,9 +375,9 @@ def shoot(env, screen, theme, lang, size, css_width=None, clean=False):
     zoom = size[0] / (css_width or (s["width"] if size[0] >= 560 else NARROW))
     if s["page"] == "setup":
         data, _ = setup_data(env["fakes"], env["mods"])
-        page = make_page(env["ns"]["page_html"]("setup", data, language=lang), theme, {"cmds": {}})
+        page = make_page(env["ns"]["page_html"]("setup", data, language=lang), theme, {"cmds": {}, "assets": page_assets(env["ns"])})
     else:
-        data = app_data(env["fakes"], env["mods"], {**s, "frame": env["frame"]})
+        data = {**app_data(env["fakes"], env["mods"], {**s, "frame": env["frame"]}), "assets": page_assets(env["ns"])}
         page = make_page(env["ns"]["page_html"]("app", language=lang), theme, data, s["section"], None, s.get("js"),
                          round(size[1] / zoom) if clean else None)
     env["n"] += 1

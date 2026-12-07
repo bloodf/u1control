@@ -115,6 +115,18 @@ class WindowTests(unittest.TestCase):   # noqa: D101
         self.assertNotIn("exhaust_fan", data["prefs"])
         self.assertEqual(data["features"], [])
 
+    def test_window_answers_the_page_shell_asset_requests(self):
+        """The page is a small shell that asks for its script and styles in parts: the setup window answers them."""
+        windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+        window = windows[0]
+        window.posted.clear()
+        window.on_message({"type": "__asset", "id": "a1", "name": "app.css", "part": 0})
+        window.on_message({"type": "__asset", "id": "a2", "name": "../plugin.py", "part": 0})
+        replies = {m["id"]: m for m in window.posted if m.get("type") == "reply"}
+        self.assertEqual(replies["a1"]["result"]["text"], self.ns["_asset"]("app.css")[:self.ns["ASSET_PART"]])
+        self.assertIn("error", replies["a2"])
+
     def test_answer_keeps_levels_and_fans_and_drops_what_was_not_offered(self):
         self.answer({"map": {}, "prefs": {"tangle_level": "high", "exhaust_fan": 35, "made_up": True},
                      "purifier": "strong"})
@@ -210,11 +222,12 @@ class WindowTests(unittest.TestCase):   # noqa: D101
         self.assertEqual(window.posted, [])   # the window was answered meanwhile
 
     def test_thumbnail_left_out_when_the_page_would_still_be_too_big(self):
-        # A 614,400-character thumbnail (the first 8000 lines are its only bound) is too big even without the preview
+        # A 1,638,400-character thumbnail (the first 8000 lines are its only bound) is too big even without the preview
+        # (0.34.5: the page is a ~10 kB shell, so 614,400 characters now fit)
         with open(self.path, encoding="utf-8") as f:
             sliced = f.read()
         with open(self.path, "w", newline="") as f:
-            f.write("; thumbnail begin 900x900 614400\n" + "; %s\n" % ("A" * 1024) * 600 + "; thumbnail end\n" + sliced)
+            f.write("; thumbnail begin 900x900 1638400\n" + "; %s\n" % ("A" * 1024) * 1600 + "; thumbnail end\n" + sliced)
         windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
         self.assertIsNone(boot(windows[0])["job"]["thumbnail"])
@@ -222,7 +235,7 @@ class WindowTests(unittest.TestCase):   # noqa: D101
         self.ns["WEBVIEW_PAGE_LIMIT"], limit = 10 ** 9, self.ns["WEBVIEW_PAGE_LIMIT"]
         self.addCleanup(self.ns.__setitem__, "WEBVIEW_PAGE_LIMIT", limit)
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
-        self.assertEqual(len(boot(windows[1])["job"]["thumbnail"]), 614400)   # kept when the page fits
+        self.assertEqual(len(boot(windows[1])["job"]["thumbnail"]), 1638400)   # kept when the page fits
 
     def _slow_window(self, show, ready_after):
         """A window OrcaSlicer creates at once (show) or never; its page says "ready" ready_after s later."""

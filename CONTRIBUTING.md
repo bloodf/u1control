@@ -75,7 +75,7 @@ docs/               reference documentation
 ## Tests
 
 Every change needs a test that fails without it. The page is a Vue 3 + PrimeVue project in `ui/`: change it there,
-then `cd ui && npm ci && npm run build` (writes `src/u1control/ui/app.html` and `ui/build.json`; commit both).
+then `cd ui && npm ci && npm run build` (writes the page shell `src/u1control/ui/app.html`, its script and styles `app.js` and `app.css`, and `ui/build.json`; commit them all).
 `tests/test_ui_page.py` runs the built page in headless Chrome under a CSP with a scripted bridge
 (`ui/tests/page/run.mjs`): it needs Node.js 22.6+ (`node` on PATH or `NODE`) and Chrome or Chromium (or `CHROME`). `tests/fakes.py` has `FakePrinter` (Moonraker and
 Spoolman on a local port) and `install_orca` (a fake `orca` module). Run the whole suite before you

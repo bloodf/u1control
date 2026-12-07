@@ -245,8 +245,11 @@ class DeviceTab(unittest.TestCase):
         self.assertIn("firmware", page["firmware"].lower())
         self.assertEqual(page["syncTitle"], TAB_ONLY)
         self.assertEqual((page["violations"], page["errors"], page["rejections"]), ([], [], []))
+        # the page shell's loader fetched app.js and app.css over the bridge and inserted them under the nonce CSP
+        self.assertEqual(page["shell"], {"loading": False, "loader": True, "module": [True], "styles": True})
         bare = out["withoutKey"]
         self.assertIn("only works in OrcaSlicer", bare["refused"])
+        self.assertFalse(bare["app"])   # without the key the shell's loader gets no parts: it says where the page works
         self.assertEqual((bare["violations"], bare["errors"]), ([], []))
 
 
