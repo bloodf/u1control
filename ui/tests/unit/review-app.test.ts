@@ -817,7 +817,7 @@ test('settings: in expert mode every typed value is sent; a new key is trimmed',
   const m = sent('save_settings')[0];
   assert.equal(m.settings.speed, 100);
   assert.equal(m.settings.api_key, 'secret');
-  assert.equal(toasts()[0].tone, 'error');
+  assert.notEqual(toasts()[0].tone, 'error');   // saved, the printer just didn't answer: never an error tone (NEON M26)
 });
 
 test('settings: a failed save keeps what was typed', async () => {
