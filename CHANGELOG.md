@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+## [0.34.4] - 2026-12-07
+
+### Changed
+- **A print sent to another saved U1 without the print bridge is uploaded, not started.** OrcaSlicer doesn't tell
+  plugins whether you clicked Print or Send, so U1 Control no longer starts a print you may only have meant to send.
+  Start it from Files in U1 Control. With two or more U1s and the print bridge running, Print and Send work as before.
+
+### Fixed
+- **Your printer's API key stays with that printer.** A device that claims a saved U1's serial on the network search
+  is no longer sent its key, the plugin's own computer is not offered as a U1, and a printer that redirects a request
+  doesn't get the key sent on to another address.
+- **"Search again" and Allow ask OrcaSlicer again at once** instead of waiting out the pause after a refused dialog.
+- **Printer addresses:** ports must be 1 to 65535, an address with `https://` can have a path (a reverse proxy), and
+  spaces in the path are refused. Settings > Printers checks the same way.
+- **G-code downloaded from elsewhere can't pick a printer.** Only a file U1 Control set up itself is sent to the U1
+  it was set up for.
+- **A print that started is no longer reported as failed** when another OrcaSlicer window was saving settings at the
+  same moment, and its filament use is still recorded.
+- **The print bridge starts once** when several things start it at the same moment, with no false "port in use".
+- **Filament use is recorded with Spooler's Spoolman** too, when U1 Control has no Spoolman address of its own.
+- **Usage tracking keeps running** after an unexpected error in one round.
+- **The top cover fans can't be changed during a print** in the Temperatures card, as the U1 refuses it then.
+- **The print setup only says "Check the warnings above to send" when there are warnings**, and its top view shows
+  its loading shimmer at the normal window width.
+- **A very long spool list is the one scroll area** in the Stock tab instead of collapsing to a thin strip.
+- **Smaller fixes:** no time estimate is kept from the last print when nothing is printing; a screen error from the
+  previous printer no longer shows after a switch; JPEG thumbnails show; toolhead numbers from T255 up are ignored in
+  the preview; `max_print_height = .` no longer stops print setup; multiACE unit numbers outside 0 to 15 are ignored;
+  very large plates in a .3mf are refused; a preset whose parent is a path outside its folder is not followed; an
+  empty printer address never changes a system preset; the project sync keeps a toolhead's filament type; a
+  downloaded file named like a Windows device (`CON.gcode`) is saved with a `_` in front; the tab icon is written
+  safely; a spool without a name shows "a spool".
+- **ui-foundation 5.22.5:** presets installed for filament matching stay in their folder and an unreadable preset is
+  never removed; the setup guide checks a newly picked printer again, doesn't save its defaults when your settings
+  can't be read, and an old answer never reaches a reopened guide.
+
 ## [0.34.3] - 2026-12-07
 
 ### Fixed
