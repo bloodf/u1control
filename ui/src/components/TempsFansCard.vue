@@ -4,13 +4,13 @@ import Button from 'primevue/button';
 import InputNumber from 'primevue/inputnumber';
 import { OuiEmpty, OuiPanel, OuiReadout, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { fan as fanIcon, thermometer } from '@orca-plugins/ui-foundation/src/icons';
-import { s, run, tracker, controlsOff, guidedWhy } from '../app/store';
+import { s, run, tracker, guidedWhy } from '../app/store';
 import { t } from '../core/i18n';
 
 // What the U1 reads besides the heaters: the chamber, the stepper drivers that report, and its four fans. Every fan
 // says what it runs at now, beside the field that sets it. Part cooling and auxiliary are set only on an idle U1, like
-// Load and Park (the plugin checks again). The two top-cover fans are set whenever the printer answers, where its
-// firmware has the command; the exhaust stays off while the cover recirculates, and says so.
+// Load and Park (the plugin checks again). The two top-cover fans too, where the printer's firmware has the command;
+// the exhaust stays off while the cover recirculates, and says so.
 // Its settings say which readings show. In a small widget it is compact: the readings only, without the setters
 // (container query on the widget, below).
 const props = withDefaults(defineProps<{ config?: { chamber?: boolean; drivers?: boolean; fans?: boolean } }>(), { config: () => ({}) });
@@ -33,7 +33,7 @@ const fans = computed<FanRow[]>(() => {
   const cover = (id: 'exhaust' | 'inner', speed: unknown): FanRow => {
     const held = id === 'exhaust' && blocked.value;
     return { id, label: t(`tf.${id}`), now: pct(speed), input: `fan-${id}`, key: `fan:${id}`, cmd: live ? 'cover_fan' : '', act: t('act.purifier'), done: t('ok.fan'),
-      off: !!controlsOff.value || held, why: controlsOff.value ? 'heads-why' : held ? 'fan-exhaust-why' : undefined };
+      off: !!guidedWhy.value || held, why: guidedWhy.value ? 'heads-why' : held ? 'fan-exhaust-why' : undefined };
   };
   return [guided('part', st.value?.fan), guided('aux', st.value?.aux_fan), ...(p?.fitted === false ? [] : [cover('exhaust', p?.exhaust), cover('inner', p?.inner)])];
 });

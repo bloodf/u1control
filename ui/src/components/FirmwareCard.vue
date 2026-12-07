@@ -51,6 +51,7 @@ const options = (x: Item) => {
 };
 const show = (v: unknown) => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+const MAX_REGEX = 128;   // a printer-supplied pattern longer than this is not run here (ReDoS)
 async function inputs(opt: Opt): Promise<Record<string, string> | null> {
   const values: Record<string, string> = {};
   for (const inp of opt.inputs ?? []) {
@@ -58,7 +59,8 @@ async function inputs(opt: Opt): Promise<Record<string, string> | null> {
     const v = ((await prompt({ title: opt.label, text: label, yes: t('common.apply'), no: t('common.goBack'), input: { label: inp.label, value: '', placeholder: inp.placeholder } })) || '').trim();
     if (!v) return null;
     let ok = true;
-    try { ok = !inp.regex || new RegExp(inp.regex).test(v); } catch { ok = true; }   // the printer checks it too
+    // The printer's own pattern, when short enough to be safe to run here; the printer checks it too.
+    try { ok = !inp.regex || inp.regex.length > MAX_REGEX || new RegExp(inp.regex).test(v); } catch { ok = true; }
     if (!ok) { tracker.notify('error', t('ext.inputBad', { label: inp.label })); return null; }
     values[inp.name] = v;
   }

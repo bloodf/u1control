@@ -103,7 +103,7 @@ const storedPa = ref(!!D.stored_pa);
 const paText = computed(() => switching.value || offline.value ? '' : Object.entries(pa.value).map(([h, v]) => `T${+h + 1} ${v}`).join(', '));
 const canSend = computed(() => !sent.value && !switching.value && !offline.value && (!warnings.value.length || acked.value));
 // Busy is said once, by the banner; Apply points at it.
-const why = computed(() => sent.value ? '' : !canSend.value ? t('setup.needAck') : '');
+const why = computed(() => (!sent.value && warnings.value.length && !acked.value ? t('setup.needAck') : ''));
 const sendWhy = computed(() => why.value ? 'su-why' : busy.value && !sent.value ? 'su-busy' : undefined);
 
 // ---------------------------------------------------------------- head picker (one popover, for the card that opened it)
@@ -439,14 +439,14 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
 .su-prefs { display: grid; gap: var(--oui-s2); min-width: min(28rem, 80vw); }
 .su-pref { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--oui-s2); align-items: center; padding-block: var(--oui-s2); border-bottom: 1px solid var(--oui-border); }
 .su-level { grid-column: 1 / -1; }
+.tv-wait { background: linear-gradient(100deg, var(--oui-inset) 30%, var(--oui-border) 50%, var(--oui-inset) 70%) 0 0 / 300% 100%; animation: tv-wait 1.4s linear infinite; }
+@keyframes tv-wait { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .tv-wait { animation: none; } }
 @container oui-page (max-width: 640px) {
   .su-head { grid-template-columns: auto minmax(0, 1fr); }
   .su-printer { grid-column: 1 / -1; justify-items: start; text-align: start; }
   .su-body { flex-direction: column; align-items: stretch; }
   .su-body > .tv { align-self: center; }
-  .tv-wait { background: linear-gradient(100deg, var(--oui-inset) 30%, var(--oui-border) 50%, var(--oui-inset) 70%) 0 0 / 300% 100%; animation: tv-wait 1.4s linear infinite; }
-  @keyframes tv-wait { from { background-position: 100% 0; } to { background-position: -50% 0; } }
-  @media (prefers-reduced-motion: reduce) { .tv-wait { animation: none; } }
   .su-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 /* 600 to 1000 px: two by two, never three and an orphan (after the narrow rule so it wins down to 600). */

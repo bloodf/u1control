@@ -3964,6 +3964,108 @@ test('found: list in every language', `
   eq(text(byTest('found-search')), 'Przeszukaj sieć', 'Polish search');
 `, {lang: 'pl'});
 
+// ------------------------------------------------------------------ review 2026-12 leftovers (NEON M23, M27, L8, L9, L15)
+test('temperatures & fans: the top-cover fans wait for an idle U1, like part and aux (NEON M23)', `
+  await connect();
+  await post({type: 'status', data: VIEW({busy: true, state: 'printing', features: ['cover_fan'], purifier: {fitted: true, mode: 3, recirculating: false, exhaust: 0.2, inner: 0.3}})});
+  await until(() => q('#fan-inner'), 'the cover fan setters are drawn');
+  for (const id of ['inner', 'exhaust']) {
+    assert(q('#fan-' + id).disabled, id + ' field off while printing');
+    eq(q('#fan-' + id).getAttribute('aria-describedby'), 'heads-why', id + ' field points at the busy reason');
+    assert(q('[data-focus-key="fan-' + id + '"]').disabled, id + ' Set off while printing');
+  }
+  assert(text(byTest('heads-why')).includes('busy'), 'the reason is said: ' + text(byTest('heads-why')));
+  eq(cmds('cover_fan'), [], 'nothing sent');
+`, { size: [1400, 900] });
+
+test('stock: a list drawn after the tab opened still fills the window (NEON M27)', `
+  await connect('stock', 4);
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'stock'));
+  await tab('stock');
+  await settle();
+  const rows = Array.from({length: 60}, (_, i) => ({...ROWS[0], id: 100 + i, name: 'Spool ' + i}));
+  await reply(last('cmd', 'stock'), STOCK({stock: {...STOCK().stock, rows}}));
+  await until(() => stockRows().length > 5, 'the list is drawn');
+  await sleep(100); await settle();
+  eq(nestedScrolls(), [], 'no scroll in a scroll');
+  const list = q('.sv-list').getBoundingClientRect();
+  assert(list.bottom <= innerHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1, 'the list ends in the window and the page does not scroll: ' + list.bottom + ' / ' + innerHeight);
+`, { size: [1280, 720] });
+
+for (const size of [[1280, 900], [1280, 400]]) test(`stock: at ${size.join('x')} a very long list is still the one scroller (NEON M27)`, `
+  await connect('stock', 4);
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'stock'));
+  const rows = Array.from({length: 320}, (_, i) => ({...ROWS[0], id: 1000 + i, name: 'Spool ' + i}));
+  await reply(last('cmd', 'stock'), STOCK({stock: {...STOCK().stock, rows}}));
+  await tab('stock');
+  await until(() => stockRows().length > 3, 'the list is drawn');
+  await sleep(100); await settle();
+  assert(q('.sc-wrap[data-virtual]'), 'the long list is virtual');
+  eq(nestedScrolls(), [], 'no scroll in a scroll');
+  assert(stockRows().length < 100, 'only the rows in view are drawn: ' + stockRows().length);
+  const list = q('.sv-list').getBoundingClientRect();
+  assert(list.bottom >= innerHeight - 40 && list.bottom <= innerHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1,
+    'the list takes the rest of the window and the page does not scroll: ' + list.bottom + ' / ' + innerHeight);
+`, { size });
+
+test('setup: no warnings, no "check the warnings" line while Send waits for the picked printer (NEON L8)', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!byTest('ack'), 'no warnings to acknowledge');
+  await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  await until(() => sent().some(m => m.printer === 1), 'pick posted');
+  assert(byTest('send').disabled, 'Send waits for the picked printer');
+  assert(!q('#su-why'), 'no warning line while switching: ' + text(q('#su-why')));
+  await post({printer_offline: 1});
+  assert(byTest('send').disabled && !q('#su-why'), 'offline: Send off, still no warning line');
+`, { mode: 'setup', data: { ...SETUP_FULL, map: { 0: 0, 1: 1, 2: 2, 3: 3 },
+  filaments: SETUP_FULL.heads.map(h => ({ index: h.index, type: h.type, colour: h.colour, weight: 5 })),
+  printers: [{ name: 'Left', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0 } });
+
+test('setup: the top view placeholder shimmers at the normal window width (NEON L9)', `
+  const w = byTest('preview-wait');
+  assert(w, 'placeholder shown');
+  const cs = getComputedStyle(w);
+  eq(cs.animationName, 'tv-wait', 'it animates at ' + innerWidth + ' px');
+  assert(cs.backgroundImage.includes('gradient'), 'and has its shimmer: ' + cs.backgroundImage);
+`, { mode: 'setup', size: [900, 900], data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
+
+test('toolheads: a linked spool missing from the list is not named " · " (NEON L15d)', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'spools'));
+  await reply(last('cmd', 'spools'), {spools: [{id: 7, vendor: 'Acme', name: 'Red', material: 'PLA', colour: '#ff0000', remaining: 500, initial: 1000}], bindings: {'0': 99}, via: 'direct'});
+  await until(() => q('[data-pick="0"]'), 'the spool chooser is drawn');
+  const label = text(q('[data-pick="0"] .oui-truncate'));
+  assert(label && !/^\\s*·|·\\s*$/.test(label), 'a real name, not a lone dot: "' + label + '"');
+  eq(label, 'a spool', 'the generic name');
+`);
+
+test('extended settings: a printer pattern longer than 128 characters is not run (NEON L15e)', `
+  await connect('extended');
+  await until(() => last('cmd', 'spools'));
+  await reply(last('cmd', 'spools'), {spools: [], bindings: {}, via: 'direct'});
+  await tab('settings');
+  await until(() => last('cmd', 'ext_settings'), 'firmware settings asked');
+  const long = '^zz' + 'a?'.repeat(70);
+  const groups = JSON.parse(JSON.stringify(GROUPS).split('"^https?://.+"').join(JSON.stringify(long)));
+  assert(JSON.stringify(groups).includes(long), 'pattern replaced');
+  await reply(last('cmd', 'ext_settings'), {status: {Version: 'x'}, settings: groups});
+  const sel = q('#ext-l-spoolman').closest('.fw-item').querySelector('.p-select');
+  sel.click(); await until(() => q('.p-select-overlay') && !q('.p-select-overlay[class*="enter-active"]'));
+  await mouse(qa('.p-select-overlay [role=option]')[0]); await until(() => !q('.p-select-overlay')); await settle();
+  await click(btn('Apply Spoolman Integration'));
+  await until(dialogOpen);
+  await until(() => document.activeElement === q('#dlg-input'), 'the field has focus');
+  await type(q('#dlg-input'), 'http://10.0.0.2:7912');
+  await yes();
+  await until(dialogOpen, 'the firmware confirmation, not a rejection: ' + alerts());
+  await yes();
+  eq(last('cmd', 'ext_set').args.inputs, {SPOOLMAN_URL: 'http://10.0.0.2:7912'}, 'the printer checks it');
+`, { needsGroups: true });
+
 // ------------------------------------------------------------------ runner
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];

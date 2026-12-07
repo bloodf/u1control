@@ -204,7 +204,7 @@ async function savePa() {
         <button ref="trigger" type="button" class="hc-pick-btn" :aria-label="t('pick.label', { n })" :aria-expanded="picking" aria-haspopup="true"
                 :disabled="!!controlsOff || tracker.isBusy(`bind:${i}`)" :aria-describedby="offWhy" :data-focus-key="`pick:${i}`" :data-pick="i" @click="openPick">
           <OuiSpool v-if="linked" :color="linked.colour" :colors="linked.colours" :fraction="spoolFraction(linked.remaining, linked.initial)" :size="22" />
-          <span class="oui-truncate">{{ bound == null ? t('pick.choose') : label(linked ?? { id: bound, vendor: '', name: '', material: '' } as Spool) }}</span>
+          <span class="oui-truncate">{{ bound == null ? t('pick.choose') : linked ? label(linked) : t('usage.spool') }}</span>
           <OuiIcon :icon="chevronDown" :size="14" />
         </button>
         <div v-if="picking" ref="panel" class="hc-pick-panel" :data-pick-panel="i">
