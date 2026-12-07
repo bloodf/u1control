@@ -253,7 +253,7 @@ class ElsewhereTests(unittest.TestCase):
         self.assertEqual(result.status, "failure")   # the only way to stop OrcaSlicer's own upload to the preset's
         self.assertIn("part.gcode", self.b.uploads)
         self.assertEqual(self.b.started, [])
-        self.assertIn("Start it from", result.message)
+        self.assertIn("Press Print next to it", result.message)
         self.assertEqual((self.a.scripts, self.a.uploads), ([], {}))
 
 

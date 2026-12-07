@@ -69,7 +69,7 @@ CS = {
     "AI control was not changed": "ovládání AI nebylo změněno",
     "the printer list was not saved: it is not a valid list of printers": "seznam tiskáren nebyl uložen: není to platný seznam tiskáren",
     "the picked printer's toolheads weren't read yet; nothing was sent": "hlavy vybrané tiskárny ještě nebyly načteny; nic nebylo odesláno",
-    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Start it from Files in U1 Control. OrcaSlicer's own upload was stopped, so it reports this as an error.": "odesláno na %s, nespuštěno: OrcaSlicer neříká, zda jsi zvolil Tisk, nebo Odeslat. Spusť ho v Souborech v U1 Control. Vlastní nahrávání OrcaSliceru bylo zastaveno, proto to hlásí jako chybu.",
+    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Press Print next to it in U1 Control's Files. OrcaSlicer's own upload was stopped, so it reports this as an error.": "odesláno na %s, nespuštěno: OrcaSlicer neříká, zda jsi zvolil Tisk, nebo Odeslat. Klikni na Tisknout vedle něj v Souborech v U1 Control. Vlastní nahrávání OrcaSliceru bylo zastaveno, proto to hlásí jako chybu.",
     "T%d changed after you chose the toolheads (%s); nothing was sent. Send again.": "T%d se změnila po výběru hlav (%s); nic nebylo odesláno. Odešli znovu.",
     "Filament %d → T%d: toolhead is empty": "Filament %d → T%d: hlava je prázdná",
     "Filament %d → T%d: the filament there is not named": "Filament %d → T%d: filament v hlavě nemá název",

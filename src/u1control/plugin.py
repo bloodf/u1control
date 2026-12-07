@@ -1521,7 +1521,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             raise SentElsewhere(agent.busy_stored(name or client.address, now))
         if elsewhere:
             raise SentElsewhere(tr("sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. "
-                                   "Start it from Files in U1 Control. OrcaSlicer's own upload was stopped, so it "
+                                   "Press Print next to it in U1 Control's Files. OrcaSlicer's own upload was stopped, so it "
                                    "reports this as an error.")
                                 % (name or client.address))
         if busy and not bridged:   # OrcaSlicer uploads it itself, and with Print asks the U1 to start it: its call

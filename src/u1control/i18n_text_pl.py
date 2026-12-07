@@ -68,7 +68,7 @@ PL = {
     "AI control was not changed": "kontrola AI nie została zmieniona",
     "the printer list was not saved: it is not a valid list of printers": "lista drukarek nie została zapisana: to nie jest prawidłowa lista drukarek",
     "the picked printer's toolheads weren't read yet; nothing was sent": "głowice wybranej drukarki nie zostały jeszcze odczytane; niczego nie wysłano",
-    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Start it from Files in U1 Control. OrcaSlicer's own upload was stopped, so it reports this as an error.": "wysłano na %s, nie uruchomiono: OrcaSlicer nie mówi, czy wybrano Drukuj, czy Wyślij. Uruchom go w Plikach w U1 Control. Własne wysyłanie OrcaSlicera zostało zatrzymane, więc pokazuje to jako błąd.",
+    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Press Print next to it in U1 Control's Files. OrcaSlicer's own upload was stopped, so it reports this as an error.": "wysłano na %s, nie uruchomiono: OrcaSlicer nie mówi, czy wybrano Drukuj, czy Wyślij. Kliknij Drukuj obok niego w Plikach w U1 Control. Własne wysyłanie OrcaSlicera zostało zatrzymane, więc pokazuje to jako błąd.",
     "T%d changed after you chose the toolheads (%s); nothing was sent. Send again.": "T%d zmieniła się po wybraniu głowic (%s); niczego nie wysłano. Wyślij ponownie.",
     "Filament %d → T%d: toolhead is empty": "Filament %d → T%d: głowica jest pusta",
     "Filament %d → T%d: the filament there is not named": "Filament %d → T%d: filament w głowicy nie ma nazwy",

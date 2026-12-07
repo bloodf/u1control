@@ -163,16 +163,16 @@ MESSAGES = {
         "aún no se leyeron los cabezales de la impresora elegida; no se envió nada",
         "die Werkzeugköpfe des gewählten Druckers wurden noch nicht gelesen; es wurde nichts gesendet",
         "尚未读取所选打印机的工具头；未发送任何内容"),
-    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Start it from Files in U1 "
-    "Control. OrcaSlicer's own upload was stopped, so it reports this as an error.": _m(
-        "enviado para %s, não iniciado: o OrcaSlicer não informa se você escolheu Imprimir ou Enviar. Inicie-o em "
-        "Arquivos no U1 Control. O envio do próprio OrcaSlicer foi interrompido, por isso ele mostra isto como erro.",
-        "enviado a %s, sin iniciar: OrcaSlicer no indica si eligió Imprimir o Enviar. Inícielo desde Archivos en U1 "
-        "Control. Se detuvo la subida propia de OrcaSlicer, por eso lo muestra como un error.",
+    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Press Print next to it in "
+    "U1 Control's Files. OrcaSlicer's own upload was stopped, so it reports this as an error.": _m(
+        "enviado para %s, não iniciado: o OrcaSlicer não informa se você escolheu Imprimir ou Enviar. Clique em Imprimir ao "
+        "lado dele em Arquivos no U1 Control. O envio do próprio OrcaSlicer foi interrompido, por isso ele mostra isto como erro.",
+        "enviado a %s, sin iniciar: OrcaSlicer no indica si eligió Imprimir o Enviar. Pulse Imprimir junto a él "
+        "en Archivos de U1 Control. Se detuvo la subida propia de OrcaSlicer, por eso lo muestra como un error.",
         "an %s gesendet, nicht gestartet: OrcaSlicer teilt nicht mit, ob Sie Drucken oder Senden gewählt haben. "
-        "Starten Sie ihn unter Dateien in U1 Control. Der eigene Upload von OrcaSlicer wurde gestoppt, daher meldet "
+        "Klicken Sie daneben auf Drucken unter Dateien in U1 Control. Der eigene Upload von OrcaSlicer wurde gestoppt, daher meldet "
         "er dies als Fehler.",
-        "已发送到 %s，未开始打印：OrcaSlicer 不会告知你选择的是打印还是发送。请在 U1 Control 的文件中开始打印。"
+        "已发送到 %s，未开始打印：OrcaSlicer 不会告知你选择的是打印还是发送。请在 U1 Control 的文件中点击它旁边的打印。"
         "OrcaSlicer 自身的上传已被停止，因此它将此显示为错误。"),
     "T%d changed after you chose the toolheads (%s); nothing was sent. Send again.": _m(
         "T%d mudou depois que você escolheu as cabeças (%s); nada foi enviado. Envie de novo.",

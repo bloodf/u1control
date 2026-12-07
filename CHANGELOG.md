@@ -7,7 +7,7 @@
 ### Changed
 - **A print sent to another saved U1 without the print bridge is uploaded, not started.** OrcaSlicer doesn't tell
   plugins whether you clicked Print or Send, so U1 Control no longer starts a print you may only have meant to send.
-  Start it from Files in U1 Control. With two or more U1s and the print bridge running, Print and Send work as before.
+  Press Print next to it in Files in U1 Control to begin. With two or more U1s and the print bridge running, Print and Send work as before.
 
 ### Fixed
 - **Your printer's API key stays with that printer.** A device that claims a saved U1's serial on the network search
