@@ -452,9 +452,10 @@ class PageHostTests(unittest.TestCase):
         self.host.key = lambda: ""   # the plugin can't read its own key: 503, never counted (foundation 5.19.3)
         self.assertEqual(self.call().status, 503)
 
-    def test_a_failing_handler_is_logged_and_still_204(self):
+    def test_a_failing_handler_is_logged_and_a_failure(self):
+        # ui-foundation 5.22.5: 500, so the page answers the message itself instead of waiting for a reply
         self.host.on_message = mock.Mock(side_effect=KeyError("bug"))
-        self.assertEqual(self.call().status, 204)
+        self.assertEqual(self.call().status, 500)
         self.assertTrue(any("page message failed" in m for m in self.logs))
 
     def test_a_third_waiting_poll_is_busy(self):
