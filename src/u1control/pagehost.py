@@ -204,8 +204,9 @@ class PageHost:
                 self.polls.release()
         try:
             self.on_message(self.channel.incoming(sid, message))
-        except Exception as e:   # the plugin's handler answers errors itself; this is a bug there
+        except Exception as e:   # a bug in the plugin's handler: a failure status, so the page answers it (lost())
             self.log("page message failed: %r" % (e,))
+            return self._send(handler, 500, {"error": "failed"})
         return self._send(handler, 204, b"")
 
     def _authorise(self, handler):
