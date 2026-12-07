@@ -188,12 +188,12 @@ class GatewayTests(GatewayCase):
         self.assertNotIn(TOKEN, json.dumps(gw.info()))
 
     def test_lock_paths_per_system(self):
-        self.assertEqual(snapcloud.data_dirs("darwin", {"HOME": "/Users/a"}),
-                         ["/Users/a/Library/Application Support/Snapmaker_Orca"])
-        self.assertEqual(snapcloud.data_dirs("win32", {"APPDATA": r"C:\Users\a\AppData\Roaming"}),
-                         [os.path.join(r"C:\Users\a\AppData\Roaming", "Snapmaker_Orca")])
-        self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/home/a"}), ["/home/a/.config/Snapmaker_Orca"])
-        self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/home/a", "XDG_CONFIG_HOME": "/x"}), ["/x/Snapmaker_Orca"])
+        self.assertEqual(snapcloud.data_dirs("darwin", {"HOME": "/h"}),
+                         ["/h/Library/Application Support/Snapmaker_Orca"])
+        self.assertEqual(snapcloud.data_dirs("win32", {"APPDATA": r"C:\h\AppData\Roaming"}),
+                         [os.path.join(r"C:\h\AppData\Roaming", "Snapmaker_Orca")])
+        self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h"}), ["/h/.config/Snapmaker_Orca"])
+        self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h", "XDG_CONFIG_HOME": "/x"}), ["/x/Snapmaker_Orca"])
 
 
 class ServiceOverCloudTests(GatewayCase):
