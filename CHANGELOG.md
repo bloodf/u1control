@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **Snapmaker Cloud through Snapmaker Orca (experimental, off by default).** Settings > Snapmaker Cloud shows the U1
+  selected in Snapmaker Orca, also away from your network: status, temperatures, progress, time left and toolheads.
+  It's read-only. Printer controls, the emergency stop and the AI assistant stay off, with the reason. It needs
+  Snapmaker Orca open and signed in on the same computer. U1 Control reads its local connection and never sees or
+  keeps your Snapmaker sign-in. Built on the open interfaces of Snapmaker Orca (AGPL-3.0) and u1-moonraker (GPL-3.0).
+
 ## [0.34.5] - 2026-12-07
 
 ### Changed

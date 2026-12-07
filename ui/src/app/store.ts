@@ -114,12 +114,13 @@ export const printing = computed(() => s.status?.state === 'printing' || s.statu
 /** Why printer commands are off, or '' when they can be used. Emergency stop has its own rule (estopReason). */
 export const controlsOff = computed(() => {
   if (s.phase === 'noTarget') return t('reason.noTarget');
+  if (s.status?.read_only) return s.status.read_only;   // Snapmaker Cloud through Snapmaker Orca: never a command
   if (s.phase === 'unreachable' || s.offline) return t('reason.offline');
   if (s.phase === 'connecting' || !s.status) return t('reason.waiting');
   return '';
 });
 /** E-stop stays usable for a known printer even when its status is offline or late (urgent path, no queue). */
-export const estopReason = computed(() => (targetKnown.value ? '' : s.phase === 'noTarget' ? t('reason.noTarget') : t('reason.waiting')));
+export const estopReason = computed(() => (s.status?.read_only ? s.status.read_only : targetKnown.value ? '' : s.phase === 'noTarget' ? t('reason.noTarget') : t('reason.waiting')));
 export const busy = computed(() => !!s.status?.busy);
 /** Same question and urgent path from the app bar on every tab: one press away, never queued behind another command. */
 export async function estop(): Promise<void> {

@@ -143,6 +143,51 @@ MESSAGES = {
         "Hay otra copia de U1 Control instalada en %s. OrcaSlicer ejecuta solo una copia (la otra falla con \"Capability collision\"): quita una en la ventana Plugins de OrcaSlicer y reinicia OrcaSlicer.",
         "Eine weitere Kopie von U1 Control ist unter %s installiert. OrcaSlicer führt nur eine Kopie aus (die andere scheitert mit \"Capability collision\"): Entferne eine im Plugins-Fenster von OrcaSlicer und starte OrcaSlicer neu.",
         "另一个 U1 Control 副本安装在 %s。OrcaSlicer 只运行一个副本（另一个会报错 \"Capability collision\"）：请在 OrcaSlicer 的插件窗口中移除其中一个，然后重启 OrcaSlicer。"),
+    "Not available through Snapmaker Orca's connection": _m(
+        "Indisponível pela conexão do Snapmaker Orca",
+        "No disponible a través de la conexión de Snapmaker Orca",
+        "Über die Verbindung von Snapmaker Orca nicht verfügbar",
+        "通过 Snapmaker Orca 的连接不可用"),
+    "Snapmaker Orca isn't running. Open it to see your U1 through Snapmaker Cloud.": _m(
+        "O Snapmaker Orca não está aberto. Abra-o para ver sua U1 pelo Snapmaker Cloud.",
+        "Snapmaker Orca no está abierto. Ábrelo para ver tu U1 a través de Snapmaker Cloud.",
+        "Snapmaker Orca läuft nicht. Öffne es, um deinen U1 über Snapmaker Cloud zu sehen.",
+        "Snapmaker Orca 未运行。请打开它，通过 Snapmaker Cloud 查看你的 U1。"),
+    "Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud.": _m(
+        "Entre no Snapmaker Orca para ver sua U1 pelo Snapmaker Cloud.",
+        "Inicia sesión en Snapmaker Orca para ver tu U1 a través de Snapmaker Cloud.",
+        "Melde dich in Snapmaker Orca an, um deinen U1 über Snapmaker Cloud zu sehen.",
+        "登录 Snapmaker Orca，即可通过 Snapmaker Cloud 查看你的 U1。"),
+    "Select your U1 in Snapmaker Orca's Device tab.": _m(
+        "Selecione sua U1 na aba Dispositivo do Snapmaker Orca.",
+        "Selecciona tu U1 en la pestaña Dispositivo de Snapmaker Orca.",
+        "Wähle deinen U1 im Geräte-Tab von Snapmaker Orca aus.",
+        "在 Snapmaker Orca 的设备页中选择你的 U1。"),
+    "Connected to %s": _m(
+        "Conectado a %s",
+        "Conectado a %s",
+        "Verbunden mit %s",
+        "已连接到 %s"),
+    "Snapmaker Cloud (experimental)": _m(
+        "Snapmaker Cloud (experimental)",
+        "Snapmaker Cloud (experimental)",
+        "Snapmaker Cloud (experimentell)",
+        "Snapmaker Cloud（实验性）"),
+    "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: status, temperatures, progress, time left and toolheads.": _m(
+        "Veja a U1 selecionada no Snapmaker Orca pelo Snapmaker Cloud, também fora da sua rede. Somente leitura: estado, temperaturas, progresso, tempo restante e cabeçotes.",
+        "Ve la U1 seleccionada en Snapmaker Orca a través de Snapmaker Cloud, también fuera de tu red. Solo lectura: estado, temperaturas, progreso, tiempo restante y cabezales.",
+        "Zeigt den in Snapmaker Orca ausgewählten U1 über Snapmaker Cloud, auch außerhalb deines Netzwerks. Nur lesen: Status, Temperaturen, Fortschritt, Restzeit und Werkzeugköpfe.",
+        "通过 Snapmaker Cloud 查看在 Snapmaker Orca 中选择的 U1，不在同一网络时也可以。只读：状态、温度、进度、剩余时间和工具头。"),
+    "Use Snapmaker Orca's connection": _m(
+        "Usar a conexão do Snapmaker Orca",
+        "Usar la conexión de Snapmaker Orca",
+        "Verbindung von Snapmaker Orca verwenden",
+        "使用 Snapmaker Orca 的连接"),
+    "Snapmaker Orca must be open on this computer and signed in. Printer controls stay off, and U1 Control never sees or keeps your Snapmaker sign-in.": _m(
+        "O Snapmaker Orca precisa estar aberto neste computador e com login feito. Os controles da impressora ficam desligados, e o U1 Control nunca vê nem guarda seu login da Snapmaker.",
+        "Snapmaker Orca debe estar abierto en este equipo y con la sesión iniciada. Los controles de la impresora quedan desactivados, y U1 Control nunca ve ni guarda tu sesión de Snapmaker.",
+        "Snapmaker Orca muss auf diesem Computer geöffnet und angemeldet sein. Die Druckersteuerung bleibt aus, und U1 Control sieht oder speichert deine Snapmaker-Anmeldung nie.",
+        "Snapmaker Orca 必须在这台电脑上打开并已登录。打印机控制保持关闭，U1 Control 从不查看或保存你的 Snapmaker 登录信息。"),
     "Settings not saved: %s can't be read. Check its permissions and try again.": _m(
         "Configurações não salvas: não foi possível ler %s. Verifique as permissões do arquivo e tente de novo.",
         "Ajustes no guardados: no se puede leer %s. Revisa sus permisos y vuelve a intentarlo.",

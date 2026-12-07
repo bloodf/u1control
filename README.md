@@ -110,6 +110,13 @@ Most of it works on the stock firmware:
 | Firmware settings | no | yes |
 | Power-loss resume | yes | yes |
 
+**Snapmaker Cloud (experimental, off by default).** With Snapmaker Orca open and signed in on the same computer,
+Settings > Snapmaker Cloud shows the U1 selected in Snapmaker Orca's Device tab, also when it isn't on your network.
+It's read-only: status, temperatures, progress, time left and toolheads. Every printer control, the AI assistant
+included, stays off with the reason. U1 Control reads what Snapmaker Orca's local connection on 127.0.0.1 already
+serves (`/api/health`, `/api/account`, `/api/cache/all`). It never sees or keeps your Snapmaker sign-in, and it talks
+to no Snapmaker server itself.
+
 Every detail is in [docs/features.md](docs/features.md), and every setting in [docs/settings.md](docs/settings.md).
 
 <a id="-how-to-use"></a>
@@ -134,7 +141,7 @@ Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's 
 
 ## 🔒 Privacy and safety
 
-U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network. It has no cloud service and sends nothing to the internet.
+U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network. It has no cloud service and sends nothing to the internet. With Snapmaker Cloud turned on, it also reads Snapmaker Orca's local connection on this computer (127.0.0.1) and its lock file, and sends nothing there.
 
 | Action | Detail |
 |---|---|
@@ -247,5 +254,11 @@ Bug reports, printer logs and pull requests are welcome: start with [CONTRIBUTIN
 ## 📄 License
 
 GPL-3.0-only. See [LICENSE](LICENSE).
+
+Snapmaker Cloud mode reads the interface documented by the open source of
+[Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0: its local connection's lock file, health, account
+and device answers) and the printer objects published by
+[u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0). Thanks to Snapmaker for publishing both. No code
+from either is included, and none of Snapmaker's closed components were inspected.
 
 <p align="center"><sub>by bloodf</sub></p>

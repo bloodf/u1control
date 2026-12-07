@@ -17,6 +17,7 @@ from i18n import tr
 from moonraker import PrinterError
 
 APP_DIR = "Snapmaker_Orca"
+HOST = "snapmaker-cloud"   # the target host of the printer seen this way (Service makes a Gateway for it)
 LOCK = os.path.join("snapmaker_control", "data", "snapmaker_control.lock")
 TIMEOUT = 3
 MAX_ANSWER = 8 << 20
@@ -26,6 +27,14 @@ NOT_RUNNING = "Snapmaker Orca isn't running. Open it to see your U1 through Snap
 SIGNED_OUT = "Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud."
 NO_PRINTER = "Select your U1 in Snapmaker Orca's Device tab."
 REASONS = {"not_running": NOT_RUNNING, "signed_out": SIGNED_OUT, "no_printer": NO_PRINTER}
+CONNECTED = "Connected to %s"
+# Settings > Snapmaker Cloud: sent with the config, so the page carries no copy of them in every language
+TEXT = {"title": "Snapmaker Cloud (experimental)",
+        "help": "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: "
+                "status, temperatures, progress, time left and toolheads.",
+        "enable": "Use Snapmaker Orca's connection",
+        "note": "Snapmaker Orca must be open on this computer and signed in. Printer controls stay off, and U1 Control "
+                "never sees or keeps your Snapmaker sign-in."}
 
 _LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
 
@@ -109,8 +118,9 @@ class Gateway:
 
     address = "Snapmaker Orca"
     candidates = ()
+    read_only = True
 
-    def __init__(self, data_dirs=None):
+    def __init__(self, host=HOST, api_key="", data_dirs=None):
         self.dirs = list(data_dirs) if data_dirs is not None else globals()["data_dirs"]()
 
     def _get(self, port, path):

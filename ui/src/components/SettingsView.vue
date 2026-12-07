@@ -12,6 +12,7 @@ import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
 import FoundPrinters from './FoundPrinters.vue';
 import AiControl from './AiControl.vue';
+import CloudSettings from './CloudSettings.vue';
 import { message } from '../core/tracker';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
 import { config, form, dirty, saving, save, discard, valueOf } from '../app/settings';
@@ -288,6 +289,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
     </OuiFormSection>
 
     <AiControl />
+    <CloudSettings />
 
     <div id="printer" class="u1-page">
       <OuiFormSection id="calibration" :icon="target" tone="cobalt" :title="t('cal.title')" :aria-label="t('cal.title')" :description="busy && !controlsOff ? t('cal.busy') : t('cal.help')">

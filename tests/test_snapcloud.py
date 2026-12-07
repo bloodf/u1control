@@ -17,7 +17,11 @@ sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "test
 import fakes  # noqa: E402
 import snapcloud  # noqa: E402
 import u1  # noqa: E402
+from unittest import mock  # noqa: E402
+
+import settings  # noqa: E402
 from moonraker import PrinterError  # noqa: E402
+from service import Service, Target  # noqa: E402
 
 TOKEN = "eyJsecret.token.value"
 
@@ -77,7 +81,7 @@ class FakeGateway:
         self.server.server_close()
 
 
-class GatewayTests(unittest.TestCase):
+class GatewayCase(unittest.TestCase):
     def setUp(self):
         self.fake = FakeGateway()
         self.addCleanup(self.fake.close)
@@ -95,6 +99,8 @@ class GatewayTests(unittest.TestCase):
     def gateway(self):
         return snapcloud.Gateway(data_dirs=[self.data])
 
+
+class GatewayTests(GatewayCase):
     # ---- the four states
 
     def test_connected_reads_the_selected_printer(self):
@@ -188,6 +194,85 @@ class GatewayTests(unittest.TestCase):
                          [os.path.join(r"C:\Users\a\AppData\Roaming", "Snapmaker_Orca")])
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/home/a"}), ["/home/a/.config/Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/home/a", "XDG_CONFIG_HOME": "/x"}), ["/x/Snapmaker_Orca"])
+
+
+class ServiceOverCloudTests(GatewayCase):
+    """The tab's service, its target the printer Snapmaker Orca has selected."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(snapcloud, "data_dirs", lambda: [self.data])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.pub = []
+        self.svc = Service(self.pub.append, log=lambda *a: None)
+        self.addCleanup(self.svc.close)
+        self.svc.set_target(Target(snapcloud.HOST, name="Workshop U1"))
+
+    def test_status_is_read_only_and_complete(self):
+        self.svc._push_status()
+        view = [m["data"] for m in self.pub if m.get("type") == "status"][-1]
+        self.assertEqual(view["read_only"], "Not available through Snapmaker Orca's connection")
+        self.assertEqual(view["state"], "printing")
+        self.assertEqual(view["bed"]["target"], 60)
+        self.assertEqual(len(view["heads"]), 4)
+        self.assertEqual(view["firmware"]["kind"], "stock")
+
+    def test_commands_are_refused_with_the_reason(self):
+        for command in (self.svc.cmd_pause, self.svc.cmd_resume, self.svc.cmd_cancel, self.svc.cmd_emergency_stop,
+                        lambda: self.svc.cmd_gcode("M104 S200")):
+            with self.subTest(command=command):
+                with self.assertRaisesRegex(PrinterError, "Not available through Snapmaker Orca's connection"):
+                    command()
+        self.assertEqual(self.fake.methods, [])
+
+    def test_off_by_default(self):
+        self.assertIs(settings.EXTRA["snapmaker_cloud"], False)
+
+
+class PluginTests(unittest.TestCase):
+    """The setting, as the page saves it: off by default, then the tab's target and the load-time grants."""
+
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import build
+        cls.artifact = str(build.build(out_dir=pathlib.Path(tempfile.mkdtemp())))
+
+    def setUp(self):
+        fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1", "print_host": "10.0.0.5"})
+        self.ns = fakes.load_wheel(self.artifact)
+        self.ns["log"] = lambda *a: None
+        self.page, self.posted = self.ns["U1ControlPage"](), []
+        self.page.post_message = self.posted.append
+        self.store = self.ns["get_store"](self.page)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ns["snapcloud"].data_dirs = lambda: [tmp.name]   # no Snapmaker Orca here
+
+    def test_off_the_tab_uses_the_lan_printer(self):
+        self.assertNotEqual(self.page._target().host, snapcloud.HOST)
+        self.assertNotIn("http://127.0.0.1", self.ns["network_grants"](self.page))
+
+    def test_on_the_tab_uses_snapmaker_orca_and_asks_for_loopback_at_load(self):
+        self.store.update({"snapmaker_cloud": True})
+        target = self.page._target()
+        self.assertEqual((target.host, target.api_key), (snapcloud.HOST, ""))
+        self.assertIn("http://127.0.0.1", self.ns["network_grants"](self.page))
+        self.assertTrue(any(p.endswith("snapmaker_control.lock") for p in self.ns["cloud_reads"](self.page)))
+
+    def test_the_page_asks_for_the_state(self):
+        self.page.on_message({"type": "cloud_state", "id": 7})
+        reply = next(m for m in self.posted if m.get("type") == "reply" and m.get("id") == 7)
+        self.assertEqual(reply["result"]["state"], "not_running")
+        self.assertIn("isn't running", reply["result"]["text"])
+
+    def test_the_settings_texts_come_with_the_config(self):
+        self.store.update({"snapmaker_cloud": True})
+        config = self.page._config_message()
+        self.assertEqual(set(config["settings"]["cloud_text"]), {"title", "help", "enable", "note"})
+        self.assertIs(config["settings"]["snapmaker_cloud"], True)
 
 
 if __name__ == "__main__":

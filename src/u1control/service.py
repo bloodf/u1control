@@ -23,6 +23,7 @@ import traceback
 
 import extended as ext
 import settings
+import snapcloud
 import spoolman as sm
 import u1
 import usage
@@ -89,8 +90,13 @@ class Target:
         return printer_ident(self.host)
 
 
+def connect(host, api_key=""):
+    """The client for a target: Snapmaker Orca's read-only connection for snapcloud.HOST, else the U1's Moonraker."""
+    return snapcloud.Gateway() if host == snapcloud.HOST else Moonraker(host, api_key)
+
+
 class Service(FilesMixin, usage.UsageMixin, StockMixin):
-    def __init__(self, publish, log=print, client_factory=Moonraker, ledger_path=None, spool_cache_path=None):
+    def __init__(self, publish, log=print, client_factory=connect, ledger_path=None, spool_cache_path=None):
         self.publish = publish
         self._cache_saved = None
         self.spool_cache_path = spool_cache_path   # the last Spoolman list, so a fresh tab or restart shows it at once
@@ -386,6 +392,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 return   # the target changed while we were asking: this answer is about the old printer
             view = u1.with_ace_labels(u1.summarize(status), client)
             view["busy"] = u1.machine_busy(view)
+            view["read_only"] = tr(snapcloud.READ_ONLY) if getattr(client, "read_only", False) else ""   # why controls are off
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)

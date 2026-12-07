@@ -14,6 +14,7 @@ export interface Status {
   feed?: { state?: string; detected?: boolean }[]; busy?: boolean; machine_state?: string; bindings?: Record<string, number>;
   light?: boolean | null; speed_factor?: number; power_loss?: boolean; reprint?: unknown; exceptions?: unknown[];
   firmware?: { kind: string; version?: string }; ace?: Ace | null;
+  read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
 }
 /** multiACE (u1.ace_view): null without it. heads: which unit and slot feeds each toolhead. */
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;

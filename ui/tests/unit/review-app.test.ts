@@ -955,3 +955,15 @@ test('thumbs: with IntersectionObserver a row asks only once on screen; a row go
   assert.equal(observed.has(a), true);
   delete g.IntersectionObserver;
 });
+
+test('Snapmaker Cloud: a read-only status turns every command off with its reason, emergency stop too', () => {
+  const before = { phase: s.phase, status: s.status, offline: s.offline };
+  const why = "Not available through Snapmaker Orca's connection";
+  Object.assign(s, { phase: 'connected', offline: '', status: { state: 'printing', extruders: [], bed: { temp: 20, target: 0 }, heads: [], read_only: why } });
+  assert.equal(store.controlsOff.value, why);
+  assert.equal(store.estopReason.value, why);
+  s.status = { ...s.status!, read_only: '' };
+  assert.equal(store.controlsOff.value, '');
+  assert.equal(store.estopReason.value, '');
+  Object.assign(s, before);
+});

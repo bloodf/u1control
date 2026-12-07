@@ -31,6 +31,7 @@ import peers
 import requirements
 import copies
 import settings
+import snapcloud
 import spoolman as sm
 import spooler_bridge
 import preview
@@ -624,12 +625,15 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def _target(self):
         cfg = self._config()
-        host, key, choices = self._choices(cfg)
-        known = settings.printer_locations(cfg, host)
         name = cfg.get("printer_name")
-        picked = settings.chosen_printer(cfg, choices)
-        if picked:
-            host, key, name = picked["host"], picked["api_key"], picked["name"] or name
+        if cfg["snapmaker_cloud"]:   # the U1 Snapmaker Orca has selected, read-only; never a LAN fallback
+            host, key, known = snapcloud.HOST, "", []
+        else:
+            host, key, choices = self._choices(cfg)
+            known = settings.printer_locations(cfg, host)
+            picked = settings.chosen_printer(cfg, choices)
+            if picked:
+                host, key, name = picked["host"], picked["api_key"], picked["name"] or name
         return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
                       settings.other_labels(known, host))
@@ -686,6 +690,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._post({"type": "ai_activity", "items": _mcp.items()})
                 if not browser:
                     self._auto_pipeline()
+            elif kind == "cloud_state":   # Settings: what Snapmaker Orca's connection shows (asks for its grants)
+                state = snapcloud.Gateway().state()
+                text = tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected" \
+                    else tr(snapcloud.REASONS[state["state"]])
+                self._post({"type": "reply", "id": data.get("id"), "result": {**state, "text": text}})
             elif kind == "lease":
                 svc.touch(camera=data.get("camera"), screen=data.get("screen"), stock=data.get("stock") is True)
             elif kind == "frame_ack":
@@ -944,7 +953,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         cfg = self._config()
         cfg["api_key"] = "••••" if cfg.get("api_key") else ""
         try:   # the header's printer select: the saved printers and, first, the preset's when it isn't one of them
-            choices = self._choices(cfg)[2] if cfg["printers"] else []
+            choices = self._choices(cfg)[2] if cfg["printers"] and not cfg["snapmaker_cloud"] else []
         except Exception as e:
             log("printer choices not read: %r" % e)
             choices = []
@@ -958,6 +967,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         "choices": None if kind == "bool" else list(kind)}
                        for k, label, hint, value, kind in settings.AUTOMATIONS if k != "mode"]
         cfg["ai"] = ai_state(cfg)
+        cfg["cloud_text"] = {k: tr(v) for k, v in snapcloud.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
                 "spooler": spooler, "version": VERSION, "pipeline": pipeline_state()}
@@ -2073,10 +2083,20 @@ def network_grants(cap):
     try:   # never presets here: reading them while OrcaSlicer loads them crashed 2.5.1
         cfg = load_settings(cap)
         addresses += [clean(cfg.get("host")), clean(cfg.get("spoolman_url"))] + cfg["network_origins"] \
-            + [p["host"] for p in cfg["printers"]] + (["http://" + bridge.HOST] if bridge_wanted(cfg) else [])
+            + [p["host"] for p in cfg["printers"]] + (["http://" + bridge.HOST] if bridge_wanted(cfg) else []) \
+            + (["http://127.0.0.1"] if cfg["snapmaker_cloud"] else [])
     except Exception as e:
         log("network permission: settings not readable at load (%s)" % e)
     return _origins(addresses)
+
+
+def cloud_reads(cap):
+    """Snapmaker Orca's lock file (its local connection's port), for the load-time request when the setting is on."""
+    try:
+        wanted = load_settings(cap)["snapmaker_cloud"]
+    except Exception:
+        return []
+    return [os.path.join(d, snapcloud.LOCK) for d in snapcloud.data_dirs()] if wanted else []
 
 
 def _origins(addresses):
@@ -3901,7 +3921,8 @@ class U1Control(orca.base):
         # The printer agent reads the sliced job from OrcaSlicer's temp folder (job_read_grants).
         # The printer and Spoolman are asked for once each, as scheme://host (every port and path on it): a runtime
         # approval only covers the exact URL it saw (GitHub #48).
-        grants = {"threading": True, "fs_read": job_read_grants() + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()],
+        grants = {"threading": True, "fs_read": job_read_grants() + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()]
+                  + cloud_reads(self),
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
         folder = _storage() or _package_storage()   # 2.5.3 answers storage() only once the callbacks run
         try:   # the guide's language: Settings', else OrcaSlicer's (read only: no store is kept before permissions)
