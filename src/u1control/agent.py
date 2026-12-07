@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import zipfile
 
+import bridge
 import filmatch
 import gcode
 import u1
@@ -589,10 +590,14 @@ def plate_gcode(path, plate_index, out):
                 raise JobError(tr("no G-code for plate %s in %s") % (plate_index, os.path.basename(path)))
             wanted = plates[0]
         with z.open(wanted) as src:
+            size = 0
             while True:
                 chunk = src.read(1 << 20)
                 if not chunk:
                     return
+                size += len(chunk)
+                if size > bridge.UPLOAD_MAX:   # a broken or crafted file: never fills the disk
+                    raise JobError(tr("plate %s in %s is too large") % (plate_index, os.path.basename(path)))
                 out.write(chunk)
 
 

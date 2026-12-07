@@ -61,11 +61,11 @@ class BridgeModule(unittest.TestCase):
         os.close(fd)
         self.addCleanup(os.remove, path)
         with open(path, "w") as f:
-            f.write("G1 X1\n" * 5000 + bridge.route_line("10.0.0.6") + "\n")
-        self.assertEqual(bridge.routed_host(path), "10.0.0.6")
+            f.write("G1 X1\n" * 5000 + bridge.route_line("10.0.0.6", "k") + "\n")
+        self.assertEqual(bridge.routed_host(path, "k"), "10.0.0.6")
         with open(path, "w") as f:
             f.write("G1 X1\n")
-        self.assertEqual(bridge.routed_host(path), "")
+        self.assertEqual(bridge.routed_host(path, "k"), "")
 
     def test_two_windows_starting_at_once_agree_on_one_key(self):
         """Two OrcaSlicer windows each make the key when there is none: the first file wins, the second reads it."""
@@ -306,7 +306,7 @@ class PrintHostMode(unittest.TestCase):
         self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
         self.assertEqual((self.a.scripts, self.a.uploads, self.b.uploads), ([], {}, {}))   # OrcaSlicer uploads next
         with open(self.path) as f:
-            self.assertTrue(f.read().rstrip().endswith(bridge.route_line(self.b.host)))
+            self.assertTrue(f.read().rstrip().endswith(bridge.route_line(self.b.host, self.key)))
         self.assertEqual(self.orca_uploads()[0], 201)
         self.assertIn("part.gcode", self.b.uploads)
         self.assertEqual(self.b.started, ["part.gcode"])
@@ -384,7 +384,7 @@ class PrintHostMode(unittest.TestCase):
 
     def test_unknown_route_is_refused(self):
         with open(self.path, "a") as f:
-            f.write("\n" + bridge.route_line("10.9.9.9:7125") + "\n")
+            f.write("\n" + bridge.route_line("10.9.9.9:7125", self.key) + "\n")
         status, body = self.orca_uploads()
         self.assertEqual(status, 409)
         self.assertIn("no longer in Settings", body["error"])

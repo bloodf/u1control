@@ -49,6 +49,8 @@ def _from_file(path):
         parent = _first(doc.get("inherits"))
         if (fid and ftype) or not parent:
             break
+        if "/" in parent or "\\" in parent or ".." in parent or os.path.isabs(parent) or os.path.splitdrive(parent)[0]:
+            break   # a name next to this file only: never a path out of the profile folder
         path = os.path.join(os.path.dirname(path), parent + ".json")
     return fid, ftype
 

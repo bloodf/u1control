@@ -81,18 +81,27 @@ def is_bridge(print_host, port=None):
     return name in (HOST, "localhost") and at == str(DEFAULT_PORT if port is None else port)
 
 
-def route_line(host):
-    """The G-code line naming the U1 the print setup picked; the bridge sends the upload there."""
-    return ROUTE + " ".join(str(host).split())
+def _route_tag(host, key):
+    return hmac.new(key.encode("utf-8"), host.encode("utf-8"), "sha256").hexdigest()[:16]
 
 
-def routed_host(path, tail=4096):
-    """The U1 a routed G-code names (route_line, in its last lines), else "" (not routed: the default printer)."""
+def route_line(host, key):
+    """The G-code line naming the U1 the print setup picked; the bridge sends the upload there. Signed with the
+    bridge key: a downloaded G-code naming one of the user's printers is not routed (routed_host)."""
+    host = "".join(str(host).split())
+    return "%s%s #%s" % (ROUTE, host, _route_tag(host, key))
+
+
+def routed_host(path, key, tail=4096):
+    """The U1 a routed G-code names (route_line, in its last lines, signed with this key), else "" (not routed: the
+    default printer)."""
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
         f.seek(max(0, f.tell() - tail))
         lines = f.read().decode("utf-8", "replace").splitlines()
-    return next((line[len(ROUTE):].strip() for line in reversed(lines) if line.startswith(ROUTE)), "")
+    line = next((line[len(ROUTE):].strip() for line in reversed(lines) if line.startswith(ROUTE)), "")
+    host, _, tag = line.rpartition(" #")
+    return host if key and host and hmac.compare_digest(tag, _route_tag(host, key)) else ""
 
 
 # ---------------------------------------------------------------------- the key

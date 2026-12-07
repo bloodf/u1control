@@ -127,14 +127,14 @@ class PipelineTests(unittest.TestCase):
         self.window(pick=1)
         result = self.run_setup()
         self.assertEqual(result.status, "failure")   # stops OrcaSlicer's own upload to the preset's printer
-        self.assertIn("printing on Right", result.message)
+        self.assertIn("sent to Right, not started", result.message)
         self.assertEqual(self.data()["printers"], [{"name": "", "address": self.a.host}, {"name": "Right", "address": self.b.host}])
         self.assertEqual(self.data()["printer_index"], 0)
         self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
         self.assertFalse(self.b.uploads["part.gcode"].decode().rstrip().endswith("; u1control: print setup done"))
         with open(self.path) as f:   # unmarked: a resend shows the window again instead of OrcaSlicer's own upload
             self.assertNotIn("; u1control: print setup done", f.read())
-        self.assertEqual(self.b.started, ["part.gcode"])
+        self.assertEqual(self.b.started, [])   # stored: Print or Send is not known here
         self.assertEqual((self.a.scripts, self.a.uploads), ([], {}))
         self.assertEqual(self.store.effective()["active_printer"], self.b.host)
 
@@ -165,7 +165,7 @@ class PipelineTests(unittest.TestCase):
         self.window()
         self.assertEqual(self.run_setup().status, "failure")
         self.assertEqual(self.data()["printer_index"], 1)
-        self.assertEqual(self.b.started, ["part.gcode"])
+        self.assertEqual(self.b.started, [])
 
     def test_preset_printer_picked_back_goes_through_orcaslicer(self):
         self.store.update({"printers": [{"name": "Right", "host": self.b.host, "api_key": ""}], "active_printer": self.b.host})

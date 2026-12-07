@@ -210,7 +210,7 @@ class PluginPaths(unittest.TestCase):
         self.store.update({"printers": [{"name": "Garage", "host": self.b.host, "api_key": ""}]})
         self.window(pick=1)
         self.assertEqual(self.run_setup().status, "failure")   # sent elsewhere
-        self.assertEqual(self.b.started, ["part.gcode"])
+        self.assertEqual((self.b.started, list(self.b.uploads)), ([], ["part.gcode"]))
         self.assertNotIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
         self.assertTrue(any(p.get("multiace") is True and "heads" in p for p in self.windows[0].posted))
 
@@ -235,7 +235,7 @@ class PluginPaths(unittest.TestCase):
             return w
         self.orca.host.ui.create_window = create
         self.assertEqual(self.run_setup().status, "failure")
-        self.assertEqual(self.b.started, ["part.gcode"])
+        self.assertEqual(self.b.started, [])
         self.assertNotIn("DEFECT_DETECTION_CONFIG", " ".join(self.b.scripts))
         self.assertIn("spaghetti_detect", self.data()["prefs"])   # offered for the first printer
         offered = next(p["prefs"] for p in self.windows[0].posted if "heads" in p)

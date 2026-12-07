@@ -52,6 +52,9 @@ MESSAGES = {
     "no G-code for plate %s in %s": _m(
         "não há G-code da placa %s em %s", "no hay G-Code de la cama %s en %s",
         "kein G-Code für Platte %s in %s", "找不到第 %s 盘的 G-code（文件 %s）"),
+    "plate %s in %s is too large": _m(
+        "a placa %s em %s é grande demais", "la cama %s en %s es demasiado grande",
+        "Platte %s in %s ist zu groß", "第 %s 盘的 G-code 太大（文件 %s）"),
     "this G-code was not sliced for a Snapmaker U1": _m(
         "este G-code não foi fatiado para uma Snapmaker U1", "este G-Code no se laminó para una Snapmaker U1",
         "dieser G-Code wurde nicht für einen Snapmaker U1 gesliced", "此 G-code 不是为 Snapmaker U1 切片的"),
@@ -160,11 +163,17 @@ MESSAGES = {
         "aún no se leyeron los cabezales de la impresora elegida; no se envió nada",
         "die Werkzeugköpfe des gewählten Druckers wurden noch nicht gelesen; es wurde nichts gesendet",
         "尚未读取所选打印机的工具头；未发送任何内容"),
-    "printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.": _m(
-        "imprimindo em %s. O envio do próprio OrcaSlicer foi interrompido, por isso ele mostra isto como erro.",
-        "imprimiendo en %s. Se detuvo la subida propia de OrcaSlicer, por eso lo muestra como un error.",
-        "Druck läuft auf %s. Der eigene Upload von OrcaSlicer wurde gestoppt, daher meldet er dies als Fehler.",
-        "正在 %s 上打印。OrcaSlicer 自身的上传已被停止，因此它将此显示为错误。"),
+    "sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. Start it from Files in U1 "
+    "Control. OrcaSlicer's own upload was stopped, so it reports this as an error.": _m(
+        "enviado para %s, não iniciado: o OrcaSlicer não informa se você escolheu Imprimir ou Enviar. Inicie-o em "
+        "Arquivos no U1 Control. O envio do próprio OrcaSlicer foi interrompido, por isso ele mostra isto como erro.",
+        "enviado a %s, sin iniciar: OrcaSlicer no indica si eligió Imprimir o Enviar. Inícielo desde Archivos en U1 "
+        "Control. Se detuvo la subida propia de OrcaSlicer, por eso lo muestra como un error.",
+        "an %s gesendet, nicht gestartet: OrcaSlicer teilt nicht mit, ob Sie Drucken oder Senden gewählt haben. "
+        "Starten Sie ihn unter Dateien in U1 Control. Der eigene Upload von OrcaSlicer wurde gestoppt, daher meldet "
+        "er dies als Fehler.",
+        "已发送到 %s，未开始打印：OrcaSlicer 不会告知你选择的是打印还是发送。请在 U1 Control 的文件中开始打印。"
+        "OrcaSlicer 自身的上传已被停止，因此它将此显示为错误。"),
     "T%d changed after you chose the toolheads (%s); nothing was sent. Send again.": _m(
         "T%d mudou depois que você escolheu as cabeças (%s); nada foi enviado. Envie de novo.",
         "T%d cambió después de elegir los cabezales (%s); no se envió nada. Envíe de nuevo.",

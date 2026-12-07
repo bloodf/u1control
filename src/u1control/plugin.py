@@ -23,6 +23,7 @@ import extended as ext
 import gcode
 import guide
 import i18n
+import locks
 import mesh
 import moonraker
 import peers
@@ -138,8 +139,13 @@ def device_page():
     key = (cfg["ui_language"], cfg["ui_theme"], cfg["ui_clock"], _host_lang)
     html = _device_html.get(key)
     if html is None:
-        _device_html.clear()
-        html = _device_html[key] = page_html("app", language=key[0], theme=key[1], clock=key[2])
+        was, _device.page = in_device(), True   # off OrcaSlicer's UI thread: its language as last read there
+        try:
+            html = page_html("app", language=key[0], theme=key[1], clock=key[2])
+        finally:
+            _device.page = was
+        _device_html.clear()   # two requests at once build it twice at worst; each returns its own
+        _device_html[key] = html
     return html
 
 
@@ -251,8 +257,10 @@ def _storage():
         return _storage_dir
     try:
         _storage_dir = orca.host.plugin.storage() or None
-    except Exception as e:
-        log("no storage folder (%s)" % e)
+    except Exception as e:   # register_capabilities asks before 2.5.3 answers: said once
+        if str(e) not in _logged_once:
+            _logged_once.add(str(e))
+            log("no storage folder (%s)" % e)
     return _storage_dir or ""
 
 
@@ -537,9 +545,15 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         same = f.read() == png
                 except OSError:
                     same = False
-                if not same:
-                    with open(path, "wb") as f:
-                        f.write(png)
+                if not same:   # a new file put in place: never written through a link planted at that name
+                    tmp = "%s.%s.tmp" % (path, os.urandom(6).hex())
+                    try:
+                        with open(tmp, "xb") as f:
+                            f.write(png)
+                        locks.replace(tmp, path)
+                    finally:
+                        if os.path.lexists(tmp):
+                            os.remove(tmp)
                 return path
             except OSError as e:
                 log("icon: can't write %s (%s)" % (path, e))
@@ -1139,7 +1153,7 @@ def host_plan(cfg):
     elif current and not on_bridge(current) and moved_to(current):
         if not getattr(printer, "is_system", False):
             plan = (printer.name, {"print_host": discover.with_host(current, moved_to(current))}, HOST_MOVED)
-    elif not current and bridge_target(cfg):   # Settings > Printer address, else the saved U1 in use (found ones)
+    elif not current and bridge_target(cfg) and not getattr(printer, "is_system", False):   # Settings > Printer address, else the saved U1 in use (found ones)
         direct = bridge_target(cfg)
         values = {"print_host": direct["host"]}
         key = direct["api_key"]
@@ -1182,6 +1196,7 @@ def apply_host(plan):
 
 _bridge = None        # bridge.Bridge while it runs
 _bridge_error = ""    # why it isn't running, for the log, the tab and the print setup (bridge_problem)
+_bridge_lock = threading.RLock()   # sync_bridge/stop_bridge; reentrant: OrcaSlicer's permission dialog may run events
 BRIDGE_DOWN = "U1 Control's print bridge is not running (%s), so Print and Send can't reach the U1; restart OrcaSlicer " \
               "and allow its network access"
 
@@ -1227,7 +1242,7 @@ def direct_address(host, key):
 
 def _bridge_upload(path, filename, plate_index, start):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
-    picked = bridge_target(get_store(None).effective(), bridge.routed_host(path))
+    picked = bridge_target(get_store(None).effective(), bridge.routed_host(path, bridge_key()))
     if picked is None:
         raise bridge.Refused(409, tr("the U1 picked in the print setup is no longer in Settings > Printers; send again"))
     client = Moonraker(picked["host"], picked["api_key"], timeout=10)
@@ -1262,6 +1277,11 @@ def _bridge_upload(path, filename, plate_index, start):
 def sync_bridge():
     """Start or stop the bridge as the settings want. Binds on the caller's thread (a plugin callback or a page
     message): OrcaSlicer asks for the 127.0.0.1 network permission there when it was not granted at load."""
+    with _bridge_lock:   # one at a time: two binds at once leave a false "port not opened"
+        _sync_bridge()
+
+
+def _sync_bridge():
     global _bridge, _bridge_error
     want, folder = bridge_wanted(get_store(None).effective()), _storage()
     if _bridge is not None and not want:
@@ -1301,8 +1321,9 @@ def bridge_problem():
 
 def stop_bridge():
     global _bridge
-    running, _bridge = _bridge, None
-    if running is not None:
+    with _bridge_lock:
+        running, _bridge = _bridge, None
+    if running is not None:   # outside the lock: stopping waits for a request in progress
         running.stop()
 
 
@@ -1446,11 +1467,10 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         # the last line names the U1 picked, and the bridge sends it there.
         if not ace or bridged:
             gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else [agent.SETUP_DONE])
-                        + ([bridge.route_line(host)] if bridged else []), newline)
-        if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself
+                        + ([bridge.route_line(host, bridge_key())] if bridged else []), newline)
+        if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself.
+            # Stored, never started: this step isn't told whether Print or Send was pressed (the bridge is).
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
-            if not busy:
-                run_off_thread(lambda: client.print_start(filename))
         try:   # the print is set up (the script ran, or it was sent): settings another window holds never fail it
             if choice:
                 remember_choice(store, options, choice)
@@ -1468,7 +1488,9 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if elsewhere and busy:
             raise SentElsewhere(agent.busy_stored(name or client.address, now))
         if elsewhere:
-            raise SentElsewhere(tr("printing on %s. OrcaSlicer's own upload was stopped, so it reports this as an error.")
+            raise SentElsewhere(tr("sent to %s, not started: OrcaSlicer doesn't say whether you chose Print or Send. "
+                                   "Start it from Files in U1 Control. OrcaSlicer's own upload was stopped, so it "
+                                   "reports this as an error.")
                                 % (name or client.address))
         if busy and not bridged:   # OrcaSlicer uploads it itself, and with Print asks the U1 to start it: its call
             return tr(BUSY_DIRECT) % (name or client.address, (now["machine_state"] or now["state"]).lower())
@@ -2522,12 +2544,14 @@ class U1Agent(pa.PrinterAgentBase):
         svc = _service
         spools, bindings = self._links
         tab = False
+        with self._lock:   # one connection's address and view, never a reconnect's mix
+            host, view = self.host, self.view
         if svc is not None:
             with svc.lock:
-                if svc.target and _hostname(svc.target.host) == _hostname(self.host) and svc.spools:
+                if svc.target and _hostname(svc.target.host) == _hostname(host) and svc.spools:
                     spools, bindings, tab = list(svc.spools), dict(svc.bindings), True
         if not tab:
-            ids = (self.view or {}).get("spool_ids")
+            ids = (view or {}).get("spool_ids")
             if isinstance(ids, list) and any(ids):   # Extended Firmware's own links, over Spoolman locations
                 bindings = {t: sid for t, sid in enumerate(ids) if isinstance(sid, int) and sid > 0}
         by_id = {s["id"]: s for s in spools}
@@ -2876,10 +2900,15 @@ class U1Agent(pa.PrinterAgentBase):
         if picked:
             host, key = picked["host"], picked["api_key"]
         log("agent: sent %s to %s: %s" % (job["filename"], host, job["script"].replace("\n", " | ")))
-        if job.get("choice"):
-            remember_choice(self._settings(), options, job["choice"])
-        self._settings().update({"printed_before": True})
-        printer_name = remember_printer(self._settings(), options, printers, host)
+        try:   # the print started: settings another window holds never fail it (as U1PrintSetup._postprocess)
+            if job.get("choice"):
+                remember_choice(self._settings(), options, job["choice"])
+            self._settings().update({"printed_before": True})
+            printer_name = remember_printer(self._settings(), options, printers, host)
+        except settings.Busy as e:
+            log("agent: options and printer not remembered (%s)" % e)
+            printer_name = next((p["name"] for p in printers if settings.same_printer(p["host"], host)), "") \
+                or options.get("printer_name")
         others = settings.other_labels(settings.printer_locations(options, clean(options.get("host")) or connected), host)
         try:
             service().remember_job(job["filename"], job["mapping"], job["filaments"], host=host, api_key=key, options={
@@ -3612,7 +3641,7 @@ def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None
             notes.append(["note", notice])
         # the bound spool's colour first: it is the one the preset was picked for (a Spooler preset is per spool),
         # while a head whose colour was never set on the printer reports a default white
-        return {"loaded": True, "type": (tag or head).get("type") or "",
+        return {"loaded": True, "type": (tag or {}).get("type") or head.get("type") or "",
                 "preset": head_match(ctx, head, tag, spool, overrides)["name"],
                 "colour": (spool or {}).get("colour") or (tag or {}).get("colour") or head["colour"]}
 
