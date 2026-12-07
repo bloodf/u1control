@@ -85,6 +85,24 @@ is offered too, first, under the printer name.
   list, which is not added again). A printer never shows, moves, clears or charges a spool
   located on another known printer's toolhead.
 
+## Snapmaker Cloud (experimental)
+
+Off by default. **Use Snapmaker Orca's connection** switches the U1 Control tab to the U1 selected in Snapmaker Orca's
+Device tab, read through Snapmaker Cloud, so it also works away from your network. It's read-only: status,
+temperatures, progress, time left and toolheads. Every command is refused with "Not available through Snapmaker
+Orca's connection", including the emergency stop, files, camera and the AI assistant. There's no fallback to your
+LAN printer while it's on; turn it off to control the printer again.
+
+The status chip says what's missing: Snapmaker Orca isn't running, you aren't signed in, or no U1 is selected.
+
+How it works: Snapmaker Orca runs a helper that serves the selected printer on 127.0.0.1 and writes its port to
+`snapmaker_control/data/snapmaker_control.lock` in Snapmaker Orca's data folder. U1 Control reads that lock file
+and the helper's `/api/health`, `/api/account` (only whether you're signed in) and `/api/cache/all`, as described
+by [Snapmaker Orca's open source](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0). The printer objects in that
+answer are the ones [u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0) publishes. Your Snapmaker
+sign-in token is in that answer but is never kept or shown. When the setting is on, OrcaSlicer asks for permission to
+reach 127.0.0.1 and to read the lock file.
+
 ## Profile overrides
 
 `profile_overrides` picks an exact filament preset for a tag, ahead of the automatic choice. Keys are
