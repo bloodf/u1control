@@ -6,6 +6,7 @@ import { refresh, settings } from '@orca-plugins/ui-foundation/src/icons';
 import { s, openSettings, tracker, hello, printerName, printing, statusAge, controlsOff, busy, STALE_STATUS_S } from '../app/store';
 import { t, fmt } from '../core/i18n';
 import { deviceTab, hostState } from '../core/host';
+import { post } from '../core/bridge';
 
 // What the whole page has to say, once, under the page header of the open tab (App.vue moves it there): why the printer's controls are off (no
 // printer, offline, still connecting, busy) and which commands are still waiting for an answer. What a command
@@ -76,6 +77,14 @@ const close = computed(() => t('common.close'));
       <OuiBanner :show="hostState === 'refused'" role="none" tone="error" :title="t('devicetab.refusedTitle')" data-test="devicetab-refused">{{ t('devicetab.refusedBody') }}</OuiBanner>
       <OuiBanner :show="hostState === 'offline'" role="none" tone="error" :title="t('devicetab.offline')" data-test="devicetab-offline" />
     </div>
+    <!-- A saved U1 with an API key found at another address: never followed by itself (its key would go there); the
+         owner accepts (OrcaSlicer asks about the address first when needed; the plugin says hello again) or ignores it
+         for the session. The plugin sends the list again ("held"); a refusal is a toast (store.ts, reply). -->
+    <OuiBanner v-for="m in s.held" :key="m.ip" :title="m.text"><template #actions>
+        <Button size="small" :label="m.yes" @click="post({ type: 'held', ip: m.ip, accept: true })" />
+        <Button size="small" severity="secondary" :label="m.no" @click="post({ type: 'held', ip: m.ip })" />
+      </template>
+    </OuiBanner>
     <section class="notices" :aria-label="t('msg.region')">
       <!-- Commands still waiting for the printer: announced, never drawn in the page flow. A box that appeared and
            left on every click pushed the page down and up; the pressed control shows its own spinner (:loading)

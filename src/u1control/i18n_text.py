@@ -868,6 +868,17 @@ MESSAGES = {
         'esa U1 no estaba entre las encontradas; busque de nuevo',
         'dieser U1 war nicht unter den gefundenen; suchen Sie erneut',
         '该 U1 不在找到的打印机中；请重新搜索'),
+    ("%s answers at %s, not at its saved address %s. Move it there? It has an API key, so U1 Control sends the key to the "
+     "new address only after you accept."): _m(
+        "%s responde em %s, não no endereço salvo %s. Mudar para lá? Ela tem uma chave de API, então o U1 Control só "
+        "envia a chave ao novo endereço depois que você aceitar.",
+        "%s responde en %s, no en su dirección guardada %s. ¿Cambiarla allí? Tiene una clave de API, así que U1 Control "
+        "solo envía la clave a la dirección nueva después de que usted acepte.",
+        "%s antwortet unter %s, nicht unter der gespeicherten Adresse %s. Dorthin umstellen? Er hat einen API-Schlüssel, "
+        "daher sendet U1 Control den Schlüssel erst an die neue Adresse, nachdem Sie zugestimmt haben.",
+        "%s 在 %s 响应，而不是在已保存的地址 %s。要改用新地址吗？它设有 API 密钥，因此 U1 Control 只会在你接受后才把密钥发送到新地址。"),
+    "Accept": _m("Aceitar", "Aceptar", "Übernehmen", "接受"),
+    "Ignore": _m("Ignorar", "Ignorar", "Ignorieren", "忽略"),
     'OrcaSlicer did not allow U1 Control to reach %s': _m(
         'o OrcaSlicer não permitiu que o U1 Control acesse %s',
         'OrcaSlicer no permitió que U1 Control acceda a %s',

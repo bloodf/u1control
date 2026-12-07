@@ -12,7 +12,8 @@
 ### Fixed
 - **Your printer's API key stays with that printer.** A device that claims a saved U1's serial on the network search
   is no longer sent its key, the plugin's own computer is not offered as a U1, and a printer that redirects a request
-  doesn't get the key sent on to another address.
+  doesn't get the key sent on to another address. A saved U1 with an API key found at a new address waits for you to
+  accept the move in a banner (Accept or Ignore) before its key goes there; U1s without a key still follow by themselves.
 - **"Search again" and Allow ask OrcaSlicer again at once** instead of waiting out the pause after a refused dialog.
 - **Printer addresses:** ports must be 1 to 65535, an address with `https://` can have a path (a reverse proxy), and
   spaces in the path are refused. Settings > Printers checks the same way.

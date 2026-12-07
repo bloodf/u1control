@@ -210,22 +210,24 @@ class Discovery(unittest.TestCase):
     # ---- address changes
 
     def test_saved_u1_follows_its_serial_to_a_new_address(self):
-        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "k", "id": "SNA"}],
+        # without an API key (one with a key waits for the owner: tests/test_keyed_move_confirm.py)
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"}],
                            "active_printer": "10.0.0.5"})
         self.grant("10.0.0.7")
         reply = self.send(type="discover", force=True)
         self.assertEqual(reply["result"]["moved"], [{"name": "Workshop", "ip": "10.0.0.7"}])
-        self.assertEqual(self.saved(), [{"name": "Workshop", "host": "10.0.0.7", "api_key": "k", "id": "SNA"}])
+        self.assertEqual(self.saved(), [{"name": "Workshop", "host": "10.0.0.7", "api_key": "", "id": "SNA"}])
         self.assertEqual(self.store.effective()["active_printer"], "10.0.0.7")
-        self.assertEqual((self.page._target().host, self.page._target().api_key), ("10.0.0.7", "k"))
+        self.assertEqual((self.page._target().host, self.page._target().api_key), ("10.0.0.7", ""))
         self.assertIn({"type": "selection_changed"}, self.posted)
 
     def test_same_u1_saved_twice_is_merged(self):
-        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "k", "id": "SNA"},
+        # without an API key (one whose key the merge takes to a new address waits: tests/test_keyed_move_confirm.py)
+        self.store.update({"printers": [{"name": "Workshop", "host": "10.0.0.5", "api_key": "", "id": "SNA"},
                                         {"name": "Typed", "host": "10.0.0.7", "api_key": ""}], "active_printer": "10.0.0.5"})
         self.grant("10.0.0.7")
         reply = self.send(type="discover", force=True)
-        self.assertEqual(self.saved(), [{"name": "Typed", "host": "10.0.0.7", "api_key": "k", "id": "SNA"}])
+        self.assertEqual(self.saved(), [{"name": "Typed", "host": "10.0.0.7", "api_key": "", "id": "SNA"}])
         self.assertEqual(self.store.effective()["active_printer"], "10.0.0.7")
         self.assertEqual(reply["result"]["moved"], [{"name": "Typed", "ip": "10.0.0.7"}])
 

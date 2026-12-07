@@ -12,6 +12,9 @@ export type Phase = 'connecting' | 'connected' | 'noTarget' | 'unreachable';
  *  address), new. needs_allow: OrcaSlicer has not let U1 Control reach that address yet (its dialog on Add); needs_key:
  *  its Moonraker asks for a login (401/403), so Add sends the API key typed in. */
 export interface Found { ip: string; name: string; state: 'saved' | 'moved' | 'new'; needs_allow: boolean; needs_key?: boolean }
+/** A saved U1 with an API key found at another address: held until the owner accepts it in the banner (its key is
+ *  never sent there before). Its words come from the plugin, translated (the page's size budget). */
+export interface HeldMove { name: string; old: string; ip: string; text: string; yes: string; no: string }
 export const LIMITS = { hotend: 320, bed: 110 };
 export const STALE_STATUS_S = 10;
 /** Heater readings kept for the small charts: one every 5 s, ten minutes of them. Shown only, never acted on. */
@@ -78,6 +81,8 @@ export const s = reactive({
   searching: false,
   searched: false,
   adding: '',   // the found U1 being added (its address)
+  /** Saved U1s with an API key found at another address, waiting for the banner's Accept or Ignore (the plugin's "held"). */
+  held: [] as HeldMove[],
   /** Settings > AI assistants: the calls AI assistants made through OrcaSlicer's MCP this session, newest first. */
   aiActivity: [] as { at: number; op: string; printer: string; ok: boolean }[],
 });
@@ -355,6 +360,7 @@ function onMessage(m: any): void {
     case 'requirements': if (Array.isArray(m.items)) { s.requirements = m.items; s.copies = Array.isArray(m.copies) ? m.copies.filter((c: unknown) => typeof c === 'string') : []; s.reqChecking = false; clearTimeout(reqTimer); } break;
     case 'notice': tracker.notify('info', String(m.text ?? '')); break;
     case 'ai_activity': if (Array.isArray(m.items)) s.aiActivity = m.items; break;
+    case 'held': s.held = m.items; break;
     case 'config': s.config = m; configHandlers.forEach(h => h(m)); break;
     case 'rfid': rfidHandlers.forEach(h => h(m)); break;
     case 'selection_changed': void hello(); break;

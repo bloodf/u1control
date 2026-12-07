@@ -3964,6 +3964,28 @@ test('found: list in every language', `
   eq(text(byTest('found-search')), 'Przeszukaj sieć', 'Polish search');
 `, {lang: 'pl'});
 
+test('found: a saved U1 with an API key at a new address waits for Accept or Ignore (review H2)', `
+  await connect();
+  const held = (name, old, ip) => ({name, old, ip, yes: 'Accept', no: 'Ignore',
+    text: name + ' answers at ' + ip + ', not at its saved address ' + old + '. Move it there?'});
+  await post({type: 'held', items: [held('Workshop', '10.0.0.5', '10.0.0.7'), held('Garage', '10.0.0.6', '10.0.0.8')]});
+  const banner = name => qa('.oui-banner').find(b => text(b).includes(name + ' answers'));
+  await until(() => banner('Workshop') && banner('Garage'), 'a banner per held move');
+  const b = text(banner('Workshop'));
+  assert(b.includes('10.0.0.5') && b.includes('10.0.0.7'), 'printer, old and new address: ' + b);
+  eq(banner('Workshop').dataset.tone, 'info', 'never the error tone');
+  await click([...banner('Workshop').querySelectorAll('button')].find(x => text(x) === 'Accept'));
+  const yes = last('held');
+  eq([yes.ip, yes.accept], ['10.0.0.7', true], 'Accept sent');
+  await post({type: 'held', items: [held('Garage', '10.0.0.6', '10.0.0.8')]});
+  await until(() => !banner('Workshop'), 'accepted: its banner gone');
+  await click([...banner('Garage').querySelectorAll('button')].find(x => text(x) === 'Ignore'));
+  const no = last('held');
+  eq([no.ip, no.accept], ['10.0.0.8', undefined], 'Ignore sent');
+  await post({type: 'held', items: []});
+  await until(() => !banner('Garage'), 'ignored: no banner left');
+  assert(!q('.oui-toast[data-toast-tone="error"]'), 'no error: ' + toasts());
+`);
 // ------------------------------------------------------------------ review 2026-12 leftovers (NEON M23, M27, L8, L9, L15)
 test('temperatures & fans: the top-cover fans wait for an idle U1, like part and aux (NEON M23)', `
   await connect();

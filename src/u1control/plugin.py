@@ -625,6 +625,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 raise TabOnly()
             if kind == "hello":
                 use_language(self)
+                self._post_held()   # the banner after the tab opens, a background search's held moves too
                 problem = bridge_problem() if bridge_wanted(self._config()) else ""
                 if problem:   # said here, not later as OrcaSlicer's curl error on port 8766
                     self._post({"type": "notice", "text": problem})
@@ -744,6 +745,17 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 allow_found(ip)
                 ask_bridge(extra=1)   # a second saved U1 starts the print bridge: its permission asked here
                 self._add_found(data.get("id"), ip, data.get("use") is True, str(data.get("api_key") or ""))
+            elif kind == "held":   # the banner's Accept / Ignore: a saved U1 with an API key found elsewhere
+                ip = str(data.get("ip") or "")
+                if data.get("accept") is not True:
+                    ignore_move(ip)
+                    self._post_held()
+                    self._post({"type": "reply", "id": data.get("id"), "result": {"ignored": True}})
+                else:
+                    if browser and not reachable(ip):   # OrcaSlicer's dialog for the new address: the tab's UI thread
+                        raise TabOnly()
+                    allow_found(ip)
+                    self._accept_move(data.get("id"), ip)
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
                 if kind == "printers":
@@ -832,6 +844,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 log("discovery failed: %r" % e)
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
+            self._post_held()
             self._post({"type": "reply", "id": rid, "result": {"printers": offers, "moved": moved}})
             if moved:
                 sync_bridge()
@@ -851,6 +864,24 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             self._post({"type": "reply", "id": rid, "result": {"host": host}})
             self._post({"type": "selection_changed"})
         threading.Thread(target=job, name="u1control-add-found", daemon=True).start()
+
+    def _post_held(self):
+        """The banner's held moves (pending_moves) to the tab and the Device tab's page."""
+        self._post({"type": "held", "items": pending_moves()})
+
+    def _accept_move(self, rid, ip):
+        store = self._settings()
+
+        def job():
+            try:
+                host = accept_move(store, ip)
+            except Exception as e:
+                self._post({"type": "reply", "id": rid, "error": str(e)})
+                return
+            sync_bridge()
+            self._post({"type": "reply", "id": rid, "result": {"host": host}})
+            self._post({"type": "selection_changed"})   # the page says hello again (the new address) and gets the rest
+        threading.Thread(target=job, name="u1control-accept-move", daemon=True).start()
 
     def _select(self, svc):
         """Point the service at the selected U1; when there is none, stop controlling the previous one."""
@@ -2018,11 +2049,15 @@ _scan_lock = threading.Lock()
 _scan = {"at": float("-inf"), "offers": {}, "refused": False}   # the last search: {ip: offer} for the page's Add
 _granted = set()      # scheme://host asked for at load (register_capabilities)
 _moved = {}           # old host name -> new address, for presets still sending to the old one (host_plan)
+_pending = {}         # new address -> {"name", "old", "ip", "serial"}: a saved U1 with an API key found there, held
+_ignored = set()      # (serial, new address) the owner ignored in the banner: not raised again this session
 NOT_OFFERED = "that U1 was not among the ones found; search again"
 NOT_ALLOWED = "OrcaSlicer did not allow U1 Control to reach %s"
 SEARCH_NOT_ALLOWED = "OrcaSlicer did not allow U1 Control to search the network; search again to be asked again, or " \
                      "type the U1's address"
 NOT_U1 = "the device at %s is not a Snapmaker U1"
+HELD_TEXT = "%s answers at %s, not at its saved address %s. Move it there? It has an API key, so U1 Control sends the key " \
+            "to the new address only after you accept."
 
 
 def moved_to(address):
@@ -2126,9 +2161,14 @@ def scan_network(store, force=False, search=None, probe=None):
         _scan_lock.release()
 
 
-def _apply_scan(store, found, merge=False):
-    """reconcile's changes saved; returns (offers, moved: [{"name", "ip"}] for the page's note)."""
-    new, offers, moves = discover.reconcile(store.effective()["printers"], found)
+def _apply_scan(store, found, merge=False, held=True):
+    """reconcile's changes saved; returns (offers, moved: [{"name", "ip"}] for the page's note). held: a move that takes
+    a saved API key to a new address waits in _pending for the page's banner (accept_move) instead."""
+    global _pending
+    ask = [] if held else None
+    new, offers, moves = discover.reconcile(store.effective()["printers"], found, ask)
+    _pending = {**(_pending if merge else {}),
+                **{m["ip"]: m for m in ask or [] if (m["serial"], m["ip"]) not in _ignored}}
     if new is not None:
         changes = {"printers": new}
         active = store.raw().get("active_printer")
@@ -2166,6 +2206,9 @@ def add_found(store, ip, use=False, probe=None, api_key=""):
         raise
     with _scan_lock:
         _apply_scan(store, [{"ip": ip, "name": info["name"] or offer["name"], "serial": info["serial"], "confirmed": True}], merge=True)
+        held = _pending.get(ip)
+    if held is not None:   # a saved U1 with an API key: its move waits for the page's banner, never a keyless copy
+        return held["old"]
     printers = store.effective()["printers"]
     here = next((p for p in printers if discover.host_name(p["host"]) == ip), None)
     if here is None:
@@ -2183,6 +2226,35 @@ def add_found(store, ip, use=False, probe=None, api_key=""):
     remember_origins(store, ip)
     publish_locations(store.effective())
     return here["host"]
+
+
+def pending_moves():
+    """The held moves for the page's banner, its words in the language in use (they cost the page nothing)."""
+    return [{"name": m["name"], "old": m["old"], "ip": m["ip"], "text": tr(HELD_TEXT) % (m["name"] or "U1", m["ip"], m["old"]),
+             "yes": tr("Accept"), "no": tr("Ignore")}
+            for m in _pending.values()]
+
+
+def accept_move(store, ip):
+    """Worker thread, after allow_found: the owner accepted the held move to ip, applied as a search applies one.
+    Returns the printer's new host. ValueError (shown) when no move to ip is waiting."""
+    global _pending
+    with _scan_lock:
+        held = _pending.get(ip)
+        if held is None:
+            raise ValueError(tr(NOT_OFFERED))
+        _pending = {k: v for k, v in _pending.items() if k != ip}
+        _apply_scan(store, [{"ip": ip, "name": held["name"], "serial": held["serial"], "confirmed": True}], merge=True, held=False)
+    return next((p["host"] for p in store.effective()["printers"] if discover.host_name(p["host"]) == ip), held["old"])
+
+
+def ignore_move(ip):
+    """The owner ignored the held move to ip: dropped, and not raised again this session."""
+    global _pending
+    held = _pending.get(ip)
+    if held is not None:
+        _ignored.add((held["serial"], ip))
+        _pending = {k: v for k, v in _pending.items() if k != ip}
 
 
 def allow_found(ip):
