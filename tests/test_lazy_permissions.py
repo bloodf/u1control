@@ -109,7 +109,7 @@ class LazyPermissions(unittest.TestCase):
         on the guide's worker. (the asks' threads, the page's answer)"""
         guide = self.ns["make_guide"](self.storage)
         replies, threads = [], []
-        guide._post = replies.append
+        guide._post = lambda message, window=None: replies.append(message)   # ui-foundation 5.22.5: the window that asked
         moonraker = self.ns["moonraker"]
         real = moonraker._PROBE.open
         moonraker._PROBE.open = lambda url: threads.append(threading.current_thread().name) or real(url)
