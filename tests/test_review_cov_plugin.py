@@ -879,13 +879,15 @@ class AskSetupTests(Base):
                     {"name": "B", "host": "10.0.0.2", "api_key": ""}]
         def script(w):
             w.on_message({"printer": 1})
-            wait_for(lambda: {"printer_offline": 1} in w.posted)
+            wait_for(lambda: any(m.get("printer") == 1 and "heads" in m for m in w.posted))
             w.on_submit({"map": {}, "printer": 1})
         self.window(script)
-        with self.assertRaises(self.ns["PrinterError"]):
-            self.ask(Client(status=printer_status()), printers, reread=boom, multiace=True, ace_mode="head")
-        self.assertIn({"printer_offline": 1}, self.windows[0].posted)
-        self.assertFalse(any(m.get("printer") == 1 and "heads" in m for m in self.windows[0].posted))
+        out = self.ask(Client(status=printer_status()), printers, reread=boom, multiace=True, ace_mode="head", pa={0: .05})
+        self.assertEqual(out["printer"]["host"], "10.0.0.2")
+        self.assertIs(out["multiace"], False)
+        self.assertIsNone(out["ace_mode"])
+        self.assertIsNone(out["commands"])
+        self.assertEqual(out["pa"], {})
 
 # ---------------------------------------------------------------------------------------------------- printer agent
 class AgentTests(Base):

@@ -2034,10 +2034,10 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 if asked["i"] not in info:
                     try:
                         info[asked["i"]] = extras["reread"](asked["client"], asked["host"], view)
-                    except Exception as e:   # answers but its extras can't be read: the first printer's, no stored PA
+                    except Exception as e:   # status works; use only basic prefs
                         log("print setup: %s's commands and options not read (%r)" % (asked["host"], e))
-                        info.pop(asked["i"], None)
-                        raise
+                        info[asked["i"]] = {"commands": None, "prefs": {k: prefs[k] for k, *_, basic in u1.PREFERENCES
+                                                                       if basic and k in prefs}, "pa": {}}
                 if asked["i"] != cur["i"]:   # picked another printer meanwhile: its own read follows
                     continue
                 fresh, own = view["heads"], info[asked["i"]]
