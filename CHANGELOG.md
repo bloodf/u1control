@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- In Snapmaker Cloud mode the emergency stop and the printer controls are off from the start, also before the first
+  reading arrives or while Snapmaker Orca isn't answering. Nothing could be sent that way before either, but the button
+  looked available.
+- Settings > Snapmaker Cloud reads Snapmaker Orca's state again each time you open the page, so the chip no longer
+  shows an old state, and a slow answer can't hold up OrcaSlicer's window any more.
+
 ## [0.37.1] - 2026-12-08
 
 ### Fixed

@@ -8,6 +8,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -489,11 +490,44 @@ class PluginTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1", self.ns["network_grants"](self.page))
         self.assertTrue(any(p.endswith("snapmaker_control.lock") for p in self.ns["cloud_reads"](self.page)))
 
+    def _reply(self, rid, wait=5.0):
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            found = [m for m in list(self.posted) if m.get("type") == "reply" and m.get("id") == rid]
+            if found:
+                return found[0]
+            threading.Event().wait(0.02)
+        self.fail("no reply %r" % rid)
+
     def test_the_page_asks_for_the_state(self):
         self.page.on_message({"type": "cloud_state", "id": 7})
-        reply = next(m for m in self.posted if m.get("type") == "reply" and m.get("id") == 7)
+        reply = self._reply(7)
         self.assertEqual(reply["result"]["state"], "not_running")
         self.assertIn("isn't running", reply["result"]["text"])
+
+    def test_the_state_is_read_off_the_ui_thread(self):
+        gate, seen = threading.Event(), []
+
+        def slow_state(gateway):
+            seen.append(threading.current_thread() is threading.main_thread())
+            gate.wait(5)
+            return {"state": "not_running"}
+        with mock.patch.object(self.ns["snapcloud"].Gateway, "state", slow_state):
+            started = time.monotonic()
+            self.page.on_message({"type": "cloud_state", "id": 8})
+            self.assertLess(time.monotonic() - started, 1.0)   # the handler returned while the read still waits
+            self.assertFalse([m for m in self.posted if m.get("id") == 8])
+            gate.set()
+            reply = self._reply(8)
+        self.assertEqual(seen, [False])
+        self.assertEqual(reply["result"]["state"], "not_running")
+
+    def test_a_failed_state_read_still_answers(self):
+        def broken(gateway):
+            raise RuntimeError("boom")
+        with mock.patch.object(self.ns["snapcloud"].Gateway, "state", broken):
+            self.page.on_message({"type": "cloud_state", "id": 9})
+            self.assertEqual(self._reply(9)["error"], "boom")
 
     def test_the_cloud_host_is_never_kept_as_a_network_origin(self):
         self.store.update({"network_origins": ["http://10.0.0.5", "http://" + snapcloud.HOST]})
@@ -506,7 +540,7 @@ class PluginTests(unittest.TestCase):
     def test_the_settings_texts_come_with_the_config(self):
         self.store.update({"snapmaker_cloud": True})
         config = self.page._config_message()
-        self.assertEqual(set(config["settings"]["cloud_text"]), {"title", "help", "enable", "note"})
+        self.assertEqual(set(config["settings"]["cloud_text"]), {"title", "help", "enable", "note", "read_only"})
         self.assertIs(config["settings"]["snapmaker_cloud"], True)
 
 
