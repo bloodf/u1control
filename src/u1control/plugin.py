@@ -1676,7 +1676,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             actual_mode = (run_off_thread(lambda: u1.summarize(client.query(u1.STATUS_OBJECTS))).get("ace") or {}).get("mode")
             if actual_mode != selected_mode:
                 raise PrinterError(tr(multiace_preflight.CHANGED))
-        if ace and options.get("multiace_preflight") and selected_mode == "head":
+        if ace and options.get("multiace_preflight") and selected_mode in ("head", "multi"):
             multiace_preflight.check_options(options, choice)
             if not bridged:
                 raise PrinterError(tr(MULTIACE_BRIDGE_REQUIRED))
