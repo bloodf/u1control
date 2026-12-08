@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-08
+
 ### Added
 - **Switch to the U1 Control tab after a print starts** (Settings > Printing, off by default). When a print you sent
   to a U1 with OrcaSlicer's Print starts, OrcaSlicer shows the U1 Control tab instead of the tab you were on.
