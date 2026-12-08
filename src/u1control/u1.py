@@ -809,7 +809,89 @@ def ace_view(ace):
         u["toolheads"] = linked
     return {"mode": ace["mode"], "swapping": bool(ace.get("swap_in_progress")), "units": units, "heads": heads,
             "head_feeder": {str(h): bool(feeders.get(str(h))) for h in range(TOOLHEADS)} if feeders else {},
-            "head_ace": head_ace, "ace_heads": ace_heads}
+            "head_ace": head_ace, "ace_heads": ace_heads, "advisory_slots": _ace_advisory_slots(ace)}
+
+
+def _ace_advisory_slots(ace):
+    """Validate the Klipper status domain before suggesting a unique match; never a routing map."""
+    if ace["mode"] != "head" or ace.get("swap_in_progress"):
+        return []
+    raw_units, feeders, assignments = (ace.get(k) for k in ("aces", "head_feeder", "head_ace"))
+    keys = {str(h) for h in range(TOOLHEADS)}
+    if (not isinstance(raw_units, list) or not isinstance(feeders, dict) or not isinstance(assignments, dict)
+            or set(feeders) != keys or any(type(v) is not bool for v in feeders.values())):
+        return []
+    heads_by_unit = {}
+    for head in range(TOOLHEADS):
+        key = str(head)
+        if feeders[key]:
+            continue
+        unit_id = assignments.get(key)
+        if type(unit_id) is not int or not 0 <= unit_id < ACE_UNITS_MAX:
+            return []
+        heads_by_unit.setdefault(unit_id, []).append(head)
+    reported_heads = ace.get("ace_heads")
+    if reported_heads is not None and (not isinstance(reported_heads, list)
+            or any(type(h) is not int for h in reported_heads)
+            or sorted(reported_heads) != sorted(h for group in heads_by_unit.values() for h in group)):
+        return []
+    seen, candidates = set(), []
+    for unit in raw_units:
+        if not isinstance(unit, dict):
+            return []
+        unit_id, slots = unit.get("idx"), unit.get("slots")
+        if type(unit_id) is not int or not 0 <= unit_id < ACE_UNITS_MAX or unit_id in seen:
+            return []
+        seen.add(unit_id)
+        if unit.get("unit_present") is False or unit.get("connected") is False:
+            continue
+        if (unit.get("connected") is not True or unit_id not in heads_by_unit
+                or not isinstance(slots, list) or len(slots) != 4):
+            return []
+        numbered = set()
+        for slot in slots:
+            slot_id = slot.get("index") if isinstance(slot, dict) else None
+            if type(slot_id) is not int or not 0 <= slot_id < 4 or slot_id in numbered:
+                return []
+            numbered.add(slot_id)
+            state = str(slot.get("status") or "").strip().casefold()
+            if state in ("empty", "empty1"):   # ACE 2 and Gen 1, respectively
+                continue
+            material, colour = slot.get("material"), slot.get("color")
+            if (state != "ready" or not isinstance(material, str) or not material.strip()
+                    or not isinstance(colour, (list, tuple)) or len(colour) != 3
+                    or any(type(c) is not int or not 0 <= c <= 255 for c in colour)):
+                return []
+            candidates.extend((unit_id, slot_id, head, material.strip().casefold(), _rgb(colour))
+                              for head in heads_by_unit[unit_id])
+    return candidates if heads_by_unit.keys() <= seen else []
+
+
+def ace_setup_advice(filaments, ace):
+    """Unique head-mode hints only. multiACE preflight still owns all routing."""
+    candidates = (ace or {}).get("advisory_slots") or []
+    names = {unit["index"]: unit["name"].strip() for unit in (ace or {}).get("units", [])}
+    matches_by_filament, filaments_by_head = {}, {}
+    for filament in filaments:
+        material = str(filament.get("type") or "").strip().casefold()
+        colour = norm_colour(filament.get("colour"))
+        if not material or not colour:
+            return []
+        index = filament["index"]
+        matches = matches_by_filament.setdefault(index, set())
+        matches.update((u, s, h) for u, s, h, m, c in candidates if (m, c) == (material, colour))
+        for _, _, head in matches:
+            filaments_by_head.setdefault(head, set()).add(index)
+    hints = []
+    for filament, matches in matches_by_filament.items():
+        if len(matches) == 1:
+            unit, slot, head = next(iter(matches))
+            if len(filaments_by_head[head]) == 1:
+                hint = {"filament": filament, "unit": unit, "slot": slot, "head": head}
+                if names.get(unit):
+                    hint["unit_name"] = names[unit]
+                hints.append(hint)
+    return hints
 
 
 def multiace(view):

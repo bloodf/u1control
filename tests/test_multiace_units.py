@@ -164,6 +164,84 @@ class SyncSlots(test_automagic.PluginBase):
         done, _ = self.sync(u1.ace_view(head_mode()), loaded=(0, 3))
         self.assertEqual(sorted(done), [1, 2, 4, 5, 6, 8, 9])   # T4 on its side feeder after the units
 
+class SetupAdvisory(unittest.TestCase):
+    FILAMENT = {"index": 0, "type": "PLA", "colour": "#FF0000"}
+
+    def advice(self, status, filaments=None):
+        return u1.ace_setup_advice(filaments or [self.FILAMENT], u1.ace_view(status))
+
+    def state(self):
+        # Klipper get_status() at multiACE b0ee844a exposes slot index, status, material and color.
+        # The browser's mock_state_head.json is a different API, not a Klipper status fixture.
+        state = head_mode()
+        for unit in state["aces"]:
+            for index, slot in enumerate(unit["slots"]):
+                slot["index"] = index
+        return state
+
+    def test_only_head_mode_and_unique_exact_slot(self):
+        state = self.state()
+        self.assertEqual(self.advice(state), [])  # both connected units report identical red PLA
+        state["aces"][1]["connected"] = False
+        self.assertEqual(self.advice(state), [{"filament": 0, "unit": 0, "slot": 0, "head": 0}])
+        self.assertEqual(self.advice({**state, "mode": "multi"}), [])
+        self.assertEqual(self.advice({**state, "swap_in_progress": True}), [])
+
+    def test_does_not_guess_physical_slot_after_compaction(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        state["aces"][0]["slots"][0] = None
+        state["aces"][0]["slots"][1] = {"material": "PLA", "color": [255, 0, 0], "status": "ready", "index": 1}
+        self.assertEqual(self.advice(state), [])
+
+    def test_does_not_offer_a_shared_head_as_an_independent_match(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        black = {"index": 1, "type": "PETG", "colour": "#000000"}
+        self.assertEqual(self.advice(state, [self.FILAMENT, black]), [])
+
+    def test_uses_wire_slot_index_not_list_position(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        state["aces"][0]["slots"].reverse()
+        self.assertEqual(self.advice(state), [{"filament": 0, "unit": 0, "slot": 0, "head": 0}])
+        state["aces"][0]["slots"][0]["index"] = 0
+        self.assertEqual(self.advice(state), [])
+
+
+    def test_bad_connected_unit_never_makes_other_slot_unique(self):
+        for defect in ("duplicate_slot", "unknown_status", "missing_colour", "missing_head", "unknown_connection"):
+            with self.subTest(defect=defect):
+                state = self.state()
+                unit = state["aces"][1]
+                if defect == "duplicate_slot":
+                    unit["slots"][0]["index"] = 1
+                elif defect == "unknown_status":
+                    unit["slots"][0]["status"] = "unknown"
+                elif defect == "missing_colour":
+                    unit["slots"][0]["color"] = None
+                elif defect == "missing_head":
+                    del state["head_ace"]["1"]
+                else:
+                    del unit["connected"]
+                self.assertEqual(self.advice(state), [])
+
+    def test_ambiguous_second_filament_still_claims_possible_shared_head(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        state["aces"][0]["slots"][2] = {"index": 2, "material": "PETG", "color": [0, 0, 0], "status": "ready"}
+        black = {"index": 1, "type": "PETG", "colour": "#000000"}
+        self.assertEqual(self.advice(state, [self.FILAMENT, black]), [])
+
+
+    def test_reported_name_and_missing_unit(self):
+        state = self.state()
+        state["aces"][0]["unit_name"] = "Upper feeder"
+        state["aces"][1]["connected"] = False
+        self.assertEqual(self.advice(state)[0]["unit_name"], "Upper feeder")
+        state["aces"].pop()
+        self.assertEqual(self.advice(state), [])
+
 
 if __name__ == "__main__":
     unittest.main()

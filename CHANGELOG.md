@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-07
+
 ### Added
 - **Printers tab.** With two or more printers saved, a Printers tab shows them all at once: state, the file printing
   with its progress and time left, nozzle and bed temperatures, and a camera picture renewed every few seconds while
@@ -9,6 +11,7 @@
   printers on the cards get smaller so more fit. Pause, Resume and Cancel (asked first) work on each printing card.
   Open (or a click on the picture) makes that printer the one in use and shows its Dashboard. Only the printers in
   the header's list are asked; nothing on this tab moves or heats.
+- Print setup shows possible multiACE head-mode matches without writing routing or print files. Based on @Veisen’s matching work in #217.
 
 ## [0.35.0] - 2026-12-07
 

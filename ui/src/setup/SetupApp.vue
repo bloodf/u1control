@@ -25,6 +25,7 @@ import HeadsSettings from './HeadsSettings.vue';
 import TopView from './TopView.vue';
 import type { TopViewData } from './top-view';
 
+type AceAdvice = { filament: number; unit: number; slot: number; head: number; unit_name?: string };
 type Pref = boolean | string | number | number[];
 interface Spool { name: string; colour?: string | null; colours?: string[]; remaining?: number | null; initial?: number | null }
 interface Data { job: { name?: string; time?: string; weight?: number | string; layers?: number | string; tool_changes?: number; address?: string;
@@ -33,7 +34,7 @@ interface Data { job: { name?: string; time?: string; weight?: number | string; 
   labels: Record<string, string>; levels?: Record<string, string[]>; features?: string[]; purifier: string; auto_purifier: string;
   printer?: { name: string; busy: boolean; doing?: string[]; address: string } | null; spools?: Record<string, Spool | string>; remember?: boolean; tags?: boolean[];
   /** The slots came from OrcaSlicer's Print dialog: a refresh keeps them (Auto map still re-picks every one). */ keep_map?: boolean;
-  /** multiACE routes the filaments: no toolhead choice here. */ multiace?: boolean;
+  /** multiACE routes the filaments: no toolhead choice here. */ multiace?: boolean; ace_advice?: AceAdvice[];
   /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean;
   /** Saved printers to send to (Settings > Connection), the one shown first; none: no picker. Name '' = the preset's. */
   printers?: { name: string; address: string }[]; printer_index?: number }
@@ -56,6 +57,7 @@ const topPending = ref(!D.job.preview && !!D.job.preview_pending);
 const remember = ref(D.remember !== false);
 // A printer picked here brings its own multiACE mode, options and stored pressure advance with its toolheads.
 const multiace = ref(!!D.multiace);
+const aceAdvice = ref<AceAdvice[]>(D.ace_advice ?? []);
 const offered = ref<Record<string, Pref>>(D.prefs);
 const pa = ref<Record<string, number>>(D.pa ?? {});
 const has = (k: string) => k in offered.value;
@@ -68,6 +70,7 @@ const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ?
 function pickPrinter(i: number) {
   printerIndex.value = i;
   switching.value = true;
+  aceAdvice.value = [];
   autoNext = true;   // its toolheads hold other filaments: map every card again
   bridge.post({ printer: i });
 }
@@ -192,6 +195,7 @@ onMounted(() => {
     if (m && m.printer_offline === printerIndex.value) offline.value = true;
     if (!m || !Array.isArray(m.heads) || (typeof m.printer === 'number' && m.printer !== printerIndex.value)) return;
     heads.value = m.heads;
+    aceAdvice.value = Array.isArray(m.ace_advice) ? m.ace_advice as AceAdvice[] : [];
     switching.value = offline.value = false;
     if (typeof m.busy === 'boolean') busy.value = m.busy;
     if (Array.isArray(m.doing)) doing.value = m.doing;
@@ -234,7 +238,14 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
 
     <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="busyWhat ? `${t('setup.busyTitle')}: ${busyWhat}` : t('setup.busyTitle')" data-test="busy">{{ t('setup.busyText') }}</OuiBanner>
 
-    <OuiBanner v-if="multiace" tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
+    <div v-if="multiace">
+      <OuiBanner tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
+      <ul v-if="!switching && !offline && aceAdvice.length" data-test="ace-advice">
+        <li v-for="hint in aceAdvice" :key="hint.filament">
+          {{ t('setup.aceHint', { f: hint.filament + 1, u: hint.unit_name || ("ACE " + (hint.unit + 1)), s: hint.slot + 1, h: hint.head + 1 }) }}
+        </li>
+      </ul>
+    </div>
     <section v-else class="su-map" aria-labelledby="su-map-h">
       <h2 id="su-map-h" class="su-section">{{ t('setup.mappingTitle') }}</h2>
       <div class="su-body">
