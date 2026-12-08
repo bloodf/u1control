@@ -96,6 +96,22 @@ class ShowTabAfterPrintTests(unittest.TestCase):
         self.assertNotEqual(self.agent_print(), 0)
         self.page.show_page.assert_not_called()
 
+    def sdcard_print(self):
+        params = self.orca.printer_agent.PrintParams(filename="part.gcode", dev_ip=self.fake.host)
+        return self.agent.start_sdcard_print(params, None, None)
+
+    def test_print_of_a_file_on_the_printer_shows_the_tab(self):
+        self.turn_on()
+        self.assertEqual(self.sdcard_print(), 0)
+        self.assertEqual(self.fake.started, ["part.gcode"])
+        self.page.show_page.assert_called_once_with()
+
+    def test_refused_print_of_a_file_on_the_printer_does_not_show_the_tab(self):
+        self.turn_on()
+        self.fake.state = "printing"
+        self.assertNotEqual(self.sdcard_print(), 0)
+        self.page.show_page.assert_not_called()
+
     def test_older_orcaslicer_without_show_page_prints_as_before(self):
         self.turn_on()
         del self.page.show_page

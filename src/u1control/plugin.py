@@ -3271,6 +3271,7 @@ class U1Agent(pa.PrinterAgentBase):
             client.print_start(name)
         except Exception as e:
             return self._fail(update_fn, ERR_LP_PUBLISH, e)
+        show_tab_after_print()
         if update_fn:
             update_fn(STAGE_FINISHED, 100, tr("Print started"))
         return OK

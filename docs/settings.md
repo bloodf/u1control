@@ -89,7 +89,7 @@ is offered too, first, under the printer name.
 
 Key `show_tab_after_print`, off by default; Automagic never turns it on. On, the U1 Control tab comes to the front once
 a print starts on a U1 after OrcaSlicer's **Print**: through U1 Control's print bridge (two or more saved printers),
-or through the printer agent. **Send** without printing, a busy U1 that only stores the file, and a print that fails
+or through the printer agent (also when it prints a file already on the U1). **Send** without printing, a busy U1 that only stores the file, and a print that fails
 to start leave the tabs as they are. A U1 printer preset that points straight at the printer (one U1, no printer
 agent) never switches: OrcaSlicer uploads and starts that print itself, and U1 Control isn't told whether Print or
 Send was pressed.
