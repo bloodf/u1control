@@ -19,6 +19,7 @@ import threading
 import time
 
 import agent
+import multiace_preflight
 import settings
 import u1
 from files import FilesMixin, _local_name, _new_file, download_folder
@@ -275,6 +276,7 @@ class Ops:
             file = file[len("gcodes/"):]
         if not file or ".." in file.split("/") or not file.lower().endswith(GCODE_EXTS):
             raise ValueError("file is a .gcode file on the U1, as `files` lists it")
+        multiace_preflight.refuse_staged_reprint(file)
         client = self._client(printer)
         self._idle(printer, client)
         client.print_start(file)

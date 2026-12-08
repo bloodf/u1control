@@ -2036,11 +2036,12 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                         info[asked["i"]] = extras["reread"](asked["client"], asked["host"], view)
                     except Exception as e:   # answers but its extras can't be read: the first printer's, no stored PA
                         log("print setup: %s's commands and options not read (%r)" % (asked["host"], e))
-                        info[asked["i"]] = {**info[first], "pa": {}}
+                        info.pop(asked["i"], None)
+                        raise
                 if asked["i"] != cur["i"]:   # picked another printer meanwhile: its own read follows
                     continue
                 fresh, own = view["heads"], info[asked["i"]]
-                own["ace_mode"] = (view.get("ace") or {}).get("mode")
+                own.update(multiace=u1.multiace(view), ace_mode=(view.get("ace") or {}).get("mode"))
                 shown.append(fresh)
                 shown_on.append(asked["i"])
                 window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "doing": doing(view), "spools": setup_spools(asked["host"]),

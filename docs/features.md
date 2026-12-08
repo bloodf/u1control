@@ -171,6 +171,8 @@ Thanks to @Veisen for the original contribution.
 
 - Requires the web service's version 1.94 or newer **and** its OpenAPI schema proving support for return-only
   delivery, job status and result retrieval. An old API cannot silently fall back to its default print action.
+  Moonraker's API key is never forwarded to the multiACE web service; a reverse proxy requiring that key needs
+  its own compatible access configuration, otherwise preparation stops without starting.
 - Available through U1 Control's **printer agent** and **print bridge**. A bare direct slicing-pipeline upload
   cannot distinguish Print from Send, so the opted-in head-mode workflow stops with directions to use one of
   those entry points. The normal/default-off and multi/normal-mode workflows are unchanged.
@@ -183,7 +185,7 @@ Thanks to @Veisen for the original contribution.
   The bridge signs chosen preferences and binds them to the selected address and exact export bytes; they are
   not executed during slicing. A disconnected or expired bridge Print request cannot later start a print.
 - Declines missing materials/colours/nozzles, fallback/duplicate slot assignments, unknown/disconnected slots,
-  mismatched head wiring, feeder-only jobs and colour-copy configurations (`max_copies > 1`). Distinct colours
+  mismatched head wiring or known standard/high-flow nozzle types, feeder-only jobs and colour-copy configurations (`max_copies > 1`). Distinct colours
   on distinct slots of the **same** head are supported: multiACE inserts the required swaps during the job.
   Use multiACE's own Preflight for an unsupported configuration or a deliberate approximate colour match.
 - U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting

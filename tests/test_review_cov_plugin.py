@@ -852,6 +852,41 @@ class AskSetupTests(Base):
         self.assertEqual(out["printer"]["host"], "10.0.0.2")
         self.assertFalse(any(m.get("printer") == 0 and "heads" in m for m in self.windows[0].posted))
 
+    def test_refresh_updates_head_topology_before_local_file_processing(self):
+        from test_multiace_nozzle import ace_status
+        status = {**printer_status(), "ace": ace_status(mode="head")}
+        def script(w):
+            w.on_message({"refresh": True})
+            wait_for(lambda: any("heads" in m for m in w.posted))
+            w.on_submit({"map": {}})
+        self.window(script)
+        out = self.ask(Client(status=status), multiace=False)
+        self.assertIs(out["multiace"], True)
+        self.assertEqual(out["ace_mode"], "head")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "raw.gcode")
+            with open(path, "w") as f:
+                f.write(SAMPLE)
+            tmp, _, _, _ = self.ns["agent"].prepare_gcode(path, 1, {}, self.view, "", "t", folder,
+                                                          choose=lambda *args: out)
+            with open(tmp) as f:
+                self.assertEqual(f.read(), SAMPLE)
+
+    def test_failed_picked_printer_reread_never_inherits_first_topology(self):
+        second = Client(status=printer_status(), address="10.0.0.2")
+        self.ns["Moonraker"] = lambda *a, **k: second
+        printers = [{"name": "A", "host": "10.0.0.1", "api_key": ""},
+                    {"name": "B", "host": "10.0.0.2", "api_key": ""}]
+        def script(w):
+            w.on_message({"printer": 1})
+            wait_for(lambda: {"printer_offline": 1} in w.posted)
+            w.on_submit({"map": {}, "printer": 1})
+        self.window(script)
+        with self.assertRaises(self.ns["PrinterError"]):
+            self.ask(Client(status=printer_status()), printers, reread=boom, multiace=True, ace_mode="head")
+        self.assertIn({"printer_offline": 1}, self.windows[0].posted)
+        self.assertFalse(any(m.get("printer") == 1 and "heads" in m for m in self.windows[0].posted))
+
 # ---------------------------------------------------------------------------------------------------- printer agent
 class AgentTests(Base):
     def setUp(self):

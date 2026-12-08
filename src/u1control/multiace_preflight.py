@@ -140,7 +140,7 @@ def _snapshot(client, end, cancelled):
         raise PrinterError(tr(INVALID)) from e
 
 
-def _plan(report, live):
+def _plan(report, live, nozzle_kinds=()):
     if report.get("head_mode") is not True or report.get("topology") != "head" \
             or not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or ""):
         raise PrinterError(tr(INVALID))
@@ -189,6 +189,10 @@ def _plan(report, live):
                 raise PrinterError(tr(INVALID))
         else:
             raise PrinterError(tr(INVALID))
+        sliced = nozzle_kinds[row["t"]] if row["t"] < len(nozzle_kinds) else ""
+        actual = (ctx.get("head_nozzle_types") or {}).get(str(target["head"]), "")
+        if sliced in ("standard", "high_flow") and actual in ("standard", "high_flow") and sliced != actual:
+            raise PrinterError(tr(MISMATCH))
         nozzle = (report.get("nozzles") or {}).get(str(row["t"]))
         physical = ctx["head_nozzles"].get(str(target["head"]))
         if type(nozzle) not in (int, float) or type(physical) not in (int, float) or nozzle != physical:
@@ -225,6 +229,7 @@ def _requirements(path, report):
     used = gcode.used_tools(lines)
     if used and not set(used) <= actual:
         raise PrinterError(tr(MISMATCH))
+    return gcode.sliced_nozzles(cfg)
 
 
 def uploaded_as(response, filename):
@@ -266,8 +271,8 @@ def rewrite(client, path, cancelled=None):
                    {"Content-Type": "multipart/form-data; boundary=" + boundary,
                     "Content-Length": str(len(head) + size + len(tail))})
     try:
-        _requirements(path, report)
-        assignment = _plan(report, live)
+        nozzle_kinds = _requirements(path, report)
+        assignment = _plan(report, live, nozzle_kinds)
     except (TypeError, AttributeError, KeyError) as e:
         raise PrinterError(tr(INVALID)) from e
     if _snapshot(client, end, cancelled) != live:

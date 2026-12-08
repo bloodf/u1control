@@ -267,6 +267,30 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.folder.name), ["source.gcode"])
 
 
+    def test_known_same_diameter_nozzle_types_must_match(self):
+        data = __import__("pathlib").Path(self.path).read_bytes()
+        line = b"; nozzle_volume_type = standard;standard\n"
+        data = data.replace(b"; CONFIG_BLOCK_END", line + b"; CONFIG_BLOCK_END") if b"; CONFIG_BLOCK_END" in data else data + line
+        with open(self.path, "wb") as f:
+            f.write(data)
+        self.original = __import__("pathlib").Path(self.path).read_bytes()
+        self.client.live["head_ctx"]["head_nozzle_types"] = {"0": "high_flow"}
+        with self.assertRaises(PrinterError):
+            self.rewrite()
+        self.assertFalse(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
+        self.assert_untouched()
+
+    def test_unknown_legacy_nozzle_type_is_not_treated_as_standard(self):
+        data = __import__("pathlib").Path(self.path).read_bytes()
+        line = b"; nozzle_volume_type = high_flow;high_flow\n"
+        data = data.replace(b"; CONFIG_BLOCK_END", line + b"; CONFIG_BLOCK_END") if b"; CONFIG_BLOCK_END" in data else data + line
+        with open(self.path, "wb") as f:
+            f.write(data)
+        self.client.live["head_ctx"].pop("head_nozzle_types", None)
+        self.rewrite()
+        self.assertEqual(self.content(), OUTPUT)
+
+
 class JobEntryTests(PreflightTests):
     def setUp(self):
         super().setUp()
@@ -375,6 +399,15 @@ class JobEntryTests(PreflightTests):
         with self.assertRaises(self.agent.JobError):
             self.run_job(choose=choose)
         self.assertEqual(self.client.events, [])
+
+
+    def test_mcp_cannot_bypass_staged_reprint_guard(self):
+        import mcp_ops
+        ops = mcp_ops.Ops.__new__(mcp_ops.Ops)
+        with mock.patch.object(ops, "_client") as client:
+            with self.assertRaises(PrinterError):
+                ops.print_start({"name": "Test"}, {"file": "gcodes/part-u1ma-" + "a" * 16 + ".gcode"})
+            client.assert_not_called()
 
 
 class EnvelopeTests(unittest.TestCase):
