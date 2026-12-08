@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-08
+
 ### Fixed
 - **Snapmaker Cloud is steadier.** U1 Control now asks Snapmaker Orca far less often: one reading a second is shared
   by everything on the page, and the sign-in is checked every 30 seconds instead of every reading. A slow or failed
