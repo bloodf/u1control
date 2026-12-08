@@ -427,12 +427,13 @@ def _pick_assignment(report, reason="", cancelled=None):
             pass
 
 
-def _resolve_assignment(report, live, nozzle_kinds, require_token, options, cancelled):
+def _resolve_assignment(path, report, live, require_token, options, cancelled):
     select_mode = (options or {}).get("multiace_select") or "auto"
     tolerance = (options or {}).get("multiace_tolerance") or "exact"
     if select_mode == "manual":
         return _pick_assignment(report, "", cancelled)
     try:
+        nozzle_kinds = _requirements(path, report)
         return _plan(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance)
     except _MismatchError as e:
         if select_mode == "on_mismatch":
@@ -483,8 +484,7 @@ def _rewrite_local(client, path, live, end, cancelled, options):
     except Exception as e:
         raise _LocalUnavailable(str(e)) from e
     try:
-        nozzle_kinds = _requirements(path, report)
-        assignment = _resolve_assignment(report, live, nozzle_kinds, False, options, cancelled)
+        assignment = _resolve_assignment(path, report, live, False, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError) as e:
@@ -553,8 +553,7 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
                    {"Content-Type": "multipart/form-data; boundary=" + boundary,
                     "Content-Length": str(len(head) + size + len(tail))})
     try:
-        nozzle_kinds = _requirements(path, report)
-        assignment = _resolve_assignment(report, live, nozzle_kinds, True, options, cancelled)
+        assignment = _resolve_assignment(path, report, live, True, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError) as e:
