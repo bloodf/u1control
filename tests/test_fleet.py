@@ -28,7 +28,7 @@ def printing(filename="benchy.gcode", progress=0.5):
 class FakeClient:
     def __init__(self, host, key, status=None, down=False, pictures=()):
         self.host, self.key, self.status, self.down, self.pictures = host, key, status, down, set(pictures)
-        self.calls = []
+        self.calls, self.timeout = [], 5.0
 
     def query(self, objects):
         self.calls.append("query")
@@ -90,11 +90,31 @@ class Fleet(unittest.TestCase):
         self.assertIsNone(a["image"])   # no camera asked
         self.assertNotIn("/webcam/snapshot.jpg", self.clients["192.0.2.10"].calls)
 
-    def test_estimate_read_once_per_file(self):
+    def test_estimate_read_once_per_print(self):
         make = self.factory(**{"192.0.2.10": {"status": printing()}})
         for _ in range(3):
             fleet.summary([{"name": "A", "host": "192.0.2.10"}], "", factory=make)
-        self.assertEqual(self.clients["192.0.2.10"].calls.count("metadata benchy.gcode"), 1)
+        client = self.clients["192.0.2.10"]
+        self.assertEqual(client.calls.count("metadata benchy.gcode"), 1)
+        client.status = {"print_stats": {"state": "complete", "filename": "benchy.gcode"}}
+        fleet.summary([{"name": "A", "host": "192.0.2.10"}], "", factory=make)
+        self.assertEqual(fleet._estimates, {})   # the print ended: a new benchy.gcode (sliced again) is asked afresh
+        client.status = printing()
+        fleet.summary([{"name": "A", "host": "192.0.2.10"}], "", factory=make)
+        self.assertEqual(client.calls.count("metadata benchy.gcode"), 2)
+
+    def test_every_request_uses_the_short_timeout(self):
+        make = self.factory(**{"192.0.2.10": {"status": printing()}})
+        fleet.summary([{"name": "A", "host": "192.0.2.10"}], "", factory=make)
+        self.assertEqual(self.clients["192.0.2.10"].timeout, fleet.TIMEOUT)
+
+    def test_a_printer_not_allowed_is_not_asked(self):
+        make = self.factory(**{"192.0.2.10": {"status": printing()}, "192.0.2.11": {"status": printing()}})
+        printers = [{"name": "A", "host": "192.0.2.10"}, {"name": "B", "host": "192.0.2.11"}]
+        a, b = fleet.summary(printers, "", camera=True, factory=make, allowed=lambda host: host == "192.0.2.10")
+        self.assertTrue(a["online"])
+        self.assertEqual((b["permission"], b["online"], b["state"]), (True, False, "offline"))
+        self.assertNotIn("192.0.2.11", self.clients)   # no request, so no permission dialog from the poll
 
     def test_camera_extended_then_stock_with_its_keepalive(self):
         make = self.factory(**{"192.0.2.10": {"status": printing(), "pictures": [fleet.EXT_CAMERA]},
@@ -104,11 +124,12 @@ class Fleet(unittest.TestCase):
         a, b, c = fleet.summary(printers, "", camera=True, factory=make)
         self.assertTrue(a["image"].startswith("data:image/jpeg;base64,"))
         self.assertNotIn("camera.start_monitor", self.clients["192.0.2.10"].calls)
-        self.assertTrue(b["image"].startswith("data:image/jpeg;base64,"))
+        self.assertIsNone(b["image"])   # monitor just started: monitor.jpg may be hours old, not shown
         self.assertIn("camera.start_monitor", self.clients["192.0.2.11"].calls)
         self.assertIsNone(c["image"])   # no picture: the card says so, the status is still there
         self.assertTrue(c["online"])
-        fleet.summary(printers[1:2], "", camera=True, factory=make)   # the stock printer: its own path first, no new keepalive
+        b = fleet.summary(printers[1:2], "", camera=True, factory=make)[0]   # its own path first, no new keepalive
+        self.assertTrue(b["image"].startswith("data:image/jpeg;base64,"))
         calls = self.clients["192.0.2.11"].calls
         self.assertEqual(calls.count("camera.start_monitor"), 1)
         self.assertEqual(calls[-1], fleet.STOCK_CAMERA)
@@ -143,6 +164,9 @@ class PageFleet(unittest.TestCase):
 
     def fleet(self, **msg):
         self.page.on_message({"type": "fleet", "id": 9, **msg})
+        return self.fleet_reply()
+
+    def fleet_reply(self):
         deadline = time.time() + 15
         while time.time() < deadline:
             reply = next((m for m in self.posted if m.get("type") == "reply" and m.get("id") == 9), None)
@@ -161,7 +185,33 @@ class PageFleet(unittest.TestCase):
         self.assertEqual([c["active"] for c in cards], [False, True])
         self.assertEqual(cards[1]["name"], "Garage")
         self.assertTrue(cards[0]["name"])   # the preset's printer: the default name, as the select shows it
-        self.assertTrue(all(c["online"] for c in cards), cards)
+        # Neither was asked for at this (fake) load nor allowed since: not asked, the card offers Allow.
+        self.assertEqual([c["permission"] for c in cards], [True, True])
+        self.posted.clear()
+        self.page.on_message({"type": "fleet_allow", "id": 9, "host": self.b.host})
+        self.assertEqual(self.fleet_reply()["result"], {"allowed": True})
+        self.assertIn("http://127.0.0.1", self.store.effective()["network_origins"])   # asked for at the next load
+        self.posted.clear()
+        cards = self.fleet()["result"]["printers"]
+        self.assertTrue(cards[1]["online"] and not cards[1]["permission"], cards[1])
+
+    def test_saved_printers_are_asked_for_at_load(self):
+        self.store.update({"printers": [{"name": "Garage", "host": "192.0.2.11", "api_key": ""}]})
+        self.assertIn("http://192.0.2.11", self.ns["network_grants"](self.cap))
+
+    def test_one_summary_at_a_time(self):
+        lock = self.ns["_fleet_lock"]
+        lock.acquire()
+        try:
+            reply = self.fleet()
+        finally:
+            lock.release()
+        self.assertTrue(reply["result"]["busy"])
+        self.assertIn("printers", reply["result"])
+
+    def test_allow_refused_for_a_host_not_offered(self):
+        self.page.on_message({"type": "fleet_allow", "id": 9, "host": "198.51.100.7"})
+        self.assertIn("not in the list", self.fleet_reply()["error"])
 
     def test_action_refused_for_a_host_not_offered(self):
         self.store.update({"printers": [{"name": "Garage", "host": self.b.host, "api_key": ""}]})

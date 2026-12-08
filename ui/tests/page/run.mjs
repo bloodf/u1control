@@ -1374,6 +1374,21 @@ test('printers tab: every printer with its state, file, temperatures and picture
   await click(q('[data-test="fleet-open"]', b));
   eq(last('active_printer').value, '192.0.2.20', 'Open makes it the printer in use');
   await until(() => q('[data-tab="dash"][aria-selected="true"]'), 'and shows its Dashboard');
+  await tab('fleet');
+  await until(() => sent().filter(m => m.type === 'fleet').length >= 2, 'asked again');
+  eq(last('fleet').camera, false, 'pictures every other poll');
+  await reply(last('fleet'), {printers: [
+    {host: '192.0.2.10', name: 'Left', active: false, online: true, error: '', state: 'printing', filename: 'benchy.gcode', progress: 0.5,
+     left: 60, nozzle: null, bed: null, image: null},
+    {host: '192.0.2.20', name: 'Right', active: true, online: false, error: '', state: 'offline', filename: '', progress: null,
+     left: null, nozzle: null, bed: null, image: null, permission: true}]});
+  await until(() => byTest('fleet-allow'), 'a printer OrcaSlicer does not let us reach offers Allow');
+  eq(q('img', qa('[data-test="fleet"] > li').find(li => text(li).includes('Left')))?.alt, 'Camera picture of Left', 'the last picture stays between pictures');
+  const right = qa('[data-test="fleet"] > li').find(li => text(li).includes('Right'));
+  eq(text(q('[data-test="fleet-state"]', right)), 'Permission needed', 'and says why');
+  eq(byTest('fleet-allow').getAttribute('aria-label'), 'Let U1 Control reach Right', 'Allow names the printer');
+  await click(byTest('fleet-allow'));
+  eq(last('fleet_allow').host, '192.0.2.20', 'Allow asks for that printer');
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', printers: [], printer_choices: []}});
   await until(() => !q('[data-tab="fleet"]'), 'the tab goes with the second printer');
 `);

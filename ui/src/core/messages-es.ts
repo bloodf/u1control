@@ -942,4 +942,7 @@ export const es: Record<MessageKey, string> = {
   'fleet.loading': 'Leyendo las impresoras…',
   'fleet.noAnswer': 'Las impresoras no respondieron a tiempo; se vuelve a intentar.',
   'fleet.summary': 'Impresoras por estado',
+  'fleet.permission': 'Se necesita permiso',
+  'fleet.allow': 'Permitir',
+  'fleet.allowFor': 'Permitir que U1 Control acceda a {name}',
 };

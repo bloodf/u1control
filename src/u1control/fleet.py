@@ -19,9 +19,9 @@ from service import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA
 TIMEOUT = 3.0            # s per request: an answer later than this is an offline card, not a slow tab
 MAX_WORKERS = 8
 
-_lock = threading.Lock()
+_lock = threading.Lock()   # guards the four maps below (pool threads of one summary, and act())
 _clients = {}      # (host, api_key) -> Moonraker: keeps the port each printer answered on
-_estimates = {}    # (host, file name) -> the slicer's estimated_time (None when the file has none)
+_estimates = {}    # (host, file name) -> the slicer's estimated_time of the print running now (None: the file has none)
 _cameras = {}      # host -> "extended" | "stock": the picture path that answered last
 _keepalive = {}    # host -> time.monotonic() of the last camera.start_monitor
 
@@ -31,7 +31,15 @@ def _client(host, key, factory):
         client = _clients.get((host, key))
         if client is None:
             client = _clients[(host, key)] = factory(host, key)
+            client.timeout = TIMEOUT   # every request, not only the pictures: one slow printer stays a short wait
         return client
+
+
+def _forget_estimates(host):
+    """The printer isn't printing: a later print of a file with the same name (sliced again) is asked afresh."""
+    with _lock:
+        for key in [k for k in _estimates if k[0] == host]:
+            del _estimates[key]
 
 
 def _estimate(client, host, filename):
@@ -57,26 +65,35 @@ def _jpeg(client, path):
 
 
 def _stock_picture(client, host):
+    """monitor.jpg, or None right after the monitor was first started: until then the file is the camera's last
+    picture, which can be hours old."""
     now = time.monotonic()
-    if now - _keepalive.get(host, -CAMERA_KEEPALIVE) >= CAMERA_KEEPALIVE:
+    with _lock:
+        last = _keepalive.get(host)
+        due = last is None or now - last >= CAMERA_KEEPALIVE
+        if due:
+            _keepalive[host] = now
+    if due:
         try:
             client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=TIMEOUT)
         except (PrinterError, OSError, ValueError):
             pass   # the last picture may still be there
-        _keepalive[host] = now
-    return _jpeg(client, STOCK_CAMERA)
+    data = _jpeg(client, STOCK_CAMERA)   # read even when just started: it says the official camera is there
+    return None if last is None else data
 
 
 def _picture(client, host):
     """The camera picture as a data URL, or None. Extended Firmware's snapshot first, then the official firmware's."""
-    order = ("stock", "extended") if _cameras.get(host) == "stock" else ("extended", "stock")
+    with _lock:
+        order = ("stock", "extended") if _cameras.get(host) == "stock" else ("extended", "stock")
     for kind in order:
         try:
             data = _jpeg(client, EXT_CAMERA) if kind == "extended" else _stock_picture(client, host)
         except (PrinterError, OSError, ValueError):
             continue
-        _cameras[host] = kind
-        return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+        with _lock:
+            _cameras[host] = kind
+        return "data:image/jpeg;base64," + base64.b64encode(data).decode() if data else None
     return None
 
 
@@ -84,18 +101,27 @@ def _heater(value):
     return {"temp": value.get("temp"), "target": value.get("target")} if isinstance(value, dict) else None
 
 
-def printer_status(printer, active, camera, factory=Moonraker):
-    """One card: {host, name, active, online, error, state, filename, progress (0..1), left (s), nozzle, bed, image}."""
+def printer_status(printer, active, camera, factory=Moonraker, allowed=lambda host: True):
+    """One card: {host, name, active, online, error, state, filename, progress (0..1), left (s), nozzle, bed, image,
+    permission}. permission: OrcaSlicer doesn't let the plugin reach the printer yet; it is not asked (a background
+    poll must not raise its dialog), the page offers Allow."""
     host = printer["host"]
     card = {"host": host, "name": printer.get("name") or "", "active": active, "online": False, "error": "",
-            "state": "offline", "filename": "", "progress": None, "left": None, "nozzle": None, "bed": None, "image": None}
+            "state": "offline", "filename": "", "progress": None, "left": None, "nozzle": None, "bed": None, "image": None,
+            "permission": False}
+    if not allowed(host):
+        card["permission"] = True
+        return card
     try:
         client = _client(host, printer.get("api_key") or "", factory)
         view = u1.summarize(client.query(u1.STATUS_OBJECTS))
     except Exception as e:   # PermissionError, PrinterError, OSError, a bad answer: this card is offline, the rest go on
         card["error"] = str(e) if isinstance(e, (PrinterError, PermissionError)) else tr(REACH_REASONS["failed"])
         return card
-    view["estimated_time"] = _estimate(client, host, view["filename"]) if u1.is_busy(view["state"]) else None
+    if u1.is_busy(view["state"]):
+        view["estimated_time"] = _estimate(client, host, view["filename"])
+    else:
+        _forget_estimates(host)
     heads = view.get("extruders") or []
     head = next((h for h in heads if h.get("active")), heads[0] if heads else None)
     card.update(online=True, state=view["state"], filename=view["filename"] if u1.is_busy(view["state"]) else "",
@@ -106,13 +132,13 @@ def printer_status(printer, active, camera, factory=Moonraker):
     return card
 
 
-def summary(printers, active_host, camera=False, factory=Moonraker, same=lambda a, b: a == b):
-    """Every printer's card, in the given order, asked at once."""
+def summary(printers, active_host, camera=False, factory=Moonraker, same=lambda a, b: a == b, allowed=lambda host: True):
+    """Every printer's card, in the given order, asked at once; a printer not `allowed` is not asked."""
     if not printers:
         return []
     workers = min(MAX_WORKERS, len(printers))
     with concurrent.futures.ThreadPoolExecutor(workers, thread_name_prefix="u1control-fleet") as pool:
-        jobs = [pool.submit(printer_status, p, same(p["host"], active_host), camera, factory) for p in printers]
+        jobs = [pool.submit(printer_status, p, same(p["host"], active_host), camera, factory, allowed) for p in printers]
         return [j.result() for j in jobs]
 
 

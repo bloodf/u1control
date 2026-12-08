@@ -943,4 +943,7 @@ export const de: Record<MessageKey, string> = {
   'fleet.loading': 'Drucker werden gelesen…',
   'fleet.noAnswer': 'Die Drucker haben nicht rechtzeitig geantwortet; neuer Versuch.',
   'fleet.summary': 'Drucker nach Status',
+  'fleet.permission': 'Berechtigung nötig',
+  'fleet.allow': 'Erlauben',
+  'fleet.allowFor': 'U1 Control den Zugriff auf {name} erlauben',
 };

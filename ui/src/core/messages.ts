@@ -941,6 +941,9 @@ export const en = {
   'fleet.loading': 'Reading the printers…',
   'fleet.noAnswer': 'The printers didn’t answer in time; trying again.',
   'fleet.summary': 'Printers by state',
+  'fleet.permission': 'Permission needed',
+  'fleet.allow': 'Allow',
+  'fleet.allowFor': 'Let U1 Control reach {name}',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -1884,4 +1887,7 @@ export const ptBR: Record<MessageKey, string> = {
   'fleet.loading': 'Lendo as impressoras…',
   'fleet.noAnswer': 'As impressoras não responderam a tempo; tentando de novo.',
   'fleet.summary': 'Impressoras por estado',
+  'fleet.permission': 'Permissão necessária',
+  'fleet.allow': 'Permitir',
+  'fleet.allowFor': 'Deixar o U1 Control acessar {name}',
 };

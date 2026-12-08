@@ -786,6 +786,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._fleet(data.get("id"), data.get("camera") is True)
             elif kind == "fleet_action":   # the Printers tab's Pause / Resume / Cancel on one of those printers
                 self._fleet(data.get("id"), False, (str(data.get("host") or ""), data.get("action")))
+            elif kind == "fleet_allow":   # a card's Allow: OrcaSlicer's network permission for that printer
+                self._fleet_allow(data.get("id"), str(data.get("host") or ""), browser)
             elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
                 self._edit_printer(svc, data)
             elif kind == "discover":   # the U1s on the network; saved ones follow their serial to a new address
@@ -856,9 +858,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         except Exception as e:
             self._post({"type": "reply", "id": data.get("id"), "error": str(e)})
 
-    def _fleet(self, rid, camera, action=None):
-        """Reply with fleet.summary of the printers the header's select offers (none with Snapmaker Orca's connection),
-        or with action=(host, name): run fleet.act on that one of them."""
+    def _fleet_printers(self):
+        """(the printers the header's select offers, named as it names them, the one in use); none with Snapmaker Orca's
+        connection."""
         cfg = self._config()
         try:
             choices = self._choices(cfg)[2] if cfg["printers"] and not cfg["snapmaker_cloud"] else []
@@ -866,20 +868,58 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             log("fleet: printer choices not read: %r" % e)
             choices = []
         active = settings.chosen_printer(cfg, choices)
-        named = [{**p, "name": p["name"] or settings.printer_label(cfg["printer_name"])} for p in choices]   # as the select
+        return [{**p, "name": p["name"] or settings.printer_label(cfg["printer_name"])} for p in choices], active
 
-        def job():
+    def _fleet(self, rid, camera, action=None):
+        """Reply with fleet.summary of the printers the header's select offers, or with action=(host, name): run
+        fleet.act on that one of them. One summary at a time: while one runs (a slow printer, a page that gave up and
+        asked again) the last answer is the reply, so pool threads never pile up. A printer OrcaSlicer doesn't let the
+        plugin reach (added this session) is not asked: its card says so and the page offers Allow (fleet_allow)."""
+        named, active = self._fleet_printers()
+
+        def act():
             try:
-                if action:
-                    log("fleet: %s on %s" % (action[1], action[0]))
-                    result = fleet.act(named, action[0], action[1], same=settings.same_printer)
-                else:
-                    result = {"printers": fleet.summary(named, active["host"] if active else "", camera, same=settings.same_printer)}
-                self._post({"type": "reply", "id": rid, "result": result})
+                log("fleet: %s on %s" % (action[1], action[0]))
+                self._post({"type": "reply", "id": rid, "result": fleet.act(named, action[0], action[1], same=settings.same_printer)})
+            except Exception as e:
+                log("fleet action failed: %r" % e)
+                self._post({"type": "reply", "id": rid, "error": str(e)})
+
+        def poll():
+            global _fleet_last
+            try:
+                cards = fleet.summary(named, active["host"] if active else "", camera, same=settings.same_printer, allowed=reachable)
+                _fleet_last = {"printers": cards}
+                self._post({"type": "reply", "id": rid, "result": _fleet_last})
+                answered = [c["host"] for c in cards if c["online"]]
+                if answered:   # asked for at the next load (network_grants), so no runtime dialog then
+                    remember_origins(self._settings(), *answered)
             except Exception as e:
                 log("fleet failed: %r" % e)
                 self._post({"type": "reply", "id": rid, "error": str(e)})
-        threading.Thread(target=job, name="u1control-fleet", daemon=True).start()
+            finally:
+                _fleet_lock.release()
+
+        if action:
+            threading.Thread(target=act, name="u1control-fleet-act", daemon=True).start()
+        elif not _fleet_lock.acquire(blocking=False):
+            self._post({"type": "reply", "id": rid, "result": {**_fleet_last, "busy": True}})
+        else:
+            threading.Thread(target=poll, name="u1control-fleet", daemon=True).start()
+
+    def _fleet_allow(self, rid, host, browser):
+        """The card's Allow: OrcaSlicer's dialog for a listed printer it doesn't let the plugin reach yet (UI thread)."""
+        named, _ = self._fleet_printers()
+        if not any(settings.same_printer(p["host"], host) for p in named):
+            raise ValueError(tr("that printer is not in the list"))
+        if browser and not reachable(host):   # OrcaSlicer's dialog: the tab's UI thread only
+            raise TabOnly()
+        try:
+            allow_host(host, force=True)
+        except PermissionError:
+            raise ValueError(tr(NOT_ALLOWED) % host) from None
+        remember_origins(self._settings(), host)
+        self._post({"type": "reply", "id": rid, "result": {"allowed": True}})
 
     def _edit_printer(self, svc, data):
         """One saved printer edited in place. Its API key stays unless a new one is typed; the printer in use stays in
@@ -2151,6 +2191,8 @@ SCAN_EVERY = 60.0     # s: at most one search a minute unless the user asks
 _scan_lock = threading.Lock()
 _scan = {"at": float("-inf"), "offers": {}, "refused": False}   # the last search: {ip: offer} for the page's Add
 _granted = set()      # scheme://host asked for at load (register_capabilities)
+_fleet_lock = threading.Lock()   # one Printers tab summary at a time (U1ControlPage._fleet)
+_fleet_last = {"printers": []}   # its last answer, the reply while one runs
 _moved = {}           # old host name -> new address, for presets still sending to the old one (host_plan)
 _pending = {}         # new address -> {"name", "old", "ip", "serial"}: a saved U1 with an API key found there, held
 _ignored = set()      # (serial, new address) the owner ignored in the banner: not raised again this session

@@ -16,7 +16,8 @@ import { fmt, t, tMaybe } from '../core/i18n';
 
 interface Heater { temp?: number | null; target?: number | null }
 interface Card { host: string; name: string; active: boolean; online: boolean; error: string; state: string; filename: string;
-  progress: number | null; left: number | null; nozzle: Heater | null; bed: Heater | null; image: string | null }
+  progress: number | null; left: number | null; nozzle: Heater | null; bed: Heater | null; image: string | null;
+  /** OrcaSlicer doesn't let the plugin reach it yet: not asked, Allow asks (OrcaSlicer's dialog). */ permission?: boolean }
 
 const EVERY_MS = 5000;
 const DENSE_FROM = 5;
@@ -27,11 +28,17 @@ const shown = computed(() => s.tab === 'fleet' && !s.hidden);
 
 let timer: number | undefined;
 let asking = false;
+let tick = 0;
 async function load(): Promise<void> {
   if (asking || !shown.value) return;   // one question at a time: a slow printer never piles them up
   asking = true;
+  // Pictures every other poll (10 s): each is a whole JPEG per printer through the page bridge. Between, a card keeps
+  // its last one.
+  const camera = tick++ % 2 === 0;
   try {
-    cards.value = (await bridge.request({ type: 'fleet', camera: true }, ANSWER_MS))?.printers ?? [];
+    const next: Card[] = (await bridge.request({ type: 'fleet', camera }, ANSWER_MS))?.printers ?? [];
+    const was = new Map((cards.value ?? []).map(c => [c.host, c.image]));
+    cards.value = camera ? next : next.map(c => ({ ...c, image: c.online ? was.get(c.host) ?? null : null }));
     failed.value = '';
   } catch (e) {
     failed.value = e instanceof bridge.NoAnswer ? t('fleet.noAnswer') : String((e as Error)?.message ?? e);
@@ -47,6 +54,7 @@ watch(shown, on => {
 onBeforeUnmount(() => window.clearInterval(timer));
 
 function chip(c: Card): { state: OuiState; label: string } {
+  if (c.permission) return { state: 'warn', label: t('fleet.permission') };
   if (!c.online) return { state: 'offline', label: t('status.state.offline') };
   const label = tMaybe(`status.state.${c.state}`, c.state);
   if (c.state === 'printing') return { state: 'busy', label };
@@ -71,10 +79,16 @@ const labels = computed(() => ({ open: t('fleet.open'), inUse: t('fleet.inUse'),
 
 // Pause, Resume and Cancel on any listed printer: the Dashboard's tracker rules (one at a time per printer and action,
 // an unanswered one is said, never retried); the plugin refuses a host that isn't in the header's list.
-const actions = new Tracker((action, args) => bridge.request({ type: 'fleet_action', host: args.host, action }), (key, params) => t(key, params));
+const actions = new Tracker((action, args) => (action === 'allow' ? bridge.request({ type: 'fleet_allow', host: args.host })
+  : bridge.request({ type: 'fleet_action', host: args.host, action })), (key, params) => t(key, params));
 const LABEL = { pause: 'act.pause', resume: 'act.resume', cancel: 'act.cancel' } as const;
 const OK = { pause: 'ok.pause', resume: 'ok.resume', cancel: 'ok.cancel' } as const;
 const busy = (p: OuiFleetPrinter, a: keyof typeof LABEL) => actions.isBusy(a + ' ' + p.id);
+const needsAllow = (p: OuiFleetPrinter) => !!cards.value?.find(c => c.host === p.id)?.permission;
+async function allow(p: OuiFleetPrinter): Promise<void> {
+  const done = await actions.run({ key: 'allow ' + p.id, label: `${p.name}: ${t('fleet.allow')}`, cmd: 'allow', args: { host: p.id } });
+  if (done.ok) { tick = 0; void load(); }
+}
 async function act(p: OuiFleetPrinter, action: keyof typeof LABEL): Promise<void> {
   if (action === 'cancel' && !await ask({ title: t('confirm.cancel.title'), text: t('confirm.cancel.text', { printer: p.name }),
     yes: t('confirm.cancel.yes'), no: t('confirm.cancel.no'), danger: true })) return;
@@ -95,6 +109,8 @@ function open(host: string): void {
   </div>
   <OuiFleet v-if="printers.length" :printers="printers" :labels="labels" summary sort :dense="printers.length >= DENSE_FROM" @open="open">
     <template #actions="{ printer: p }">
+      <Button v-if="needsAllow(p)" size="small" severity="secondary" :label="t('fleet.allow')" :aria-label="t('fleet.allowFor', { name: p.name })"
+              :disabled="actions.isBusy('allow ' + p.id)" data-test="fleet-allow" @click="allow(p)" />
       <Button v-if="p.state === 'busy'" size="small" severity="secondary" text :label="t('act.pause')" :aria-label="t('act.pause') + ' ' + p.name"
               :disabled="busy(p, 'pause')" data-test="fleet-pause" @click="act(p, 'pause')"><template #icon><OuiIcon :icon="pauseIcon" :size="14" /></template></Button>
       <Button v-if="p.state === 'pending'" size="small" severity="secondary" text :label="t('act.resume')" :aria-label="t('act.resume') + ' ' + p.name"

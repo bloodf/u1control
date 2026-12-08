@@ -949,4 +949,7 @@ export const pl: Record<PolishKey, string> = {
   'fleet.loading': 'Odczytywanie drukarek…',
   'fleet.noAnswer': 'Drukarki nie odpowiedziały na czas; ponawiam.',
   'fleet.summary': 'Drukarki według stanu',
+  'fleet.permission': 'Wymagane uprawnienie',
+  'fleet.allow': 'Zezwól',
+  'fleet.allowFor': 'Pozwól U1 Control łączyć się z {name}',
 };

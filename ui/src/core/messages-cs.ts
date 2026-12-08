@@ -937,4 +937,7 @@ export const cs: Record<CzechKey, string> = {
   'fleet.loading': 'Načítání tiskáren…',
   'fleet.noAnswer': 'Tiskárny neodpověděly včas; zkouším znovu.',
   'fleet.summary': 'Tiskárny podle stavu',
+  'fleet.permission': 'Je potřeba oprávnění',
+  'fleet.allow': 'Povolit',
+  'fleet.allowFor': 'Povolit U1 Control přístup k {name}',
 };

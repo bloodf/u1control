@@ -942,4 +942,7 @@ export const zhCN: Record<MessageKey, string> = {
   'fleet.loading': '正在读取打印机…',
   'fleet.noAnswer': '打印机未及时响应，正在重试。',
   'fleet.summary': '按状态分类的打印机',
+  'fleet.permission': '需要权限',
+  'fleet.allow': '允许',
+  'fleet.allowFor': '允许 U1 Control 访问 {name}',
 };
