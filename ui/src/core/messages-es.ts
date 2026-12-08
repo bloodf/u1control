@@ -915,6 +915,7 @@ export const es: Record<MessageKey, string> = {
   'nozzle.high_flow': 'Alto flujo',
   'setup.aceTitle': 'multiACE reparte los filamentos',
   'setup.aceText': 'No se envía ningún mapa de cabezales y el G-code va tal como se laminó; las opciones de impresión siguen aplicándose.',
+  'setup.aceHint': 'Posible coincidencia para el filamento {f}: ACE {u}, ranura {s}, T{h}. Confírmala en Preflight de multiACE.',
   'setup.storedPa': 'Usar el pressure advance guardado en las bobinas ({list})',
   'ace.title': 'Unidades de filamento (multiACE)',
   'ace.none': 'multiACE está apagado o no instalado.',

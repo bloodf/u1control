@@ -782,12 +782,18 @@ def ace_view(ace):
             continue
         dryer = a.get("dryer_status") if isinstance(a.get("dryer_status"), dict) else {}
         drying = str(dryer.get("status") or "").lower() not in ("", "stop", "free", "unknown")
+        raw_slots = a.get("slots") or []
+        slot_ids = [sl.get("index") for sl in raw_slots if isinstance(sl, dict)]
+        numbered = (len(raw_slots) == len(slot_ids) == 4 and all(type(n) is int for n in slot_ids)
+                    and set(slot_ids) == set(range(4)))
         slots = [{"material": str(sl.get("material") or ""), "status": str(sl.get("status") or ""),
                   "brand": str(sl.get("brand") or ""),
                   "colour": _rgb(sl.get("color")) if sl.get("material") or sl.get("color") not in ([0, 0, 0], None) else None}
                  for sl in (a.get("slots") or []) if isinstance(sl, dict)]
         units.append({"index": _ace_idx(a, i), "name": str(a.get("unit_name") or ""), "connected": bool(a.get("connected")),
                       "temp": a.get("temp"), "humidity": a.get("humidity"), "slots": slots,
+                      "physical_slots": slot_ids if numbered and a.get("connected") is True
+                      and type(a.get("idx")) is int and 0 <= a["idx"] < ACE_UNITS_MAX else [],
                       "dryer": bool((a.get("caps") or {}).get("has_dryer", True)),
                       "drying": {"temp": dryer.get("target_temp"), "left": dryer.get("remain_time")} if drying else None})
     heads, sources = {}, ace.get("head_source") if isinstance(ace.get("head_source"), dict) else {}
@@ -810,6 +816,36 @@ def ace_view(ace):
     return {"mode": ace["mode"], "swapping": bool(ace.get("swap_in_progress")), "units": units, "heads": heads,
             "head_feeder": {str(h): bool(feeders.get(str(h))) for h in range(TOOLHEADS)} if feeders else {},
             "head_ace": head_ace, "ace_heads": ace_heads}
+
+
+def ace_setup_advice(filaments, ace):
+    """Conservative head-mode hints only. multiACE preflight still owns all routing."""
+    if not ace or ace.get("mode") != "head" or ace.get("swapping"):
+        return []
+    units = ace.get("units") or []
+    unit_ids = [u["index"] for u in units]
+    candidates = []
+    for unit in units:
+        unit_id = unit["index"]
+        linked = unit.get("toolheads") or []
+        ids = unit.get("physical_slots") or []
+        if len(linked) != 1 or not ids or unit_ids.count(unit_id) != 1:
+            continue
+        for slot_id, slot in zip(ids, unit["slots"]):
+            colour = norm_colour(slot.get("colour"))
+            material = slot["material"].strip().casefold()
+            if material and colour and slot["status"].strip().casefold() == "ready":
+                candidates.append((unit_id, slot_id, linked[0], material, colour))
+    hints = []
+    for filament in filaments:
+        material = str(filament.get("type") or "").strip().casefold()
+        colour = norm_colour(filament.get("colour"))
+        matches = [(u, s, h) for u, s, h, m, c in candidates if (m, c) == (material, colour)]
+        if len(matches) == 1:
+            unit, slot, head = matches[0]
+            hints.append({"filament": filament["index"], "unit": unit, "slot": slot, "head": head})
+    # A shared head can work with preflight swaps. It isn't a distinct hint per filament.
+    return [hint for hint in hints if sum(other["head"] == hint["head"] for other in hints) == 1]
 
 
 def multiace(view):

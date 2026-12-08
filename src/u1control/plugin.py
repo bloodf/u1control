@@ -1730,7 +1730,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
                           "busy": u1.machine_busy(view), "doing": doing(view), "address": host},
               "spools": spools, "remember": bool(options["remember_print_options"]),
               "features": u1.features(commands), "tags": rfid_flags(view), "keep_map": keep_map,
-              "multiace": multiace, "stored_pa": bool(options.get("stored_pa")),
+              "multiace": multiace, "ace_advice": u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
               "ui_theme": options["ui_theme"], "top_view": top, "commands": commands,
               "printers": list(printers), "printer_index": printer_index}
     basic = {p[0] for p in u1.PREFERENCES if p[4]}
@@ -1858,6 +1858,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         "printer": extras.get("printer"), "spools": extras.get("spools") or {},
         "remember": bool(extras.get("remember", True)), "tags": extras.get("tags") or [],
         "keep_map": bool(extras.get("keep_map")), "multiace": bool(extras.get("multiace")),
+        "ace_advice": extras.get("ace_advice") or [],
         "pa": {str(t): v for t, v in (extras.get("pa") or {}).items()}, "stored_pa": bool(extras.get("stored_pa")),
         "printers": [{"name": p["name"], "address": p["host"]} for p in printers], "printer_index": extras.get("printer_index", 0),
     }
@@ -1903,6 +1904,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 shown_on.append(asked["i"])
                 window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "doing": doing(view), "spools": setup_spools(asked["host"]),
                                     "tags": rfid_flags(view),
+                                    "ace_advice": u1.ace_setup_advice(filaments, view.get("ace")),
                                     "map": {str(k): v for k, v in u1.auto_map(filaments, fresh).items()},
                                     **({"multiace": own["multiace"], "prefs": own["prefs"],
                                         "pa": {str(t): v for t, v in own["pa"].items()}} if printers else {})})

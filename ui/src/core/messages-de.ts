@@ -916,6 +916,7 @@ export const de: Record<MessageKey, string> = {
   'nozzle.high_flow': 'High Flow',
   'setup.aceTitle': 'multiACE verteilt die Filamente',
   'setup.aceText': 'Es wird keine Kopfzuordnung gesendet, der G-Code bleibt wie geslict; die Druckoptionen gelten weiter.',
+  'setup.aceHint': 'Mögliche Zuordnung für Filament {f}: ACE {u}, Schacht {s}, T{h}. In multiACE Preflight bestätigen.',
   'setup.storedPa': 'Auf den Spulen gespeicherten Pressure Advance verwenden ({list})',
   'ace.title': 'Filament-Einheiten (multiACE)',
   'ace.none': 'multiACE ist aus oder nicht installiert.',

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Print setup shows possible multiACE head-mode matches without writing routing or print files. Based on @Veisen’s matching work in #217.
+
 ## [0.35.0] - 2026-12-07
 
 ### Added

@@ -714,6 +714,22 @@ test('setup: a picked printer brings its own multiACE, options and stored PA', `
 `, { mode: 'setup', data: { ...SETUP_FULL, pa: { 0: 0.04 }, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0,
   printer: { ...SETUP_FULL.printer, name: 'Bench U1' } } });
 
+test('setup: multiACE suggestions clear during printer switch', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(text(byTest('ace-advice')).includes('T1'), 'initial hint');
+  await click(byTest('printer-pick')); await until(() => q('.p-select-overlay'), 'options open');
+  await click(qa('.p-select-overlay [role="option"]')[1]);
+  assert(!byTest('ace-advice'), 'old hint removed before next printer answers');
+  await post({printer: 0, heads: ${JSON.stringify(SETUP_FULL.heads)}, multiace: true, ace_advice: [{filament: 0, unit: 0, slot: 0, head: 0}]});
+  assert(!byTest('ace-advice'), 'old printer refresh cannot restore stale hints');
+  await post({printer: 1, heads: ${JSON.stringify(SETUP_FULL.heads)}, multiace: true, ace_advice: [{filament: 0, unit: 1, slot: 1, head: 1}]});
+  assert(text(byTest('ace-advice')).includes('T2'), 'picked printer hint only');
+  assert(!q('.su-card'), 'suggestion does not enable routing choices');
+  await post({printer_offline: 1});
+  assert(!byTest('ace-advice'), 'offline printer hints hidden');
+`, { mode: 'setup', data: { ...SETUP_FULL, multiace: true, ace_advice: [{filament: 0, unit: 0, slot: 0, head: 0}],
+  printers: [{ name: 'Left', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0 } });
+
 test('setup: Heads settings follow a picked printer (NEON M20)', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   await click(byTest('heads'));

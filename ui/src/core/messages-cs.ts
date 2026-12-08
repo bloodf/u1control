@@ -910,6 +910,7 @@ export const cs: Record<CzechKey, string> = {
   'nozzle.high_flow': 'High Flow',
   'setup.aceTitle': 'Filamenty rozděluje multiACE',
   'setup.aceText': 'Neposílá se mapa hlav a G-code jde tak, jak byl slicován; možnosti tisku platí dál.',
+  'setup.aceHint': 'Možná shoda pro filament {f}: ACE {u}, pozice {s}, T{h}. Ověřte v multiACE Preflight.',
   'setup.storedPa': 'Použít pressure advance uložený na cívkách ({list})',
   'ace.title': 'Jednotky filamentu (multiACE)',
   'ace.none': 'multiACE je vypnutý nebo nenainstalovaný.',

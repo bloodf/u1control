@@ -167,3 +167,48 @@ class SyncSlots(test_automagic.PluginBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetupAdvisory(unittest.TestCase):
+    FILAMENT = {"index": 0, "type": "PLA", "colour": "#FF0000"}
+
+    def advice(self, status, filaments=None):
+        return u1.ace_setup_advice(filaments or [self.FILAMENT], u1.ace_view(status))
+
+    def state(self):
+        # Klipper get_status() at multiACE b0ee844a exposes slot index, status, material and color.
+        # The browser's mock_state_head.json is a different API, not a Klipper status fixture.
+        state = head_mode()
+        for unit in state["aces"]:
+            for index, slot in enumerate(unit["slots"]):
+                slot["index"] = index
+        return state
+
+    def test_only_head_mode_and_unique_exact_slot(self):
+        state = self.state()
+        self.assertEqual(self.advice(state), [])  # both connected units report identical red PLA
+        state["aces"][1]["connected"] = False
+        self.assertEqual(self.advice(state), [{"filament": 0, "unit": 0, "slot": 0, "head": 0}])
+        self.assertEqual(self.advice({**state, "mode": "multi"}), [])
+        self.assertEqual(self.advice({**state, "swap_in_progress": True}), [])
+
+    def test_does_not_guess_physical_slot_after_compaction(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        state["aces"][0]["slots"][0] = None
+        state["aces"][0]["slots"][1] = {"material": "PLA", "color": [255, 0, 0], "status": "ready", "index": 1}
+        self.assertEqual(self.advice(state), [])
+
+    def test_does_not_offer_a_shared_head_as_an_independent_match(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        black = {"index": 1, "type": "PETG", "colour": "#000000"}
+        self.assertEqual(self.advice(state, [self.FILAMENT, black]), [])
+
+    def test_uses_wire_slot_index_not_list_position(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        state["aces"][0]["slots"].reverse()
+        self.assertEqual(self.advice(state), [{"filament": 0, "unit": 0, "slot": 0, "head": 0}])
+        state["aces"][0]["slots"][0]["index"] = 0
+        self.assertEqual(self.advice(state), [])
