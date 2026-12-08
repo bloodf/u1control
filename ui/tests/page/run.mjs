@@ -3164,6 +3164,15 @@ test('Snapmaker Cloud: read-only status turns controls and E-stop off with the r
   for (const sel of ['[data-load="0"]', '[data-unload="0"]', '[data-edit="0"]']) assert(q(sel).disabled, sel + ' disabled');
   assert(text(byTest('heads-why')).includes(why), 'the reason is shown: ' + text(byTest('heads-why')));
   assert(q('[data-test="estop"]').disabled, 'E-stop off too: nothing can be sent');
+  assert(byTest('camera').disabled && text(q('.oui-camera')).includes(why), 'no camera that way, and it says why: ' + text(q('.oui-camera')));
+  await EXPERT();
+  await until(() => q('#console-cmd'), 'the console is on the expert dashboard');
+  assert(q('#console-cmd').disabled && text(byTest('console')).includes(why), 'the console is off and says why: ' + text(byTest('console')));
+  await tab('files');
+  await settle();
+  assert(text(byTest('files-read-only')).includes(why), 'the Files tab says why it is empty: ' + text(byTest('files-read-only')));
+  eq(cmds('folders').length + cmds('files').length + cmds('timelapses').length, 0, 'no file list is asked for');
+  assert(!byTest('timelapses'), 'no time-lapses card');
 `);
 test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_JS + `
   await connect();

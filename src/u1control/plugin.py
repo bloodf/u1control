@@ -2269,7 +2269,7 @@ def cloud_reads(cap):
 def _origins(addresses):
     out = []
     for origin in map(permission_origin, filter(None, addresses)):
-        if origin and origin not in out:
+        if origin and origin not in out and origin != "http://" + snapcloud.HOST:   # not a network address
             out.append(origin)
     return out
 

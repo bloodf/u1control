@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +46,7 @@ class FakeGateway:
                                 "info": {"product": {"machine_type": "Snapmaker U1", "nozzle_diameter": [0.4] * 4}},
                                 "objects": objects()}}
         self.paths, self.methods = [], []
+        self.fail = {}   # path -> an HTTP error code, or "cut" (the answer stops halfway)
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -61,6 +63,17 @@ class FakeGateway:
 
             def do_GET(self):
                 fake.paths.append(self.path)
+                fail = fake.fail.get(self.path)
+                if fail == "cut":   # says 1000 bytes, sends a few, hangs up: http.client.IncompleteRead
+                    self.send_response(200)
+                    self.send_header("Content-Length", "1000")
+                    self.end_headers()
+                    self.wfile.write(b'{"data"')
+                    self.close_connection = True
+                    return
+                if fail:
+                    self.send_error(fail)
+                    return
                 body = {"/api/health": fake.health, "/api/account": fake.account,
                         "/api/cache/all": fake.device}.get(self.path)
                 if body is None:
@@ -196,6 +209,191 @@ class GatewayTests(GatewayCase):
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h", "XDG_CONFIG_HOME": "/x"}), ["/x/Snapmaker_Orca"])
 
 
+class Clock:
+    """snapcloud's clock, moved by hand."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class ReliabilityTests(GatewayCase):
+    """Fewer requests, and a short failure never reads as a different state."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock = Clock()
+        patch = mock.patch.object(snapcloud, "_clock", self.clock)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def count(self, path):
+        return self.fake.paths.count(path)
+
+    def test_one_snapshot_for_every_caller(self):
+        gw = self.gateway()
+        gw.info()
+        gw.query(u1.STATUS_OBJECTS)
+        gw.state()
+        threads = [threading.Thread(target=gw.query, args=(u1.STATUS_OBJECTS,)) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual([self.count(p) for p in ("/api/health", "/api/account", "/api/cache/all")], [1, 1, 1])
+        self.clock.now += 1.5   # older than the snapshot: read again
+        gw.query(u1.STATUS_OBJECTS)
+        self.assertEqual(self.count("/api/cache/all"), 2)
+
+    def test_one_fetch_at_a_time(self):
+        gw = self.gateway()
+        inside, most = [0], [0]
+        real = snapcloud.Gateway._fetch
+
+        def fetch(self_):
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+            try:
+                threading.Event().wait(0.05)
+                return real(self_)
+            finally:
+                inside[0] -= 1
+
+        with mock.patch.object(snapcloud.Gateway, "_fetch", fetch):
+            threads = [threading.Thread(target=gw.state) for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(most[0], 1)
+
+    def test_account_checked_every_30_s_and_after_a_failure(self):
+        gw = self.gateway()
+        for _ in range(5):
+            gw.query(u1.STATUS_OBJECTS)
+            self.clock.now += 2
+        self.assertEqual(self.count("/api/account"), 1)
+        self.assertEqual(self.count("/api/cache/all"), 5)
+        self.clock.now += 21   # 31 s after the first check
+        gw.query(u1.STATUS_OBJECTS)
+        self.assertEqual(self.count("/api/account"), 2)
+        self.fake.fail["/api/cache/all"] = 503
+        self.clock.now += 2
+        gw.query(u1.STATUS_OBJECTS)   # a failure (the last answer still shown) ...
+        del self.fake.fail["/api/cache/all"]
+        self.clock.now += 2
+        gw.query(u1.STATUS_OBJECTS)   # ... so the next read asks about the account again
+        self.assertEqual(self.count("/api/account"), 3)
+
+    def test_signed_out_is_noticed_without_waiting(self):
+        gw = self.gateway()
+        gw.state()
+        self.fake.account = {"is_login": False}
+        self.fake.health = {**self.fake.health, "device_connected": False}   # Snapmaker Orca lost the printer
+        self.clock.now += 2
+        self.assertEqual(gw.state()["state"], "no_printer")
+        self.fake.health = {**self.fake.health, "device_connected": True}
+        self.clock.now += 2
+        self.assertEqual(gw.state()["state"], "signed_out")   # rechecked after the printer came back
+
+    def test_the_printer_cache_gets_a_longer_timeout(self):
+        seen = {}
+        real = snapcloud._LOOPBACK.open
+
+        def spy(url, timeout=None):
+            seen[url.rsplit("/api/", 1)[1]] = timeout
+            return real(url, timeout=timeout)
+
+        with mock.patch.object(snapcloud._LOOPBACK, "open", spy):
+            self.gateway().state()
+        self.assertEqual(seen["health"], seen["account"])
+        self.assertGreater(seen["cache/all"], seen["health"])
+
+    def test_a_server_error_or_a_cut_answer_is_not_a_state(self):
+        for path, fail in (("/api/account", 503), ("/api/account", "cut"), ("/api/cache/all", 500),
+                           ("/api/cache/all", "cut")):
+            with self.subTest(path=path, fail=fail):
+                self.fake.fail = {path: fail}
+                self.assertEqual(self.gateway().state()["state"], "no_answer")
+        self.fake.fail = {}
+        self.assertEqual(self.gateway().state()["state"], "connected")
+
+    def test_too_big_an_answer_is_an_error_not_a_cut(self):
+        with mock.patch.object(snapcloud, "MAX_ANSWER", 1000):   # health and account fit, the printer doesn't
+            self.assertEqual(self.gateway().state()["state"], "no_answer")
+
+    def test_a_short_blip_keeps_the_last_reading(self):
+        gw = self.gateway()
+        first = gw.query(u1.STATUS_OBJECTS)
+        self.fake.fail["/api/cache/all"] = 503
+        for _ in range(snapcloud.GRACE_READS):
+            self.clock.now += 2
+            self.assertEqual(gw.query(u1.STATUS_OBJECTS), first)
+        self.clock.now += 2
+        with self.assertRaisesRegex(PrinterError, "isn't answering") as e:
+            gw.query(u1.STATUS_OBJECTS)
+        self.assertEqual(e.exception.state, "no_answer")
+        del self.fake.fail["/api/cache/all"]
+        self.clock.now += 2
+        self.assertEqual(gw.query(u1.STATUS_OBJECTS), first)
+
+    def test_a_blip_is_short_in_time_too(self):
+        gw = self.gateway()
+        gw.state()
+        self.fake.fail["/api/health"] = 503
+        self.clock.now += 2
+        self.assertEqual(gw.state()["state"], "connected")
+        self.clock.now += snapcloud.GRACE_SECONDS + 1
+        self.assertEqual(gw.state()["state"], "not_running")
+
+    def test_a_clear_answer_is_never_hidden_by_the_last_reading(self):
+        gw = self.gateway()
+        gw.state()
+        self.fake.health = {**self.fake.health, "device_connected": False}
+        self.clock.now += 2
+        self.assertEqual(gw.state()["state"], "no_printer")
+
+    def test_orcaslicer_refusing_access_has_its_own_reason(self):
+        denied = urllib.error.URLError(PermissionError("audit hook: not allowed"))
+        with mock.patch.object(snapcloud._LOOPBACK, "open", side_effect=denied):
+            state = self.gateway().state()
+        self.assertEqual(state["state"], "no_access")
+        with mock.patch.object(snapcloud._LOOPBACK, "open", side_effect=PermissionError("not allowed")):
+            self.assertEqual(self.gateway().state()["state"], "no_access")
+        with mock.patch("builtins.open", side_effect=PermissionError("not allowed")):
+            self.assertEqual(self.gateway().state()["state"], "no_access")
+        with self.assertRaises(snapcloud.Unavailable) as e:
+            with mock.patch.object(snapcloud._LOOPBACK, "open", side_effect=denied):
+                self.gateway().query(u1.STATUS_OBJECTS)
+        self.assertNotIn("isn't running", str(e.exception))
+        self.assertIn("OrcaSlicer", str(e.exception))
+
+    def test_a_restarted_snapmaker_orca_is_found_on_its_new_port(self):
+        old = self.fake.port
+        self.fake.close()
+        self.fake = FakeGateway()
+        self.addCleanup(self.fake.close)
+        with mock.patch.object(snapcloud, "_port", side_effect=[old, self.fake.port]):
+            self.assertEqual(self.gateway().state()["state"], "connected")
+
+    def test_explicit_is_login_inside_data(self):
+        self.fake.account = {"code": 0, "data": {"is_login": False, "userid": "42"}}
+        self.assertEqual(self.gateway().state()["state"], "signed_out")
+        self.fake.account = {"code": 200, "data": {"is_login": True}}
+        self.assertEqual(self.gateway().state()["state"], "connected")
+
+    def test_model_names_with_a_dash_or_underscore(self):
+        for model in ("Snapmaker-U1", "Snapmaker_U1"):
+            with self.subTest(model=model):
+                self.fake.device = {"data": {"identity": {"name": "Shop", "productName": model},
+                                             "objects": objects()}}
+                self.assertEqual(self.gateway().state()["state"], "connected")
+        self.fake.device = {"data": {"identity": {"productName": "Snapmaker-U10"}, "objects": objects()}}
+        self.assertEqual(self.gateway().state()["state"], "no_printer")
+
+
 class ServiceOverCloudTests(GatewayCase):
     """The tab's service, its target the printer Snapmaker Orca has selected."""
 
@@ -225,6 +423,35 @@ class ServiceOverCloudTests(GatewayCase):
                 with self.assertRaisesRegex(PrinterError, "Not available through Snapmaker Orca's connection"):
                     command()
         self.assertEqual(self.fake.methods, [])
+
+    def test_nothing_is_written_to_the_printer_each_status(self):
+        log = []
+        self.svc.log = log.append
+        self.svc._push_status()
+        self.svc._push_status()
+        self.assertFalse([line for line in log if "estimated time" in line], log)   # no file metadata asked for
+        self.assertFalse([m for m in self.pub if m.get("type") == "notice"])
+
+    def test_spoolman_auto_bind_is_skipped(self):
+        self.svc.set_target(Target(snapcloud.HOST, name="Workshop U1", spoolman_url="http://127.0.0.1:9",
+                                   spoolman_auto=True))
+        self.svc._push_status()
+        view = dict([m["data"] for m in self.pub if m.get("type") == "status"][-1])
+        view["heads"] = [dict(h) for h in view["heads"]]
+        view["heads"][0].update(colour="#123456", type="PETG", vendor="Other", loaded=True, official=False)
+        view["rfid"] = [None] * len(view["heads"])
+        view.update(state="idle", machine_state="IDLE", busy=False)
+        with mock.patch.object(self.svc, "cmd_spools") as spools, mock.patch.object(self.svc, "_bind") as bind:
+            self.svc._spoolman_follow(view, self.svc.generation)
+        spools.assert_not_called()
+        bind.assert_not_called()
+        self.assertFalse([m for m in self.pub if m.get("type") == "notice"])
+
+    def test_the_camera_and_screen_are_not_asked_for(self):
+        self.svc.touch(camera=True, screen=True)
+        threading.Event().wait(0.8)
+        self.svc.touch(camera=False, screen=False)
+        self.assertFalse([m for m in self.pub if m.get("type") in ("camera_error", "screen_error", "frame")])
 
     def test_off_by_default(self):
         self.assertIs(settings.EXTRA["snapmaker_cloud"], False)
@@ -267,6 +494,14 @@ class PluginTests(unittest.TestCase):
         reply = next(m for m in self.posted if m.get("type") == "reply" and m.get("id") == 7)
         self.assertEqual(reply["result"]["state"], "not_running")
         self.assertIn("isn't running", reply["result"]["text"])
+
+    def test_the_cloud_host_is_never_kept_as_a_network_origin(self):
+        self.store.update({"network_origins": ["http://10.0.0.5", "http://" + snapcloud.HOST]})
+        self.assertNotIn("http://" + snapcloud.HOST, self.ns["network_grants"](self.page))
+        self.ns["remember_origins"](self.store, snapcloud.HOST, "http://10.0.0.9")
+        origins = self.store.effective()["network_origins"]
+        self.assertNotIn("http://" + snapcloud.HOST, origins)
+        self.assertIn("http://10.0.0.9", origins)
 
     def test_the_settings_texts_come_with_the_config(self):
         self.store.update({"snapmaker_cloud": True})

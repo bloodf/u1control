@@ -4,7 +4,7 @@
 import { ref, watch } from 'vue';
 import Button from 'primevue/button';
 import { OuiEmpty, OuiIcon, OuiPageHeader, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
-import { refresh } from '@orca-plugins/ui-foundation/src/icons';
+import { files, refresh } from '@orca-plugins/ui-foundation/src/icons';
 import FilesBrowser from './FilesBrowser.vue';
 import TimelapsesCard from './TimelapsesCard.vue';
 import { s } from '../app/store';
@@ -23,13 +23,15 @@ watch(() => s.tab, tab => { if (tab !== 'files') return; if (seen.value) void br
   <div class="u1-head">
     <OuiPageHeader :title="t('nav.files')" :meta="browser?.disk">
       <template #actions>
-        <Button severity="secondary" :label="t('common.refresh')" :loading="!!browser?.loading || !!timelapses?.loading" :disabled="!browser" data-test="files-refresh" @click="reload">
+        <Button severity="secondary" :label="t('common.refresh')" :loading="!!browser?.loading || !!timelapses?.loading" :disabled="!browser || !!s.status?.read_only" data-test="files-refresh" @click="reload">
           <template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
       </template>
     </OuiPageHeader>
     <div id="u1-banner-files" />
   </div>
-  <FilesBrowser v-if="s.info && seen" ref="browser" :key="s.epoch" />
+  <!-- Snapmaker Cloud (read-only) can't list the printer's files: said once, nothing asked for. -->
+  <OuiPanel v-if="s.status?.read_only" flush data-test="files-read-only"><OuiEmpty compact tone="sky" :icon="files" :title="s.status.read_only" /></OuiPanel>
+  <FilesBrowser v-else-if="s.info && seen" ref="browser" :key="s.epoch" />
   <OuiPanel v-else-if="!s.info" flush><OuiEmpty compact state="offline" :title="t('files.noTarget')" /></OuiPanel>
-  <TimelapsesCard ref="timelapses" />
+  <TimelapsesCard v-if="!s.status?.read_only" ref="timelapses" />
 </template>

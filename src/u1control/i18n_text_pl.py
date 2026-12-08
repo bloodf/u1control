@@ -68,6 +68,8 @@ PL = {
     "Snapmaker Orca isn't running. Open it to see your U1 through Snapmaker Cloud.": "Snapmaker Orca nie jest uruchomiony. Otwórz go, aby zobaczyć swoją U1 przez Snapmaker Cloud.",
     "Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud.": "Zaloguj się w Snapmaker Orca, aby zobaczyć swoją U1 przez Snapmaker Cloud.",
     "Select your U1 in Snapmaker Orca's Device tab.": "Wybierz swoją U1 na karcie Urządzenie w Snapmaker Orca.",
+    "Snapmaker Orca isn't answering. U1 Control keeps trying.": "Snapmaker Orca nie odpowiada. U1 Control próbuje dalej.",
+    "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it.": "OrcaSlicer nie pozwolił U1 Control odczytać połączenia Snapmaker Orca. Uruchom OrcaSlicer ponownie i zezwól na to.",
     "Connected to %s": "Połączono z %s",
     "Snapmaker Cloud (experimental)": "Snapmaker Cloud (eksperymentalne)",
     "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: status, temperatures, progress, time left and toolheads.": "Pokazuje U1 wybraną w Snapmaker Orca przez Snapmaker Cloud, także poza Twoją siecią. Tylko odczyt: stan, temperatury, postęp, pozostały czas i głowice.",

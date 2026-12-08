@@ -30,9 +30,11 @@ watch(() => props.config.fps, n => { if (n && stored.value && n !== stored.value
 // A card scrolled out of view (or behind a maximised widget) is not streamed to: the lease says so.
 const panel = ref<{ $el: Element }>();
 watchInView(() => panel.value?.$el, seen => { s.camSeen = seen; lease(); });
-const state = computed(() => (!s.camOn ? 'off' : s.frame ? 'live' : s.camError ? 'error' : 'loading'));
-const title = computed(() => (!s.camOn ? t('cam.off') : s.camError ? t('cam.unavailable') : t('cam.starting')));
-const text = computed(() => (!s.camOn ? (targetKnown.value ? undefined : t('cam.noTarget')) : s.camError ? t('cam.unavailableText') : undefined));
+// Snapmaker Cloud (read-only) has no camera: the card says so and never starts one.
+const ro = computed(() => s.status?.read_only || '');
+const state = computed(() => (ro.value || !s.camOn ? 'off' : s.frame ? 'live' : s.camError ? 'error' : 'loading'));
+const title = computed(() => (ro.value ? ro.value : !s.camOn ? t('cam.off') : s.camError ? t('cam.unavailable') : t('cam.starting')));
+const text = computed(() => (ro.value ? undefined : !s.camOn ? (targetKnown.value ? undefined : t('cam.noTarget')) : s.camError ? t('cam.unavailableText') : undefined));
 </script>
 <template>
   <!-- The picture box keeps its 16:9 whatever the camera does, so turning it on does not move the page. The snapshot
@@ -42,7 +44,7 @@ const text = computed(() => (!s.camOn ? (targetKnown.value ? undefined : t('cam.
     <template #actions>
       <Button v-if="s.frame" severity="secondary" text size="small" :aria-label="t('cam.save')" :title="t('cam.saveHint')" :loading="tracker.isBusy('snapshot')"
               data-focus-key="cam-save" data-test="cam-save" @click="save"><template #icon><OuiIcon :icon="download" :size="14" /></template></Button>
-      <Button v-if="s.camOn" severity="secondary" size="small" :label="t('cam.stop')" data-focus-key="camera" data-test="camera" @click="start(false)">
+      <Button v-if="s.camOn && !ro" severity="secondary" size="small" :label="t('cam.stop')" data-focus-key="camera" data-test="camera" @click="start(false)">
         <template #icon><OuiIcon :icon="cameraOff" :size="14" /></template></Button>
       <OuiWidgetMaximize />
     </template>
@@ -51,7 +53,7 @@ const text = computed(() => (!s.camOn ? (targetKnown.value ? undefined : t('cam.
     <OuiCamera fit="contain" :style="shape" :src="s.frame" :alt="t('cam.alt', { printer: printerName })" :state="state" :title="title" :text="text" :data-stale="stale || undefined"
                @frame="bridge.post({ type: 'frame_ack' })">
       <template #actions>
-        <Button v-if="!s.camOn" severity="secondary" :label="t('cam.start')" :disabled="!targetKnown" data-focus-key="camera" data-test="camera" @click="start(true)">
+        <Button v-if="!s.camOn || ro" severity="secondary" :label="t('cam.start')" :disabled="!targetKnown || !!ro" data-focus-key="camera" data-test="camera" @click="start(true)">
           <template #icon><OuiIcon :icon="camera" :size="14" /></template></Button>
         <Button v-else-if="s.camError" severity="secondary" :label="t('common.retry')" data-focus-key="cam-retry" data-test="cam-retry" @click="retry">
           <template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>

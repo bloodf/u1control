@@ -163,6 +163,16 @@ MESSAGES = {
         "Selecciona tu U1 en la pestaña Dispositivo de Snapmaker Orca.",
         "Wähle deinen U1 im Geräte-Tab von Snapmaker Orca aus.",
         "在 Snapmaker Orca 的设备页中选择你的 U1。"),
+    "Snapmaker Orca isn't answering. U1 Control keeps trying.": _m(
+        "O Snapmaker Orca não está respondendo. O U1 Control continua tentando.",
+        "Snapmaker Orca no responde. U1 Control sigue intentándolo.",
+        "Snapmaker Orca antwortet nicht. U1 Control versucht es weiter.",
+        "Snapmaker Orca 没有响应。U1 Control 会继续尝试。"),
+    "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it.": _m(
+        "O OrcaSlicer não deixou o U1 Control ler a conexão do Snapmaker Orca. Reinicie o OrcaSlicer e permita o acesso.",
+        "OrcaSlicer no permitió que U1 Control leyera la conexión de Snapmaker Orca. Reinicia OrcaSlicer y permítelo.",
+        "OrcaSlicer hat U1 Control nicht erlaubt, die Verbindung von Snapmaker Orca zu lesen. Starte OrcaSlicer neu und erlaube es.",
+        "OrcaSlicer 未允许 U1 Control 读取 Snapmaker Orca 的连接。请重启 OrcaSlicer 并允许访问。"),
     "Connected to %s": _m(
         "Conectado a %s",
         "Conectado a %s",

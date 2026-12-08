@@ -69,6 +69,8 @@ CS = {
     "Snapmaker Orca isn't running. Open it to see your U1 through Snapmaker Cloud.": "Snapmaker Orca neběží. Otevřete ho, abyste viděli svou U1 přes Snapmaker Cloud.",
     "Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud.": "Přihlaste se do Snapmaker Orca, abyste viděli svou U1 přes Snapmaker Cloud.",
     "Select your U1 in Snapmaker Orca's Device tab.": "Vyberte svou U1 na kartě Zařízení v Snapmaker Orca.",
+    "Snapmaker Orca isn't answering. U1 Control keeps trying.": "Snapmaker Orca neodpovídá. U1 Control to dál zkouší.",
+    "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it.": "OrcaSlicer nedovolil U1 Control číst připojení Snapmaker Orca. Restartujte OrcaSlicer a povolte to.",
     "Connected to %s": "Připojeno k %s",
     "Snapmaker Cloud (experimental)": "Snapmaker Cloud (experimentální)",
     "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: status, temperatures, progress, time left and toolheads.": "Zobrazí U1 vybranou v Snapmaker Orca přes Snapmaker Cloud, i mimo vaši síť. Jen pro čtení: stav, teploty, průběh, zbývající čas a hlavy.",

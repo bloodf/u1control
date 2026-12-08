@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Snapmaker Cloud is steadier.** U1 Control now asks Snapmaker Orca far less often: one reading a second is shared
+  by everything on the page, and the sign-in is checked every 30 seconds instead of every reading. A slow or failed
+  answer no longer shows "Sign in" or "Select your U1" by mistake, and one or two missed readings keep the last one
+  on screen instead of flashing the offline banner. The printer's data gets more time to arrive, an answer that is
+  too big is an error rather than cut short, and a restarted Snapmaker Orca is found again on its new port.
+- When OrcaSlicer blocks U1 Control from reading Snapmaker Orca's connection, the message now says so instead of
+  "Snapmaker Orca isn't running".
+- A sign-in answer that says "not signed in" is now read as that, and U1s named "Snapmaker-U1" or "Snapmaker_U1"
+  are recognised.
+- Snapmaker Cloud no longer adds "snapmaker-cloud" to the addresses OrcaSlicer is asked to allow at start.
+- In Snapmaker Cloud mode nothing tries to reach the printer in the background any more: no automatic Spoolman
+  spool writes, no job estimate request, no camera pictures. The camera, the console and the Files tab say they are
+  not available through Snapmaker Cloud instead of showing errors.
+
 ## [0.37.0] - 2026-12-08
 
 ### Added

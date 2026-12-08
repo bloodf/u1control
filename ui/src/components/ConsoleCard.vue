@@ -6,7 +6,7 @@ const lines = ref<Line[]>([]);
 let next = 0;
 </script>
 <script setup lang="ts">
-import { nextTick, watch } from 'vue';
+import { computed, nextTick, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import { OuiIcon, OuiPanel, OuiWidgetMaximize } from '@orca-plugins/ui-foundation/src/components';
@@ -23,6 +23,8 @@ const props = withDefaults(defineProps<{ config?: { lines?: number } }>(), { con
 const cmd = ref('');
 const sending = ref(false);
 const box = ref<HTMLElement | null>(null);
+// Snapmaker Cloud (read-only): nothing can be sent, so the command line is off and says why.
+const ro = computed(() => s.status?.read_only || '');
 const keep = () => props.config.lines ?? 400;
 watch(keep, n => { lines.value = lines.value.slice(-n); });
 function out(text: string, kind: Line['kind'] = 'out') {
@@ -57,7 +59,7 @@ async function send() {
 }
 </script>
 <template>
-  <OuiPanel :icon="terminal" aria-labelledby="console-h" :meta="targetKnown ? undefined : t('console.noTarget')" :hint="t('console.help')" hint-id="console-help" :hint-label="t('console.title')" data-test="console">
+  <OuiPanel :icon="terminal" aria-labelledby="console-h" :meta="!targetKnown ? t('console.noTarget') : ro || undefined" :hint="t('console.help')" hint-id="console-help" :hint-label="t('console.title')" data-test="console">
     <template #title><span id="console-h">{{ t('console.title') }}</span></template>
     <template #actions>
       <Button severity="secondary" text size="small" :label="t('console.clear')" :disabled="!lines.length" data-test="console-clear" @click="clear" />
@@ -65,8 +67,8 @@ async function send() {
     </template>
     <div class="cv">
       <form class="oui-row cv-form" @submit.prevent="send">
-        <InputText id="console-cmd" v-model="cmd" class="cv-in oui-mono" :aria-label="t('console.title')" aria-describedby="console-help" :placeholder="t('console.placeholder')" :disabled="!targetKnown" />
-        <Button type="submit" :label="t('console.send')" :disabled="!targetKnown || !cmd.trim()" :loading="sending"><template #icon><OuiIcon :icon="terminal" :size="14" /></template></Button>
+        <InputText id="console-cmd" v-model="cmd" class="cv-in oui-mono" :aria-label="t('console.title')" aria-describedby="console-help" :placeholder="t('console.placeholder')" :disabled="!targetKnown || !!ro" />
+        <Button type="submit" :label="t('console.send')" :disabled="!targetKnown || !!ro || !cmd.trim()" :loading="sending"><template #icon><OuiIcon :icon="terminal" :size="14" /></template></Button>
       </form>
       <div ref="box" class="cv-log oui-well" role="log" data-scroll-ok aria-live="polite" :aria-label="t('console.log')" tabindex="0" data-test="console-log">
         <p v-if="!lines.length" class="oui-muted">{{ t('console.empty') }}</p>
