@@ -509,6 +509,7 @@ export const de: Record<MessageKey, string> = {
   'ps.agent': 'Mit den Drucker-Agenten von OrcaSlicer wählen Sie stattdessen U1 Control als Agenten: Schalten Sie in den Einstellungen von OrcaSlicer „Drucker-Agenten anstelle von Druck-Hosts verwenden“ ein und setzen Sie dann den Drucker-Agent des U1-Druckerprofils auf u1control. Der Druckdialog von OrcaSlicer wählt dann die Werkzeugköpfe (ein Platz je Werkzeugkopf, mit seiner Farbe), und U1 Control sendet sie mit denselben G-Code-Korrekturen. Die Kästchen für automatische Bett-Nivellierung, dynamische Flusskalibrierung und Zeitraffer im Dialog sind anfangs angekreuzt: Eine Option läuft nur, wenn ihr Kästchen angekreuzt ist und sie in den Druckoptionen von U1 Control eingeschaltet ist; das Entfernen des Häkchens schaltet sie also aus. OrcaSlicer merkt sich das Kästchen; kreuzen Sie es wieder an, um zur Einstellung von U1 Control zurückzukehren.',
   'ps.when': 'Wann sie läuft',
   'ps.withAgents': 'Mit Drucker-Agenten (optional)',
+  'ps.showTab': 'Nach dem Druckstart zum Tab U1 Control wechseln', 'ps.showTabHelp': 'Startet ein Druck, den Sie mit Drucken in OrcaSlicer an einen U1 senden, kommt der Tab von U1 Control nach vorn. Senden ohne Drucken wechselt den Tab nicht.',
   'mode.unsaved': 'Ungespeicherte Änderungen',
   'mode.saving': 'Wird gespeichert…',
   'mode.notLoaded': 'Warten auf die Einstellungen von U1 Control…',

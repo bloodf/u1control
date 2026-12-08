@@ -508,6 +508,7 @@ export const es: Record<MessageKey, string> = {
   'ps.agent': 'Con los agentes de impresora de OrcaSlicer, elija U1 Control como agente: active «Usar agentes de impresora en lugar de hosts de impresión» en las Preferencias de OrcaSlicer y ponga u1control como Agente de impresora del perfil de impresora de la U1. Entonces el propio diálogo de impresión de OrcaSlicer elige los cabezales (una ranura por cabezal, con su color) y U1 Control los envía con las mismas correcciones de G-Code. Las casillas de nivelación de cama, calibración de dinámica de flujo y timelapse del diálogo empiezan marcadas: una opción solo se ejecuta cuando su casilla está marcada y está activada en las opciones de impresión de U1 Control, así que desmarcar una casilla la desactiva. OrcaSlicer recuerda la casilla; márquela de nuevo para volver al ajuste de U1 Control.',
   'ps.when': 'Cuándo se ejecuta',
   'ps.withAgents': 'Con agentes de impresora (opcional)',
+  'ps.showTab': 'Cambiar a la pestaña U1 Control al empezar una impresión', 'ps.showTabHelp': 'Cuando empieza una impresión enviada a una U1 con Imprimir de OrcaSlicer, la pestaña de U1 Control pasa al frente. Enviar sin imprimir no cambia de pestaña.',
   'mode.unsaved': 'Cambios sin guardar',
   'mode.saving': 'Guardando…',
   'mode.notLoaded': 'Esperando los ajustes de U1 Control…',

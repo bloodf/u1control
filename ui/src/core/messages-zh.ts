@@ -508,6 +508,7 @@ export const zhCN: Record<MessageKey, string> = {
   'ps.agent': '如果使用 OrcaSlicer 的打印机代理，请改为选择 U1 Control 作为代理：在 OrcaSlicer 的偏好设置中开启“使用打印机代理替代打印主机”，然后把 U1 打印机预设的“打印机代理”设为 u1control。这样就由 OrcaSlicer 自己的打印对话框选择工具头（每个工具头一个槽位，并显示其颜色），U1 Control 会带着同样的 G-code 修正把它们发送出去。对话框中的热床调平、动态流量校准和延时摄影复选框默认是勾选的：只有复选框已勾选，并且该选项在 U1 Control 的打印选项中已开启时，它才会运行，因此取消勾选即可将其关闭。OrcaSlicer 会记住复选框的状态；重新勾选即可恢复为 U1 Control 的设置。',
   'ps.when': '何时运行',
   'ps.withAgents': '使用打印机代理时（可选）',
+  'ps.showTab': '打印开始后切换到 U1 Control 标签页', 'ps.showTabHelp': '通过 OrcaSlicer 的“打印”发送到 U1 的打印开始后，U1 Control 标签页会切换到前面。仅发送而不打印时不切换标签页。',
   'mode.unsaved': '有未保存的更改',
   'mode.saving': '正在保存…',
   'mode.notLoaded': '正在等待 U1 Control 的设置…',

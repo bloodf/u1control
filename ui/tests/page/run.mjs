@@ -3183,6 +3183,23 @@ test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_J
   eq(last('save_settings').settings.multiace_preflight, true, 'only explicit draft enables preflight');
 `);
 
+test('switch to the U1 Control tab after a print: offered only when OrcaSlicer can, off by default, saved when turned on', PAGES_JS + `
+  await connect();
+  const showCfg = (can, on) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    can_show_page: can, settings: {mode: 'automagic', show_tab_after_print: on}});
+  await showCfg(false, false);
+  await tab('settings');
+  await click(link('printing'));
+  assert(!byTest('show-tab-after-print'), 'an OrcaSlicer without show_page: no setting');
+  await showCfg(true, false);
+  await until(() => byTest('show-tab-after-print'), 'offered once OrcaSlicer can show the tab');
+  assert(!q('#show-tab-after-print').checked, 'off by default');
+  await click(q('#show-tab-after-print'));
+  assert(q('#show-tab-after-print').checked, 'turned on');
+  await click(byTest('save'));
+  eq(last('save_settings').settings.show_tab_after_print, true, 'the switch is saved');
+`);
+
 test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Orca shows', PAGES_JS + `
   await connect();
   const cloudCfg = on => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',

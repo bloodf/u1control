@@ -502,6 +502,7 @@ export const pl: Record<PolishKey, string> = {
   'ps.agent': 'Przy agentach drukarki OrcaSlicer wybierz zamiast tego U1 Control jako agenta: włącz „Use printer agents instead of print hosts” w Preferencjach OrcaSlicer, a potem ustaw Printer Agent w profilu drukarki U1 na u1control. Wtedy głowice wybiera własne okno Drukuj w OrcaSlicer (jeden slot na głowicę, z jej kolorem), a U1 Control wysyła je z tymi samymi poprawkami G-code. Pola poziomowania stołu, kalibracji przepływu i timelapse w tym oknie są na początku zaznaczone: opcja działa tylko wtedy, gdy jej pole jest zaznaczone i jest włączona w opcjach druku U1 Control, więc odznaczenie pola ją wyłącza. OrcaSlicer zapamiętuje pole; zaznacz je ponownie, aby wrócić do ustawienia U1 Control.',
   'ps.when': 'Kiedy działa',
   'ps.withAgents': 'Z agentami drukarki (opcjonalnie)',
+  'ps.showTab': 'Przełącz na kartę U1 Control po rozpoczęciu druku', 'ps.showTabHelp': 'Gdy rozpocznie się wydruk wysłany do U1 przyciskiem Drukuj w OrcaSlicerze, karta U1 Control przejdzie na wierzch. Wysłanie bez drukowania nie zmienia karty.',
   'mode.unsaved': 'Niezapisane zmiany',
   'mode.saving': 'Zapisywanie…',
   'mode.notLoaded': 'Oczekiwanie na ustawienia U1 Control…',

@@ -498,6 +498,7 @@ export const cs: Record<CzechKey, string> = {
   'ps.agent': 'S tiskovými agenty OrcaSliceru vyber jako agenta U1 Control: zapni „Use printer agents instead of print hosts“ v Předvolbách OrcaSliceru a v profilu tiskárny U1 nastav Printer Agent na u1control. Tiskový dialog OrcaSliceru pak zvolí hlavy a U1 Control odešle tisk se stejnými úpravami G-code.',
   'ps.when': 'Kdy se spouští',
   'ps.withAgents': 'S tiskovými agenty (volitelné)',
+  'ps.showTab': 'Po spuštění tisku přepnout na kartu U1 Control', 'ps.showTabHelp': 'Když se spustí tisk odeslaný na U1 tlačítkem Tisk v OrcaSliceru, karta U1 Control se přesune dopředu. Odeslání bez tisku kartu nemění.',
   'mode.unsaved': 'Neuložené změny',
   'mode.saving': 'Ukládání…',
   'mode.notLoaded': 'Čekání na nastavení U1 Control…',

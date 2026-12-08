@@ -1042,7 +1042,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         cfg["multiace_text"] = {k: tr(v) for k, v in multiace_preflight.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
-                "spooler": spooler, "version": VERSION, "pipeline": pipeline_state()}
+                "spooler": spooler, "version": VERSION, "pipeline": pipeline_state(),
+                "can_show_page": callable(getattr(self, "show_page", None))}   # Settings offers show_tab_after_print
 
     @staticmethod
     def _background(job):
@@ -1456,6 +1457,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                     if cancelled() or u1.machine_busy(final):
                         raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
                     client.print_start(name)
+                    show_tab_after_print()
                 return {"name": name}
             finally:
                 agent._remove(tmp)
@@ -1465,6 +1467,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             raise bridge.Refused(409, agent.busy_stored(label, view))
         if start:
             client.print_start(name)
+            show_tab_after_print()
     except PrinterError as e:
         if preparing:
             raise bridge.Refused(409, str(e)) from None
@@ -1935,6 +1938,26 @@ def show_settings_tab():
             page.post_message({"type": "show_tab", "tab": "settings"})
     except Exception as e:
         log("Plugin settings not opened: %r" % e)
+
+
+_show_tab_failed = False   # show_page failed once: logged then, not on every print
+
+
+def show_tab_after_print():
+    """A print U1 Control started on a U1 (OrcaSlicer's Print through the bridge or the printer agent): the U1 Control
+    tab comes to the front when Settings asks for it and OrcaSlicer has show_page (OrcaSlicer#18131; older versions
+    have no such call, and nothing happens). Any thread; never raises: the print already runs."""
+    global _show_tab_failed
+    try:
+        if not get_store(None).effective()["show_tab_after_print"]:
+            return
+        show = getattr(_page_ref(), "show_page", None)
+        if callable(show):
+            show()   # returns at once; OrcaSlicer switches tabs on its UI thread afterwards
+    except Exception as e:
+        if not _show_tab_failed:
+            _show_tab_failed = True
+            log("U1 Control tab not shown after the print: %r" % e)
 
 
 def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_default, ace=False):
@@ -3215,6 +3238,7 @@ class U1Agent(pa.PrinterAgentBase):
         except Exception as e:   # the print runs; only the filament booking is lost
             log("agent: filament use not recorded: %r" % e)
         self._wake.set()
+        show_tab_after_print()
         if update_fn:
             update_fn(STAGE_FINISHED, 100, tr("Print started"))
         return OK

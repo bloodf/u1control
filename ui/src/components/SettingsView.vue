@@ -249,6 +249,10 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
             <div class="oui-stack"><p v-if="dialogRule" data-test="ps-rule">{{ dialogRule }}</p><p class="oui-meta">{{ t('ps.how') }}</p></div></OuiDisclosure>
           <OuiDisclosure :title="t('ps.withAgents')"><p class="oui-meta" data-test="ps-agent">{{ t('ps.agent') }}</p></OuiDisclosure>
         </div>
+        <OuiFormRow v-if="config.can_show_page" :label="t('ps.showTab')" :hint="t('ps.showTabHelp')" for="show-tab-after-print">
+          <ToggleSwitch input-id="show-tab-after-print" :model-value="valueOf('show_tab_after_print') === true" data-test="show-tab-after-print"
+                        @update:model-value="setDraft('show_tab_after_print', $event)" />
+        </OuiFormRow>
       </OuiFormSection>
 
       <OuiFormSection id="options" :icon="clipboard" :title="t('prefs.title')" :aria-label="t('prefs.title')" :description="t('prefs.help')">
