@@ -164,11 +164,6 @@ class SyncSlots(test_automagic.PluginBase):
         done, _ = self.sync(u1.ace_view(head_mode()), loaded=(0, 3))
         self.assertEqual(sorted(done), [1, 2, 4, 5, 6, 8, 9])   # T4 on its side feeder after the units
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SetupAdvisory(unittest.TestCase):
     FILAMENT = {"index": 0, "type": "PLA", "colour": "#FF0000"}
 
@@ -212,3 +207,7 @@ class SetupAdvisory(unittest.TestCase):
         self.assertEqual(self.advice(state), [{"filament": 0, "unit": 0, "slot": 0, "head": 0}])
         state["aces"][0]["slots"][0]["index"] = 0
         self.assertEqual(self.advice(state), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
