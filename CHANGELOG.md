@@ -4,9 +4,9 @@
 
 ### Added
 - **Switch to the U1 Control tab after a print starts** (Settings > Printing, off by default). When a print you sent
-  to a U1 with OrcaSlicer's Print starts, the U1 Control tab comes to the front instead of staying where you were.
-  Send without printing doesn't switch. It shows only on an OrcaSlicer version that lets a plugin bring its own tab
-  forward; older versions work as before, without the setting. Asked for in #163.
+  to a U1 with OrcaSlicer's Print starts, OrcaSlicer shows the U1 Control tab instead of the tab you were on.
+  Send without printing doesn't switch. The setting shows only on an OrcaSlicer version that lets a plugin bring its
+  own tab forward; older versions work as before, without the setting. Asked for in #163.
 - Experimental, off-by-default multiACE head-mode preparation through its documented return-only preflight API.
   Native and bridge Print/Send use the official complete loadout plan and immutable returned G-code; Send never
   loads filament or starts a job. Version/schema gates, exact source/slot/nozzle checks, signed bridge preferences,
