@@ -330,7 +330,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 now = time.monotonic()
                 with self.lock:
                     active = now < self.lease_until and self.client is not None
-                    sees = active and not getattr(self.client, "read_only", False)   # Snapmaker Cloud: no camera/screen
+                    sees = active and getattr(self.client, "read_only", False) is not True   # Snapmaker Cloud: no camera/screen
                     camera = sees and self.camera_on
                     screen = sees and self.screen_on
                     gen, client, target = self.generation, self.client, self.target
@@ -444,7 +444,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             return None
         if self.job_estimate[0] == filename:
             return self.job_estimate[1]
-        if getattr(client, "read_only", False):   # Snapmaker Cloud: no file metadata that way
+        if getattr(client, "read_only", False) is True:   # Snapmaker Cloud: no file metadata that way
             return None
         try:
             est = (client.metadata(filename.lstrip("/")) or {}).get("estimated_time")
@@ -598,7 +598,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if kind == "extended" and isinstance(view.get("spool_ids"), list):
                 self.bindings = {t: sid for t, sid in enumerate(view["spool_ids"]) if sid}
                 return  # SpoolLink owns the binding on extended firmware
-            if previous is None or not target.spoolman_auto or getattr(self.client, "read_only", False):
+            if previous is None or not target.spoolman_auto or getattr(self.client, "read_only", False) is True:
                 return   # Snapmaker Cloud: never a head write
             changed = [t for t in range(u1.TOOLHEADS) if sm.head_changed(previous[t], heads[t])
                        and not self._is_own_write(t, heads[t])]
