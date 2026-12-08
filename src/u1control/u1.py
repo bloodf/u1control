@@ -782,18 +782,12 @@ def ace_view(ace):
             continue
         dryer = a.get("dryer_status") if isinstance(a.get("dryer_status"), dict) else {}
         drying = str(dryer.get("status") or "").lower() not in ("", "stop", "free", "unknown")
-        raw_slots = a.get("slots") or []
-        slot_ids = [sl.get("index") for sl in raw_slots if isinstance(sl, dict)]
-        numbered = (len(raw_slots) == len(slot_ids) == 4 and all(type(n) is int for n in slot_ids)
-                    and set(slot_ids) == set(range(4)))
         slots = [{"material": str(sl.get("material") or ""), "status": str(sl.get("status") or ""),
                   "brand": str(sl.get("brand") or ""),
                   "colour": _rgb(sl.get("color")) if sl.get("material") or sl.get("color") not in ([0, 0, 0], None) else None}
                  for sl in (a.get("slots") or []) if isinstance(sl, dict)]
         units.append({"index": _ace_idx(a, i), "name": str(a.get("unit_name") or ""), "connected": bool(a.get("connected")),
                       "temp": a.get("temp"), "humidity": a.get("humidity"), "slots": slots,
-                      "physical_slots": slot_ids if numbered and a.get("connected") is True
-                      and type(a.get("idx")) is int and 0 <= a["idx"] < ACE_UNITS_MAX else [],
                       "dryer": bool((a.get("caps") or {}).get("has_dryer", True)),
                       "drying": {"temp": dryer.get("target_temp"), "left": dryer.get("remain_time")} if drying else None})
     heads, sources = {}, ace.get("head_source") if isinstance(ace.get("head_source"), dict) else {}
@@ -815,37 +809,89 @@ def ace_view(ace):
         u["toolheads"] = linked
     return {"mode": ace["mode"], "swapping": bool(ace.get("swap_in_progress")), "units": units, "heads": heads,
             "head_feeder": {str(h): bool(feeders.get(str(h))) for h in range(TOOLHEADS)} if feeders else {},
-            "head_ace": head_ace, "ace_heads": ace_heads}
+            "head_ace": head_ace, "ace_heads": ace_heads, "advisory_slots": _ace_advisory_slots(ace)}
+
+
+def _ace_advisory_slots(ace):
+    """Validate the Klipper status domain before suggesting a unique match; never a routing map."""
+    if ace["mode"] != "head" or ace.get("swap_in_progress"):
+        return []
+    raw_units, feeders, assignments = (ace.get(k) for k in ("aces", "head_feeder", "head_ace"))
+    keys = {str(h) for h in range(TOOLHEADS)}
+    if (not isinstance(raw_units, list) or not isinstance(feeders, dict) or not isinstance(assignments, dict)
+            or set(feeders) != keys or any(type(v) is not bool for v in feeders.values())):
+        return []
+    heads_by_unit = {}
+    for head in range(TOOLHEADS):
+        key = str(head)
+        if feeders[key]:
+            continue
+        unit_id = assignments.get(key)
+        if type(unit_id) is not int or not 0 <= unit_id < ACE_UNITS_MAX:
+            return []
+        heads_by_unit.setdefault(unit_id, []).append(head)
+    reported_heads = ace.get("ace_heads")
+    if reported_heads is not None and (not isinstance(reported_heads, list)
+            or any(type(h) is not int for h in reported_heads)
+            or sorted(reported_heads) != sorted(h for group in heads_by_unit.values() for h in group)):
+        return []
+    seen, candidates = set(), []
+    for unit in raw_units:
+        if not isinstance(unit, dict):
+            return []
+        unit_id, slots = unit.get("idx"), unit.get("slots")
+        if type(unit_id) is not int or not 0 <= unit_id < ACE_UNITS_MAX or unit_id in seen:
+            return []
+        seen.add(unit_id)
+        if unit.get("unit_present") is False or unit.get("connected") is False:
+            continue
+        if (unit.get("connected") is not True or unit_id not in heads_by_unit
+                or not isinstance(slots, list) or len(slots) != 4):
+            return []
+        numbered = set()
+        for slot in slots:
+            slot_id = slot.get("index") if isinstance(slot, dict) else None
+            if type(slot_id) is not int or not 0 <= slot_id < 4 or slot_id in numbered:
+                return []
+            numbered.add(slot_id)
+            state = str(slot.get("status") or "").strip().casefold()
+            if state in ("empty", "empty1"):   # ACE 2 and Gen 1, respectively
+                continue
+            material, colour = slot.get("material"), slot.get("color")
+            if (state != "ready" or not isinstance(material, str) or not material.strip()
+                    or not isinstance(colour, (list, tuple)) or len(colour) != 3
+                    or any(type(c) is not int or not 0 <= c <= 255 for c in colour)):
+                return []
+            candidates.extend((unit_id, slot_id, head, material.strip().casefold(), _rgb(colour))
+                              for head in heads_by_unit[unit_id])
+    return candidates if heads_by_unit.keys() <= seen else []
 
 
 def ace_setup_advice(filaments, ace):
-    """Conservative head-mode hints only. multiACE preflight still owns all routing."""
-    if not ace or ace.get("mode") != "head" or ace.get("swapping"):
-        return []
-    units = ace.get("units") or []
-    unit_ids = [u["index"] for u in units]
-    candidates = []
-    for unit in units:
-        unit_id = unit["index"]
-        linked = unit.get("toolheads") or []
-        ids = unit.get("physical_slots") or []
-        if len(linked) != 1 or not ids or unit_ids.count(unit_id) != 1:
-            continue
-        for slot_id, slot in zip(ids, unit["slots"]):
-            colour = norm_colour(slot.get("colour"))
-            material = slot["material"].strip().casefold()
-            if material and colour and slot["status"].strip().casefold() == "ready":
-                candidates.append((unit_id, slot_id, linked[0], material, colour))
-    hints = []
+    """Unique head-mode hints only. multiACE preflight still owns all routing."""
+    candidates = (ace or {}).get("advisory_slots") or []
+    names = {unit["index"]: unit["name"].strip() for unit in (ace or {}).get("units", [])}
+    matches_by_filament, filaments_by_head = {}, {}
     for filament in filaments:
         material = str(filament.get("type") or "").strip().casefold()
         colour = norm_colour(filament.get("colour"))
-        matches = [(u, s, h) for u, s, h, m, c in candidates if (m, c) == (material, colour)]
+        if not material or not colour:
+            return []
+        index = filament["index"]
+        matches = matches_by_filament.setdefault(index, set())
+        matches.update((u, s, h) for u, s, h, m, c in candidates if (m, c) == (material, colour))
+        for _, _, head in matches:
+            filaments_by_head.setdefault(head, set()).add(index)
+    hints = []
+    for filament, matches in matches_by_filament.items():
         if len(matches) == 1:
-            unit, slot, head = matches[0]
-            hints.append({"filament": filament["index"], "unit": unit, "slot": slot, "head": head})
-    # A shared head can work with preflight swaps. It isn't a distinct hint per filament.
-    return [hint for hint in hints if sum(other["head"] == hint["head"] for other in hints) == 1]
+            unit, slot, head = next(iter(matches))
+            if len(filaments_by_head[head]) == 1:
+                hint = {"filament": filament, "unit": unit, "slot": slot, "head": head}
+                if names.get(unit):
+                    hint["unit_name"] = names[unit]
+                hints.append(hint)
+    return hints
 
 
 def multiace(view):

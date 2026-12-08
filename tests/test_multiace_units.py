@@ -209,5 +209,39 @@ class SetupAdvisory(unittest.TestCase):
         self.assertEqual(self.advice(state), [])
 
 
+    def test_bad_connected_unit_never_makes_other_slot_unique(self):
+        for defect in ("duplicate_slot", "unknown_status", "missing_colour", "missing_head", "unknown_connection"):
+            with self.subTest(defect=defect):
+                state = self.state()
+                unit = state["aces"][1]
+                if defect == "duplicate_slot":
+                    unit["slots"][0]["index"] = 1
+                elif defect == "unknown_status":
+                    unit["slots"][0]["status"] = "unknown"
+                elif defect == "missing_colour":
+                    unit["slots"][0]["color"] = None
+                elif defect == "missing_head":
+                    del state["head_ace"]["1"]
+                else:
+                    del unit["connected"]
+                self.assertEqual(self.advice(state), [])
+
+    def test_ambiguous_second_filament_still_claims_possible_shared_head(self):
+        state = self.state()
+        state["aces"][1]["connected"] = False
+        state["aces"][0]["slots"][2] = {"index": 2, "material": "PETG", "color": [0, 0, 0], "status": "ready"}
+        black = {"index": 1, "type": "PETG", "colour": "#000000"}
+        self.assertEqual(self.advice(state, [self.FILAMENT, black]), [])
+
+
+    def test_reported_name_and_missing_unit(self):
+        state = self.state()
+        state["aces"][0]["unit_name"] = "Upper feeder"
+        state["aces"][1]["connected"] = False
+        self.assertEqual(self.advice(state)[0]["unit_name"], "Upper feeder")
+        state["aces"].pop()
+        self.assertEqual(self.advice(state), [])
+
+
 if __name__ == "__main__":
     unittest.main()

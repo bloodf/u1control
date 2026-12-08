@@ -25,7 +25,7 @@ import HeadsSettings from './HeadsSettings.vue';
 import TopView from './TopView.vue';
 import type { TopViewData } from './top-view';
 
-type AceAdvice = { filament: number; unit: number; slot: number; head: number };
+type AceAdvice = { filament: number; unit: number; slot: number; head: number; unit_name?: string };
 type Pref = boolean | string | number | number[];
 interface Spool { name: string; colour?: string | null; colours?: string[]; remaining?: number | null; initial?: number | null }
 interface Data { job: { name?: string; time?: string; weight?: number | string; layers?: number | string; tool_changes?: number; address?: string;
@@ -242,7 +242,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <OuiBanner tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
       <ul v-if="!switching && !offline && aceAdvice.length" data-test="ace-advice">
         <li v-for="hint in aceAdvice" :key="hint.filament">
-          {{ t('setup.aceHint', { f: hint.filament + 1, u: hint.unit + 1, s: hint.slot + 1, h: hint.head + 1 }) }}
+          {{ t('setup.aceHint', { f: hint.filament + 1, u: hint.unit_name || ("ACE " + (hint.unit + 1)), s: hint.slot + 1, h: hint.head + 1 }) }}
         </li>
       </ul>
     </div>
