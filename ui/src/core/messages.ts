@@ -931,6 +931,16 @@ export const en = {
   'heads.savePa': 'Save to spool',
   'heads.savePaLabel': 'Save T{n}’s pressure advance to its spool',
   'ok.savePa': 'T{n}’s pressure advance saved to its spool',
+  'nav.fleet': 'Printers',
+  'fleet.open': 'Open',
+  'fleet.inUse': 'In use',
+  'fleet.noPicture': 'No camera picture',
+  'fleet.picture': 'Camera picture of {name}',
+  'fleet.nozzle': 'Nozzle',
+  'fleet.left': '{time} left',
+  'fleet.loading': 'Reading the printers…',
+  'fleet.noAnswer': 'The printers didn’t answer in time; trying again.',
+  'fleet.summary': 'Printers by state',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -1864,4 +1874,14 @@ export const ptBR: Record<MessageKey, string> = {
   'heads.savePa': 'Salvar na bobina',
   'heads.savePaLabel': 'Salvar o pressure advance de T{n} na bobina',
   'ok.savePa': 'Pressure advance de T{n} salvo na bobina',
+  'nav.fleet': 'Impressoras',
+  'fleet.open': 'Abrir',
+  'fleet.inUse': 'Em uso',
+  'fleet.noPicture': 'Sem imagem da câmera',
+  'fleet.picture': 'Imagem da câmera de {name}',
+  'fleet.nozzle': 'Bico',
+  'fleet.left': 'faltam {time}',
+  'fleet.loading': 'Lendo as impressoras…',
+  'fleet.noAnswer': 'As impressoras não responderam a tempo; tentando de novo.',
+  'fleet.summary': 'Impressoras por estado',
 };

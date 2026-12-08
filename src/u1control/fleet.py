@@ -1,0 +1,131 @@
+"""The Printers tab: every saved U1 at once (state, file, progress, time left, temperatures and a camera snapshot).
+
+Only the printers the header's select offers (settings.printer_choices: the saved ones and the default one) are asked,
+all at once and each with a short timeout, so one printer that is off never holds the others back. Nothing here moves,
+heats or prints: a status query, the print file's metadata (once per file) and one camera picture. act() pauses,
+resumes or cancels the print of one of those printers (the page asks before a cancel), as the Dashboard does.
+"""
+
+import base64
+import concurrent.futures
+import threading
+import time
+
+import u1
+from i18n import tr
+from moonraker import REACH_REASONS, Moonraker, PrinterError
+from service import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA
+
+TIMEOUT = 3.0            # s per request: an answer later than this is an offline card, not a slow tab
+MAX_WORKERS = 8
+
+_lock = threading.Lock()
+_clients = {}      # (host, api_key) -> Moonraker: keeps the port each printer answered on
+_estimates = {}    # (host, file name) -> the slicer's estimated_time (None when the file has none)
+_cameras = {}      # host -> "extended" | "stock": the picture path that answered last
+_keepalive = {}    # host -> time.monotonic() of the last camera.start_monitor
+
+
+def _client(host, key, factory):
+    with _lock:
+        client = _clients.get((host, key))
+        if client is None:
+            client = _clients[(host, key)] = factory(host, key)
+        return client
+
+
+def _estimate(client, host, filename):
+    if not filename:
+        return None
+    with _lock:
+        if (host, filename) in _estimates:
+            return _estimates[(host, filename)]
+    try:
+        est = (client.metadata(filename.lstrip("/")) or {}).get("estimated_time")
+    except (PrinterError, OSError, ValueError):
+        return None   # asked again next time
+    with _lock:
+        _estimates[(host, filename)] = est
+    return est
+
+
+def _jpeg(client, path):
+    data, _ = client.raw("GET", path, headers=NO_CACHE, timeout=TIMEOUT)
+    if data[:2] != b"\xff\xd8":
+        raise PrinterError(tr("camera returned no image"))
+    return data
+
+
+def _stock_picture(client, host):
+    now = time.monotonic()
+    if now - _keepalive.get(host, -CAMERA_KEEPALIVE) >= CAMERA_KEEPALIVE:
+        try:
+            client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=TIMEOUT)
+        except (PrinterError, OSError, ValueError):
+            pass   # the last picture may still be there
+        _keepalive[host] = now
+    return _jpeg(client, STOCK_CAMERA)
+
+
+def _picture(client, host):
+    """The camera picture as a data URL, or None. Extended Firmware's snapshot first, then the official firmware's."""
+    order = ("stock", "extended") if _cameras.get(host) == "stock" else ("extended", "stock")
+    for kind in order:
+        try:
+            data = _jpeg(client, EXT_CAMERA) if kind == "extended" else _stock_picture(client, host)
+        except (PrinterError, OSError, ValueError):
+            continue
+        _cameras[host] = kind
+        return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    return None
+
+
+def _heater(value):
+    return {"temp": value.get("temp"), "target": value.get("target")} if isinstance(value, dict) else None
+
+
+def printer_status(printer, active, camera, factory=Moonraker):
+    """One card: {host, name, active, online, error, state, filename, progress (0..1), left (s), nozzle, bed, image}."""
+    host = printer["host"]
+    card = {"host": host, "name": printer.get("name") or "", "active": active, "online": False, "error": "",
+            "state": "offline", "filename": "", "progress": None, "left": None, "nozzle": None, "bed": None, "image": None}
+    try:
+        client = _client(host, printer.get("api_key") or "", factory)
+        view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+    except Exception as e:   # PermissionError, PrinterError, OSError, a bad answer: this card is offline, the rest go on
+        card["error"] = str(e) if isinstance(e, (PrinterError, PermissionError)) else tr(REACH_REASONS["failed"])
+        return card
+    view["estimated_time"] = _estimate(client, host, view["filename"]) if u1.is_busy(view["state"]) else None
+    heads = view.get("extruders") or []
+    head = next((h for h in heads if h.get("active")), heads[0] if heads else None)
+    card.update(online=True, state=view["state"], filename=view["filename"] if u1.is_busy(view["state"]) else "",
+                progress=view["progress"], left=u1.time_left(view) if u1.is_busy(view["state"]) else None,
+                nozzle=_heater(head), bed=_heater(view.get("bed")))
+    if camera:
+        card["image"] = _picture(client, host)
+    return card
+
+
+def summary(printers, active_host, camera=False, factory=Moonraker, same=lambda a, b: a == b):
+    """Every printer's card, in the given order, asked at once."""
+    if not printers:
+        return []
+    workers = min(MAX_WORKERS, len(printers))
+    with concurrent.futures.ThreadPoolExecutor(workers, thread_name_prefix="u1control-fleet") as pool:
+        jobs = [pool.submit(printer_status, p, same(p["host"], active_host), camera, factory) for p in printers]
+        return [j.result() for j in jobs]
+
+
+ACTIONS = ("pause", "resume", "cancel")
+
+
+def act(printers, host, action, factory=Moonraker, same=lambda a, b: a == b):
+    """Pause, resume or cancel the print on the printer at `host`, which must be one of `printers` (no other host)."""
+    if action not in ACTIONS:
+        raise ValueError(tr("unknown command %s") % action)
+    printer = next((p for p in printers if same(p["host"], host)), None)
+    if printer is None:
+        raise ValueError(tr("that printer is not in the list"))
+    client = _client(printer["host"], printer.get("api_key") or "", factory)
+    getattr(client, action)()
+    return {"host": printer["host"], "action": action}

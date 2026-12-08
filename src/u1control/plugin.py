@@ -38,6 +38,7 @@ import preview
 import u1
 import usage
 import filmatch
+import fleet
 import mcp_ops
 import projectsync
 import trays
@@ -781,6 +782,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 log("AI control of %s set to %s" % (data["host"], data["value"]))
                 self._post(self._config_message())
                 self._post({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
+            elif kind == "fleet":   # the Printers tab: every printer of the header's select at once (no new host)
+                self._fleet(data.get("id"), data.get("camera") is True)
+            elif kind == "fleet_action":   # the Printers tab's Pause / Resume / Cancel on one of those printers
+                self._fleet(data.get("id"), False, (str(data.get("host") or ""), data.get("action")))
             elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
                 self._edit_printer(svc, data)
             elif kind == "discover":   # the U1s on the network; saved ones follow their serial to a new address
@@ -850,6 +855,31 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._auto_pipeline()
         except Exception as e:
             self._post({"type": "reply", "id": data.get("id"), "error": str(e)})
+
+    def _fleet(self, rid, camera, action=None):
+        """Reply with fleet.summary of the printers the header's select offers (none with Snapmaker Orca's connection),
+        or with action=(host, name): run fleet.act on that one of them."""
+        cfg = self._config()
+        try:
+            choices = self._choices(cfg)[2] if cfg["printers"] and not cfg["snapmaker_cloud"] else []
+        except Exception as e:   # no preset printer and nothing saved: no cards
+            log("fleet: printer choices not read: %r" % e)
+            choices = []
+        active = settings.chosen_printer(cfg, choices)
+        named = [{**p, "name": p["name"] or settings.printer_label(cfg["printer_name"])} for p in choices]   # as the select
+
+        def job():
+            try:
+                if action:
+                    log("fleet: %s on %s" % (action[1], action[0]))
+                    result = fleet.act(named, action[0], action[1], same=settings.same_printer)
+                else:
+                    result = {"printers": fleet.summary(named, active["host"] if active else "", camera, same=settings.same_printer)}
+                self._post({"type": "reply", "id": rid, "result": result})
+            except Exception as e:
+                log("fleet failed: %r" % e)
+                self._post({"type": "reply", "id": rid, "error": str(e)})
+        threading.Thread(target=job, name="u1control-fleet", daemon=True).start()
 
     def _edit_printer(self, svc, data):
         """One saved printer edited in place. Its API key stays unless a new one is typed; the printer in use stays in

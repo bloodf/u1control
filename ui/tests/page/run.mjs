@@ -1332,6 +1332,51 @@ test('header: the printer select switches the printer every tab shows; hidden wi
   assert(!byTest('printer-select'), 'no select without saved printers');
 `);
 
+test('printers tab: every printer with its state, file, temperatures and picture; Open switches; only with two', `
+  await connect();
+  assert(!q('[data-tab="fleet"]'), 'no Printers tab with one printer');
+  await ${PRINTERS_CFG};
+  await until(() => q('[data-tab="fleet"]'), 'the Printers tab with two');
+  eq(sent().filter(m => m.type === 'fleet').length, 0, 'nothing asked before the tab is looked at');
+  await tab('fleet');
+  await until(() => last('fleet'), 'the tab asks for every printer');
+  assert(last('fleet').camera === true, 'with their pictures');
+  const PIC = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  await reply(last('fleet'), {printers: [
+    {host: '192.0.2.10', name: 'Left', active: true, online: true, error: '', state: 'printing', filename: 'benchy.gcode', progress: 0.42,
+     left: 4320, nozzle: {temp: 219.6, target: 220}, bed: {temp: 60, target: 60}, image: PIC},
+    {host: '192.0.2.20', name: 'Right', active: false, online: false, error: 'timed out', state: 'offline', filename: '', progress: null,
+     left: null, nozzle: null, bed: null, image: null}]});
+  await until(() => qa('[data-test="fleet"] > li').length === 2, 'one card per printer');
+  const [a, b] = qa('[data-test="fleet"] > li');
+  eq(text(q('[data-test="fleet-state"]', a)), 'Printing', 'its state');
+  assert(text(a).includes('benchy.gcode') && text(a).includes('42') && text(a).includes('220 / 220 °C') && text(a).includes('60 / 60 °C'), 'file, progress, temperatures: ' + text(a));
+  assert(text(a).includes('left'), 'time left: ' + text(a));
+  eq(q('img', a)?.alt, 'Camera picture of Left', 'the picture, named');
+  assert(q('[data-test="fleet-active"]', a) && !q('[data-test="fleet-active"]', b), 'In use on the printer in use');
+  eq(text(q('[data-test="fleet-state"]', b)), 'Offline', 'an offline printer says so');
+  assert(text(b).includes('No camera picture') && !q('img', b), 'no picture said in its place');
+  eq(q('[data-test="fleet-open"]', b).getAttribute('aria-label'), 'Open Right', 'Open names its printer');
+  eq(qa('[data-test="fleet-summary"] li').map(text), ['1 Printing', '1 Offline'], 'a count per state over the grid');
+  assert(!q('[data-test="fleet"][data-dense]'), 'full-size cards for two printers');
+  assert(!q('[data-test="fleet-pause"]', b) && !q('[data-test="fleet-cancel"]', b), 'no print, no print actions');
+  await click(q('[data-test="fleet-pause"]', a));
+  eq([last('fleet_action').host, last('fleet_action').action], ['192.0.2.10', 'pause'], 'Pause on that printer, no question');
+  await reply(last('fleet_action'), {host: '192.0.2.10', action: 'pause'});
+  const before = sent().filter(m => m.type === 'fleet_action').length;
+  await click(q('[data-test="fleet-cancel"]', a));
+  await until(() => q('[data-dlg="yes"]'), 'Cancel asks first');
+  assert(text(q('.p-dialog')).includes('Left'), 'the question names the printer: ' + text(q('.p-dialog')));
+  eq(sent().filter(m => m.type === 'fleet_action').length, before, 'nothing sent before the answer');
+  await click(q('[data-dlg="yes"]'));
+  eq(last('fleet_action').action, 'cancel', 'cancelled after yes');
+  await until(() => !q('.p-dialog'), 'question closed'); await settle();
+  await click(q('[data-test="fleet-open"]', b));
+  eq(last('active_printer').value, '192.0.2.20', 'Open makes it the printer in use');
+  await until(() => q('[data-tab="dash"][aria-selected="true"]'), 'and shows its Dashboard');
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', printers: [], printer_choices: []}});
+  await until(() => !q('[data-tab="fleet"]'), 'the tab goes with the second printer');
+`);
 test('settings: Discard drops what was typed and shows the saved values', `
   await connect();
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],

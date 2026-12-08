@@ -2,12 +2,13 @@
 import { computed, onBeforeUnmount, watch } from 'vue';
 import Button from 'primevue/button';
 import { OuiAppBar, OuiIcon, OuiPrinterSelect, OuiStatus, OuiToastHost, type OuiState } from '@orca-plugins/ui-foundation/src/components';
-import { dashboard, files, power, settings, spool } from '@orca-plugins/ui-foundation/src/icons';
+import { dashboard, files, power, printer, settings, spool } from '@orca-plugins/ui-foundation/src/icons';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import PageMessages from './components/PageMessages.vue';
 import Dashboard from './components/Dashboard.vue';
 import StockView from './components/StockView.vue';
 import FilesView from './components/FilesView.vue';
+import FleetView from './components/FleetView.vue';
 import SettingsView from './components/SettingsView.vue';
 import { s, start, lease, estop, estopReason, controlsOff, busy, statusAge, stockCount, STALE_STATUS_S } from './app/store';
 import { config, installSettings } from './app/settings';
@@ -35,6 +36,7 @@ const state = computed<{ state: OuiState; label: string }>(() => {
 });
 const tabs = computed(() => [
   { value: 'dash', icon: dashboard, label: t('nav.dash') },
+  ...(printers.value.length > 1 ? [{ value: 'fleet', icon: printer, label: t('nav.fleet') }] : []),
   { value: 'stock', icon: spool, label: t('nav.stock'), ...(stockCount.value == null ? {} : { count: stockCount.value }) },
   { value: 'files', icon: files, label: t('nav.files') },
   { value: 'settings', icon: settings, label: t('nav.settings') },
@@ -45,7 +47,9 @@ const printers = computed<{ id: string; name: string; address: string; active: b
   .map((p: { address: string; name: string; active: boolean }) => ({ id: p.address, name: p.name, address: p.address, active: p.active })));
 const activePrinter = computed(() => printers.value.find(p => p.active)?.id);
 const usePrinter = (address: string) => { if (address !== activePrinter.value) bridge.post({ type: 'active_printer', value: address }); };
-const VIEWS = [['dash', Dashboard], ['stock', StockView], ['files', FilesView]] as const;
+// The Printers tab only while there are two printers or more: one left, its Dashboard instead.
+watch(() => printers.value.length, n => { if (n < 2 && s.tab === 'fleet') s.tab = 'dash'; });
+const VIEWS = [['dash', Dashboard], ['fleet', FleetView], ['stock', StockView], ['files', FilesView]] as const;
 </script>
 
 <template>

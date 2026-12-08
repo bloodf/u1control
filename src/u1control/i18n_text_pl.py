@@ -107,6 +107,7 @@ PL = {
     "the selected printer changed; nothing was sent to it": "zmieniono wybraną drukarkę; nic do niej nie wysłano",
     "no U1 selected: choose a Snapmaker U1 printer with an address": "nie wybrano U1: wybierz drukarkę Snapmaker U1 z adresem",
     "too many thumbnails waiting": "zbyt wiele miniatur czeka w kolejce",
+    "that printer is not in the list": "ta drukarka nie jest na liście",
     "unknown command %s": "nieznane polecenie %s",
     "%s failed: %s": "%s – błąd: %s",
     "camera returned no image": "kamera nie zwróciła obrazu",

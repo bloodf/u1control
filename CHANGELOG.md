@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- **Printers tab.** With two or more printers saved, a Printers tab shows them all at once: state, the file printing
+  with its progress and time left, nozzle and bed temperatures, and a camera picture renewed every few seconds while
+  the tab is open. A bar at the top counts printers by state, cards that need a look come first, and from five
+  printers on the cards get smaller so more fit. Pause, Resume and Cancel (asked first) work on each printing card.
+  Open (or a click on the picture) makes that printer the one in use and shows its Dashboard. Only the printers in
+  the header's list are asked; nothing on this tab moves or heats.
+
 ## [0.35.0] - 2026-12-07
 
 ### Added

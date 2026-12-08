@@ -346,6 +346,8 @@ MESSAGES = {
         "未选择 U1：请选择一台带地址的 Snapmaker U1 打印机"),
     "too many thumbnails waiting": _m("há miniaturas demais na fila", "hay demasiadas miniaturas en espera",
                                       "zu viele Vorschaubilder in der Warteschlange", "等待中的缩略图过多"),
+    "that printer is not in the list": _m("essa impressora não está na lista", "esa impresora no está en la lista", "dieser Drucker ist nicht in der Liste",
+                                            "该打印机不在列表中"),
     "unknown command %s": _m("comando desconhecido %s", "comando desconocido %s", "unbekannter Befehl %s", "未知命令 %s"),
     "%s failed: %s": _m("%s falhou: %s", "%s falló: %s", "%s fehlgeschlagen: %s", "%s 失败：%s"),
     "camera returned no image": _m("a câmera não devolveu imagem", "la cámara no devolvió ninguna imagen",

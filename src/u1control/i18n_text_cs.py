@@ -108,6 +108,7 @@ CS = {
     "the selected printer changed; nothing was sent to it": "vybraná tiskárna se změnila; nic na ni nebylo odesláno",
     "no U1 selected: choose a Snapmaker U1 printer with an address": "není vybraná žádná U1: vyber tiskárnu Snapmaker U1 s adresou",
     "too many thumbnails waiting": "ve frontě čeká příliš mnoho náhledů",
+    "that printer is not in the list": "tato tiskárna není v seznamu",
     "unknown command %s": "neznámý příkaz %s",
     "%s failed: %s": "%s – chyba: %s",
     "camera returned no image": "kamera nevrátila žádný obraz",
