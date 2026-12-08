@@ -1,7 +1,8 @@
-"""Opt-in multiACE return-only head preflight; local engine first with remote API fallback.
+"""Opt-in multiACE return-only preflight (head & multi mode); local engine first with remote API fallback.
 
-Supports configurable slot selection (auto / on_mismatch / manual modal picker) and colour matching
-tolerance (exact / near / material).
+Supports configurable slot selection (auto / on_mismatch / manual modal picker with plan switcher,
+colour swatches, loaded-head indicator, and non-blocking warnings) and colour matching tolerance
+(exact / near / material).
 """
 import json
 import os
@@ -29,14 +30,21 @@ ENGINE_MODULES = (
     ("post_process_virtual_toolheads", "postprocess"),
     ("preflight_core", "core"),
 )
+PLAN_LABELS = {
+    "loadout": "As loaded",
+    "optimize": "Optimize",
+    "layer": "Layer",
+    "color": "Color",
+    "slicer": "Slicer",
+}
 COMPAT = "multiACE 1.94 or newer with the return-only preflight API is required; nothing was started"
 INVALID = "multiACE returned an incomplete or unsafe preflight answer; nothing was started"
 CHANGED = "multiACE's slots, wiring or nozzles changed; run print setup again; nothing was started"
 MISMATCH = "multiACE has no matching spool for every filament under the current tolerance; use manual selection or multiACE Preflight"
 FAILED = "multiACE preflight failed: %s; nothing was started"
 LOCAL = "multiACE preflight cannot apply U1 Control's stored pressure advance or custom G-code changes"
-TEXT = {"title": "multiACE head-mode preflight", "enable": "Prepare head-mode jobs with multiACE (experimental)",
-        "help": "Off by default. Requires multiACE 1.94+ with the return-only API. Matching, initial loads and swaps stay with multiACE.",
+TEXT = {"title": "multiACE preflight", "enable": "Prepare multiACE jobs automatically (experimental)",
+        "help": "Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.",
         "note": "Print prepares then starts; Send only stores the prepared file. Uses the local multiACE engine when available, with remote fallback. Selection mode and colour tolerance can be configured in Expert mode."}
 
 
@@ -49,7 +57,7 @@ class _MismatchError(PrinterError):
 
 
 def enabled(options, view):
-    return options.get("multiace_preflight") is True and (view.get("ace") or {}).get("mode") == "head"
+    return options.get("multiace_preflight") is True and (view.get("ace") or {}).get("mode") in ("head", "multi")
 
 
 def check_options(options, choice=None):
@@ -136,7 +144,7 @@ def _assignment(schema, doc):
         and _string(spec.get("additionalProperties"), doc, "slot-0-0")
 
 
-def _compat(client, end, cancelled):
+def _compat(client, end, cancelled, mode="head"):
     version = _json(client, "GET", API + "/version", end, cancelled).get("web")
     match = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-pre)?(?:\+[0-9a-f]{7,40})?", version or "") if isinstance(version, str) else None
     if not match or (int(match[1]), int(match[2])) < (1, 94):
@@ -146,9 +154,10 @@ def _compat(client, end, cancelled):
     try:
         post = paths["/api/preflight/print"]["post"]["requestBody"]["content"]["application/json"]["schema"]
         props = _resolve(post, doc).get("properties") or {}
-        supported = all(_string(props.get(k), doc, v) for k, v in
-                        (("deliver", "return"), ("mode", "head"), ("head_plan", "loadout")))
-        supported = supported and _assignment(props.get("head_assignment"), doc)
+        supported = _string(props.get("deliver"), doc, "return") and _string(props.get("mode"), doc, mode)
+        if mode == "head":
+            supported = supported and _string(props.get("head_plan"), doc, "loadout")
+            supported = supported and _assignment(props.get("head_assignment"), doc)
         supported = supported and isinstance(paths["/api/preflight/result"]["get"], dict)
         supported = supported and isinstance(paths["/api/preflight/print/status"]["get"], dict)
     except (KeyError, TypeError, AttributeError):
@@ -161,27 +170,35 @@ def _compat(client, end, cancelled):
 
 def _snapshot_unchecked(client, end, cancelled):
     live = _json(client, "GET", API + "/preflight/livedata", end, cancelled)
-    ctx, slots = live.get("head_ctx"), live.get("live_slots")
-    if not isinstance(ctx, dict) or ctx.get("mode") != "head" or not isinstance(slots, list) or not slots \
-            or not isinstance(ctx.get("head_nozzles"), dict) or not isinstance(ctx.get("head_ace"), dict) \
-            or not isinstance(ctx.get("connected_aces"), list) or not ctx["connected_aces"]:
+    ctx = live.get("head_ctx")
+    slots = live.get("live_slots")
+    mode = ctx.get("mode") if isinstance(ctx, dict) and ctx.get("mode") in ("head", "multi") else "multi"
+    if not isinstance(slots, list) or not slots:
         raise PrinterError(tr(INVALID))
-    connected = ctx["connected_aces"]
-    if not all(type(i) is int and 0 <= i < 4 for i in connected) or len(connected) != len(set(connected)) \
-            or any(type(h) is not int or not 0 <= h < 4 for h in ctx.get("ace_heads", [])) \
-            or any(k not in ("0", "1", "2", "3") or type(v) is not int or not 0 <= v < 4
-                   for k, v in ctx["head_ace"].items()):
-        raise PrinterError(tr(INVALID))
+    if mode == "head":
+        if not isinstance(ctx, dict) or not isinstance(ctx.get("head_nozzles"), dict) \
+                or not isinstance(ctx.get("head_ace"), dict) \
+                or not isinstance(ctx.get("connected_aces"), list) or not ctx["connected_aces"]:
+            raise PrinterError(tr(INVALID))
+        connected = ctx["connected_aces"]
+        if not all(type(i) is int and 0 <= i < 4 for i in connected) or len(connected) != len(set(connected)) \
+                or any(type(h) is not int or not 0 <= h < 4 for h in ctx.get("ace_heads", [])) \
+                or any(k not in ("0", "1", "2", "3") or type(v) is not int or not 0 <= v < 4
+                       for k, v in ctx["head_ace"].items()):
+            raise PrinterError(tr(INVALID))
+    else:
+        connected = (ctx.get("connected_aces") if isinstance(ctx, dict) else None) or [0, 1, 2, 3]
     seen = set()
     for s in slots:
         if not isinstance(s, dict) or type(s.get("ace")) is not int or type(s.get("slot")) is not int \
-                or not 0 <= s["ace"] < 4 or not 0 <= s["slot"] < 4 or s["ace"] not in ctx["connected_aces"] \
+                or not 0 <= s["ace"] < 4 or not 0 <= s["slot"] < 4 or s["ace"] not in connected \
                 or not isinstance(s.get("material"), str) or not s["material"].strip() \
                 or not isinstance(s.get("color"), str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]) \
                 or (s["ace"], s["slot"]) in seen:
             raise PrinterError(tr(INVALID))
         seen.add((s["ace"], s["slot"]))
-    return {"live_slots": slots, "head_ctx": ctx, "cost_params": live.get("cost_params") or {}}
+    return {"mode": mode, "live_slots": slots, "head_ctx": ctx if isinstance(ctx, dict) else {},
+            "cost_params": live.get("cost_params") or {}}
 
 
 def _snapshot(client, end, cancelled):
@@ -193,24 +210,27 @@ def _snapshot(client, end, cancelled):
 
 def _colour_ok(target_colour, filament_hex, tolerance):
     if tolerance == "material":
-        return True
+        return True, 0.0
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(filament_hex or "")):
-        return False
+        return False, 999.0
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(target_colour or "")):
-        return False
+        return False, 999.0
+    if str(target_colour).lower() == str(filament_hex).lower():
+        return True, 0.0
+    de = filmatch.delta_e(target_colour, filament_hex)
     if tolerance == "exact":
-        return str(target_colour).lower() == str(filament_hex).lower()
-    return filmatch.delta_e(target_colour, filament_hex) <= NEAR_DELTA_E
+        return False, de
+    return de <= NEAR_DELTA_E, de
 
 
-def _plan(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
+def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
     if report.get("head_mode") is not True or report.get("topology") != "head" \
             or (require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or "")):
         raise PrinterError(tr(INVALID))
     plan = (report.get("plans") or {}).get("loadout") or {}
     rows, targets, filaments = plan.get("mapping"), report.get("targets"), report.get("slicer_colors")
     if plan.get("feasible") is not True or not all(isinstance(x, list) and x for x in (rows, targets, filaments)):
-        raise _MismatchError(tr(MISMATCH))
+        raise _MismatchError("multiACE could not build a feasible loadout plan for all filaments")
     by_id, by_t = {}, {}
     for target in targets:
         if not isinstance(target, dict) or not isinstance(target.get("id"), str) or target["id"] in by_id \
@@ -225,48 +245,101 @@ def _plan(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
     if live["head_ctx"].get("max_copies", 1) not in (None, 1):
         raise PrinterError(tr(INVALID))
     bad_tiers = ("fallback", "duplicate", "no_slot") if tolerance == "exact" else ("duplicate", "no_slot")
-    assigned, used = {}, set()
+    assigned, used, reasons = {}, set(), []
     for row in rows:
-        if not isinstance(row, dict) or type(row.get("t")) is not int or row["t"] not in by_t \
-                or str(row["t"]) in assigned or row.get("target_id") not in by_id \
-                or row["target_id"] in used or row.get("tier") in bad_tiers:
+        if not isinstance(row, dict) or type(row.get("t")) is not int or row["t"] not in by_t:
             raise _MismatchError(tr(MISMATCH))
-        target, filament = by_id[row["target_id"]], by_t[row["t"]]
-        if not isinstance(filament.get("material"), str) or not filament["material"].strip() \
-                or str(target.get("material") or "").strip().casefold() != filament["material"].strip().casefold() \
-                or not _colour_ok(target.get("color"), filament.get("hex"), tolerance):
-            raise _MismatchError(tr(MISMATCH))
+        t_idx = row["t"]
+        t_label = "T%d" % (t_idx + 1)
+        filament = by_t[t_idx]
+        tid = row.get("target_id")
+        if str(t_idx) in assigned or tid not in by_id or tid in used:
+            reasons.append("%s: no unique spool available" % t_label)
+            continue
+        if row.get("tier") in bad_tiers:
+            reasons.append("%s (%s %s): %s match" % (t_label, filament.get("material") or "?",
+                                                     filament.get("hex") or "", row.get("tier")))
+            continue
+        target = by_id[tid]
+        f_mat = str(filament.get("material") or "").strip()
+        t_mat = str(target.get("material") or "").strip()
+        if not f_mat or t_mat.casefold() != f_mat.casefold():
+            reasons.append("%s (%s): material mismatch with %s" % (t_label, f_mat or "?", t_mat or "?"))
+            continue
+        col_ok, de = _colour_ok(target.get("color"), filament.get("hex"), tolerance)
+        if not col_ok:
+            reasons.append("%s (%s %s): colour mismatch with %s (ΔE %.1f)" % (
+                t_label, f_mat, filament.get("hex") or "?", target.get("color") or "?", de))
+            continue
         ctx = live["head_ctx"]
         if target.get("kind") == "ace":
             if target.get("id") != "slot-%s-%s" % (target.get("ace"), target.get("slot")) \
                     or ctx["head_ace"].get(str(target["head"])) != target.get("ace") \
                     or not any(s["ace"] == target.get("ace") and s["slot"] == target.get("slot")
-                               and s["material"].strip().casefold() == filament["material"].strip().casefold()
+                               and s["material"].strip().casefold() == f_mat.casefold()
                                for s in live["live_slots"]):
                 raise PrinterError(tr(INVALID))
         elif target.get("kind") == "pin":
             if target["id"] != "feeder-%d" % target["head"] or not any(
                     isinstance(f, dict) and f.get("head") == target["head"]
-                    and str(f.get("material") or "").strip().casefold() == filament["material"].strip().casefold()
+                    and str(f.get("material") or "").strip().casefold() == f_mat.casefold()
                     for f in ctx.get("feeders", [])):
                 raise PrinterError(tr(INVALID))
         else:
             raise PrinterError(tr(INVALID))
-        sliced = nozzle_kinds[row["t"]] if row["t"] < len(nozzle_kinds) else ""
+        sliced = nozzle_kinds[t_idx] if t_idx < len(nozzle_kinds) else ""
         actual = (ctx.get("head_nozzle_types") or {}).get(str(target["head"]), "")
         if sliced in ("standard", "high_flow") and actual in ("standard", "high_flow") and sliced != actual:
-            raise _MismatchError(tr(MISMATCH))
-        nozzle = (report.get("nozzles") or {}).get(str(row["t"]))
+            reasons.append("%s: nozzle type %s ≠ %s on T%d" % (t_label, sliced, actual, target["head"] + 1))
+            continue
+        nozzle = (report.get("nozzles") or {}).get(str(t_idx))
         physical = ctx["head_nozzles"].get(str(target["head"]))
         if type(nozzle) not in (int, float) or type(physical) not in (int, float) or nozzle != physical:
-            raise _MismatchError(tr(MISMATCH))
-        assigned[str(row["t"])] = row["target_id"]
-        used.add(row["target_id"])
+            reasons.append("%s: nozzle %.2g mm ≠ %.2g mm on T%d" % (
+                t_label, float(nozzle or 0), float(physical or 0), target["head"] + 1))
+            continue
+        assigned[str(t_idx)] = tid
+        used.add(tid)
+    if reasons:
+        raise _MismatchError("; ".join(reasons))
     if len(assigned) != len(by_t):
-        raise _MismatchError(tr(MISMATCH))
+        raise _MismatchError("not all filaments could be assigned to loaded spools")
     if not any(by_id[tid]["kind"] == "ace" for tid in assigned.values()):
-        raise _MismatchError(tr(MISMATCH))
-    return assigned
+        raise _MismatchError("no filament assigned to an ACE slot")
+    return assigned, "loadout"
+
+
+def _plan_multi(report, live, require_token=True, tolerance="exact"):
+    if require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or ""):
+        raise PrinterError(tr(INVALID))
+    filaments = report.get("slicer_colors")
+    if not isinstance(filaments, list) or not filaments:
+        raise PrinterError(tr(INVALID))
+    slot_map = {(s["ace"] * 4 + s["slot"]): s for s in live["live_slots"]}
+    reasons, remap = [], {}
+    for f in filaments:
+        if not isinstance(f, dict) or type(f.get("t")) is not int:
+            raise PrinterError(tr(INVALID))
+        t_idx = f["t"]
+        t_label = "T%d" % (t_idx + 1)
+        f_mat = str(f.get("material") or "").strip()
+        sl = slot_map.get(t_idx)
+        if not sl:
+            reasons.append("%s (%s): ACE slot %d is empty" % (t_label, f_mat or "?", t_idx + 1))
+            continue
+        s_mat = str(sl.get("material") or "").strip()
+        if f_mat and s_mat.casefold() != f_mat.casefold():
+            reasons.append("%s (%s): material mismatch with slot %d (%s)" % (t_label, f_mat, t_idx + 1, s_mat))
+            continue
+        col_ok, de = _colour_ok(sl.get("color"), f.get("hex"), tolerance)
+        if not col_ok:
+            reasons.append("%s (%s %s): colour mismatch with slot %d (%s, ΔE %.1f)" % (
+                t_label, f_mat, f.get("hex") or "?", t_idx + 1, sl.get("color") or "?", de))
+            continue
+        remap[str(t_idx)] = t_idx
+    if reasons:
+        raise _MismatchError("; ".join(reasons))
+    return remap, "slicer"
 
 
 def _requirements(path, report):
@@ -283,15 +356,19 @@ def _requirements(path, report):
         if not isinstance(row, dict) or type(row.get("t")) is not int or row["t"] in actual:
             raise PrinterError(tr(INVALID))
         t = row["t"]
-        if not 0 <= t < min(len(types_), len(colours), len(nozzles)) \
-                or str(row.get("material") or "").strip().casefold() != types_[t].strip().casefold() \
-                or str(row.get("hex") or "").lower() != str(colours[t] or "").lower() \
-                or (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
-            raise _MismatchError(tr(MISMATCH))
+        if not 0 <= t < min(len(types_), len(colours), len(nozzles)):
+            raise _MismatchError("T%d: filament metadata missing in G-code" % (t + 1))
+        if str(row.get("material") or "").strip().casefold() != types_[t].strip().casefold():
+            raise _MismatchError("T%d: slicer material %s ≠ report %s" % (t + 1, types_[t], row.get("material")))
+        if str(row.get("hex") or "").lower() != str(colours[t] or "").lower():
+            raise _MismatchError("T%d: slicer colour %s ≠ report %s" % (t + 1, colours[t], row.get("hex")))
+        if (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
+            raise _MismatchError("T%d: nozzle diameter mismatch" % (t + 1))
         actual.add(t)
     used = gcode.used_tools(lines)
     if used and not set(used) <= actual:
-        raise _MismatchError(tr(MISMATCH))
+        missing = ", ".join("T%d" % (t + 1) for t in sorted(set(used) - actual))
+        raise _MismatchError("used tools missing from preflight report: %s" % missing)
     return gcode.sliced_nozzles(cfg)
 
 
@@ -306,21 +383,29 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.
 header{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:10px}
 header h1{margin:0;font-size:15px;font-weight:600}
 header small{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-main{flex:1;overflow:auto;padding:14px 16px}
+.plans{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px 0}
+.plans button{padding:5px 10px;font-size:12px;border-radius:3px}
+.plans button.on{background:var(--acc);border-color:var(--acc);color:var(--accfg);font-weight:600}
+main{flex:1;overflow:auto;padding:12px 16px}
 .note{margin:0 0 12px;padding:8px 10px;border:1px solid var(--warn);color:var(--warn);background:var(--card);font-size:12px}
-.row{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;align-items:center;padding:8px 10px;margin-bottom:8px;border:1px solid var(--line);background:var(--card)}
+.row{display:grid;grid-template-columns:1fr 1.55fr;gap:10px;align-items:center;padding:8px 10px;margin-bottom:8px;border:1px solid var(--line);background:var(--card)}
 .fil{display:flex;align-items:center;gap:8px;min-width:0}
 .dot{width:22px;height:22px;border-radius:50%;border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:none}
+.swatch{width:16px;height:16px;border-radius:50%;border:1px solid var(--line);flex:none}
 .ft{min-width:0}
 .ft b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ft small{color:var(--mut)}
-select{width:100%;padding:6px 8px;background:var(--bg);color:var(--fg);border:1px solid var(--line);font:inherit}
+.sel{display:flex;flex-direction:column;gap:4px;min-width:0}
+.selbar{display:flex;align-items:center;gap:8px}
+select{width:100%;padding:6px 8px;background:var(--bg);color:var(--fg);border:1px solid var(--line);font:inherit;min-width:0}
+.warn{font-size:11px;color:var(--warn)}
 footer{padding:10px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
 button{padding:7px 14px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 button.go{background:var(--acc);border-color:var(--acc);color:var(--accfg);font-weight:600}
 button:disabled{opacity:.45;cursor:default}
 </style></head><body>
 <header><h1>multiACE+ preflight</h1><small id="fn"></small></header>
+<div id="plans" class="plans" hidden></div>
 <main><div id="note" class="note" hidden></div><div id="rows"></div></main>
 <footer><button id="cancel" type="button">Cancel</button><button id="ok" class="go" type="button">Apply &amp; print</button></footer>
 <script>
@@ -331,30 +416,73 @@ function ink(c){ const h = String(c||"").replace(/^#/,""); if(h.length<6) return
   return (parseInt(h.slice(0,2),16)*299 + parseInt(h.slice(2,4),16)*587 + parseInt(h.slice(4,6),16)*114)/1000 > 150 ? "#000" : "#fff"; }
 $("fn").textContent = BOOT.filename || "";
 if (BOOT.reason) { $("note").hidden = false; $("note").textContent = BOOT.reason; }
+const byId = Object.fromEntries(BOOT.targets.map(t => [String(t.id), t]));
+let activePlan = BOOT.default_plan || "loadout";
 const picked = Object.assign({}, BOOT.defaults || {});
+
 function labelOf(x){
-  const loc = x.kind === "pin" ? ("Feeder T" + (x.head + 1)) : ("MMU " + (x.ace + 1) + " S" + (x.slot + 1) + " (T" + (x.head + 1) + ")");
-  return loc + " — " + (x.material || "?") + (x.color ? " " + x.color : "") + (x.name ? " · " + x.name : "");
+  let loc;
+  if (BOOT.mode === "multi") loc = "ACE " + (x.ace + 1) + " S" + (x.slot + 1);
+  else loc = x.kind === "pin" ? ("Feeder T" + (x.head + 1)) : ("MMU " + (x.ace + 1) + " S" + (x.slot + 1) + " (T" + (x.head + 1) + ")");
+  const loaded = x.loaded ? " ★" : "";
+  return loc + loaded + " — " + (x.material || "?") + (x.color ? " " + x.color : "") + (x.name ? " · " + x.name : "");
 }
-function render(){
+
+function warningFor(f, x){
+  if (!x) return "";
+  const w = [];
+  if (f.material && x.material && f.material.trim().toLowerCase() !== x.material.trim().toLowerCase())
+    w.push("material: " + f.material + " ≠ " + x.material);
+  if (f.nozzle && x.nozzle && Number(f.nozzle) !== Number(x.nozzle))
+    w.push("nozzle: " + f.nozzle + " mm ≠ " + x.nozzle + " mm");
+  return w.join(" · ");
+}
+
+function renderPlans(){
+  const list = BOOT.plans || [];
+  if (list.length <= 1) { $("plans").hidden = true; return; }
+  $("plans").hidden = false;
+  $("plans").innerHTML = list.map(p =>
+    '<button type="button" data-plan="' + esc(p.id) + '" class="' + (p.id === activePlan ? "on" : "") + '">' + esc(p.label) + '</button>'
+  ).join("");
+  document.querySelectorAll("button[data-plan]").forEach(b => b.onclick = () => {
+    activePlan = b.dataset.plan;
+    const pl = list.find(p => p.id === activePlan);
+    if (pl && pl.mapping) Object.assign(picked, pl.mapping);
+    renderPlans();
+    renderRows();
+  });
+}
+
+function renderRows(){
   $("rows").innerHTML = BOOT.filaments.map(f => {
-    const t = String(f.t), cur = picked[t] || "";
+    const t = String(f.t), cur = String(picked[t] ?? "");
+    const target = byId[cur];
     const opts = ['<option value="">-- select spool --</option>'].concat(BOOT.targets.map(x =>
-      '<option value="' + esc(x.id) + '"' + (cur === x.id ? " selected" : "") + '>' + esc(labelOf(x)) + '</option>'
+      '<option value="' + esc(x.id) + '"' + (cur === String(x.id) ? " selected" : "") + '>' + esc(labelOf(x)) + '</option>'
     )).join("");
+    const warn = warningFor(f, target);
+    const meta = "T" + (f.t + 1) + (f.nozzle ? " · " + f.nozzle + " mm" : "");
     return '<div class="row"><div class="fil"><span class="dot" style="background:' + esc(f.hex || "#444") + ';color:' + ink(f.hex) + '">' + (f.t + 1) + '</span>' +
-      '<div class="ft"><b>' + esc(f.material || "?") + ' ' + esc(f.name || f.hex || "") + '</b><small>T' + (f.t + 1) + '</small></div></div>' +
-      '<select data-t="' + t + '">' + opts + '</select></div>';
+      '<div class="ft"><b>' + esc(f.material || "?") + ' ' + esc(f.name || f.hex || "") + '</b><small>' + esc(meta) + '</small></div></div>' +
+      '<div class="sel"><div class="selbar"><span class="swatch" style="background:' + esc(target && target.color ? target.color : "transparent") + '"></span>' +
+      '<select data-t="' + t + '">' + opts + '</select></div>' +
+      (warn ? '<div class="warn">⚠ ' + esc(warn) + '</div>' : '') + '</div></div>';
   }).join("");
-  document.querySelectorAll("select[data-t]").forEach(s => s.onchange = () => { picked[s.dataset.t] = s.value; check(); });
+  document.querySelectorAll("select[data-t]").forEach(s => s.onchange = () => {
+    picked[s.dataset.t] = s.value;
+    renderRows();
+  });
   check();
 }
+
 function check(){
-  $("ok").disabled = !BOOT.filaments.every(f => !!picked[String(f.t)]);
+  $("ok").disabled = !BOOT.filaments.every(f => picked[String(f.t)] !== undefined && picked[String(f.t)] !== "");
 }
 $("cancel").onclick = () => window.orca.postMessage({action:"cancel"});
-$("ok").onclick = () => window.orca.postMessage({action:"ok", assignment: picked});
-render();
+$("ok").onclick = () => window.orca.postMessage({action:"ok", assignment: picked, plan: activePlan});
+renderPlans();
+renderRows();
 </script></body></html>
 """
 
@@ -367,28 +495,86 @@ def _get_ui():
         return None
 
 
-def _pick_assignment(report, reason="", cancelled=None):
+def _loaded_set(live):
+    """Set of (ace, slot) tuples currently loaded into any physical head."""
+    loaded = set()
+    sources = (live.get("head_ctx") or {}).get("head_source") or {}
+    if isinstance(sources, dict):
+        for src in sources.values():
+            if isinstance(src, dict):
+                a = src.get("ace_index", src.get("ace"))
+                s = src.get("slot")
+                if isinstance(a, int) and isinstance(s, int):
+                    loaded.add((a, s))
+    return loaded
+
+
+def _picker_data(report, live):
+    mode = live.get("mode") or "head"
+    ctx = live.get("head_ctx") or {}
+    head_nozzles = ctx.get("head_nozzles") or {}
+    report_nozzles = report.get("nozzles") or {}
+    loaded = _loaded_set(live)
+
+    filaments = []
+    for f in report.get("slicer_colors") or []:
+        if isinstance(f, dict) and type(f.get("t")) is int:
+            filaments.append({**f, "nozzle": report_nozzles.get(str(f["t"]))})
+
+    targets = []
+    if mode == "head":
+        for t in report.get("targets") or []:
+            if isinstance(t, dict) and t.get("id") and not t.get("ghost"):
+                is_loaded = t.get("kind") == "pin" or (t.get("ace"), t.get("slot")) in loaded
+                targets.append({**t, "loaded": bool(is_loaded),
+                                "nozzle": head_nozzles.get(str(t.get("head")))})
+    else:
+        for s in live.get("live_slots") or []:
+            idx = s["ace"] * 4 + s["slot"]
+            targets.append({
+                "id": str(idx), "kind": "ace", "ace": s["ace"], "slot": s["slot"],
+                "head": 0, "material": s.get("material") or "", "color": s.get("color") or "",
+                "name": s.get("name") or "", "loaded": (s["ace"], s["slot"]) in loaded, "nozzle": None,
+            })
+
+    target_ids = {str(t["id"]) for t in targets}
+    plans_list = []
+    raw_plans = report.get("plans") if isinstance(report.get("plans"), dict) else {}
+    if mode == "head":
+        for pid in ("loadout", "optimize", "layer", "color"):
+            pl = raw_plans.get(pid)
+            if isinstance(pl, dict) and pl.get("feasible") is not False and isinstance(pl.get("mapping"), list):
+                mp = {}
+                for row in pl["mapping"]:
+                    if isinstance(row, dict) and type(row.get("t")) is int and str(row.get("target_id")) in target_ids:
+                        mp[str(row["t"])] = str(row["target_id"])
+                if mp:
+                    plans_list.append({"id": pid, "label": PLAN_LABELS.get(pid, pid.title()), "mapping": mp})
+    default_plan = plans_list[0]["id"] if plans_list else ("loadout" if mode == "head" else "slicer")
+    defaults = dict(plans_list[0]["mapping"]) if plans_list else {}
+    if mode == "multi":
+        for f in filaments:
+            if str(f["t"]) in target_ids:
+                defaults[str(f["t"])] = str(f["t"])
+    return mode, filaments, targets, target_ids, plans_list, default_plan, defaults
+
+
+def _pick_assignment(report, live, reason="", cancelled=None):
     """Open a modal picker window so the user can assign each slicer filament to a loaded multiACE target."""
     ui = _get_ui()
     if ui is None:
         raise PrinterError(reason or tr(MISMATCH))
-    targets = [t for t in (report.get("targets") or []) if isinstance(t, dict) and t.get("id") and not t.get("ghost")]
-    filaments = [f for f in (report.get("slicer_colors") or []) if isinstance(f, dict) and type(f.get("t")) is int]
+    mode, filaments, targets, target_ids, plans_list, default_plan, defaults = _picker_data(report, live)
     if not targets or not filaments:
         raise PrinterError(tr(INVALID))
-    plan = (report.get("plans") or {}).get("loadout") or {}
-    defaults = {}
-    target_ids = {t["id"] for t in targets}
-    for row in plan.get("mapping") or []:
-        if isinstance(row, dict) and type(row.get("t")) is int and row.get("target_id") in target_ids:
-            defaults[str(row["t"])] = row["target_id"]
-    boot = {"filename": report.get("filename") or "", "reason": reason or "",
-            "filaments": filaments, "targets": targets, "defaults": defaults}
+    boot = {"mode": mode, "filename": report.get("filename") or "", "reason": reason or "",
+            "filaments": filaments, "targets": targets, "plans": plans_list,
+            "default_plan": default_plan, "defaults": defaults}
     boot_json = json.dumps(boot).replace("<", "\u003c").replace(">", "\u003e").replace("&", "\u0026")
     html = _PICKER_HTML.replace("__BOOT__", boot_json, 1)
     inbox = queue.Queue()
     win = ui.create_window(
-        html=html, title="multiACE+ — select spools", width=680, height=480,
+        html=html, title="multiACE+ — select spools", width=720, height=520,
         on_message=lambda msg: inbox.put(msg),
         on_close=lambda: inbox.put({"action": "cancel"}),
         style=ui.WINDOW_MODAL,
@@ -412,14 +598,15 @@ def _pick_assignment(report, reason="", cancelled=None):
                 raise UploadCancelled()
             if msg.get("action") == "ok":
                 raw = msg.get("assignment") or {}
+                chosen_plan = str(msg.get("plan") or default_plan)
                 assignment = {}
                 for f in filaments:
                     k = str(f["t"])
-                    tid = raw.get(k)
-                    if not isinstance(tid, str) or tid not in target_ids:
+                    tid = str(raw.get(k) if raw.get(k) is not None else "")
+                    if tid not in target_ids:
                         raise PrinterError(tr(INVALID))
-                    assignment[k] = tid
-                return assignment
+                    assignment[k] = int(tid) if mode == "multi" else tid
+                return assignment, chosen_plan
     finally:
         try:
             win.close()
@@ -430,14 +617,17 @@ def _pick_assignment(report, reason="", cancelled=None):
 def _resolve_assignment(path, report, live, require_token, options, cancelled):
     select_mode = (options or {}).get("multiace_select") or "auto"
     tolerance = (options or {}).get("multiace_tolerance") or "exact"
+    mode = live.get("mode") or "head"
     if select_mode == "manual":
-        return _pick_assignment(report, "", cancelled)
+        return _pick_assignment(report, live, "", cancelled)
     try:
         nozzle_kinds = _requirements(path, report)
-        return _plan(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance)
+        if mode == "head":
+            return _plan_head(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance)
+        return _plan_multi(report, live, require_token=require_token, tolerance=tolerance)
     except _MismatchError as e:
         if select_mode == "on_mismatch":
-            return _pick_assignment(report, str(e), cancelled)
+            return _pick_assignment(report, live, str(e), cancelled)
         raise
 
 
@@ -472,6 +662,7 @@ def _load_local_engine(client, end, cancelled):
 def _rewrite_local(client, path, live, end, cancelled, options):
     core, pp = _load_local_engine(client, end, cancelled)
     _check(cancelled, end)
+    mode = live.get("mode") or "head"
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             colors, types_, naces, _used, plan_proxy, meta, header = core.parse_meta(pp, fh, with_header=True)
@@ -484,7 +675,7 @@ def _rewrite_local(client, path, live, end, cancelled, options):
     except Exception as e:
         raise _LocalUnavailable(str(e)) from e
     try:
-        assignment = _resolve_assignment(path, report, live, False, options, cancelled)
+        assignment, plan_name = _resolve_assignment(path, report, live, False, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError) as e:
@@ -506,9 +697,11 @@ def _rewrite_local(client, path, live, end, cancelled, options):
             pp, src_path=path, tmp_a=tmp_a, tmp_b=tmp_b,
             slicer_colors=colors, slicer_types=types_, num_aces=naces,
             live_slots=live["live_slots"], head_ctx=live["head_ctx"],
-            mode="head", remap_override=None,
-            head_assignment=assignment, head_plan="loadout", meta=meta,
-            set_stage=set_stage, head_scope="all",
+            mode=mode,
+            remap_override=assignment if mode == "multi" else None,
+            head_assignment=assignment if mode == "head" else None,
+            head_plan=plan_name if mode == "head" else "loadout",
+            meta=meta, set_stage=set_stage, head_scope="all",
         )
         if journal is not None:
             other = tmp_b if final == tmp_a else tmp_a
@@ -535,7 +728,8 @@ def _rewrite_local(client, path, live, end, cancelled, options):
 
 
 def _rewrite_remote(client, path, live, size, end, cancelled, options):
-    eject_supported = _compat(client, end, cancelled)
+    mode = live.get("mode") or "head"
+    eject_supported = _compat(client, end, cancelled, mode=mode)
     boundary = "u1control" + os.urandom(12).hex()
     head = ('--%s\r\nContent-Disposition: form-data; name="file"; filename="job.gcode"\r\n'
             'Content-Type: application/octet-stream\r\n\r\n' % boundary).encode()
@@ -553,26 +747,30 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
                    {"Content-Type": "multipart/form-data; boundary=" + boundary,
                     "Content-Length": str(len(head) + size + len(tail))})
     try:
-        assignment = _resolve_assignment(path, report, live, True, options, cancelled)
+        assignment, plan_name = _resolve_assignment(path, report, live, True, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError) as e:
         raise PrinterError(tr(INVALID)) from e
     if _snapshot(client, end, cancelled) != live:
         raise PrinterError(tr(CHANGED))
-    request = {"token": report["token"], "mode": "head", "head_plan": "loadout", "deliver": "return",
-               "head_assignment": assignment, "bed_mesh": False, "camera": False, "flow_cal": False,
-               "queue": False}
+    request = {"token": report["token"], "mode": mode, "deliver": "return",
+               "bed_mesh": False, "camera": False, "flow_cal": False, "queue": False}
+    if mode == "head":
+        request["head_plan"] = plan_name
+        request["head_assignment"] = assignment
+    elif assignment:
+        request["remap"] = assignment
     if eject_supported:
         request["eject"] = []
     job = _json(client, "POST", API + "/preflight/print", end, cancelled, request)
     jid = job.get("job_id")
     if not isinstance(jid, str) or not re.fullmatch(r"[0-9a-f]{32}", jid) \
-            or job.get("deliver") != "return" or job.get("mode") != "head":
+            or job.get("deliver") != "return" or job.get("mode") != mode:
         raise PrinterError(tr(INVALID))
     while True:
         status = _json(client, "GET", API + "/preflight/print/status?job_id=" + jid, end, cancelled)
-        if status.get("job_id") != jid or status.get("deliver") != "return" or status.get("mode") != "head":
+        if status.get("job_id") != jid or status.get("deliver") != "return" or status.get("mode") != mode:
             raise PrinterError(tr(INVALID))
         if status.get("error"):
             raise PrinterError(tr(FAILED) % str(status["error"])[:500])
