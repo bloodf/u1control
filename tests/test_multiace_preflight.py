@@ -29,7 +29,10 @@ REPORT = {"token": TOKEN, "head_mode": True, "topology": "head",
 SCHEMA = {"paths": {"/api/preflight/print": {"post": {"requestBody": {"content": {
     "application/json": {"schema": {"$ref": "#/components/schemas/Preflight"}}}}}},
     "/api/preflight/result": {"get": {}}, "/api/preflight/print/status": {"get": {}}}, "components": {"schemas": {"Preflight": {
-    "type": "object", "properties": {"deliver": {"type": "string", "default": "print"}}}}}}
+    "type": "object", "properties": {"deliver": {"type": "string", "default": "print"},
+        "mode": {"type": "string"}, "head_plan": {"type": "string", "default": "loadout"},
+        "head_assignment": {"anyOf": [{"type": "object", "additionalProperties": {"type": "string"}},
+                                       {"type": "null"}], "default": None}}}}}}
 
 
 class FakeClient:
@@ -289,6 +292,27 @@ class PreflightTests(unittest.TestCase):
         self.client.live["head_ctx"].pop("head_nozzle_types", None)
         self.rewrite()
         self.assertEqual(self.content(), OUTPUT)
+
+
+    def test_declared_assignment_plan_and_mode_capabilities_are_required(self):
+        for key in ("head_assignment", "head_plan", "mode"):
+            self.client = FakeClient()
+            del self.client.schema["components"]["schemas"]["Preflight"]["properties"][key]
+            with self.assertRaises(PrinterError):
+                self.rewrite()
+            self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
+            self.assert_untouched()
+
+    def test_assignment_declaration_must_be_string_map_not_ignored_or_ambiguous(self):
+        for schema in ({"type": "string"}, {"type": "object"},
+                       {"anyOf": [{"type": "null"}, {"type": "object"}]},
+                       {"type": "object", "additionalProperties": {"type": "integer"}}):
+            self.client = FakeClient()
+            self.client.schema["components"]["schemas"]["Preflight"]["properties"]["head_assignment"] = schema
+            with self.assertRaises(PrinterError):
+                self.rewrite()
+            self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
+            self.assert_untouched()
 
 
 class JobEntryTests(PreflightTests):

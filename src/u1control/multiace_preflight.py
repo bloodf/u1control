@@ -1,8 +1,4 @@
-"""Opt-in remote multiACE head preflight (LOADOUT_API, 1.94+).
-
-The printer owns matching, initial loading and every later swap. We never execute downloaded code, issue
-ACE_LOAD_HEAD/ACE_SWAP_HEAD, or allow the endpoint's default deliver=print. Returned bytes are immutable.
-"""
+"""Opt-in multiACE return-only head preflight; see docs/features.md for the pinned contract."""
 import json
 import os
 import re
@@ -78,10 +74,27 @@ def _resolve(schema, doc):
         ref = schema.get("$ref")
         if ref is None:
             return schema
-        if not isinstance(ref, str) or not ref.startswith("#/components/schemas/"):
+        if not isinstance(ref, str) or not re.fullmatch(r"#/components/schemas/[A-Za-z0-9_]+", ref):
             return {}
         schema = doc.get("components", {}).get("schemas", {}).get(ref.rsplit("/", 1)[-1])
     return {}
+
+
+def _string(schema, doc, value):
+    spec = _resolve(schema, doc)
+    return spec.get("type") == "string" and not any(k in spec for k in ("allOf", "anyOf", "oneOf", "const")) \
+        and ("enum" not in spec or value in spec["enum"])
+
+
+def _assignment(schema, doc):
+    spec = _resolve(schema, doc)
+    if "anyOf" in spec:
+        parts = [_resolve(p, doc) for p in spec["anyOf"]]
+        if len(parts) != 2 or sum(p.get("type") == "null" for p in parts) != 1:
+            return False
+        spec = next(p for p in parts if p.get("type") != "null")
+    return spec.get("type") == "object" and not any(k in spec for k in ("allOf", "anyOf", "oneOf", "const")) \
+        and _string(spec.get("additionalProperties"), doc, "slot-0-0")
 
 
 def _compat(client, end, cancelled):
@@ -94,11 +107,11 @@ def _compat(client, end, cancelled):
     try:
         post = paths["/api/preflight/print"]["post"]["requestBody"]["content"]["application/json"]["schema"]
         props = _resolve(post, doc).get("properties") or {}
-        deliver = _resolve(props.get("deliver"), doc)
-        supported = deliver.get("type") == "string" and ("enum" not in deliver or "return" in deliver["enum"])
+        supported = all(_string(props.get(k), doc, v) for k, v in
+                        (("deliver", "return"), ("mode", "head"), ("head_plan", "loadout")))
+        supported = supported and _assignment(props.get("head_assignment"), doc)
         supported = supported and isinstance(paths["/api/preflight/result"]["get"], dict)
         supported = supported and isinstance(paths["/api/preflight/print/status"]["get"], dict)
-        supported = supported and not any(k in deliver for k in ("allOf", "anyOf", "oneOf", "const"))
     except (KeyError, TypeError, AttributeError):
         supported = False
     eject = _resolve(props.get("eject", {}), doc) if supported else {}
@@ -129,7 +142,6 @@ def _snapshot_unchecked(client, end, cancelled):
                 or (s["ace"], s["slot"]) in seen:
             raise PrinterError(tr(INVALID))
         seen.add((s["ace"], s["slot"]))
-    # Full context includes manual feeders, duplicate-colour copies, nozzle and background-swap capabilities.
     return {"live_slots": slots, "head_ctx": ctx, "cost_params": live.get("cost_params") or {}}
 
 
@@ -248,7 +260,7 @@ def revalidate(client, receipt, cancelled=None):
 
 
 def rewrite(client, path, cancelled=None):
-    """Replace only this private job copy once verified, with no later edits. Return a receipt for the final start guard."""
+    """Prepare a private copy atomically; return its start guard."""
     end = time.monotonic() + DEADLINE
     _check(cancelled, end)
     eject_supported = _compat(client, end, cancelled)  # BEFORE POST: old APIs may silently ignore an unknown deliver field
@@ -310,7 +322,6 @@ def rewrite(client, path, cancelled=None):
     _check(cancelled, end)
     if _snapshot(client, end, cancelled) != live:
         raise PrinterError(tr(CHANGED))
-    # Download is one-shot. Never retry it, never overwrite the caller's original export after a partial result.
     stage = path + ".multiace-" + os.urandom(6).hex()
     try:
         with open(stage, "xb") as out:
