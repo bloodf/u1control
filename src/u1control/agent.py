@@ -27,6 +27,7 @@ import zipfile
 import bridge
 import filmatch
 import gcode
+import multiace_preflight
 import u1
 from filmatch import GENERIC_IDS  # noqa: F401
 from i18n import tr
@@ -700,13 +701,28 @@ def send_job(client, path, name, plate_index, options, version, work_dir, progre
     """Send (upload only, no print starts): the G-code fixes, then the upload. Returns the printer file name.
     Refuses a name the U1 is printing now: the upload would replace the running print's file."""
     filename = upload_name(name, path)
-    refuse_running_name(u1.summarize(client.query(u1.STATUS_OBJECTS)), filename)
-    tmp, _, _, _ = prepare_gcode(path, plate_index, options, None, None, version, work_dir)
+    view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+    refuse_running_name(view, filename)
+    head_preflight = multiace_preflight.enabled(options, view)
+    tmp, _, _, _ = prepare_gcode(path, plate_index, options, view if head_preflight else None,
+                                None, version, work_dir)
     try:
-        client.upload(tmp, filename, progress=progress, cancelled=cancelled)
+        if head_preflight:
+            multiace_preflight.check_options(options)
+            multiace_preflight.rewrite(client, tmp, cancelled)
+            filename = prepared_name(filename)
+        uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
+        if head_preflight:
+            multiace_preflight.uploaded_as(uploaded, filename)
         return filename
     finally:
         _remove(tmp)
+
+
+def prepared_name(filename):
+    """A newly staged multiACE job never overwrites the source or a previously prepared file."""
+    stem = os.path.splitext(os.path.basename(filename))[0][:80]
+    return "%s-u1ma-%s.gcode" % (stem, os.urandom(8).hex())
 
 
 def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs, task, version, work_dir,
@@ -734,11 +750,27 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(_busy_reason(now))
         elif u1.machine_busy(view):   # switchable, but no print setup was shown
             raise JobError(_busy_reason(view))
+        # Re-read the chosen endpoint, not the printer used before the setup opened.
+        receipt = None
+        current = u1.summarize(client.query(u1.STATUS_OBJECTS)) if options.get("multiace_preflight") else view
+        expected_mode = choice.get("ace_mode", (view.get("ace") or {}).get("mode")) if choice else (view.get("ace") or {}).get("mode")
+        if options.get("multiace_preflight") and (current.get("ace") or {}).get("mode") != expected_mode:
+            raise JobError(tr(multiace_preflight.CHANGED))
+        if multiace_preflight.enabled(options, current):
+            if u1.machine_busy(current):
+                raise JobError(_busy_reason(current))
+            multiace_preflight.check_options(options, choice)
+            receipt = multiace_preflight.rewrite(client, tmp, cancelled)
+            mapping = {}   # no physical-tool map: upstream owns swaps throughout the job
         script = u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)
         filename = upload_name(name, path)
+        if receipt:
+            filename = prepared_name(filename)
         if stage:
             stage("upload")
-        client.upload(tmp, filename, progress=progress, cancelled=cancelled)
+        uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
+        if receipt:
+            multiace_preflight.uploaded_as(uploaded, filename)
         if cancelled and cancelled():
             raise Cancelled()
         after = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the upload can take a while: check again
@@ -748,12 +780,22 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             if any(view["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
                 raise JobError(tr("T%d changed during the upload (%s); the file is on the U1, nothing was started. "
                                "Print again.") % (t + 1, u1.head_change(view["heads"][t], after["heads"][t])))
+        if receipt:
+            multiace_preflight.revalidate(client, receipt, cancelled)
         if stage:
             stage("start")
+        if cancelled and cancelled():
+            raise Cancelled()
         if script:
             client.gcode(script)
         if cancelled and cancelled():
             raise Cancelled()
+        if receipt:
+            multiace_preflight.revalidate(client, receipt, cancelled)
+            if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
+                raise JobError(tr("the U1 is busy; wait for it to finish first"))
+            if cancelled and cancelled():
+                raise Cancelled()
         client.print_start(filename)
         return {"filename": filename, "mapping": mapping, "filaments": filaments, "script": script, "choice": choice}
     finally:

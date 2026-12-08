@@ -18,14 +18,17 @@ OrcaSlicer's Device tab (printer agents off) opens the preset's host URL, this s
 and its messages use /orca/message and /orca/poll (pagehost.py, shared with Kobra Control: same-origin only, the key
 OrcaSlicer adds to the page's fetch()). Those paths are not counted in the request budget: the page talks often."""
 
+import base64
 import collections
 import glob
 import hmac
+import hashlib
 import http.server
 import json
 import os
 import re
 import secrets
+import select
 import socket
 import socketserver
 import sys
@@ -102,6 +105,73 @@ def routed_host(path, key, tail=4096):
     line = next((line[len(ROUTE):].strip() for line in reversed(lines) if line.startswith(ROUTE)), "")
     host, _, tag = line.rpartition(" #")
     return host if key and host and hmac.compare_digest(tag, _route_tag(host, key)) else ""
+
+
+PREFLIGHT = "; u1control multiACE: "
+BAD_PREFLIGHT = "invalid multiACE preparation metadata"
+
+
+def preflight_line(host, key, prefs, commands, path):
+    """Only our setup can request deferred preferences; never trust commands from a G-code comment."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as src:
+        while chunk := src.read(256 * 1024):
+            digest.update(chunk)
+    payload = base64.urlsafe_b64encode(json.dumps({"v": 1, "host": host, "prefs": prefs,
+                                                 "size": os.path.getsize(path), "sha256": digest.hexdigest(),
+                                                 "commands": sorted(commands) if commands else []},
+                                                sort_keys=True, separators=(",", ":")).encode()).decode()
+    return PREFLIGHT + payload + " #" + _route_tag(payload, key)
+
+
+def has_preflight(path):
+    with open(path, "rb") as src:
+        src.seek(0, os.SEEK_END)
+        src.seek(max(0, src.tell() - 16 * 1024))
+        return PREFLIGHT.encode() in src.read()
+
+
+def preflight_copy(source, dest, key, host):
+    """Copy the export, dropping only our verified routing/envelope lines. Return deferred prefs, else None."""
+    envelope = None
+    with open(source, "rb") as src, open(dest, "wb") as out:
+        for line in iter(lambda: src.readline(1024 * 1024), b""):
+            text = line.decode("utf-8", "replace").strip() if line.startswith((PREFLIGHT.encode(), ROUTE.encode())) else ""
+            if text.startswith(PREFLIGHT):
+                if len(line) > 16 * 1024:
+                    raise Refused(409, tr(BAD_PREFLIGHT))
+                payload, _, tag = text[len(PREFLIGHT):].rpartition(" #")
+                if not key or not hmac.compare_digest(tag, _route_tag(payload, key)):
+                    raise Refused(409, tr(BAD_PREFLIGHT))
+                try:
+                    data = json.loads(base64.b64decode(payload, altchars=b"-_", validate=True))
+                except (ValueError, TypeError):
+                    raise Refused(409, tr(BAD_PREFLIGHT)) from None
+                if envelope is not None or not isinstance(data, dict) or data.get("v") != 1 or data.get("host") != host \
+                        or set(data) != {"v", "host", "prefs", "commands", "size", "sha256"}:
+                    raise Refused(409, tr(BAD_PREFLIGHT))
+                envelope = data
+            elif text == route_line(host, key):
+                continue
+            else:
+                out.write(line)
+    if envelope:
+        size = envelope["size"]
+        if type(size) is not int or not 0 < size <= os.path.getsize(dest) or os.path.getsize(dest) - size > 4:
+            raise Refused(409, tr(BAD_PREFLIGHT))
+        digest = hashlib.sha256()
+        with open(dest, "r+b") as out:
+            remaining = size
+            while remaining:
+                data = out.read(min(256 * 1024, remaining))
+                if not data:
+                    raise Refused(409, tr(BAD_PREFLIGHT))
+                digest.update(data)
+                remaining -= len(data)
+            if out.read().strip(b"\r\n") or digest.hexdigest() != envelope["sha256"]:
+                raise Refused(409, tr(BAD_PREFLIGHT))
+            out.truncate(size)
+    return envelope
 
 
 # ---------------------------------------------------------------------- the key
@@ -357,8 +427,9 @@ class Bridge:
     on_message(message) serve the page in OrcaSlicer's Device tab (pagehost.PageHost; self.pages.channel.push()
     sends to it); without them GET / is refused."""
 
-    def __init__(self, port, key, on_upload, work_dir, log=print, page=None, on_message=None):
+    def __init__(self, port, key, on_upload, work_dir, log=print, page=None, on_message=None, guarded_upload=False):
         self.port, self.key, self.on_upload, self.work_dir, self.log = port, key, on_upload, work_dir, log
+        self.guarded_upload = guarded_upload
         self.limiter = _Limiter()
         self.pages = pagehost.PageHost(page, on_message, key, self.limiter, log) if page is not None else None
         self.uploading = threading.Lock()
@@ -554,8 +625,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             plate = plate if re.fullmatch(r"[0-9]{1,3}", plate) else ""
             owner.log("u1control: print bridge received %r (%d bytes, print %s)" % (filename, os.path.getsize(path),
                                                                                       "asked" if start else "no"))
-            result = owner.on_upload(path, os.path.basename(filename.replace("\\", "/")),
-                                     int(plate) if plate else 1, start)
+            deadline = time.monotonic() + 240
+            def cancelled():
+                if time.monotonic() >= deadline:
+                    return True
+                try:
+                    readable, _, errors = select.select([self.connection], [], [self.connection], 0)
+                    return bool(errors) or bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
+                except (OSError, ValueError):
+                    return True
+            args = (path, os.path.basename(filename.replace("\\", "/")), int(plate) if plate else 1, start)
+            result = owner.on_upload(*args, cancelled=cancelled) if owner.guarded_upload else owner.on_upload(*args)
         finally:
             os.remove(path)
         return {"done": True, "files": {"local": {"name": result["name"], "origin": "local"}}, **result}

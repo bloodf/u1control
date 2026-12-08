@@ -233,6 +233,12 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
     </div>
 
     <div id="printing" class="u1-page">
+      <OuiFormSection v-if="config?.settings.multiace_text" id="multiace-preflight" :icon="printer" :title="config.settings.multiace_text?.title" :description="config.settings.multiace_text?.help">
+        <OuiFormRow :label="config.settings.multiace_text?.enable" :hint="config.settings.multiace_text?.note" for="multiace-preflight-toggle">
+          <ToggleSwitch input-id="multiace-preflight-toggle" :model-value="!!valueOf('multiace_preflight')" data-test="multiace-preflight-enable"
+                        @update:model-value="setDraft('multiace_preflight', $event)" />
+        </OuiFormRow>
+      </OuiFormSection>
       <OuiFormSection v-if="config" id="print-setup" :icon="printer" :title="t('ps.title')" :aria-label="t('ps.title')" data-test="print-setup">
         <div class="oui-stack u1-pad">
           <OuiBanner :show="!!pipe && !pipe.on" role="note" tone="warn" :title="t('ps.off', { preset: pipe?.preset ?? '' })" data-test="ps-off"

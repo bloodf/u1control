@@ -162,6 +162,42 @@ printer serves.
   their side feeders follow as a **U1 Direct** unit. **Sync U1 toolheads to project filaments** fills the project's
   filaments from the ACE slots in the same order.
 
+### Experimental automatic head-mode preflight
+
+Settings > Printing > **multiACE head-mode preflight** is a separate, explicit opt-in. It stays off in both
+Automagic and Expert mode. It implements the head-mode workflow proposed in #217 using multiACE's documented
+HTTP preflight rather than independently guessing a head or sending `ACE_LOAD_HEAD` / `ACE_SWAP_HEAD` commands.
+Thanks to @Veisen for the original contribution.
+
+- Requires the web service's version 1.94 or newer **and** its OpenAPI schema proving support for return-only
+  delivery, job status and result retrieval. An old API cannot silently fall back to its default print action.
+- Available through U1 Control's **printer agent** and **print bridge**. A bare direct slicing-pipeline upload
+  cannot distinguish Print from Send, so the opted-in head-mode workflow stops with directions to use one of
+  those entry points. The normal/default-off and multi/normal-mode workflows are unchanged.
+- Original export -> current loadout and official preflight report -> complete, exact material/colour/nozzle
+  assignment -> `deliver: return` -> one verified result. multiACE supplies both initial loads and every later
+  swap in the returned G-code. U1 Control does not patch that result or execute printer-supplied Python.
+- **Print** uploads under a new unique name, checks the created path and current loadout again, applies the
+  existing chosen print preferences, checks busy status/cancellation once more, then explicitly starts it.
+  **Send** only uploads the prepared file: no preferences, loading, swapping or start command is issued.
+  The bridge signs chosen preferences and binds them to the selected address and exact export bytes; they are
+  not executed during slicing. A disconnected or expired bridge Print request cannot later start a print.
+- Declines missing materials/colours/nozzles, fallback/duplicate slot assignments, unknown/disconnected slots,
+  mismatched head wiring, feeder-only jobs and colour-copy configurations (`max_copies > 1`). Distinct colours
+  on distinct slots of the **same** head are supported: multiACE inserts the required swaps during the job.
+  Use multiACE's own Preflight for an unsupported configuration or a deliberate approximate colour match.
+- U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting
+  cannot be combined with this workflow. No chamber-wait, whole-bed-mesh, probing-fan, by-object-lift,
+  layer-count or metadata-colour pass is applied after multiACE. Leave these to the original export/multiACE.
+  The existing read-only slot hints remain hints, not a promise about the actual accepted assignment.
+- A saved prepared file represents the loadout **at preparation time**. If spools, wiring or nozzles change,
+  prepare the original export again. U1 Control refuses later Files/SD-card starts of its `-u1ma-...` staged
+  filenames without fresh preparation; another printer UI is outside this guard. Do not rename a staged file
+  to bypass it. A stopped attempt may leave its uniquely named uploaded file on the printer, never a started job.
+
+This integration is covered by fake-only transport, native job, bridge and UI tests; no physical printer was used.
+The source contract was checked against `decay71/multiACE` commit `b0ee844a636f3753350fc454a21a611a1f10c161`.
+
 ## G-code fixes
 
 On every U1 slice u1control also fixes the G-code. Each fix can be turned off in Expert mode.

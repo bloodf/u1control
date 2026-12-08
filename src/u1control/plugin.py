@@ -27,6 +27,7 @@ import i18n
 import locks
 import mesh
 import moonraker
+import multiace_preflight
 import peers
 import requirements
 import copies
@@ -1038,6 +1039,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                        for k, label, hint, value, kind in settings.AUTOMATIONS if k != "mode"]
         cfg["ai"] = ai_state(cfg)
         cfg["cloud_text"] = {k: tr(v) for k, v in snapcloud.TEXT.items()}
+        cfg["multiace_text"] = {k: tr(v) for k, v in multiace_preflight.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
                 "spooler": spooler, "version": VERSION, "pipeline": pipeline_state()}
@@ -1392,7 +1394,7 @@ def direct_address(host, key):
     return (picked["host"], picked["api_key"]) if picked else ("", "")
 
 
-def _bridge_upload(path, filename, plate_index, start):
+def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     picked = bridge_target(get_store(None).effective(), bridge.routed_host(path, bridge_key()))
     if picked is None:
@@ -1400,6 +1402,7 @@ def _bridge_upload(path, filename, plate_index, start):
     client = Moonraker(picked["host"], picked["api_key"], timeout=10)
     name = agent.upload_name(filename, path)
     label = picked["name"] or client.address
+    preparing = False
     try:
         try:
             view = u1.summarize(client.query(u1.STATUS_OBJECTS))
@@ -1413,6 +1416,49 @@ def _bridge_upload(path, filename, plate_index, start):
             agent.refuse_running_name(view, name)
         except agent.JobError as e:
             raise bridge.Refused(409, str(e)) from None
+        options = get_store(None).effective()
+        head_preflight = multiace_preflight.enabled(options, view)
+        if bridge.has_preflight(path) and not head_preflight:
+            raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
+        if head_preflight:
+            preparing = True
+            if start and (cancelled is None or cancelled()):
+                raise bridge.Refused(409, tr(multiace_preflight.INVALID))
+            if start and u1.machine_busy(view):
+                raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
+            multiace_preflight.check_options(options)
+            tmp = agent._copy_job(path, plate_index, _storage())
+            try:
+                envelope = bridge.preflight_copy(path, tmp, bridge_key(), picked["host"])
+                prefs, commands = {}, False
+                if envelope:
+                    prefs, commands = envelope["prefs"], envelope["commands"]
+                    allowed = {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"}
+                    if not isinstance(prefs, dict) or not isinstance(commands, list) \
+                            or not all(isinstance(c, str) and c in allowed for c in commands) \
+                            or u1.clean_prefs(prefs, frozenset(commands)) != prefs:
+                        raise bridge.Refused(409, tr(multiace_preflight.INVALID))
+                receipt = multiace_preflight.rewrite(client, tmp, cancelled)
+                name = agent.prepared_name(name)
+                uploaded = client.upload(tmp, name, cancelled=cancelled, timeout=UPLOAD_TIMEOUT)
+                multiace_preflight.uploaded_as(uploaded, name)
+                if start:
+                    multiace_preflight.revalidate(client, receipt, cancelled)
+                    if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
+                        raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
+                    if cancelled():
+                        raise bridge.Refused(409, tr(multiace_preflight.INVALID))
+                    script = u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
+                    if script:
+                        client.gcode(script)
+                    multiace_preflight.revalidate(client, receipt, cancelled)
+                    final = u1.summarize(client.query(u1.STATUS_OBJECTS))
+                    if cancelled() or u1.machine_busy(final):
+                        raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
+                    client.print_start(name)
+                return {"name": name}
+            finally:
+                agent._remove(tmp)
         client.upload(path, name, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
             log("print bridge: %s stored on busy %s, not started" % (name, client.address))
@@ -1420,6 +1466,8 @@ def _bridge_upload(path, filename, plate_index, start):
         if start:
             client.print_start(name)
     except PrinterError as e:
+        if preparing:
+            raise bridge.Refused(409, str(e)) from None
         log("print bridge: %s did not take %s: %s" % (client.address, name, e))
         raise bridge.Refused(502, tr("%s did not answer; check that it is on, then send again") % label) from None
     log("print bridge: %s %s on %s" % (name, "printing" if start else "uploaded", client.address))
@@ -1457,7 +1505,7 @@ def _sync_bridge():
             return
         try:
             _bridge, _bridge_error = bridge.Bridge(bridge.DEFAULT_PORT, bridge_key, _bridge_upload, folder, log,
-                                                   page=device_page, on_message=device_message).start(), ""
+                                                   page=device_page, on_message=device_message, guarded_upload=True).start(), ""
         except OSError as e:
             _bridge_error = "port %d not opened (%s)" % (bridge.DEFAULT_PORT, e.strerror or e)
             log("print bridge not started: " + _bridge_error)
@@ -1598,6 +1646,24 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             problems = u1.mapping_warnings(filaments, heads, mapping)
             if problems:
                 raise PrinterError(tr("%s. Turn on \"Show print setup before sending\" to choose toolheads.") % "; ".join(problems))
+        selected_mode = (choice or {}).get("ace_mode", (view.get("ace") or {}).get("mode"))
+        if options.get("multiace_preflight"):
+            actual_mode = (u1.summarize(client.query(u1.STATUS_OBJECTS)).get("ace") or {}).get("mode")
+            if actual_mode != selected_mode:
+                raise PrinterError(tr(multiace_preflight.CHANGED))
+        if ace and options.get("multiace_preflight") and selected_mode == "head":
+            multiace_preflight.check_options(options, choice)
+            if not bridged:
+                raise PrinterError(tr(MULTIACE_BRIDGE_REQUIRED))
+            # No live commands at slice time: the bridge knows whether this is Print or Send.
+            commands = frozenset(commands) & {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"} if commands else frozenset()
+            clean_prefs = u1.clean_prefs(prefs, commands)
+            metadata = bridge.preflight_line(host, bridge_key(), clean_prefs, commands, ctx.gcode_path)
+            with open(ctx.gcode_path, "ab") as out:
+                out.write((newline + bridge.route_line(host, bridge_key()) + newline + metadata + newline).encode("utf-8"))
+            if choice:
+                remember_choice(store, options, choice)
+            return tr(MULTIACE_DEFERRED)
         if not ace:
             lines, mode = gcode.process(lines, cfg, {**options, **cover_fans(prefs), "purifier": purifier}, mapping,
                                         heads, VERSION)
@@ -1663,6 +1729,10 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
 
 
 
+
+
+MULTIACE_BRIDGE_REQUIRED = "For multiACE head preflight use the U1 Control print bridge or printer agent, then send again"
+MULTIACE_DEFERRED = "multiACE preflight is deferred to the upload; no filament was loaded and nothing started"
 
 
 BUSY_DIRECT = ("%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it "
@@ -1800,7 +1870,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
                           "busy": u1.machine_busy(view), "doing": doing(view), "address": host},
               "spools": spools, "remember": bool(options["remember_print_options"]),
               "features": u1.features(commands), "tags": rfid_flags(view), "keep_map": keep_map,
-              "multiace": multiace, "ace_advice": u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
+              "multiace": multiace, "ace_mode": (view.get("ace") or {}).get("mode"), "ace_advice": u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
               "ui_theme": options["ui_theme"], "top_view": top, "commands": commands,
               "printers": list(printers), "printer_index": printer_index}
     basic = {p[0] for p in u1.PREFERENCES if p[4]}
@@ -1811,7 +1881,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
         cmds = printer_commands(picked_client) if cmds is None else cmds
         ace = u1.multiace(picked_view)
         own = {**U1PrintSetup._offered_prefs(options, picked_view["options"]), **{k: v for k, v in prefs.items() if k in basic}}
-        return {"commands": cmds, "multiace": ace, "prefs": {**own, **u1.offered_extras(saved, picked_view, cmds)},
+        return {"commands": cmds, "multiace": ace, "ace_mode": (picked_view.get("ace") or {}).get("mode"), "prefs": {**own, **u1.offered_extras(saved, picked_view, cmds)},
                 "pa": {} if ace else setup_pa(picked_view["heads"], setup_spools(picked_host), picked_client)}
     extras["reread"] = reread
     if pa_later is not None:
@@ -1951,7 +2021,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     shown_on = [cur["i"]]   # the printer each of them came from
     # Per printer: its command list, multiACE mode, offered options and stored PA; a picked one's are read with its heads.
     first = data["printer_index"]
-    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "prefs": prefs, "pa": extras.get("pa") or {}}}
+    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "ace_mode": extras.get("ace_mode"), "prefs": prefs, "pa": extras.get("pa") or {}}}
 
     def refresher():   # one long-lived thread; refresh requests that arrive while it is busy coalesce
         while not stop.is_set():
@@ -1970,6 +2040,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 if asked["i"] != cur["i"]:   # picked another printer meanwhile: its own read follows
                     continue
                 fresh, own = view["heads"], info[asked["i"]]
+                own["ace_mode"] = (view.get("ace") or {}).get("mode")
                 shown.append(fresh)
                 shown_on.append(asked["i"])
                 window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": u1.machine_busy(view), "doing": doing(view), "spools": setup_spools(asked["host"]),
@@ -2067,7 +2138,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     use_pa = reply.get("stored_pa") is True
     stored = {int(t): v for t, v in own["pa"].items()} if use_pa else {}
     return {**answer, "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored},
-            "multiace": own["multiace"], **({"commands": own["commands"]} if moved else {})}
+            "multiace": own["multiace"], "ace_mode": own.get("ace_mode"), **({"commands": own["commands"]} if moved else {})}
 
 
 def _post_top_view(window, later, page_ready, stop):
@@ -3168,6 +3239,7 @@ class U1Agent(pa.PrinterAgentBase):
         name = os.path.basename(clean(getattr(params, "dst_file", "")) or clean(params.filename))
         use_language()
         try:
+            multiace_preflight.refuse_staged_reprint(name)
             _, _, client = self._job_client(params)
             if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
                 raise PrinterError(tr("the U1 is busy; wait for it to finish first"))

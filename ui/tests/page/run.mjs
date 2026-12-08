@@ -3165,6 +3165,24 @@ test('Snapmaker Cloud: read-only status turns controls and E-stop off with the r
   assert(text(byTest('heads-why')).includes(why), 'the reason is shown: ' + text(byTest('heads-why')));
   assert(q('[data-test="estop"]').disabled, 'E-stop off too: nothing can be sent');
 `);
+test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'automagic', multiace_preflight: false, multiace_text: {title: 'multiACE head-mode preflight',
+      enable: 'Prepare head-mode jobs', help: 'Experimental, off by default.', note: 'Send only stores; no loads.'}}});
+  await tab('settings');
+  await click(link('printing'));
+  const toggle = q('#multiace-preflight-toggle');
+  assert(toggle && !toggle.checked, 'off by default');
+  await click(toggle);
+  assert(q('#multiace-preflight-toggle').checked, 'explicit opt-in');
+  await click(q('[data-mode="expert"]'));
+  await click(q('[data-mode="automagic"]'));
+  assert(q('#multiace-preflight-toggle').checked, 'Automagic does not override explicit opt-in');
+  await click(byTest('save'));
+  eq(last('save_settings').settings.multiace_preflight, true, 'only explicit draft enables preflight');
+`);
+
 test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Orca shows', PAGES_JS + `
   await connect();
   const cloudCfg = on => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',

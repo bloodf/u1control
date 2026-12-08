@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- Experimental, off-by-default multiACE head-mode preparation through its documented return-only preflight API.
+  Native and bridge Print/Send use the official complete loadout plan and immutable returned G-code; Send never
+  loads filament or starts a job. Version/schema gates, exact source/slot/nozzle checks, signed bridge preferences,
+  disconnect guards and unique upload verification prevent unsafe fallbacks. Unsupported configurations go to
+  multiACE Preflight. Based on #217, thanks to @Veisen; extends the read-only hints from #218.
+
 ## [0.36.0] - 2026-12-07
 
 ### Added

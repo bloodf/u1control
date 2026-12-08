@@ -15,6 +15,7 @@ import base64
 import contextlib
 import hashlib
 import math
+import multiace_preflight
 import queue
 import re
 import threading
@@ -927,6 +928,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         return True
 
     def cmd_print_file(self, path):
+        multiace_preflight.refuse_staged_reprint(path)
         path = _safe_path(path, (GCODE_ROOT,))
         if "/" not in path:   # the gcodes folder itself, not a file
             raise ValueError(tr("bad path %r") % path)
