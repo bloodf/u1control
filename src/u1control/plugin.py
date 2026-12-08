@@ -1449,7 +1449,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                             or not all(isinstance(c, str) and c in allowed for c in commands) \
                             or u1.clean_prefs(prefs, frozenset(commands)) != prefs:
                         raise bridge.Refused(409, tr(multiace_preflight.INVALID))
-                receipt = multiace_preflight.rewrite(client, tmp, cancelled)
+                receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options)
                 name = agent.prepared_name(name)
                 uploaded = client.upload(tmp, name, cancelled=cancelled, timeout=UPLOAD_TIMEOUT)
                 multiace_preflight.uploaded_as(uploaded, name)
@@ -1464,6 +1464,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                     if cancelled():
                         raise bridge.Refused(409, tr(multiace_preflight.INVALID))
                     script = u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
+                    reset = multiace_preflight.reset_map_script()
+                    script = reset + ("\n" + script if script else "")
                     if script:
                         client.gcode(script)
                     multiace_preflight.revalidate(client, receipt, cancelled)

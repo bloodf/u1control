@@ -18,6 +18,8 @@ from i18n import tr
 AUTOMAGIC, EXPERT = "automagic", "expert"
 PIPELINE_NAME = "U1 print setup"
 PURIFIER_CHOICES = ("auto", "keep-warm", "weak", "strong", "off")
+MULTIACE_SELECT_CHOICES = ("auto", "on_mismatch", "manual")
+MULTIACE_TOLERANCE_CHOICES = ("exact", "near", "material")
 
 # (key, label, help, automagic value, "bool" | tuple of choices)
 AUTOMATIONS = [
@@ -45,6 +47,12 @@ AUTOMATIONS = [
     ("bed_level", "Print option: auto bed leveling", "Default for the print setup.", True, "bool"),
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
+    ("multiace_select", "multiACE preflight: slot selection",
+     "auto uses multiACE's proposal; on_mismatch opens a picker only when auto matching fails; manual always opens the picker.",
+     "auto", MULTIACE_SELECT_CHOICES),
+    ("multiace_tolerance", "multiACE preflight: colour matching tolerance",
+     "exact requires identical hex colour; near allows close shades (Delta E <= 25); material matches material only.",
+     "exact", MULTIACE_TOLERANCE_CHOICES),
 ]
 CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {},
               "printers": []}   # saved U1s [{"name", "host", "api_key"}] offered in the print setup; [] = as before

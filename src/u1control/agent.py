@@ -709,7 +709,7 @@ def send_job(client, path, name, plate_index, options, version, work_dir, progre
     try:
         if head_preflight:
             multiace_preflight.check_options(options)
-            multiace_preflight.rewrite(client, tmp, cancelled)
+            multiace_preflight.rewrite(client, tmp, cancelled, options=options)
             filename = prepared_name(filename)
         uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         if head_preflight:
@@ -760,9 +760,12 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             if u1.machine_busy(current):
                 raise JobError(_busy_reason(current))
             multiace_preflight.check_options(options, choice)
-            receipt = multiace_preflight.rewrite(client, tmp, cancelled)
+            receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options)
             mapping = {}   # no physical-tool map: upstream owns swaps throughout the job
         script = u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)
+        if receipt:
+            reset = multiace_preflight.reset_map_script()
+            script = reset + ("\n" + script if script else "")
         filename = upload_name(name, path)
         if receipt:
             filename = prepared_name(filename)
