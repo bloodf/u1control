@@ -76,9 +76,13 @@ class Target:
     """Where to connect, resolved by the plugin on the UI thread."""
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
-                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial=""):
+                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial="",
+                 moved_from=""):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
         self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
+        # Snapmaker Cloud U1 whose spools may still sit at the printer name it shared before (settings.cloud_label):
+        # that location prefix, moved from once (Service._move_cloud_links); "" = nothing to move
+        self.moved_from = moved_from
         self.others = tuple(others)   # the other known printers' Spoolman location prefixes (settings.other_labels)
         self.spoolman_url = spoolman_url
         self.spoolman_auto = spoolman_auto
@@ -137,6 +141,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if self.ledger.restore_notice:
             self.log("u1control: " + self.ledger.restore_notice)
         self.last_state = None
+        self.on_moved = None   # plugin: on_moved(serial) keeps that a cloud U1's spools moved (cloud_links_moved)
+        self._moved = {}   # serial -> None (done in this process) or time.monotonic() of the next try
         self._reset_printer_state()
         self.jobs = queue.Queue()
         self.thumbs = queue.Queue(THUMB_QUEUE)
@@ -421,6 +427,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)
+            self._move_cloud_links(view["heads"], gen)
             self._spoolman_follow(view, gen)
             for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
                 self._settle(job, outcome)
@@ -658,6 +665,43 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self.follow_retry_at = time.monotonic() + self.follow_wait
             if first:   # said once; later failures of the same outage stay quiet until it works again
                 self._notice(str(e), gen)
+
+    def _move_cloud_links(self, heads, gen):
+        """Once per Snapmaker Cloud U1 (target.moved_from): the spools it holds that still sit at the printer name all
+        cloud U1s shared ("<moved_from> T<n>") move to its own location (target.name). Only a spool its toolhead n is
+        loaded with (sm.cloud_moves) and no LAN printer links; each one is read again right before it moves, so a
+        spool someone moved meanwhile stays put. Safe to run again (and from two windows): a moved spool no longer
+        sits there. Not done until it ran with a loaded toolhead and every move went through (else retried later)."""
+        with self.lock:
+            target = self.target if gen == self.generation else None
+        sn = target.serial if target is not None and target.moved_from else ""
+        if not sn or self._moved.get(sn, 0.0) is None or time.monotonic() < self._moved.get(sn, 0.0) \
+                or not any(h.get("loaded") for h in heads) or not self._spoolman_url(target):
+            return
+        self._moved[sn] = time.monotonic() + FOLLOW_RETRY
+        lan = {sid for ident, links in self._read_spool_cache()["bindings"].items() if isinstance(links, dict)
+               and not snapcloud.serial_of(ident) and ident != printer_ident(snapcloud.HOST) for sid in links.values()}
+        try:   # on _push_status's thread: _spoolman() is this printer's
+            smc = self._spoolman()
+            moves = sm.cloud_moves([sm.spool_view(x) for x in smc.spools()], heads, target.moved_from, lan)
+            moved = 0
+            for sid, head in sorted(moves.items()):
+                was = sm._location_key(smc.spool(sid).get("location"))
+                if was == sm._location_key(sm.LOCATION_FMT % (target.moved_from, head + 1)):
+                    smc.set_location(sid, sm.LOCATION_FMT % (target.name, head + 1))
+                    moved += 1
+            if moved:
+                self.cmd_spools()   # the links by the new location
+        except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
+            self.log("u1control: Spoolman locations of %s not moved yet: %s" % (target.name, e))
+            return
+        self._moved[sn] = None
+        self.log("u1control: %d spool(s) moved from %s to %s" % (moved, target.moved_from, target.name))
+        if self.on_moved is not None:
+            self.on_moved(sn)
+        if moved:
+            self.links_changed()
+            self._notice(tr("This U1's spools now have their own Spoolman location: %s") % target.name, gen)
 
     def _is_own_write(self, head, state):   # caller holds self.lock
         """True once (and clears the mark) when the head now shows what _bind just wrote to it."""

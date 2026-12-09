@@ -217,6 +217,7 @@ PL = {
     "%s was printing before OrcaSlicer closed and u1control didn't see how it ended, so its filament use was not recorded. Check Spoolman.": "Wydruk %s trwał przed zamknięciem OrcaSlicer, a u1control nie widział, jak się zakończył, więc zużycie filamentu nie zostało zapisane. Sprawdź Spoolmana.",
     "%s finished, but u1control never saw it printing, so its filament use was not recorded. Check Spoolman.": "Wydruk %s się zakończył, ale u1control nie widział, by był drukowany, więc zużycie filamentu nie zostało zapisane. Sprawdź Spoolmana.",
     "%s was cancelled or failed; its filament use was not recorded.": "Wydruk %s anulowano lub się nie udał; zużycie filamentu nie zostało zapisane.",
+    "This U1's spools now have their own Spoolman location: %s": "Szpule tej U1 mają teraz własną lokalizację w Spoolmanie: %s",
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": "u1control przestał czekać na zakończenie %s; zużycie filamentu nie zostało zapisane.",
     "Spoolman usage for %s waits for a retry: %s": "Zużycie w Spoolmanie dla %s czeka na ponowienie: %s",
     "Spoolman usage for %s waits: %s.": "Zużycie w Spoolmanie dla %s czeka: %s.",

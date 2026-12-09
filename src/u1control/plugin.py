@@ -398,10 +398,19 @@ def service(publish=None):
                                spool_cache_path=os.path.join(folder, SPOOL_CACHE_FILE) if folder else None)
             if not folder:
                 log("the print ledger stays in memory: pending prints won't survive a restart")
+            _service.on_moved = _cloud_links_moved
         elif publish is not None:
             _service.publish = publish
         _service.peers = _link
         return _service
+
+
+def _cloud_links_moved(sn):
+    """Service.on_moved: that cloud U1's spools left the shared printer name; never again (settings only add it)."""
+    try:
+        get_store(None).update({"cloud_links_moved": [sn]})
+    except settings.Busy as e:   # another window holds the settings: moved again next time, which changes nothing
+        log("Spoolman locations moved, not remembered (%s)" % e)
 
 
 def start_link():
@@ -630,19 +639,27 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def _target(self):
         cfg = self._config()
-        name, serial = cfg.get("printer_name"), ""
+        name, serial, moved_from, own = cfg.get("printer_name"), "", "", None
         if cfg["snapmaker_cloud"]:   # the account's U1 (cloudlink), else Snapmaker Orca's, read-only; never the LAN
-            host, key, known = snapcloud.HOST, cloud_use(cfg), []
+            host, key = snapcloud.HOST, cloud_use(cfg)
             serial = cfg["cloud_printer"].get("sn", "") if key else ""   # its jobs and spool links are its own
+            known = settings.printer_locations(cfg, clean(cfg.get("host")))   # the LAN U1s' spools are never its own
+            if serial:   # its own Spoolman location, moved to once from the printer name all cloud U1s shared
+                own = settings.cloud_label(serial)
+                moved_from = "" if serial in cfg["cloud_links_moved"] else settings.printer_label(clean(name))
+                host_known = snapcloud.host_for(serial)
+            else:
+                host_known = host
         else:
             host, key, choices = self._choices(cfg)
             known = settings.printer_locations(cfg, host)
             picked = settings.chosen_printer(cfg, choices)
             if picked:
                 host, key, name = picked["host"], picked["api_key"], picked["name"] or name
-        return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
+            host_known = host
+        return Target(host, key, own or settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
-                      settings.other_labels(known, host), serial)
+                      settings.other_labels(known, host_known), serial, moved_from)
 
     def _post(self, message):
         to_pages(message, self.post_message)
@@ -1833,9 +1850,10 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             log("print setup: options and printer not remembered (%s)" % e)
             name = next((p["name"] for p in printers if settings.same_printer(p["host"], host)), "") \
                 or options.get("printer_name")
-        service().remember_job(filename, mapping, filaments, host=job_host(host, client), api_key=key, options={
-            "printer_name": settings.printer_label(clean(name)),
-            "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), host),
+        tracked = job_host(host, client)
+        service().remember_job(filename, mapping, filaments, host=tracked, api_key=key, options={
+            "printer_name": job_label(tracked, name),
+            "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), tracked),
             "spoolman_url": clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         if elsewhere and busy:
@@ -2438,6 +2456,12 @@ def job_host(host, client):
     """Where a print's filament use is tracked: the account's U1 by its serial (snapcloud.host_for), else `host`."""
     sn = getattr(getattr(client, "link", None), "sn", "") if host_of(host) == snapcloud.HOST else ""
     return snapcloud.host_for(sn) if sn else host
+
+
+def job_label(tracked, name):
+    """The Spoolman location prefix a print's filament use is booked by: the cloud U1's own (job_host), else `name`'s."""
+    sn = snapcloud.serial_of(tracked)
+    return settings.cloud_label(sn) if sn else settings.printer_label(clean(name))
 
 
 def close_cloud():
@@ -3561,11 +3585,13 @@ class U1Agent(pa.PrinterAgentBase):
             log("agent: options and printer not remembered (%s)" % e)
             printer_name = next((p["name"] for p in printers if settings.same_printer(p["host"], host)), "") \
                 or options.get("printer_name")
-        others = settings.other_labels(settings.printer_locations(options, clean(options.get("host")) or connected), host)
+        tracked = job_host(host, client)
+        others = settings.other_labels(settings.printer_locations(options, clean(options.get("host")) or connected),
+                                       tracked)
         try:
-            service().remember_job(job["filename"], job["mapping"], job["filaments"], host=job_host(host, client),
+            service().remember_job(job["filename"], job["mapping"], job["filaments"], host=tracked,
                                    api_key=key, options={
-                "printer_name": settings.printer_label(clean(printer_name)), "others": others,
+                "printer_name": job_label(tracked, printer_name), "others": others,
                 "spoolman_url": clean(options.get("spoolman_url")),
                 "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         except Exception as e:   # the print runs; only the filament booking is lost

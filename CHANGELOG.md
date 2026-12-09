@@ -28,6 +28,15 @@
   still refused, as multiACE's prepared file can't carry those changes. Based on #225, thanks to @Veisen.
 
 ### Fixed
+- **Each Snapmaker Cloud U1 has its own Spoolman location.** Signed in, the chosen U1's spools are linked at
+  "Snapmaker <end of its serial> U1 T<n>" instead of the printer name every cloud U1 and the default LAN U1 shared,
+  so one printer no longer shows or books another's spools. Once per U1, the spools it holds (the toolhead is loaded
+  with that material and a close colour) move from the shared name to its own; a spool a LAN U1 links, or one that
+  can't be told apart, stays where it is.
+- **Signing out of Snapmaker holds in every OrcaSlicer window.** Another open window no longer writes the account
+  back when it renews its sign-in, and stops using it at once.
+- Print jobs of a Snapmaker Cloud U1 that isn't the chosen one, or of a printer that doesn't answer, now stop being
+  tracked after three days like the others.
 - **multiACE nozzle check.** Before a multiACE job is prepared, each filament's nozzle (its own extruder's, from
   `filament_map`) must be the one fitted on the head it will print on, in head and in multi mode. A mismatch stops the
   job and names the filament, the head, the sliced and the fitted nozzle. Jobs with more filaments than nozzle entries

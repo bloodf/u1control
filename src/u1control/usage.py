@@ -314,6 +314,18 @@ class Ledger:
                 self._save()
         return out
 
+    def expire(self, host, now=None):
+        """`host`'s jobs waiting longer than JOB_TTL, taken out of the ledger, when it can't be asked how they went
+        (another cloud U1 chosen, or no answer): observe drops them the same way for a printer that answers."""
+        now = time.time() if now is None else now
+        with self.lock:
+            old = [k for k, j in self.jobs.items() if j.host == host and j.retry_at is None and not j.booking
+                   and now - j.created > JOB_TTL]
+            out = [self.jobs.pop(k) for k in old]
+            if out:
+                self._save()
+        return out
+
     def due(self, now=None):
         """Jobs whose remaining heads may be tried again (nothing was written for them)."""
         now = time.time() if now is None else now
@@ -490,10 +502,11 @@ class UsageMixin:
                     try:
                         stats = (self.client_factory(host, key).query({"print_stats": ["state", "filename"]})
                                  .get("print_stats") or {})
-                    except snapcloud.OtherU1:
-                        continue   # another of the account's U1s is chosen: its jobs wait, quietly
-                    except Exception as e:
-                        self.log("u1control: job check on %s failed: %s" % (host, e))
+                    except Exception as e:   # OtherU1: another of the account's U1s is chosen, its jobs wait quietly
+                        if not isinstance(e, snapcloud.OtherU1):
+                            self.log("u1control: job check on %s failed: %s" % (host, e))
+                        for job in self.ledger.expire(host):   # never asked: they still time out
+                            self._settle(job, "expired")
                         continue
                     for job, outcome in self.ledger.observe(host, stats.get("state"), stats.get("filename")):
                         self._settle(job, outcome)

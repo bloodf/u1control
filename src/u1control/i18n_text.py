@@ -795,6 +795,11 @@ MESSAGES = {
         "%s se canceló o falló; su uso de filamento no se registró.",
         "%s wurde abgebrochen oder ist fehlgeschlagen; der Filamentverbrauch wurde nicht eingetragen.",
         "%s 已取消或失败；未记录它的耗材丝用量。"),
+    "This U1's spools now have their own Spoolman location: %s": _m(
+        "As bobinas desta U1 agora têm a própria localização no Spoolman: %s",
+        "Las bobinas de esta U1 ahora tienen su propia ubicación en Spoolman: %s",
+        "Die Spulen dieses U1 haben jetzt einen eigenen Spoolman-Ort: %s",
+        "这台 U1 的料盘现在有自己的 Spoolman 位置：%s"),
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": _m(
         "o u1control parou de esperar %s terminar; o consumo de filamento não foi lançado.",
         "u1control dejó de esperar a que %s terminara; su uso de filamento no se registró.",
