@@ -709,7 +709,7 @@ def send_job(client, path, name, plate_index, options, version, work_dir, progre
     try:
         if head_preflight:
             multiace_preflight.check_options(options)
-            multiace_preflight.rewrite(client, tmp, cancelled)
+            multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=view["ace"]["mode"])
             filename = prepared_name(filename)
         uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         if head_preflight:
@@ -760,9 +760,11 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             if u1.machine_busy(current):
                 raise JobError(_busy_reason(current))
             multiace_preflight.check_options(options, choice)
-            receipt = multiace_preflight.rewrite(client, tmp, cancelled)
+            receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=current["ace"]["mode"])
             mapping = {}   # no physical-tool map: upstream owns swaps throughout the job
         script = u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)
+        if receipt:   # first the U1's own toolhead map (multiACE's T0-T3 are the heads), then the options
+            script = multiace_preflight.reset_map_script() + ("\n" + script if script else "")
         filename = upload_name(name, path)
         if receipt:
             filename = prepared_name(filename)
@@ -776,7 +778,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         after = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the upload can take a while: check again
         if u1.machine_busy(after):
             raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(after))
-        if not mapping and u1.map_left_over(after):   # multiACE routes: no map of ours replaces a stale one
+        if not mapping and not receipt and u1.map_left_over(after):   # multiACE routes: no map of ours replaces a stale one
             raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
         for t in sorted(set(mapping.values())):
             if any(view["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
@@ -794,8 +796,11 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise Cancelled()
         if receipt:
             multiace_preflight.revalidate(client, receipt, cancelled)
-            if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
+            final = u1.summarize(client.query(u1.STATUS_OBJECTS))
+            if u1.machine_busy(final):
                 raise JobError(tr("the U1 is busy; wait for it to finish first"))
+            if u1.map_left_over(final):   # the reset above didn't take
+                raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
             if cancelled and cancelled():
                 raise Cancelled()
         client.print_start(filename)

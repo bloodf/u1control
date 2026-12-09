@@ -80,10 +80,13 @@ class WheelTests(unittest.TestCase):
     def test_no_dynamic_execution(self):
         for name in (n for n in EXPECTED if n.endswith(".py")):
             text = self.read(name)
-            self.assertIsNone(FORBIDDEN.search(text), name)
+            # The one exception, the owner's call (#225): the multiACE preflight runs the engine multiACE serves
+            # (exec(compile(...)) of /multiace/api/preflight/pysrc); nowhere else, and no eval or __import__ there.
+            allowed = {"exec", "compile"} if name == "u1control/multiace_preflight.py" else set()
+            self.assertIsNone(FORBIDDEN.search(text.replace("exec(compile(", "") if allowed else text), name)
             for node in ast.walk(ast.parse(text)):   # builtin compile()/exec()/eval() calls; re.compile is fine
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                    self.assertNotIn(node.func.id, DYNAMIC_BUILTINS, name)
+                    self.assertNotIn(node.func.id, DYNAMIC_BUILTINS - allowed, name)
 
     def test_reproducible(self):
         again = build.build(out_dir=Path(tempfile.mkdtemp()))
