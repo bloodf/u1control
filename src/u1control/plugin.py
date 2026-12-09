@@ -562,7 +562,8 @@ def json_for_html(data):
 
 # What the page in the Device tab can't do: write the project's presets, and change the saved printers (Automagic
 # points the presets at them, and with fewer than two the bridge serving that page stops).
-BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard", "ai_control")   # discover_add: OrcaSlicer's dialog
+BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard", "ai_control",
+                   "cloud_sign_in", "cloud_send_code")   # the password only from OrcaSlicer's own tab   # discover_add: OrcaSlicer's dialog
 
 
 class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
@@ -1440,11 +1441,13 @@ def direct_address(host, key):
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     cfg = get_store(None).effective()
-    cloud = cloud_client(cfg)   # Snapmaker Cloud on with the account's U1 chosen: Print and Send go there
-    if cloud is None and cloud_chosen(cfg):
+    routed = bridge.routed_host(path, bridge_key())
+    # Snapmaker Cloud on with the account's U1 chosen: Print and Send go there, unless the print setup named a U1
+    cloud = cloud_client(cfg) if not routed else None
+    if cloud is None and cloud_chosen(cfg) and not routed:
         raise bridge.Refused(409, tr(snapid.SIGNED_OUT))
     picked = {"name": cloud.hostname, "host": snapcloud.HOST, "api_key": ""} if cloud is not None \
-        else bridge_target(cfg, bridge.routed_host(path, bridge_key()))
+        else bridge_target(cfg, routed)
     if picked is None:
         raise bridge.Refused(409, tr("the U1 picked in the print setup is no longer in Settings > Printers; send again"))
     client = cloud or Moonraker(picked["host"], picked["api_key"], timeout=10)
@@ -1468,6 +1471,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         head_preflight = multiace_preflight.enabled(options, view)
         if bridge.has_preflight(path) and not head_preflight:
             raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
+        if head_preflight and cloud is not None:   # it reads the U1's own web server
+            raise bridge.Refused(409, tr(cloudlink.LAN_ONLY))
         if head_preflight:
             preparing = True
             if start and (cancelled is None or cancelled()):

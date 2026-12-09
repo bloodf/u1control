@@ -69,7 +69,7 @@ class Account:
         self.path = path
         self._open = (opener or _NO_PROXY).open
         self._clock = clock
-        self._lock = threading.Lock()   # one refresh at a time; the others wait and use its tokens
+        self._lock = threading.RLock()   # one refresh, save or sign-out at a time; a refresh's waiters use its tokens
         self._data = self._load()
         self._origins = set()   # scheme://host it reached (plugin.remember_origins: asked for at the next load)
 
@@ -130,11 +130,12 @@ class Account:
         return REGIONS[region or self.region][0].rsplit("/", 1)[0]
 
     def sign_out(self):
-        self._data = {}
-        try:
-            os.remove(self.path)
-        except FileNotFoundError:
-            pass
+        with self._lock:
+            self._data = {}
+            try:
+                os.remove(self.path)
+            except FileNotFoundError:
+                pass
 
     # ---------------------------------------------------------------- sign-in
 
@@ -142,8 +143,10 @@ class Account:
         email = (email or "").strip()
         if not email or not password:
             raise CloudError(tr(WRONG_LOGIN) % tr("enter your email and password"))
-        self._token(region, email, {"grant_type": "password", "username": email,
-                                    "password": password_hash(email, password), "scope": "profile openid"})
+        data = self._token(region, email, {"grant_type": "password", "username": email,
+                                           "password": password_hash(email, password), "scope": "profile openid"})
+        with self._lock:
+            self._save(data)
 
     def send_code(self, email, region="global"):
         email = (email or "").strip()
@@ -155,10 +158,14 @@ class Account:
         email, code = (email or "").strip(), (code or "").strip()
         if not email or not code:
             raise CloudError(tr(WRONG_LOGIN) % tr("enter your email and the code"))
-        self._token(region, email, {"grant_type": "urn:ietf:params:oauth:grant-type:email", "email": email,
-                                    "code": code, "scope": "profile openid"})
+        data = self._token(region, email, {"grant_type": "urn:ietf:params:oauth:grant-type:email", "email": email,
+                                           "code": code, "scope": "profile openid"})
+        with self._lock:
+            self._save(data)
 
     def _token(self, region, email, form):
+        """The account data a token answer gives (not saved). Unreachable when Snapmaker didn't really answer (no
+        network, rate limit, a server error or a redirect): only a clear refusal is a CloudError."""
         if region not in REGIONS:
             raise CloudError(tr(WRONG_LOGIN) % region)
         base, client = REGIONS[region]
@@ -171,13 +178,17 @@ class Account:
         data = answer.get("data") if isinstance(answer, dict) else None
         if status == 429:
             raise Unreachable(tr(BUSY))
+        if status not in (200, 400, 401, 403) or (status == 200 and not answer):
+            raise Unreachable(tr(NO_ANSWER) % ("HTTP %d" % status))
+        refresh = data.get("refresh_token") if isinstance(data, dict) else None
+        if form["grant_type"] == "refresh_token" and not refresh:
+            refresh = form["refresh_token"]   # RFC 6749 6: a refresh answer may keep the old one
         if status != 200 or answer.get("code") not in (200, None) or not isinstance(data, dict) \
-                or not isinstance(data.get("access_token"), str) or not isinstance(data.get("refresh_token"), str):
+                or not isinstance(data.get("access_token"), str) or not data["access_token"] or not isinstance(refresh, str):
             raise CloudError(tr(WRONG_LOGIN) % _reason(answer, status))
         expires = data.get("expires_in")
-        self._save({"region": region, "email": email, "access_token": data["access_token"],
-                    "refresh_token": data["refresh_token"],
-                    "expires_at": self._clock() + (expires if type(expires) in (int, float) and expires > 0 else 3600)})
+        return {"region": region, "email": email, "access_token": data["access_token"], "refresh_token": refresh,
+                "expires_at": self._clock() + (expires if type(expires) in (int, float) and expires > 0 else 3600)}
 
     def _refresh(self, stale):
         """New tokens from the refresh token, unless another thread already replaced `stale`. Signs out when refused."""
@@ -187,13 +198,14 @@ class Account:
             if self._data["access_token"] != stale:
                 return
             try:
-                self._token(self.region, self.email, {"grant_type": "refresh_token",
-                                                      "refresh_token": self._data["refresh_token"]})
+                data = self._token(self.region, self.email, {"grant_type": "refresh_token",
+                                                             "refresh_token": self._data["refresh_token"]})
             except Unreachable:
                 raise
             except CloudError as e:
                 self.sign_out()
                 raise SignedOut(tr(SIGNED_OUT)) from e
+            self._save(data)
 
     # ---------------------------------------------------------------- account API
 
@@ -202,7 +214,7 @@ class Account:
         if not self._data:
             raise SignedOut(tr(SIGNED_OUT))
         if self._clock() >= self._data.get("expires_at", 0) - REFRESH_EARLY:
-            self._refresh(self._data["access_token"])
+            self._refresh(self._data.get("access_token"))
         for attempt in (1, 2):
             token = self._data.get("access_token")
             if not token:
@@ -211,7 +223,9 @@ class Account:
                 return self._call(self.region, method, path, body, token)
             except SignedOut:
                 if attempt == 2:
-                    self.sign_out()
+                    with self._lock:
+                        if self._data.get("access_token") == token:   # not a new sign-in meanwhile
+                            self.sign_out()
                     raise
                 self._refresh(token)
 
@@ -227,6 +241,8 @@ class Account:
             raise SignedOut(tr(SIGNED_OUT))
         if status == 429 or code == 429:
             raise Unreachable(tr(BUSY))
+        if status >= 500 or 300 <= status < 400:
+            raise Unreachable(tr(NO_ANSWER) % ("HTTP %d" % status))
         if status != 200 or code != 200:
             raise CloudError(tr(REFUSED) % _reason(answer, status))
         return answer.get("data")
