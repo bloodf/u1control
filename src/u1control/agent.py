@@ -776,6 +776,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         after = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the upload can take a while: check again
         if u1.machine_busy(after):
             raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(after))
+        if not mapping and u1.map_left_over(after):   # multiACE routes: no map of ours replaces a stale one
+            raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
         for t in sorted(set(mapping.values())):
             if any(view["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
                 raise JobError(tr("T%d changed during the upload (%s); the file is on the U1, nothing was started. "

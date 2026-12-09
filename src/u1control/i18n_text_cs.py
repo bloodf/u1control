@@ -3,6 +3,7 @@ the U1 is "tiskárna", so it takes feminine forms ("U1 je zaneprázdněná"). Pl
 Machine-assisted; a native speaker's review is welcome."""
 
 CS = {
+    "the U1 still holds a toolhead map from a print that didn't start; start and cancel any print on the U1, or restart it, then print again": 'U1 má stále mapu tiskových hlav z tisku, který nezačal; spusť a zruš libovolný tisk na U1 nebo ji restartuj a pak tiskni znovu',
     "another service answers at Spoolman's address": 'na adrese Spoolmanu odpovídá jiná služba',
     "Spoolman's address wasn't found on the network": 'adresa Spoolmanu nebyla v síti nalezena',
     'Spoolman refused the connection': 'Spoolman odmítl spojení',

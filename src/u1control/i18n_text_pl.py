@@ -2,6 +2,7 @@
 "drukarka", so it takes feminine forms ("U1 jest zajęta"). Placeholders keep their order."""
 
 PL = {
+    "the U1 still holds a toolhead map from a print that didn't start; start and cancel any print on the U1, or restart it, then print again": 'U1 wciąż ma mapę głowic z wydruku, który się nie rozpoczął; uruchom i anuluj dowolny wydruk na U1 albo ją zrestartuj, a potem drukuj ponownie',
     "another service answers at Spoolman's address": 'pod adresem Spoolmana odpowiada inna usługa',
     "Spoolman's address wasn't found on the network": 'nie znaleziono adresu Spoolmana w sieci',
     'Spoolman refused the connection': 'Spoolman odrzucił połączenie',

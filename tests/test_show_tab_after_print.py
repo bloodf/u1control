@@ -71,6 +71,12 @@ class ShowTabAfterPrintTests(unittest.TestCase):
         self.assertEqual(self.fake.started, ["part.gcode"])
         self.page.show_page.assert_called_once_with()
 
+    def test_a_print_finishing_after_the_tab_unloads_does_not_reach_the_page(self):
+        self.turn_on()
+        self.page.on_unload()
+        self.ns["show_tab_after_print"]()
+        self.page.show_page.assert_not_called()
+
     def test_send_only_does_not_show_the_tab(self):
         self.turn_on()
         self.bridge_print(start=False)
