@@ -193,11 +193,12 @@ class SpoolmanOverCloudTests(unittest.TestCase):
 
 
 class BookingOverCloudTests(unittest.TestCase):
-    def booker(self, printer_spoolman):
+    def booker(self, printer_spoolman, connect_error=None):
         svc = types.SimpleNamespace(ledger=mock.Mock(), log=lambda *a: None, _notice=mock.Mock(), lock=mock.MagicMock(),
                                     target=None, client_factory=lambda host, key: Remote({}))
         svc._job_on_extended = lambda job, client: False
         smc = mock.Mock(via_moonraker=False, printer_spoolman=printer_spoolman)
+        smc.connect.side_effect = connect_error
         job = types.SimpleNamespace(spoolman_url="http://spoolman.test:7912", report=True, host=snapcloud.HOST,
                                     api_key="", path="part.gcode", bindings={0: 5}, per_head={0: 3.0})
         with mock.patch.object(sm, "Spoolman", return_value=smc):
@@ -213,6 +214,12 @@ class BookingOverCloudTests(unittest.TestCase):
         svc, smc = self.booker(True)
         svc.ledger.retry_later.assert_not_called()
         smc.use_weight.assert_not_called()
+
+
+    def test_the_printers_own_spoolman_books_it_with_the_url_here_down(self):
+        svc, smc = self.booker(True, sm.SpoolmanError("Spoolman at home doesn't answer"))
+        svc.ledger.retry_later.assert_not_called()
+        svc._notice.assert_not_called()
 
 
 class LedgerRenameTests(unittest.TestCase):
@@ -305,10 +312,26 @@ class PluginCloudTests(PluginCase):
         self.client.link = types.SimpleNamespace(sn=SN)
 
     def test_unload_ends_the_cloud_session(self):
-        page = self.ns["U1ControlPage"]()
-        with mock.patch.object(self.ns["cloudlink"], "configure") as configure:
-            page.on_unload()
-        configure.assert_called_with(None, None, "")
+        for plugin in (self.ns["U1ControlPage"](), self.ns["U1Agent"]()):
+            with mock.patch.object(self.ns["cloudlink"], "configure") as configure:
+                plugin.on_unload()
+            configure.assert_called_with(None, None, "")
+
+    def test_a_lan_u1_on_the_bridge_stays_put(self):
+        other = fakes.FakePrinter()
+        self.addCleanup(other.close)
+        self.ns["get_store"](None).update({"snapmaker_cloud": False, "host": self.fake.host})
+        agent_ = self.ns["U1Agent"]()
+        self.addCleanup(agent_.on_unload)
+        with mock.patch.dict(self.ns, {"AGENT_POLL": 0.05}):
+            conn = self.orca.printer_agent.PrinterConnectionParams(dev_id="u1", host="127.0.0.1:8766")
+            self.assertEqual(agent_.connect_printer(conn), 0)
+            self.assertTrue(wait_for(lambda: agent_.view is not None))
+            first = agent_.client
+            self.ns["get_store"](None).update({"host": other.host})   # another U1 picked for a print
+            time.sleep(0.4)
+        self.assertIs(agent_.client, first)
+        self.assertEqual(agent_.host, self.ns["host_of"](self.fake.host))
 
     def test_the_scripts_reach_the_cloud_printer(self):
         with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.client}):

@@ -540,7 +540,12 @@ class UsageMixin:
             if self._job_on_extended(job, client):
                 return   # SpoolLink / Moonraker book it
             smc = sm.Spoolman(job.spoolman_url, client)
-            smc.connect()
+            try:
+                smc.connect()
+            except (PrinterError, sm.SpoolmanError, OSError, ValueError):
+                if getattr(smc, "printer_spoolman", None) is True:
+                    return   # the printer's own Spoolman books it: the URL here need not answer
+                raise
             if smc.via_moonraker or getattr(smc, "printer_spoolman", False) is True:
                 return   # Moonraker's spoolman books the active spool
             if getattr(smc, "printer_spoolman", False) is None:

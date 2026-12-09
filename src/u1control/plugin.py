@@ -1200,14 +1200,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         stop_link()
         leave_mesh()
         stop_bridge()
-        try:   # the Snapmaker Cloud session (its broker socket and reader thread) ends with the plugin
-            cloudlink.configure(None, None, "")
-        except Exception as e:
-            log("Snapmaker Cloud session not closed: %r" % e)
         with _service_lock:
             if _service is not None:
                 _service.close()
                 _service = None
+        close_cloud()
 
 
 # ====================================================================== requirements
@@ -2431,6 +2428,14 @@ def cloud_use(cfg):
     return "%s@%s" % (sn, account.email) if sn else ""
 
 
+def close_cloud():
+    """End the Snapmaker Cloud session (its broker socket and reader thread) with the plugin."""
+    try:
+        cloudlink.configure(None, None, "")
+    except Exception as e:
+        log("Snapmaker Cloud session not closed: %r" % e)
+
+
 def cloud_chosen(cfg):
     """Snapmaker Cloud on and one of the account's printers chosen (signed in or not: the bridge stays put)."""
     return bool(cfg.get("snapmaker_cloud")) and bool((cfg.get("cloud_printer") or {}).get("sn"))
@@ -3008,7 +3013,7 @@ class U1Agent(pa.PrinterAgentBase):
         self.disconnect_printer()
         _agent_seen()   # OrcaSlicer uses us as the printer agent: its "Use printer agents" preference is on
         # the address as given: an https scheme or a reverse-proxy path prefix is part of how the U1 is reached
-        base = base_url(given, port, bool(getattr(params, "use_ssl", False)) and not bridged)   # as _bridge_target
+        base = base_url(given, port, bool(getattr(params, "use_ssl", False)))
         client = cloud or (Moonraker(base, key, timeout=5) if host != snapcloud.HOST else None)
         try:
             if client is not None and cloud is None:
@@ -3029,22 +3034,21 @@ class U1Agent(pa.PrinterAgentBase):
 
     def _bridge_target(self, client):
         """A bridged connection's U1 now, as (client, host, key, base), when it is no longer `client`: the account's
-        printer chosen again, signed out (client None) or in again, Snapmaker Cloud turned on or off, another default
-        LAN U1. None while unchanged."""
+        printer chosen again, signed out (client None) or in again, Snapmaker Cloud turned on or off. None while
+        unchanged; a LAN U1 stays (another one picked for a print meanwhile doesn't move the Device tab)."""
         cfg = self._settings().effective()
         cloud = cloud_client(cfg)
         if cloud is not None or cloud_chosen(cfg):
             if (cloud is None and client is None) or (cloud is not None and getattr(client, "link", None) is cloud.link):
                 return None
             return cloud, snapcloud.HOST, "", base_url(snapcloud.HOST)
-        picked = bridge_target(cfg)
-        host, key = (picked["host"], picked["api_key"]) if picked else ("", "")
-        base = base_url(host) if host else ""
-        with self._lock:
-            same = (self.base, self.api_key) == (base, key)
-        if (client is None and not host) or (same and client is not None and getattr(client, "remote", False) is not True):
+        if client is not None and getattr(client, "remote", False) is not True:
             return None
-        return (Moonraker(base, key, timeout=5) if host else None), host_of(host) if host else "", key, base
+        picked = bridge_target(cfg)
+        if picked is None:
+            return None if client is None else (None, "", "", "")
+        return (Moonraker(base_url(picked["host"]), picked["api_key"], timeout=5), host_of(picked["host"]),
+                picked["api_key"], base_url(picked["host"]))
 
     def _retarget(self, stop, target):
         """Hand a bridged connection over to its new U1 (_bridge_target): a new status thread, as connect_printer."""
@@ -3058,6 +3062,11 @@ class U1Agent(pa.PrinterAgentBase):
             self._stop = threading.Event()
             new = self._stop
         self._links = ([], {})   # the old printer's links never reach the new one's trays
+        if client is not None and getattr(client, "remote", False) is not True:
+            try:
+                remember_origins(self._settings(), base)
+            except Exception as e:   # only the next load's permission request misses it
+                log("network permission: can't remember %s (%s)" % (base, e))
         log("agent: now %s (print bridge's U1 changed)" % (getattr(client, "address", "") or "waiting for a sign-in"))
         threading.Thread(target=self._poll, args=(new, client, True), name="u1control-agent", daemon=True).start()
 
@@ -3092,6 +3101,7 @@ class U1Agent(pa.PrinterAgentBase):
             if self._worker is not None and self._worker.is_alive():
                 self._commands.put(None)
             self._worker = None
+        close_cloud()   # after the status thread stopped: it would make a new session (_bridge_target)
 
     def _refresh_catalog(self):
         """UI thread, no I/O: re-read Spooler's presets (it adds its own at any time), then the toolheads' links
@@ -3128,7 +3138,10 @@ class U1Agent(pa.PrinterAgentBase):
             smc = sm.Spoolman(url, client)
             smc.connect()
             spools = [sm.spool_view(s) for s in smc.spools()]
-            self._links = (spools, sm.bindings_from_locations(spools, printer_name, others))
+            links = (spools, sm.bindings_from_locations(spools, printer_name, others))
+            with self._lock:
+                if self.client is client:   # not another printer's since (connect_printer, _retarget)
+                    self._links = links
         except Exception as e:   # no Spoolman, or it is down: keep the last links
             log("agent: Spoolman links for the Device tab not read (%s)" % e)
         finally:
@@ -3223,8 +3236,9 @@ class U1Agent(pa.PrinterAgentBase):
                 if target is not None:
                     self._retarget(stop, target)
                     return
-                if client is None:   # through the bridge with Snapmaker Cloud chosen, signed out
-                    raise PrinterError(tr(snapid.SIGNED_OUT))
+                if client is None:   # through the bridge: signed out of Snapmaker Cloud, or no default U1
+                    raise PrinterError(tr(snapid.SIGNED_OUT if cloud_chosen(self._settings().effective())
+                                          else NO_ADDRESS))
                 if not self.firmware:
                     firmware = str((client.info() or {}).get("software_version") or "")
                     with self._lock:   # as the view below: never about the printer of an earlier connection
