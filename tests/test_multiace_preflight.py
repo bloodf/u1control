@@ -368,6 +368,14 @@ class JobEntryTests(PreflightTests):
             self.run_job()
         self.assertEqual([e[0] for e in self.client.events], ["upload"])
 
+    def test_print_without_multiace_sends_its_own_map_and_starts(self):
+        self.options["multiace_preflight"] = False
+        self.status.pop("ace")
+        self.status["print_task_config"]["extruder_map_table"] = [3, 2, 1, 0] + [0] * 28
+        self.run_job()
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
+        self.assertIn("SET_PRINT_EXTRUDER_MAP", self.client.events[1][1])
+
     def test_native_print_starts_on_the_u1s_own_map(self):
         self.status["print_task_config"]["extruder_map_table"] = [0, 1, 2, 3] + [0] * 28
         self.run_job()

@@ -1150,7 +1150,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def on_unload(self):
         global _service, _page_ref
         _granted.clear()   # asked for at this load only
-        _page_ref = lambda: None   # a print still finishing on the bridge must not reach a page OrcaSlicer is closing
+        if _page_ref() is self:   # a print still finishing on the bridge must not reach a page OrcaSlicer is closing
+            _page_ref = lambda: None
         stop_link()
         leave_mesh()
         stop_bridge()
@@ -3285,8 +3286,11 @@ class U1Agent(pa.PrinterAgentBase):
         try:
             multiace_preflight.refuse_staged_reprint(name)
             _, _, client = self._job_client(params)
-            if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
+            view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+            if u1.machine_busy(view):
                 raise PrinterError(tr("the U1 is busy; wait for it to finish first"))
+            if u1.multiace(view) and u1.map_left_over(view):
+                raise PrinterError(tr(u1.MAP_LEFT_OVER))
             client.print_start(name)
         except Exception as e:
             return self._fail(update_fn, ERR_LP_PUBLISH, e)

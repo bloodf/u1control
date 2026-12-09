@@ -900,8 +900,8 @@ def multiace(view):
     return bool((view or {}).get("ace"))
 
 
-MAP_LEFT_OVER = ("the U1 still holds a toolhead map from a print that didn't start; start and cancel any print "
-                 "on the U1, or restart it, then print again")
+MAP_LEFT_OVER = ("the U1 still holds a toolhead map from a print that didn't start; restart the U1 (or start and "
+                 "cancel any print on it), then print again")
 
 
 def map_left_over(view):
