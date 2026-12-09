@@ -1449,7 +1449,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                             or not all(isinstance(c, str) and c in allowed for c in commands) \
                             or u1.clean_prefs(prefs, frozenset(commands)) != prefs:
                         raise bridge.Refused(409, tr(multiace_preflight.INVALID))
-                receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options)
+                receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=view["ace"]["mode"])
                 name = agent.prepared_name(name)
                 uploaded = client.upload(tmp, name, cancelled=cancelled, timeout=UPLOAD_TIMEOUT)
                 multiace_preflight.uploaded_as(uploaded, name)
@@ -1458,20 +1458,18 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                     before = u1.summarize(client.query(u1.STATUS_OBJECTS))
                     if u1.machine_busy(before):
                         raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
-                    if u1.map_left_over(before):   # multiACE routes: U1 Control sends no map to replace it
-                        raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started")
-                                             % tr(u1.MAP_LEFT_OVER))
                     if cancelled():
                         raise bridge.Refused(409, tr(multiace_preflight.INVALID))
+                    # first the U1's own toolhead map (a left-over one included), then the options
                     script = u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
-                    reset = multiace_preflight.reset_map_script()
-                    script = reset + ("\n" + script if script else "")
-                    if script:
-                        client.gcode(script)
+                    client.gcode(multiace_preflight.reset_map_script() + ("\n" + script if script else ""))
                     multiace_preflight.revalidate(client, receipt, cancelled)
                     final = u1.summarize(client.query(u1.STATUS_OBJECTS))
                     if cancelled() or u1.machine_busy(final):
                         raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
+                    if u1.map_left_over(final):   # the reset above didn't take
+                        raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started")
+                                             % tr(u1.MAP_LEFT_OVER))
                     client.print_start(name)
                     show_tab_after_print()
                 return {"name": name}
@@ -1487,8 +1485,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             client.print_start(name)
             show_tab_after_print()
     except UploadCancelled:   # the bridge's clock ran out (or OrcaSlicer hung up) during the multiACE preparation
-        if preparing:
-            raise bridge.Refused(409, tr(multiace_preflight.FAILED) % "timeout") from None
+        if preparing:   # the 240 s include the spool picker: a slower pick ends here, said as such
+            raise bridge.Refused(409, tr(multiace_preflight.FAILED) % tr(multiace_preflight.BRIDGE_TIMEOUT)) from None
         raise
     except PrinterError as e:
         if preparing:

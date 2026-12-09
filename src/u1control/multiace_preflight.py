@@ -8,6 +8,8 @@ import json
 import os
 import queue
 import re
+import sys
+import threading
 import time
 import types
 import urllib.parse
@@ -22,6 +24,7 @@ MAX_FILE = 110 * 1024 * 1024
 MAX_RESULT = 128 * 1024 * 1024
 DEADLINE = 240.0
 PICKER_TIMEOUT = 15 * 60.0
+PICKER_SHOW_WAIT = 60.0   # the picker window must show by then (OrcaSlicer's UI thread can be blocked)
 NEAR_DELTA_E = 25.0
 API = "/multiace/api"
 PROCESSED_MARKER = b"; multiACE processed:"
@@ -43,9 +46,14 @@ CHANGED = "multiACE's slots, wiring or nozzles changed; run print setup again; n
 MISMATCH = "multiACE has no matching spool for every filament under the current tolerance; use manual selection or multiACE Preflight"
 FAILED = "multiACE preflight failed: %s; nothing was started"
 LOCAL = "multiACE preflight cannot apply U1 Control's stored pressure advance or custom G-code changes"
+BRIDGE_TIMEOUT = "timeout (an upload from OrcaSlicer waits at most 4 minutes, spool picking included)"
+PICK_TIMEOUT = "the spools weren't picked in time; nothing was started"
+PICK_NOT_SHOWN = "the multiACE spool picker didn't open (OrcaSlicer was busy); nothing was started"
 TEXT = {"title": "multiACE preflight", "enable": "Prepare multiACE jobs automatically (experimental)",
         "help": "Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.",
-        "note": "Print prepares then starts; Send only stores the prepared file. Uses the local multiACE engine when available, with remote fallback. Selection mode and colour tolerance can be configured in Expert mode."}
+        "note": "Print prepares then starts; Send only stores the prepared file. Runs multiACE's own engine in U1 Control "
+                "when the printer offers it, else multiACE prepares it. No U1 Control G-code edits are applied. Spool "
+                "selection and colour tolerance are in Expert mode."}
 
 
 class _LocalUnavailable(Exception):
@@ -61,7 +69,12 @@ def enabled(options, view):
 
 
 def check_options(options, choice=None):
-    return None
+    """The prepared file is multiACE's output: U1 Control's G-code edits (stored pressure advance, top cover mode, fan
+    speeds) can't go into it, so a job that asks for them is refused rather than printed without them."""
+    if options.get("stored_pa") or (choice or {}).get("pa") or options.get("purifier", "auto") != "auto" \
+            or (choice or {}).get("purifier", "auto") != "auto" \
+            or any((choice or {}).get("prefs", {}).get(k, 60) != 60 for k in ("exhaust_fan", "inner_fan")):
+        raise PrinterError(tr(LOCAL))
 
 
 def reset_map_script():
@@ -96,7 +109,7 @@ def _origin(client):
         port = None
     netloc = host if port in (None, 80, 7125) else "%s:%d" % (host, port)
     scheme = parts.scheme if parts.scheme in ("http", "https") else "http"
-    return "%s://%s" % (scheme, netloc)
+    return "%s://%s%s" % (scheme, netloc, parts.path.rstrip("/"))   # a reverse proxy's path prefix stays
 
 
 def _json(client, method, path, end, cancelled, body=None, headers=None):
@@ -230,7 +243,7 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
     plan = (report.get("plans") or {}).get("loadout") or {}
     rows, targets, filaments = plan.get("mapping"), report.get("targets"), report.get("slicer_colors")
     if plan.get("feasible") is not True or not all(isinstance(x, list) and x for x in (rows, targets, filaments)):
-        raise _MismatchError("multiACE could not build a feasible loadout plan for all filaments")
+        raise _MismatchError(tr("multiACE could not build a feasible loadout plan for all filaments"))
     by_id, by_t = {}, {}
     for target in targets:
         if not isinstance(target, dict) or not isinstance(target.get("id"), str) or target["id"] in by_id \
@@ -254,21 +267,21 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
         filament = by_t[t_idx]
         tid = row.get("target_id")
         if str(t_idx) in assigned or tid not in by_id or tid in used:
-            reasons.append("%s: no unique spool available" % t_label)
+            reasons.append(tr("%s: no unique spool available") % t_label)
             continue
         if row.get("tier") in bad_tiers:
-            reasons.append("%s (%s %s): %s match" % (t_label, filament.get("material") or "?",
+            reasons.append(tr("%s (%s %s): %s match") % (t_label, filament.get("material") or "?",
                                                      filament.get("hex") or "", row.get("tier")))
             continue
         target = by_id[tid]
         f_mat = str(filament.get("material") or "").strip()
         t_mat = str(target.get("material") or "").strip()
         if not f_mat or t_mat.casefold() != f_mat.casefold():
-            reasons.append("%s (%s): material mismatch with %s" % (t_label, f_mat or "?", t_mat or "?"))
+            reasons.append(tr("%s (%s): material mismatch with %s") % (t_label, f_mat or "?", t_mat or "?"))
             continue
         col_ok, de = _colour_ok(target.get("color"), filament.get("hex"), tolerance)
         if not col_ok:
-            reasons.append("%s (%s %s): colour mismatch with %s (ΔE %.1f)" % (
+            reasons.append(tr("%s (%s %s): colour mismatch with %s (ΔE %.1f)") % (
                 t_label, f_mat, filament.get("hex") or "?", target.get("color") or "?", de))
             continue
         ctx = live["head_ctx"]
@@ -290,12 +303,12 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
         sliced = nozzle_kinds[t_idx] if t_idx < len(nozzle_kinds) else ""
         actual = (ctx.get("head_nozzle_types") or {}).get(str(target["head"]), "")
         if sliced in ("standard", "high_flow") and actual in ("standard", "high_flow") and sliced != actual:
-            reasons.append("%s: nozzle type %s ≠ %s on T%d" % (t_label, sliced, actual, target["head"] + 1))
+            reasons.append(tr("%s: nozzle type %s ≠ %s on T%d") % (t_label, sliced, actual, target["head"] + 1))
             continue
         nozzle = (report.get("nozzles") or {}).get(str(t_idx))
         physical = ctx["head_nozzles"].get(str(target["head"]))
         if type(nozzle) not in (int, float) or type(physical) not in (int, float) or nozzle != physical:
-            reasons.append("%s: nozzle %.2g mm ≠ %.2g mm on T%d" % (
+            reasons.append(tr("%s: nozzle %.2g mm ≠ %.2g mm on T%d") % (
                 t_label, float(nozzle or 0), float(physical or 0), target["head"] + 1))
             continue
         assigned[str(t_idx)] = tid
@@ -303,9 +316,9 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
     if reasons:
         raise _MismatchError("; ".join(reasons))
     if len(assigned) != len(by_t):
-        raise _MismatchError("not all filaments could be assigned to loaded spools")
+        raise _MismatchError(tr("not all filaments could be assigned to loaded spools"))
     if not any(by_id[tid]["kind"] == "ace" for tid in assigned.values()):
-        raise _MismatchError("no filament assigned to an ACE slot")
+        raise _MismatchError(tr("no filament assigned to an ACE slot"))
     return assigned, "loadout"
 
 
@@ -325,15 +338,15 @@ def _plan_multi(report, live, require_token=True, tolerance="exact"):
         f_mat = str(f.get("material") or "").strip()
         sl = slot_map.get(t_idx)
         if not sl:
-            reasons.append("%s (%s): ACE slot %d is empty" % (t_label, f_mat or "?", t_idx + 1))
+            reasons.append(tr("%s (%s): ACE slot %d is empty") % (t_label, f_mat or "?", t_idx + 1))
             continue
         s_mat = str(sl.get("material") or "").strip()
         if f_mat and s_mat.casefold() != f_mat.casefold():
-            reasons.append("%s (%s): material mismatch with slot %d (%s)" % (t_label, f_mat, t_idx + 1, s_mat))
+            reasons.append(tr("%s (%s): material mismatch with slot %d (%s)") % (t_label, f_mat, t_idx + 1, s_mat))
             continue
         col_ok, de = _colour_ok(sl.get("color"), f.get("hex"), tolerance)
         if not col_ok:
-            reasons.append("%s (%s %s): colour mismatch with slot %d (%s, ΔE %.1f)" % (
+            reasons.append(tr("%s (%s %s): colour mismatch with slot %d (%s, ΔE %.1f)") % (
                 t_label, f_mat, f.get("hex") or "?", t_idx + 1, sl.get("color") or "?", de))
             continue
         remap[str(t_idx)] = t_idx
@@ -357,18 +370,18 @@ def _requirements(path, report):
             raise PrinterError(tr(INVALID))
         t = row["t"]
         if not 0 <= t < min(len(types_), len(colours), len(nozzles)):
-            raise _MismatchError("T%d: filament metadata missing in G-code" % (t + 1))
+            raise _MismatchError(tr("T%d: filament metadata missing in G-code") % (t + 1))
         if str(row.get("material") or "").strip().casefold() != types_[t].strip().casefold():
-            raise _MismatchError("T%d: slicer material %s ≠ report %s" % (t + 1, types_[t], row.get("material")))
+            raise _MismatchError(tr("T%d: slicer material %s ≠ report %s") % (t + 1, types_[t], row.get("material")))
         if str(row.get("hex") or "").lower() != str(colours[t] or "").lower():
-            raise _MismatchError("T%d: slicer colour %s ≠ report %s" % (t + 1, colours[t], row.get("hex")))
+            raise _MismatchError(tr("T%d: slicer colour %s ≠ report %s") % (t + 1, colours[t], row.get("hex")))
         if (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
-            raise _MismatchError("T%d: nozzle diameter mismatch" % (t + 1))
+            raise _MismatchError(tr("T%d: nozzle diameter mismatch") % (t + 1))
         actual.add(t)
     used = gcode.used_tools(lines)
     if used and not set(used) <= actual:
         missing = ", ".join("T%d" % (t + 1) for t in sorted(set(used) - actual))
-        raise _MismatchError("used tools missing from preflight report: %s" % missing)
+        raise _MismatchError(tr("used tools missing from preflight report: %s") % missing)
     return gcode.sliced_nozzles(cfg)
 
 
@@ -404,13 +417,16 @@ button{padding:7px 14px;border:1px solid var(--line);background:var(--bg);color:
 button.go{background:var(--acc);border-color:var(--acc);color:var(--accfg);font-weight:600}
 button:disabled{opacity:.45;cursor:default}
 </style></head><body>
-<header><h1>multiACE+ preflight</h1><small id="fn"></small></header>
+<script>try{window.orca.postMessage({shown:true})}catch(e){}</script>
+<header><h1 id="title"></h1><small id="fn"></small></header>
 <div id="plans" class="plans" hidden></div>
 <main><div id="note" class="note" hidden></div><div id="rows"></div></main>
-<footer><button id="cancel" type="button">Cancel</button><button id="ok" class="go" type="button">Apply &amp; print</button></footer>
+<footer><button id="cancel" type="button"></button><button id="ok" class="go" type="button"></button></footer>
 <script>
 const BOOT = __BOOT__;
+const TX = BOOT.text;
 const $ = id => document.getElementById(id);
+$("title").textContent = TX.title; $("cancel").textContent = TX.cancel; $("ok").textContent = TX.apply;
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function ink(c){ const h = String(c||"").replace(/^#/,""); if(h.length<6) return "#fff";
   return (parseInt(h.slice(0,2),16)*299 + parseInt(h.slice(2,4),16)*587 + parseInt(h.slice(4,6),16)*114)/1000 > 150 ? "#000" : "#fff"; }
@@ -423,7 +439,7 @@ const picked = Object.assign({}, BOOT.defaults || {});
 function labelOf(x){
   let loc;
   if (BOOT.mode === "multi") loc = "ACE " + (x.ace + 1) + " S" + (x.slot + 1);
-  else loc = x.kind === "pin" ? ("Feeder T" + (x.head + 1)) : ("MMU " + (x.ace + 1) + " S" + (x.slot + 1) + " (T" + (x.head + 1) + ")");
+  else loc = x.kind === "pin" ? (TX.feeder + " T" + (x.head + 1)) : ("ACE " + (x.ace + 1) + " S" + (x.slot + 1) + " (T" + (x.head + 1) + ")");
   const loaded = x.loaded ? " ★" : "";
   return loc + loaded + " — " + (x.material || "?") + (x.color ? " " + x.color : "") + (x.name ? " · " + x.name : "");
 }
@@ -432,9 +448,9 @@ function warningFor(f, x){
   if (!x) return "";
   const w = [];
   if (f.material && x.material && f.material.trim().toLowerCase() !== x.material.trim().toLowerCase())
-    w.push("material: " + f.material + " ≠ " + x.material);
+    w.push(TX.material + ": " + f.material + " ≠ " + x.material);
   if (f.nozzle && x.nozzle && Number(f.nozzle) !== Number(x.nozzle))
-    w.push("nozzle: " + f.nozzle + " mm ≠ " + x.nozzle + " mm");
+    w.push(TX.nozzle + ": " + f.nozzle + " mm ≠ " + x.nozzle + " mm");
   return w.join(" · ");
 }
 
@@ -458,7 +474,7 @@ function renderRows(){
   $("rows").innerHTML = BOOT.filaments.map(f => {
     const t = String(f.t), cur = String(picked[t] ?? "");
     const target = byId[cur];
-    const opts = ['<option value="">-- select spool --</option>'].concat(BOOT.targets.map(x =>
+    const opts = ['<option value="">' + esc(TX.select) + '</option>'].concat(BOOT.targets.map(x =>
       '<option value="' + esc(x.id) + '"' + (cur === String(x.id) ? " selected" : "") + '>' + esc(labelOf(x)) + '</option>'
     )).join("");
     const warn = warningFor(f, target);
@@ -488,9 +504,10 @@ renderRows();
 
 
 def _get_ui():
+    """OrcaSlicer's window API, or None outside OrcaSlicer. Looked up, not imported: an import inside a function is a
+    path-less open OrcaSlicer's audit hook asks about (tests/test_audit_open.py)."""
     try:
-        import orca
-        return orca.host.ui
+        return sys.modules["orca"].host.ui
     except Exception:
         return None
 
@@ -549,7 +566,7 @@ def _picker_data(report, live):
                     if isinstance(row, dict) and type(row.get("t")) is int and str(row.get("target_id")) in target_ids:
                         mp[str(row["t"])] = str(row["target_id"])
                 if mp:
-                    plans_list.append({"id": pid, "label": PLAN_LABELS.get(pid, pid.title()), "mapping": mp})
+                    plans_list.append({"id": pid, "label": tr(PLAN_LABELS[pid]), "mapping": mp})
     default_plan = plans_list[0]["id"] if plans_list else ("loadout" if mode == "head" else "slicer")
     defaults = dict(plans_list[0]["mapping"]) if plans_list else {}
     if mode == "multi":
@@ -559,33 +576,53 @@ def _picker_data(report, live):
     return mode, filaments, targets, target_ids, plans_list, default_plan, defaults
 
 
+def _picker_text():
+    return {"title": tr("multiACE preflight: pick the spools"), "cancel": tr("Cancel"), "apply": tr("Apply"),
+            "select": tr("-- pick a spool --"), "feeder": tr("Feeder"), "material": tr("material"),
+            "nozzle": tr("nozzle")}
+
+
 def _pick_assignment(report, live, reason="", cancelled=None):
-    """Open a modal picker window so the user can assign each slicer filament to a loaded multiACE target."""
+    """Open a modal picker window so the user can assign each slicer filament to a loaded multiACE target.
+    Call from a worker thread: OrcaSlicer creates the window on its UI thread, so this waits for it to show."""
     ui = _get_ui()
     if ui is None:
         raise PrinterError(reason or tr(MISMATCH))
+    if threading.current_thread() is threading.main_thread():   # waiting here would block the window it opens
+        raise PrinterError(tr(PICK_NOT_SHOWN))
     mode, filaments, targets, target_ids, plans_list, default_plan, defaults = _picker_data(report, live)
     if not targets or not filaments:
         raise PrinterError(tr(INVALID))
     boot = {"mode": mode, "filename": report.get("filename") or "", "reason": reason or "",
             "filaments": filaments, "targets": targets, "plans": plans_list,
-            "default_plan": default_plan, "defaults": defaults}
-    boot_json = json.dumps(boot).replace("<", "\u003c").replace(">", "\u003e").replace("&", "\u0026")
+            "default_plan": default_plan, "defaults": defaults, "text": _picker_text()}
+    # \u escapes: no "</script>" or markup from a spool name or file name can end the script early
+    boot_json = json.dumps(boot).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     html = _PICKER_HTML.replace("__BOOT__", boot_json, 1)
     inbox = queue.Queue()
-    win = ui.create_window(
-        html=html, title="multiACE+ — select spools", width=720, height=520,
-        on_message=lambda msg: inbox.put(msg),
-        on_close=lambda: inbox.put({"action": "cancel"}),
-        style=ui.WINDOW_MODAL,
-    )
-    deadline = time.monotonic() + PICKER_TIMEOUT
+    shown = threading.Event()
+
+    def on_message(msg):
+        shown.set()
+        inbox.put(msg)
+    try:
+        win = ui.create_window(
+            html=html, title=tr("multiACE preflight: pick the spools"), width=720, height=520,
+            on_message=on_message, on_close=lambda: inbox.put({"action": "cancel"}),
+            style=ui.WINDOW_MODAL,
+        )
+    except Exception as e:
+        raise PrinterError(tr(FAILED) % type(e).__name__) from e
+    started = time.monotonic()
     try:
         while True:
             if cancelled and cancelled():
                 raise UploadCancelled()
-            if time.monotonic() >= deadline:
-                raise PrinterError(tr(FAILED) % "selection timeout")
+            waited = time.monotonic() - started
+            if waited >= PICKER_TIMEOUT:
+                raise PrinterError(tr(PICK_TIMEOUT))
+            if not shown.is_set() and waited >= PICKER_SHOW_WAIT:   # OrcaSlicer's UI thread never showed it
+                raise PrinterError(tr(PICK_NOT_SHOWN))
             try:
                 msg = inbox.get(timeout=0.15)
             except queue.Empty:
@@ -597,8 +634,12 @@ def _pick_assignment(report, live, reason="", cancelled=None):
             if msg.get("action") == "cancel":
                 raise UploadCancelled()
             if msg.get("action") == "ok":
-                raw = msg.get("assignment") or {}
-                chosen_plan = str(msg.get("plan") or default_plan)
+                raw = msg.get("assignment")
+                if not isinstance(raw, dict):
+                    raise PrinterError(tr(INVALID))
+                chosen_plan = msg.get("plan")
+                if chosen_plan not in {p["id"] for p in plans_list}:
+                    chosen_plan = default_plan
                 assignment = {}
                 for f in filaments:
                     k = str(f["t"])
@@ -615,6 +656,9 @@ def _pick_assignment(report, live, reason="", cancelled=None):
 
 
 def _resolve_assignment(path, report, live, require_token, options, cancelled):
+    """(assignment, plan) from the automatic match, or from the picker as multiace_select says."""
+    if require_token and not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
+        raise PrinterError(tr(INVALID))
     select_mode = (options or {}).get("multiace_select") or "auto"
     tolerance = (options or {}).get("multiace_tolerance") or "exact"
     mode = live.get("mode") or "head"
@@ -655,8 +699,8 @@ def _load_local_engine(client, end, cancelled):
         return core, pp
     except _LocalUnavailable:
         raise
-    except Exception as e:
-        raise _LocalUnavailable(str(e)) from e
+    except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
+        raise _LocalUnavailable(repr(e)) from e
 
 
 def _rewrite_local(client, path, live, end, cancelled, options):
@@ -672,14 +716,19 @@ def _rewrite_local(client, path, live, end, cancelled, options):
             token="", filename=os.path.basename(path), size=os.path.getsize(path),
             meta=meta, header_text=header, cost_params=live["cost_params"], estimate_capture={},
         )
-    except Exception as e:
-        raise _LocalUnavailable(str(e)) from e
+        report = json.loads(json.dumps(report))   # plain data, as the remote API sends it
+        if not isinstance(report, dict):
+            raise TypeError("report")
+    except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
+        raise _LocalUnavailable(repr(e)) from e
+    picking = time.monotonic()
     try:
         assignment, plan_name = _resolve_assignment(path, report, live, False, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
-    except (TypeError, AttributeError, KeyError) as e:
+    except (TypeError, AttributeError, KeyError, ValueError) as e:
         raise PrinterError(tr(INVALID)) from e
+    end += time.monotonic() - picking   # time spent in the spool picker isn't the printer's
     if _snapshot(client, end, cancelled) != live:
         raise PrinterError(tr(CHANGED))
 
@@ -689,9 +738,9 @@ def _rewrite_local(client, path, live, end, cancelled, options):
     tag = os.urandom(6).hex()
     tmp_a = path + ".ma_a-" + tag
     tmp_b = path + ".ma_b-" + tag
-    journal = core.restore_journal(pp) if hasattr(core, "restore_journal") else None
-    run = getattr(core, "run_journaled", None) or (lambda jj, fn, *a, **k: fn(*a, **k))
     try:
+        journal = core.restore_journal(pp) if hasattr(core, "restore_journal") else None
+        run = getattr(core, "run_journaled", None) or (lambda jj, fn, *a, **k: fn(*a, **k))
         final = run(
             journal, core.rewrite_pipeline,
             pp, src_path=path, tmp_a=tmp_a, tmp_b=tmp_b,
@@ -706,6 +755,8 @@ def _rewrite_local(client, path, live, end, cancelled, options):
         if journal is not None:
             other = tmp_b if final == tmp_a else tmp_a
             final = core.finish_restore(journal, path, final, other)
+        if final not in (tmp_a, tmp_b, path):   # never move some other file over the job
+            raise _LocalUnavailable("result %r" % (final,))
         with open(final, "rb") as fh:
             if PROCESSED_MARKER not in fh.read(512 * 1024):
                 raise PrinterError(tr(INVALID))
@@ -713,10 +764,10 @@ def _rewrite_local(client, path, live, end, cancelled, options):
         if _snapshot(client, end, cancelled) != live:
             raise PrinterError(tr(CHANGED))
         os.replace(final, path)
-    except (PrinterError, UploadCancelled):
+    except (PrinterError, UploadCancelled, _LocalUnavailable):
         raise
-    except Exception as e:
-        raise _LocalUnavailable(str(e)) from e
+    except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
+        raise _LocalUnavailable(repr(e)) from e
     finally:
         for tmp in (tmp_a, tmp_b):
             try:
@@ -746,12 +797,14 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
     report = _json(client, "POST", API + "/preflight", end, cancelled, body(),
                    {"Content-Type": "multipart/form-data; boundary=" + boundary,
                     "Content-Length": str(len(head) + size + len(tail))})
+    picking = time.monotonic()
     try:
         assignment, plan_name = _resolve_assignment(path, report, live, True, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
-    except (TypeError, AttributeError, KeyError) as e:
+    except (TypeError, AttributeError, KeyError, ValueError) as e:
         raise PrinterError(tr(INVALID)) from e
+    end += time.monotonic() - picking   # time spent in the spool picker isn't the printer's
     if _snapshot(client, end, cancelled) != live:
         raise PrinterError(tr(CHANGED))
     request = {"token": report["token"], "mode": mode, "deliver": "return",
@@ -822,11 +875,14 @@ def revalidate(client, receipt, cancelled=None):
         raise PrinterError(tr(CHANGED))
 
 
-def rewrite(client, path, cancelled=None, options=None):
-    """Prepare a private copy atomically (local engine first, remote API fallback); return its start guard."""
+def rewrite(client, path, cancelled=None, options=None, mode=None):
+    """Prepare a private copy atomically (local engine first, remote API fallback); return its start guard.
+    mode: the ace mode the U1 reports ("head" | "multi"); multiACE's own answer must agree."""
     end = time.monotonic() + DEADLINE
     _check(cancelled, end)
     live = _snapshot(client, end, cancelled)
+    if mode is not None and live["mode"] != mode:   # a head job planned as multi (or back) prints on the wrong toolheads
+        raise PrinterError(tr(CHANGED))
     size = os.path.getsize(path)
     if not 0 < size <= MAX_FILE:
         raise PrinterError(tr(INVALID))
