@@ -92,9 +92,8 @@ class Account:
         if folder:
             os.makedirs(folder, 0o700, exist_ok=True)
         tmp = "%s.%s.tmp" % (self.path, os.urandom(4).hex())
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            with open(tmp, "x", encoding="utf-8", opener=_private) as f:
                 json.dump(data, f)
             os.replace(tmp, self.path)
         except BaseException:
@@ -339,3 +338,8 @@ def _reason(answer, status):
     msg = answer.get("msg") or answer.get("message") or answer.get("error_description") or answer.get("error") \
         if isinstance(answer, dict) else None
     return msg if isinstance(msg, str) and msg else "HTTP %d" % status
+
+
+def _private(path, flags):
+    """open()'s opener: a new file readable by this user only, never followed through a link."""
+    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)

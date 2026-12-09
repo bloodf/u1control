@@ -92,8 +92,7 @@ class Link:
         paths = (stem + ".pem", stem + "-key.pem")
         try:
             for path, text in zip(paths, (cert["cert"], cert["key"])):
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                with open(path, "x", encoding="utf-8", opener=_private) as f:   # new, 0600, never through a link
                     f.write(text)
             ctx.load_cert_chain(*paths)
         finally:
@@ -329,3 +328,8 @@ def _sweep(folder):
                 os.remove(os.path.join(folder, n))
             except OSError:
                 pass
+
+
+def _private(path, flags):
+    """open()'s opener: a new file readable by this user only, never followed through a link."""
+    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
