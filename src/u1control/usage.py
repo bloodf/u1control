@@ -201,6 +201,7 @@ class Ledger:
         self.unconfirmed = []     # [{"id", "at", "spool", "grams", "head", "file", "error", "job", "printer", "spoolman"}]
         self.acknowledged = []    # the same entries plus "acknowledged_at", once the user checked them in Spoolman
         self.seen = {}            # host -> time.monotonic() of the last observation
+        self.keys = {}            # host -> API key fill_api_key was given: for jobs taken over from another window later
         self.save_error = ""
         self.restore_notice = ""
         if store is not None:
@@ -216,6 +217,7 @@ class Ledger:
         self.acknowledged = (self.acknowledged + [u for u in acknowledged if u.get("id") not in ids])[-MAX_ACKNOWLEDGED:]
         self.unconfirmed = self.unconfirmed + [u for u in unconfirmed if not u.get("id") or u.get("id") not in ids]
         for job in (j for j in jobs if j.id not in have):
+            job.api_key = job.api_key or self.keys.get(job.host, "")
             for head, grams in sorted(job.sending.items()):   # closed or crashed during this call
                 self.unconfirmed.append(_unconfirmed(job, head, job.per_head.pop(head, grams), "closed"))
             job.sending = {}
@@ -249,10 +251,11 @@ class Ledger:
             self._save()
         return replaced
 
-    def forget_pending(self):
-        """Reporting was turned off, or Spoolman has no URL: drop every job not being booked right now, silently."""
+    def forget_pending(self, host=None):
+        """Reporting was turned off (or `host`'s Spoolman URL cleared): drop every job (of `host`) not being booked
+        right now, silently."""
         with self.lock:
-            keep = {k: j for k, j in self.jobs.items() if j.booking}
+            keep = {k: j for k, j in self.jobs.items() if j.booking or (host is not None and j.host != host)}
             if len(keep) != len(self.jobs):
                 self.jobs = keep
                 self._save()
@@ -260,6 +263,7 @@ class Ledger:
     def fill_api_key(self, host, api_key):
         """Jobs read back from disk carry no key: give them the one of the printer at that address."""
         with self.lock:
+            self.keys[host] = api_key
             for job in self.jobs.values():
                 if job.host == host and not job.api_key:
                     job.api_key = api_key
@@ -307,7 +311,9 @@ class Ledger:
                 job.retry_at = None
                 job.booking = True
                 self.jobs[("booking", job.id)] = job
-            self._save()
+            # idle: no rewrite every JOB_POLL; only a takeover try, or another try at a save that failed
+            if ready or self.save_error or getattr(self.store, "owned", None) is False:
+                self._save()
         return [j for _, j in ready]
 
     def retry_later(self, job, now=None):
@@ -519,6 +525,9 @@ class UsageMixin:
             smc.connect()
             if smc.via_moonraker:
                 return   # Moonraker's spoolman books the active spool
+            if getattr(smc, "printer_spoolman", False) is None and not getattr(client, "remote", False):
+                # no clear answer (timeout, 5xx): Moonraker's own [spoolman] may book this print too
+                raise PrinterError(tr("can't tell yet whether the printer books Spoolman use itself"))
             bindings, views = job.bindings, None
             if bindings is None:
                 views = [sm.spool_view(s) for s in smc.spools()]
@@ -577,7 +586,9 @@ class UsageMixin:
     def cmd_usage(self):
         """What the page shows about filament use: unconfirmed entries (with identity), the last acknowledged
         ones, and notices about the ledger file (set aside, unreadable entries, can't be saved)."""
-        return {"pending": [{"file": j.path, "printer": j.host, "grams": dict(j.per_head)} for j in self.ledger.pending()],
+        with self.ledger.lock:   # _book changes per_head from the tracker thread
+            pending = [{"file": j.path, "printer": j.host, "grams": dict(j.per_head)} for j in self.ledger.jobs.values()]
+        return {"pending": pending,
                 "unconfirmed": list(self.ledger.unconfirmed), "acknowledged": list(self.ledger.acknowledged[-5:]),
                 "acknowledged_total": len(self.ledger.acknowledged),
                 "save_error": self.ledger.save_error, "restore_notice": self.ledger.restore_notice}

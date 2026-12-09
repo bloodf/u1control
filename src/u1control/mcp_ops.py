@@ -15,6 +15,7 @@ import collections
 import math
 import os
 import re
+import sys
 import threading
 import time
 
@@ -196,7 +197,10 @@ class Ops:
         client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=4)
         for _ in range(6):
             time.sleep(0.5)
-            data, _ = client.raw("GET", STOCK_CAMERA, headers=NO_CACHE, timeout=4)
+            try:   # the U1 may answer 404 until the monitor wrote its first picture
+                data, _ = client.raw("GET", STOCK_CAMERA, headers=NO_CACHE, timeout=4)
+            except (PrinterError, OSError, ValueError):
+                continue
             if data[:2] == b"\xff\xd8":
                 return data
         raise PrinterError("the camera returned no picture")
@@ -257,7 +261,9 @@ class Ops:
     def upload(self, printer, args):
         path = os.path.realpath(str(args.get("path") or ""))
         roots = [os.path.realpath(r) for r in self.upload_roots()]
-        if not path.lower().endswith(GCODE_EXTS) or not any(path.startswith(r.rstrip(os.sep) + os.sep) for r in roots):
+        fold = str.casefold if sys.platform in ("darwin", "win32") else str   # case-insensitive file systems there
+        if not path.lower().endswith(GCODE_EXTS) \
+                or not any(fold(path).startswith(fold(r.rstrip(os.sep) + os.sep)) for r in roots):
             raise Refused("upload sends a .gcode file from %s." % " or ".join(roots))
         if not os.path.isfile(path):
             raise ValueError("no such file: %s" % path)

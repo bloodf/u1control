@@ -929,7 +929,7 @@ _ace_labels_lock = threading.Lock()
 def multiace_labels(client, now=None):
     """multiACE's page state, or None. Asked at the printer's configured address (its scheme and port: https when set
     up so), never with the Moonraker API key; cached ACE_LABELS_TTL, ACE_LABELS_BACKOFF after a failed answer."""
-    base = (getattr(client, "candidates", None) or [""])[0]
+    base = re.sub(r":7125(?=/|$)", "", (getattr(client, "candidates", None) or [""])[0], count=1)   # multiACE is on :80
     now = time.monotonic() if now is None else now
     with _ace_labels_lock:
         until, state = _ace_labels.get(base, (None, None))

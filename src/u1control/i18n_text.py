@@ -829,6 +829,10 @@ MESSAGES = {
         "ainda não dá para saber se a impressora usa o Extended Firmware",
         "aún no se puede saber si la impresora usa el Extended Firmware",
         "noch ist unklar, ob auf dem Drucker die Extended Firmware läuft", "尚无法判断打印机是否运行 Extended Firmware"),
+    "can't tell yet whether the printer books Spoolman use itself": _m(
+        "ainda não dá para saber se a própria impressora registra o consumo no Spoolman",
+        "aún no se puede saber si la propia impresora registra el consumo en Spoolman",
+        "noch ist unklar, ob der Drucker den Verbrauch selbst in Spoolman einträgt", "尚无法判断打印机是否会自行向 Spoolman 记录用量"),
     # ------------------------------------------------------------ print bridge (several U1s without printer agents)
     "OrcaSlicer's upload was not understood; send it again": _m(
         'o envio do OrcaSlicer não foi entendido; envie de novo',

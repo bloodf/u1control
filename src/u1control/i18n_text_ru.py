@@ -234,6 +234,7 @@ RU = {
     "Spoolman updated with this print's filament use": 'Spoolman обновлён с учётом расхода филамента этой печати',
     'No Spoolman spool was linked to %s; that filament use was not recorded.': 'Для %s не привязана ни одна катушка Spoolman; этот расход филамента не записан.',
     "can't tell yet whether the printer runs the Extended Firmware": 'пока нельзя определить, работает ли принтер на Extended Firmware',
+    "can't tell yet whether the printer books Spoolman use itself": 'пока нельзя определить, записывает ли принтер сам расход в Spoolman',
     "OrcaSlicer's upload was not understood; send it again": 'не удалось разобрать отправку из OrcaSlicer; отправьте ещё раз',
     'the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again': 'профиль принтера U1 не указывает на U1 Control: выберите принтер U1 заново и отправьте ещё раз',
     'the file is too large to send': 'файл слишком велик для отправки',

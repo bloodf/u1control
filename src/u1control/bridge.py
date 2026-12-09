@@ -36,6 +36,7 @@ import tempfile
 import threading
 import time
 
+import locks
 import pagehost
 from i18n import tr
 
@@ -204,7 +205,7 @@ def write_key(folder, key):
             os.write(fd, key.encode("ascii"))
         finally:
             os.close(fd)
-        os.replace(tmp, os.path.join(folder, KEY_FILE))   # a reader sees the old key or the new one, never an empty file
+        locks.replace(tmp, os.path.join(folder, KEY_FILE))   # a reader sees the old key or the new one, never an empty file
     except BaseException:
         os.remove(tmp)
         raise

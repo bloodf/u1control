@@ -90,7 +90,8 @@ class AddressFormTests(unittest.TestCase):
         sock.sendall.side_effect = sent.append
         sock.recv.return_value = b""   # no answer: the handshake fails after the request went out
         with mock.patch.object(moonraker.socket, "create_connection", return_value=sock) as connect, \
-                mock.patch.object(moonraker.ssl, "create_default_context") as tls:
+                mock.patch.object(moonraker.ssl, "create_default_context") as tls, \
+                mock.patch.object(Moonraker, "request", side_effect=PrinterError("no answer")):   # the port probe
             tls.return_value.wrap_socket.return_value = sock
             with self.assertRaises(PrinterError):
                 Moonraker(address).ws_call("printer.info")

@@ -32,7 +32,9 @@ def detect(bundle_ids, filament_presets_meta, settings_file_exists=False):
 
 def data_dir(storage_path):
     """Spooler's data folder from this plugin's storage path ("" when no orca_plugins folder above it)."""
-    cur = os.path.abspath(storage_path or "")
+    if not storage_path:   # never the current folder
+        return ""
+    cur = os.path.abspath(storage_path)
     while os.path.dirname(cur) != cur:
         if os.path.basename(cur) == "orca_plugins":
             return os.path.join(os.path.dirname(cur), DATA_SUBDIR)

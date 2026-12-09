@@ -168,6 +168,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
     def set_target(self, target):
         client = None
         with self.lock:
+            prev = self.target
             changed = self.target is None or self.target.key() != target.key()
         if changed:
             try:
@@ -184,8 +185,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if changed:
             self.load_spool_cache(target)
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
-        if not target.spoolman_report_usage or not self._spoolman_url(target):
-            self.ledger.forget_pending()   # reporting off or no Spoolman: stop waiting (and retrying) silently
+        # Reporting off, or the user cleared this printer's Spoolman URL: stop waiting (and retrying) silently. A URL
+        # that is only missing now (Spooler not started yet) drops nothing: each job keeps the Spoolman it was sent with.
+        cleared = prev is not None and prev.host == target.host and prev.spoolman_url and not self._spoolman_url(target)
+        if not target.spoolman_report_usage or cleared:
+            self.ledger.forget_pending(None if not target.spoolman_report_usage else target.ident)
 
     def clear_target(self):
         """The selection is not a usable U1: stop controlling the previous printer."""
