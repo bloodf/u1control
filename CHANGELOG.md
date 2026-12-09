@@ -5,14 +5,17 @@
 ### Added
 - **multiACE preflight in head and multi mode, with spool picking.** The experimental multiACE preflight
   (Settings > Printing, off by default) now also works in multiACE's multi mode. When the printer offers it,
-  U1 Control runs multiACE's own preflight engine inside OrcaSlicer, and falls back to multiACE's web preflight
-  when it isn't offered or fails; an error there is shown and never closes OrcaSlicer. Two new Expert settings:
+  U1 Control runs multiACE's own preflight engine inside OrcaSlicer, and uses multiACE's web preflight when the
+  engine isn't offered or fails before any spool was picked by hand. Errors the engine raises are caught and shown
+  as a stopped job; an engine that hangs can still hold up the job. Two new Expert settings:
   **multiACE preflight: spool selection** (Auto, the default, takes multiACE's match; On mismatch opens a spool
   picker only when no spool matches; Manual always opens it) and **multiACE preflight: colour tolerance** (Exact,
   the default; Near accepts close shades; Material only). Before a prepared print starts, U1 Control sends the
   U1's own toolhead map, so a map left over from a print that never started is replaced instead of stopping the
-  print. Through OrcaSlicer's print bridge the whole preparation, spool picking included, has 4 minutes; a slower
-  pick ends with a timeout message. Jobs with stored pressure advance or a changed top cover or fan setting are
+  print. A picked spool must still be loaded and wired as multiACE reports and fit the toolhead's nozzle; a
+  different material or colour is your call. Through OrcaSlicer's print bridge the whole preparation, spool
+  picking included, has 4 minutes; a slower pick ends with a timeout message, a cancelled one says so. The full
+  list of reasons a preparation stops is in docs/features.md. Jobs with stored pressure advance or a changed top cover or fan setting are
   still refused, as multiACE's prepared file can't carry those changes. Based on #225, thanks to @Veisen.
 
 ### Fixed
