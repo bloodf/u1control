@@ -47,6 +47,7 @@ INVALID = "multiACE returned an incomplete or unsafe preflight answer; nothing w
 CHANGED = "multiACE's slots, wiring or nozzles changed; run print setup again; nothing was started"
 MISMATCH = "multiACE has no matching spool for every filament under the current tolerance; use manual selection or multiACE Preflight"
 FAILED = "multiACE preflight failed: %s; nothing was started"
+NOZZLE = "Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted"
 LAN_ONLY = "Not available through Snapmaker Cloud: connect to the U1 on your network for this."   # as cloudlink's
 LOCAL = "multiACE preflight cannot apply U1 Control's stored pressure advance or custom G-code changes"
 BRIDGE_TIMEOUT = "timeout (an upload from OrcaSlicer waits at most 4 minutes, spool picking included)"
@@ -275,20 +276,24 @@ def _live_source(target, live):
     return found[0]
 
 
-def _nozzle_problem(t_idx, target, report, live, nozzle_kinds):
-    """Why filament t_idx can't print on the target's head (nozzle diameter or known type), or ""."""
+def _nozzle_problem(t_idx, head, report, live, nozzle_kinds):
+    """Why filament t_idx can't print on head (0-based): the nozzle fitted there (multiACE's head_nozzles, read from
+    the U1) isn't the diameter it was sliced for (report "nozzles" as _resolve_assignment puts it), or a known
+    standard/high-flow type differs. Unknown diameter on either side refuses too. "" when it fits."""
     ctx = live["head_ctx"]
-    t_label = "T%d" % (t_idx + 1)
     sliced = nozzle_kinds[t_idx] if t_idx < len(nozzle_kinds) else ""
-    actual = (ctx.get("head_nozzle_types") or {}).get(str(target["head"]), "")
+    actual = (ctx.get("head_nozzle_types") or {}).get(str(head), "")
     if sliced in ("standard", "high_flow") and actual in ("standard", "high_flow") and sliced != actual:
-        return tr("%s: nozzle type %s ≠ %s on T%d") % (t_label, sliced, actual, target["head"] + 1)
+        return tr("%s: nozzle type %s ≠ %s on T%d") % ("T%d" % (t_idx + 1), sliced, actual, head + 1)
     nozzle = (report.get("nozzles") or {}).get(str(t_idx))
-    physical = (ctx.get("head_nozzles") or {}).get(str(target["head"]))
-    if type(nozzle) not in (int, float) or type(physical) not in (int, float) or nozzle != physical:
-        return tr("%s: nozzle %.2g mm ≠ %.2g mm on T%d") % (
-            t_label, float(nozzle or 0), float(physical or 0), target["head"] + 1)
+    fitted = (ctx.get("head_nozzles") or {}).get(str(head))
+    if type(nozzle) not in (int, float) or type(fitted) not in (int, float) or abs(nozzle - fitted) > 1e-6:
+        return tr(NOZZLE) % (t_idx + 1, head + 1, _mm(nozzle), _mm(fitted))
     return ""
+
+
+def _mm(value):
+    return "%g" % value if type(value) in (int, float) else "?"
 
 
 def _head_index(report, live):
@@ -353,7 +358,7 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
         if str(source.get("material") or "").strip().casefold() != f_mat.casefold() \
                 or not _colour_ok(source.get("color"), filament.get("hex"), tolerance)[0]:
             raise PrinterError(tr(INVALID))
-        problem = _nozzle_problem(t_idx, target, report, live, nozzle_kinds)
+        problem = _nozzle_problem(t_idx, target["head"], report, live, nozzle_kinds)
         if problem:
             reasons.append(problem)
             continue
@@ -380,7 +385,7 @@ def _check_picked(assignment, report, live, nozzle_kinds):
             if target is None or target.get("ghost"):
                 raise PrinterError(tr(INVALID))
             _live_source(target, live)
-            problem = _nozzle_problem(int(k), target, report, live, nozzle_kinds)
+            problem = _nozzle_problem(int(k), target["head"], report, live, nozzle_kinds)
             if problem:
                 raise PrinterError(tr(FAILED) % problem)
         if not any(by_id[tid].get("kind") == "ace" for tid in assignment.values()):
@@ -391,9 +396,13 @@ def _check_picked(assignment, report, live, nozzle_kinds):
     if set(assignment) != {str(f["t"]) for f in filaments} \
             or any(type(v) is not int or v not in slots for v in assignment.values()):
         raise PrinterError(tr(INVALID))
+    for k, v in assignment.items():   # multi mode: slot n of every unit feeds head n
+        problem = _nozzle_problem(int(k), v % 4, report, live, nozzle_kinds)
+        if problem:
+            raise PrinterError(tr(FAILED) % problem)
 
 
-def _plan_multi(report, live, require_token=True, tolerance="exact"):
+def _plan_multi(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
     if require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or ""):
         raise PrinterError(tr(INVALID))
     filaments = report.get("slicer_colors")
@@ -422,6 +431,10 @@ def _plan_multi(report, live, require_token=True, tolerance="exact"):
             reasons.append(tr("%s (%s %s): colour mismatch with slot %d (%s, ΔE %.1f)") % (
                 t_label, f_mat, f.get("hex") or "?", t_idx + 1, sl.get("color") or "?", de))
             continue
+        problem = _nozzle_problem(t_idx, sl["slot"], report, live, nozzle_kinds)   # slot n feeds head n
+        if problem:
+            reasons.append(problem)
+            continue
         remap[str(t_idx)] = t_idx
     if reasons:
         raise _MismatchError("; ".join(reasons))
@@ -430,7 +443,9 @@ def _plan_multi(report, live, require_token=True, tolerance="exact"):
 
 def _requirements(path, report):
     """The export's own filaments and nozzles must be what multiACE's report describes: anything else is a broken
-    report (INVALID), never a spool mismatch a picker could paper over. Returns the sliced nozzle types."""
+    report (INVALID), never a spool mismatch a picker could paper over. Returns (sliced nozzle types per filament,
+    {str(t): nozzle mm the filament was sliced for, None unknown}). multiACE's report reads the nozzle_diameter list
+    by position, one per extruder in OrcaSlicer: compared as it is, the filament's own nozzle is its extruder's."""
     lines, _ = gcode.read(path)
     cfg = gcode.settings(lines)
     types_ = gcode.split_list(cfg.get("filament_type"))
@@ -444,19 +459,20 @@ def _requirements(path, report):
         if not isinstance(row, dict) or type(row.get("t")) is not int or row["t"] in actual:
             raise PrinterError(tr(INVALID))
         t = row["t"]
-        if not 0 <= t < min(len(types_), len(colours), len(nozzles)):
+        if not 0 <= t < min(len(types_), len(colours)):
             raise PrinterError(tr(INVALID))
         if str(row.get("material") or "").strip().casefold() != types_[t].strip().casefold():
             raise PrinterError(tr(INVALID))
         if str(row.get("hex") or "").lower() != str(colours[t] or "").lower():
             raise PrinterError(tr(INVALID))
-        if (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
+        if t < len(nozzles) and (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
             raise PrinterError(tr(INVALID))
         actual.add(t)
     used = gcode.used_tools(lines)
     if used and not set(used) <= actual:
         raise PrinterError(tr(INVALID))
-    return gcode.sliced_nozzles(cfg)
+    diameters = gcode.sliced_diameters(cfg)
+    return gcode.sliced_nozzles(cfg), {str(t): diameters[t] if t < len(diameters) else None for t in actual}
 
 
 # --------------------------------------------------------------------- manual picker window
@@ -743,13 +759,14 @@ def _resolve_assignment(path, report, live, require_token, options, cancelled):
     select_mode = select_mode if select_mode in SELECT_MODES else "auto"
     tolerance = (options or {}).get("multiace_tolerance")
     tolerance = tolerance if tolerance in TOLERANCES else "exact"
-    nozzle_kinds = _requirements(path, report)   # first, for every mode: a broken report never reaches the picker
+    nozzle_kinds, nozzles = _requirements(path, report)   # first, for every mode: a broken report never reaches the picker
+    report = {**report, "nozzles": nozzles}   # per filament from here on: its extruder's nozzle, not the list position
     reason = ""
     if select_mode != "manual":
         try:
             if live["mode"] == "head":
                 return _plan_head(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
-            return _plan_multi(report, live, require_token=require_token, tolerance=tolerance) + (False,)
+            return _plan_multi(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
         except _MismatchError as e:
             if select_mode != "on_mismatch":
                 raise

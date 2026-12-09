@@ -876,8 +876,8 @@ class AskSetupTests(Base):
             path = os.path.join(folder, "raw.gcode")
             with open(path, "w") as f:
                 f.write(SAMPLE)
-            tmp, _, _, _ = self.ns["agent"].prepare_gcode(path, 1, {}, self.view, "", "t", folder,
-                                                          choose=lambda *args: out)
+            tmp = self.ns["agent"].prepare_gcode(path, 1, {}, self.view, "", "t", folder,
+                                                 choose=lambda *args: out)[0]
             with open(tmp) as f:
                 self.assertEqual(f.read(), SAMPLE)
 

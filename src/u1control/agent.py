@@ -638,10 +638,13 @@ def _remove(path):
         pass
 
 
-def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir, prefs=None, choose=None):
+def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir, prefs=None, choose=None,
+                  multiace=False):
     """Read the job, check it against the toolheads and apply u1control's G-code fixes into a temp file.
-    Returns (temp path, mapping, filaments, choice). Raises JobError: not a U1 print, or the mapping has warnings.
-    view=None (Send, no print starts): fixes only, no toolhead check.
+    Returns (temp path, mapping, filaments, choice, done); done: the G-code already went through print setup (its
+    window, warnings and pre-print script). Raises JobError: not a U1 print, or the mapping has warnings.
+    view=None (Send, no print starts): fixes only, no toolhead check. multiace: the U1 has multiACE routing the
+    filaments (as a view with "ace" says), so the file is left as sliced.
     choose(view, filaments, mapping, prefs, lines, cfg) -> None (no print setup shown) or the print setup's answer
     {"map", "prefs", "purifier", "heads", "commands", "multiace"} (its warnings already acknowledged and checked; the top-cover
     fan speeds in prefs go into the G-code); raises Cancelled."""
@@ -653,16 +656,18 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
             raise JobError(tr("this G-code was not sliced for a Snapmaker U1"))
         mapping, filaments, heads, choice = None, gcode.filaments(lines, cfg), None, None
         done = setup_done(lines)
-        ace = u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
+        ace = multiace or u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
         if view is not None:
             heads = view["heads"]
             mapping = {} if ace else job_mapping(ams_mapping, filaments, heads)
+            if done and not ace:   # the print follows the map the print setup sent: checked and booked by it
+                mapping = held_map(view, filaments) or mapping
             choice = choose(view, filaments, mapping, prefs, lines, cfg) if choose and not done else None
             if choice:
                 mapping, heads, ace = choice["map"], choice.get("heads") or heads, choice.get("multiace", ace)
                 fans = {k: choice["prefs"][k] for k in u1.COVER_FANS if k in choice["prefs"]}
                 options = {**options, **fans, "purifier": choice["purifier"]}
-            else:
+            elif not done:   # print setup showed (and checked) them already
                 problems = u1.mapping_warnings(filaments, heads, mapping)
                 if problems:
                     raise JobError(tr("%s. Pick other slots in the print dialog, or load the filament.") % "; ".join(problems))
@@ -670,10 +675,19 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)
-        return tmp, mapping, filaments, choice
+        return tmp, mapping, filaments, choice, done
     except BaseException:
         _remove(tmp)
         raise
+
+
+def held_map(view, filaments):
+    """{filament index: toolhead} the U1 holds for the next print (extruder_map_table), or None (older firmware)."""
+    table = view.get("extruder_map")
+    if not isinstance(table, list) or len(table) < u1.TOOLHEADS:
+        return None
+    out = {f["index"]: table[f["index"]] for f in filaments if f["index"] < len(table)}
+    return out if all(type(t) is int and 0 <= t < u1.TOOLHEADS for t in out.values()) else None
 
 
 HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")   # as plugin._still_valid
@@ -706,21 +720,14 @@ def refuse_running_name(view, filename):
 
 def send_job(client, path, name, plate_index, options, version, work_dir, progress=None, cancelled=None):
     """Send (upload only, no print starts): the G-code fixes, then the upload. Returns the printer file name.
-    Refuses a name the U1 is printing now: the upload would replace the running print's file."""
+    With multiACE routing the filaments the file goes up as sliced: no fixes and no multiACE preparation (that is
+    Print's). Refuses a name the U1 is printing now: the upload would replace the running print's file."""
     filename = upload_name(name, path)
     view = u1.summarize(client.query(u1.STATUS_OBJECTS))
     refuse_running_name(view, filename)
-    head_preflight = multiace_preflight.enabled(options, view)
-    tmp, _, _, _ = prepare_gcode(path, plate_index, options, view if head_preflight else None,
-                                None, version, work_dir)
+    tmp = prepare_gcode(path, plate_index, options, None, None, version, work_dir, multiace=u1.multiace(view))[0]
     try:
-        if head_preflight:
-            multiace_preflight.check_options(options)
-            multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=view["ace"]["mode"])
-            filename = prepared_name(filename)
-        uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
-        if head_preflight:
-            multiace_preflight.uploaded_as(uploaded, filename)
+        client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         return filename
     finally:
         _remove(tmp)
@@ -744,7 +751,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
     if u1.machine_busy(view) and not switchable:
         raise JobError(_busy_reason(view))
     prefs = job_prefs(offered_prefs(view), task.get("bed_leveling"), task.get("flow_cali"), task.get("timelapse"))
-    tmp, mapping, filaments, choice = prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir,
+    tmp, mapping, filaments, choice, done = prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir,
                                                     prefs, choose)
     try:
         if choice:
@@ -769,7 +776,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             multiace_preflight.check_options(options, choice)
             receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=current["ace"]["mode"])
             mapping = {}   # no physical-tool map: upstream owns swaps throughout the job
-        script = u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)
+        # done: the print setup sent its pre-print script already; a second one would override what it chose
+        script = "" if done else u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)
         if receipt:   # first the U1's own toolhead map (multiACE's T0-T3 are the heads), then the options
             script = multiace_preflight.reset_map_script() + ("\n" + script if script else "")
         filename = upload_name(name, path)

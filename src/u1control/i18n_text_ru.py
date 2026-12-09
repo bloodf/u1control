@@ -297,7 +297,7 @@ RU = {
     '%s (%s): material mismatch with %s': '%s (%s): материал не совпадает с %s',
     '%s (%s %s): colour mismatch with %s (ΔE %.1f)': '%s (%s %s): цвет не совпадает с %s (ΔE %.1f)',
     '%s: nozzle type %s ≠ %s on T%d': '%s: тип сопла %s ≠ %s на T%d',
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': '%s: сопло %.2g мм ≠ %.2g мм на T%d',
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': 'Филамент %d → T%d: нарезан для сопла %s мм, а установлено сопло %s мм',
     'not all filaments could be assigned to loaded spools': 'не все филаменты удалось назначить загруженным катушкам',
     'no filament assigned to an ACE slot': 'ни один филамент не назначен слоту ACE',
     '%s (%s): ACE slot %d is empty': '%s (%s): слот ACE %d пуст',

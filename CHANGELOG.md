@@ -28,6 +28,13 @@
   still refused, as multiACE's prepared file can't carry those changes. Based on #225, thanks to @Veisen.
 
 ### Fixed
+- **multiACE nozzle check.** Before a multiACE job is prepared, each filament's nozzle (its own extruder's, from
+  `filament_map`) must be the one fitted on the head it will print on, in head and in multi mode. A mismatch stops the
+  job and names the filament, the head, the sliced and the fitted nozzle. Jobs with more filaments than nozzle entries
+  are no longer refused as a broken multiACE answer.
+- **One pre-print script.** G-code that already went through U1 print setup is printed without a second toolhead map
+  and print options, and without refusing warnings the setup already showed.
+- **Send uploads the file as sliced on a multiACE U1.** No multiACE preparation and no G-code changes; Print prepares.
 - **multiACE prints no longer start on a left-over toolhead map.** When multiACE routes the filaments, U1 Control
   sends no toolhead map, so a map the U1 still held from a print that never started could send the job to the wrong
   toolheads. U1 Control now checks the U1's map before it starts such a print (OrcaSlicer's Print, a file from the
