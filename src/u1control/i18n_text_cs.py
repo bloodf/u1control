@@ -225,6 +225,7 @@ CS = {
     "Spoolman updated with this print's filament use": "Spoolman aktualizován o spotřebu filamentu tohoto tisku",
     "No Spoolman spool was linked to %s; that filament use was not recorded.": "K %s nebyla přiřazena žádná cívka Spoolmanu; tato spotřeba filamentu nebyla zapsána.",
     "can't tell yet whether the printer runs the Extended Firmware": "zatím nelze říct, zda tiskárna používá Extended Firmware",
+    "can't tell yet whether the printer books Spoolman use itself": "zatím nelze říct, zda tiskárna sama zapisuje spotřebu do Spoolmanu",
     "U1 print setup already done for this G-code; nothing sent again": "příprava tisku U1 už pro tento G-code proběhla; nic nebylo odesláno znovu",
     "unknown top-cover fan %r": "neznámý ventilátor horního krytu %r",
     "not supported by this firmware": "tento firmware to nepodporuje",

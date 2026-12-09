@@ -76,8 +76,14 @@ def _stock_picture(client, host):
     if due:
         try:
             client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=TIMEOUT)
-        except (PrinterError, OSError, ValueError):
-            pass   # the last picture may still be there
+        except (PrinterError, OSError, ValueError):   # not started: asked again on the next poll
+            with _lock:
+                if _keepalive.get(host) == now:
+                    if last is None:
+                        _keepalive.pop(host, None)
+                    else:
+                        _keepalive[host] = last
+            # the last picture may still be there
     data = _jpeg(client, STOCK_CAMERA)   # read even when just started: it says the official camera is there
     return None if last is None else data
 

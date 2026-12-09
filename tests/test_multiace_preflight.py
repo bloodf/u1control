@@ -272,7 +272,7 @@ class PreflightTests(PreflightBase):
 
     def test_atomic_replace_failure_preserves_private_original(self):
         with mock.patch.object(preflight.os, "replace", side_effect=OSError("disk full")):
-            with self.assertRaises(OSError):
+            with self.assertRaises((OSError, PrinterError)):   # the remote path says it as a PrinterError
                 self.rewrite()
         self.assert_untouched()
         self.assertEqual(os.listdir(self.folder.name), ["source.gcode"])

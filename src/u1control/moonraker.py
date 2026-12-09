@@ -229,7 +229,7 @@ class Moonraker:
         called once the printer has answered, so a missing file creates nothing. Returns the byte count.
         More than `limit` bytes raises DownloadTooLarge: before open_out() when the announced length says so,
         else as soon as the stream passes it, so a printer can't fill the disk."""
-        req = urllib.request.Request((self.base or self.candidates[0]) + "/server/files/" + urllib.parse.quote(path),
+        req = urllib.request.Request(self._resolved() + "/server/files/" + urllib.parse.quote(path),
                                      headers=self._headers())
         total = 0
         too_large = DownloadTooLarge(tr("%s is larger than %s; nothing was saved")
@@ -289,6 +289,16 @@ class Moonraker:
         # The most telling one: a port that refused says the host is up, more than another port that timed out.
         kind = next((k for k in ("refused", "unknown", "timeout", "wrong") if k in kinds), "failed")
         raise PrinterError(tr(REACH_REASONS[kind]))
+
+    def _resolved(self):
+        """The base URL that answers (Moonraker on :80 or :7125), probed with /printer/info when not known yet. A probe
+        that fails leaves the first one: the request itself then says what is wrong."""
+        if not self.base and len(self.candidates) > 1:
+            try:
+                self.info()
+            except Exception:   # best effort, whatever went wrong
+                pass
+        return self.base or self.candidates[0]
 
     @property
     def address(self):
@@ -388,7 +398,7 @@ class Moonraker:
 
     def thumbnail(self, relative_path):
         """Thumbnail bytes for a path relative to the gcodes root."""
-        data, _ = self.raw("GET", "/server/files/gcodes/" + urllib.parse.quote(relative_path))
+        data, _ = self.raw("GET", "/server/files/gcodes/" + urllib.parse.quote(relative_path), base=self._resolved())
         return data
 
     def roots(self):
@@ -401,7 +411,7 @@ class Moonraker:
 
     def file_bytes(self, path, limit):
         """A small file's bytes; path includes the root. A file of more than `limit` bytes is refused."""
-        data, _ = self.raw("GET", "/server/files/" + urllib.parse.quote(path), limit=limit)
+        data, _ = self.raw("GET", "/server/files/" + urllib.parse.quote(path), limit=limit, base=self._resolved())
         return data
 
     def delete_file(self, path):
@@ -423,7 +433,8 @@ class Moonraker:
     def ws_call(self, method, params=None, timeout=None):
         """One JSON-RPC call over Moonraker's websocket. Some U1 methods (camera.*, printer.emergency_stop)
         are registered for websocket/MQTT only, not HTTP."""
-        base = self.base or self.candidates[0]
+        # An emergency stop waits for no port probe: M112 over HTTP (which probes) is its fallback.
+        base = (self.base or self.candidates[0]) if method == "printer.emergency_stop" else self._resolved()
         if method != "printer.emergency_stop":   # never held back by a pending ask; OrcaSlicer still judges it
             ask_host_wide(base)
         parts = urllib.parse.urlsplit(base)

@@ -224,6 +224,7 @@ PL = {
     "Spoolman updated with this print's filament use": "Zaktualizowano Spoolmana o zużycie filamentu tego wydruku",
     "No Spoolman spool was linked to %s; that filament use was not recorded.": "Do %s nie przypisano szpuli Spoolmana; tego zużycia filamentu nie zapisano.",
     "can't tell yet whether the printer runs the Extended Firmware": "nie wiadomo jeszcze, czy drukarka ma Extended Firmware",
+    "can't tell yet whether the printer books Spoolman use itself": "nie wiadomo jeszcze, czy drukarka sama zapisuje zużycie w Spoolmanie",
     "U1 print setup already done for this G-code; nothing sent again": "ustawienia druku U1 dla tego G-code zostały już wykonane; niczego nie wysłano ponownie",
     "unknown top-cover fan %r": "nieznany wentylator górnej pokrywy %r",
     "not supported by this firmware": "nieobsługiwane przez ten firmware",

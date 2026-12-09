@@ -4,6 +4,7 @@ the printer the page shows; Spooler only supplies the list. Free of the `orca` m
 
 import threading
 
+import locks
 import peers
 import spoolman as sm
 import usage
@@ -86,14 +87,18 @@ class StockMixin:
         with _CACHE_LOCK:
             if entry == self._cache_saved:
                 return
-            doc = self._read_spool_cache()   # the other printers' entries stay
-            doc = {"version": SPOOL_CACHE_VERSION, "spools": _keep_last(doc["spools"], entry[0], spools),
-                   "bindings": _keep_last(doc["bindings"], target.ident, bindings)}
-            try:
-                peers.write_json(self.spool_cache_path, doc)
-                self._cache_saved = entry
-            except OSError as e:
-                self.log("u1control: can't save the spool list (%s)" % e)
+            with locks.exclusive(self.spool_cache_path + ".lock") as got:   # another OrcaSlicer window may save too
+                if not got:
+                    self.log("u1control: can't save the spool list (another OrcaSlicer window keeps it)")
+                    return
+                doc = self._read_spool_cache()   # the other printers' entries stay
+                doc = {"version": SPOOL_CACHE_VERSION, "spools": _keep_last(doc["spools"], entry[0], spools),
+                       "bindings": _keep_last(doc["bindings"], target.ident, bindings)}
+                try:
+                    peers.write_json(self.spool_cache_path, doc)
+                    self._cache_saved = entry
+                except OSError as e:
+                    self.log("u1control: can't save the spool list (%s)" % e)
 
     def cached_spools(self):
         """What the page shows before Spoolman answers (no I/O): {"spools", "bindings", "stale"}."""

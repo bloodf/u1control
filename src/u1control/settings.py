@@ -259,8 +259,16 @@ def _valid(kind, value):
 
 
 def private(path, flags):
-    """open()'s opener for files holding API keys: readable by this user only (0600)."""
-    return os.open(path, flags, 0o600)
+    """open()'s opener for files holding API keys: readable by this user only (0600), also when the file was there
+    already with a wider mode; never through a symlink."""
+    fd = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    if hasattr(os, "fchmod"):
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            os.close(fd)
+            raise
+    return fd
 
 
 class Busy(OSError):
@@ -318,8 +326,10 @@ class Store:
             with open(bak, "w", encoding="utf-8", opener=private) as f:
                 f.write(text)
             self.log("u1control: the damaged %s was kept as %s" % (self.path, bak))
-        except OSError as e:
-            self.log("u1control: the damaged %s was not kept (%s)" % (self.path, e))
+        except OSError as e:   # no copy: the save must not replace the only one (saved printers and API keys)
+            self._bad = text
+            self.log("u1control: the damaged %s was not kept (%s); not saved" % (self.path, e))
+            raise
 
     def _write(self, data):
         text = json.dumps(data, indent=1, sort_keys=True)
@@ -369,6 +379,7 @@ class Store:
                 out["spoolman_refresh_s"] = EXTRA["spoolman_refresh_s"]
             out["printers"] = clean_printers(out["printers"]) or []
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
+            out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):

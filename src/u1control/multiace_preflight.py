@@ -4,6 +4,7 @@ Supports configurable slot selection (auto / on_mismatch / manual modal picker w
 colour swatches, loaded-head indicator, and non-blocking warnings) and colour matching tolerance
 (exact / near / material).
 """
+import copy
 import json
 import os
 import queue
@@ -16,6 +17,8 @@ import urllib.parse
 
 import filmatch
 import gcode
+import locks
+import settings
 
 from i18n import tr
 from moonraker import PrinterError, UploadCancelled
@@ -45,6 +48,7 @@ INVALID = "multiACE returned an incomplete or unsafe preflight answer; nothing w
 CHANGED = "multiACE's slots, wiring or nozzles changed; run print setup again; nothing was started"
 MISMATCH = "multiACE has no matching spool for every filament under the current tolerance; use manual selection or multiACE Preflight"
 FAILED = "multiACE preflight failed: %s; nothing was started"
+LAN_ONLY = "Not available through Snapmaker Cloud: connect to the U1 on your network for this."   # as cloudlink's
 LOCAL = "multiACE preflight cannot apply U1 Control's stored pressure advance or custom G-code changes"
 BRIDGE_TIMEOUT = "timeout (an upload from OrcaSlicer waits at most 4 minutes, spool picking included)"
 PICK_CANCELLED = "spool picking was cancelled; nothing was started"
@@ -81,7 +85,8 @@ def enabled(options, view):
 def check_options(options, choice=None):
     """The prepared file is multiACE's output: U1 Control's G-code edits (stored pressure advance, top cover mode, fan
     speeds) can't go into it, so a job that asks for them is refused rather than printed without them."""
-    if options.get("stored_pa") or (choice or {}).get("pa") or options.get("purifier", "auto") != "auto" \
+    purifier = settings.setup_purifier({"purifier": "auto", **options}) if choice is None else options.get("purifier", "auto")
+    if options.get("stored_pa") or (choice or {}).get("pa") or purifier != "auto" \
             or (choice or {}).get("purifier", "auto") != "auto" \
             or any((choice or {}).get("prefs", {}).get(k, 60) != 60 for k in ("exhaust_fan", "inner_fan")):
         raise PrinterError(tr(LOCAL))
@@ -106,6 +111,8 @@ def _check(cancelled, end):
 
 def _origin(client):
     """The printer web server origin for multiACE (dropping Moonraker's :7125 port if configured)."""
+    if not getattr(client, "candidates", None):   # Snapmaker Cloud: no address on the network to reach multiACE at
+        raise PrinterError(tr(LAN_ONLY))
     raw = str(client.candidates[0] or "").strip()
     parts = urllib.parse.urlsplit(raw if "://" in raw else "http://" + raw)
     host = parts.hostname or ""
@@ -197,6 +204,8 @@ def _snapshot_unchecked(client, end, cancelled):
     live = _json(client, "GET", API + "/preflight/livedata", end, cancelled)
     ctx = live.get("head_ctx")
     slots = live.get("live_slots")
+    if isinstance(ctx, dict) and ctx.get("mode") is not None and ctx["mode"] not in ("head", "multi"):   # "normal": multiACE is off
+        raise PrinterError(tr(INVALID))
     mode = ctx.get("mode") if isinstance(ctx, dict) and ctx.get("mode") in ("head", "multi") else "multi"
     if not isinstance(slots, list) or not slots:
         raise PrinterError(tr(INVALID))
@@ -784,14 +793,15 @@ def _rewrite_local(client, path, live, end, cancelled, options):
     core, pp = _load_local_engine(client, end, cancelled)
     _check(cancelled, end)
     mode = live.get("mode") or "head"
+    engine = copy.deepcopy(live)   # printer code gets its own copy: `live` is what revalidation compares against
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             colors, types_, naces, _used, plan_proxy, meta, header = core.parse_meta(pp, fh, with_header=True)
         report = core.build_report(
             pp, slicer_colors=colors, slicer_types=types_, num_aces=naces,
-            plan_proxy=plan_proxy, live_slots=live["live_slots"], head_ctx=live["head_ctx"],
+            plan_proxy=plan_proxy, live_slots=engine["live_slots"], head_ctx=engine["head_ctx"],
             token="", filename=os.path.basename(path), size=os.path.getsize(path),
-            meta=meta, header_text=header, cost_params=live["cost_params"], estimate_capture={},
+            meta=meta, header_text=header, cost_params=engine["cost_params"], estimate_capture={},
         )
         report = json.loads(json.dumps(report))   # plain data, as the remote API sends it
         if not isinstance(report, dict):
@@ -823,7 +833,7 @@ def _rewrite_local(client, path, live, end, cancelled, options):
             journal, core.rewrite_pipeline,
             pp, src_path=path, tmp_a=tmp_a, tmp_b=tmp_b,
             slicer_colors=colors, slicer_types=types_, num_aces=naces,
-            live_slots=live["live_slots"], head_ctx=live["head_ctx"],
+            live_slots=engine["live_slots"], head_ctx=engine["head_ctx"],
             mode=mode,
             remap_override=assignment if mode == "multi" else None,
             head_assignment=assignment if mode == "head" else None,
@@ -841,7 +851,7 @@ def _rewrite_local(client, path, live, end, cancelled, options):
         _check(cancelled, end)
         if _snapshot(client, end, cancelled) != live:
             raise PrinterError(tr(CHANGED))
-        os.replace(final, path)
+        locks.replace(final, path)
     except (PrinterError, UploadCancelled):
         raise
     except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
@@ -940,10 +950,14 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
     try:
         with open(stage, "xb") as out:
             out.write(data)
-        os.replace(stage, path)
+        locks.replace(stage, path)
+    except OSError as e:
+        raise PrinterError(tr(FAILED) % type(e).__name__) from e
     finally:
-        if os.path.exists(stage):
+        try:
             os.remove(stage)
+        except OSError:
+            pass   # replaced (gone), or can't be removed: the job's own file is what counts
     return {"origin": _origin(client), "live": live, "assignment": assignment}
 
 
