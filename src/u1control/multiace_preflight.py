@@ -47,6 +47,7 @@ MISMATCH = "multiACE has no matching spool for every filament under the current 
 FAILED = "multiACE preflight failed: %s; nothing was started"
 LOCAL = "multiACE preflight cannot apply U1 Control's stored pressure advance or custom G-code changes"
 BRIDGE_TIMEOUT = "timeout (an upload from OrcaSlicer waits at most 4 minutes, spool picking included)"
+PICK_CANCELLED = "spool picking was cancelled; nothing was started"
 PICK_TIMEOUT = "the spools weren't picked in time; nothing was started"
 PICK_NOT_SHOWN = "the multiACE spool picker didn't open (OrcaSlicer was busy); nothing was started"
 TEXT = {"title": "multiACE preflight", "enable": "Prepare multiACE jobs automatically (experimental)",
@@ -62,6 +63,15 @@ class _LocalUnavailable(Exception):
 
 class _MismatchError(PrinterError):
     """Raised when automatic matching fails under the active tolerance."""
+
+
+class PickCancelled(UploadCancelled):
+    """The user cancelled or closed the spool picker (not a timeout or a hang-up)."""
+
+
+SELECT_MODES = ("auto", "on_mismatch", "manual")
+TOLERANCES = ("exact", "near", "material")
+HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def enabled(options, view):
@@ -171,6 +181,8 @@ def _compat(client, end, cancelled, mode="head"):
         if mode == "head":
             supported = supported and _string(props.get("head_plan"), doc, "loadout")
             supported = supported and _assignment(props.get("head_assignment"), doc)
+        else:   # an API that ignores remap would print every filament from the slicer's own slot
+            supported = supported and bool(_resolve(props.get("remap"), doc))
         supported = supported and isinstance(paths["/api/preflight/result"]["get"], dict)
         supported = supported and isinstance(paths["/api/preflight/print/status"]["get"], dict)
     except (KeyError, TypeError, AttributeError):
@@ -236,14 +248,47 @@ def _colour_ok(target_colour, filament_hex, tolerance):
     return de <= NEAR_DELTA_E, de
 
 
-def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
-    if report.get("head_mode") is not True or report.get("topology") != "head" \
-            or (require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or "")):
+def _live_source(target, live):
+    """The live slot (ACE target) or feeder (pin target) a report target names, after checking its id and wiring.
+    Raises PrinterError(INVALID) when multiACE's report doesn't match its own live data."""
+    ctx = live["head_ctx"]
+    if target.get("kind") == "ace":
+        if target.get("id") != "slot-%s-%s" % (target.get("ace"), target.get("slot")) \
+                or ctx["head_ace"].get(str(target["head"])) != target.get("ace"):
+            raise PrinterError(tr(INVALID))
+        found = [s for s in live["live_slots"] if s["ace"] == target.get("ace") and s["slot"] == target.get("slot")]
+    elif target.get("kind") == "pin":
+        if target["id"] != "feeder-%d" % target["head"]:
+            raise PrinterError(tr(INVALID))
+        found = [f for f in ctx.get("feeders") or [] if isinstance(f, dict) and f.get("head") == target["head"]]
+    else:
         raise PrinterError(tr(INVALID))
-    plan = (report.get("plans") or {}).get("loadout") or {}
-    rows, targets, filaments = plan.get("mapping"), report.get("targets"), report.get("slicer_colors")
-    if plan.get("feasible") is not True or not all(isinstance(x, list) and x for x in (rows, targets, filaments)):
-        raise _MismatchError(tr("multiACE could not build a feasible loadout plan for all filaments"))
+    if len(found) != 1:
+        raise PrinterError(tr(INVALID))
+    return found[0]
+
+
+def _nozzle_problem(t_idx, target, report, live, nozzle_kinds):
+    """Why filament t_idx can't print on the target's head (nozzle diameter or known type), or ""."""
+    ctx = live["head_ctx"]
+    t_label = "T%d" % (t_idx + 1)
+    sliced = nozzle_kinds[t_idx] if t_idx < len(nozzle_kinds) else ""
+    actual = (ctx.get("head_nozzle_types") or {}).get(str(target["head"]), "")
+    if sliced in ("standard", "high_flow") and actual in ("standard", "high_flow") and sliced != actual:
+        return tr("%s: nozzle type %s ≠ %s on T%d") % (t_label, sliced, actual, target["head"] + 1)
+    nozzle = (report.get("nozzles") or {}).get(str(t_idx))
+    physical = (ctx.get("head_nozzles") or {}).get(str(target["head"]))
+    if type(nozzle) not in (int, float) or type(physical) not in (int, float) or nozzle != physical:
+        return tr("%s: nozzle %.2g mm ≠ %.2g mm on T%d") % (
+            t_label, float(nozzle or 0), float(physical or 0), target["head"] + 1)
+    return ""
+
+
+def _head_index(report, live):
+    """({target id: target}, {t: filament}) from a head-mode report; INVALID on anything malformed."""
+    targets, filaments = report.get("targets"), report.get("slicer_colors")
+    if not isinstance(targets, list) or not isinstance(filaments, list) or not filaments:
+        raise PrinterError(tr(INVALID))
     by_id, by_t = {}, {}
     for target in targets:
         if not isinstance(target, dict) or not isinstance(target.get("id"), str) or target["id"] in by_id \
@@ -257,6 +302,18 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
         by_t[filament["t"]] = filament
     if live["head_ctx"].get("max_copies", 1) not in (None, 1):
         raise PrinterError(tr(INVALID))
+    return by_id, by_t
+
+
+def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
+    if report.get("head_mode") is not True or report.get("topology") != "head" \
+            or (require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or "")):
+        raise PrinterError(tr(INVALID))
+    by_id, by_t = _head_index(report, live)
+    plan = (report.get("plans") or {}).get("loadout") or {}
+    rows = plan.get("mapping")
+    if plan.get("feasible") is not True or not isinstance(rows, list) or not rows or not by_id:
+        raise _MismatchError(tr("multiACE could not build a feasible loadout plan for all filaments"))
     bad_tiers = ("fallback", "duplicate", "no_slot") if tolerance == "exact" else ("duplicate", "no_slot")
     assigned, used, reasons = {}, set(), []
     for row in rows:
@@ -271,7 +328,7 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
             continue
         if row.get("tier") in bad_tiers:
             reasons.append(tr("%s (%s %s): %s match") % (t_label, filament.get("material") or "?",
-                                                     filament.get("hex") or "", row.get("tier")))
+                                                         filament.get("hex") or "", row.get("tier")))
             continue
         target = by_id[tid]
         f_mat = str(filament.get("material") or "").strip()
@@ -284,32 +341,14 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
             reasons.append(tr("%s (%s %s): colour mismatch with %s (ΔE %.1f)") % (
                 t_label, f_mat, filament.get("hex") or "?", target.get("color") or "?", de))
             continue
-        ctx = live["head_ctx"]
-        if target.get("kind") == "ace":
-            if target.get("id") != "slot-%s-%s" % (target.get("ace"), target.get("slot")) \
-                    or ctx["head_ace"].get(str(target["head"])) != target.get("ace") \
-                    or not any(s["ace"] == target.get("ace") and s["slot"] == target.get("slot")
-                               and s["material"].strip().casefold() == f_mat.casefold()
-                               for s in live["live_slots"]):
-                raise PrinterError(tr(INVALID))
-        elif target.get("kind") == "pin":
-            if target["id"] != "feeder-%d" % target["head"] or not any(
-                    isinstance(f, dict) and f.get("head") == target["head"]
-                    and str(f.get("material") or "").strip().casefold() == f_mat.casefold()
-                    for f in ctx.get("feeders", [])):
-                raise PrinterError(tr(INVALID))
-        else:
+        # what the report claims must also hold for multiACE's own live slot or feeder
+        source = _live_source(target, live)
+        if str(source.get("material") or "").strip().casefold() != f_mat.casefold() \
+                or not _colour_ok(source.get("color"), filament.get("hex"), tolerance)[0]:
             raise PrinterError(tr(INVALID))
-        sliced = nozzle_kinds[t_idx] if t_idx < len(nozzle_kinds) else ""
-        actual = (ctx.get("head_nozzle_types") or {}).get(str(target["head"]), "")
-        if sliced in ("standard", "high_flow") and actual in ("standard", "high_flow") and sliced != actual:
-            reasons.append(tr("%s: nozzle type %s ≠ %s on T%d") % (t_label, sliced, actual, target["head"] + 1))
-            continue
-        nozzle = (report.get("nozzles") or {}).get(str(t_idx))
-        physical = ctx["head_nozzles"].get(str(target["head"]))
-        if type(nozzle) not in (int, float) or type(physical) not in (int, float) or nozzle != physical:
-            reasons.append(tr("%s: nozzle %.2g mm ≠ %.2g mm on T%d") % (
-                t_label, float(nozzle or 0), float(physical or 0), target["head"] + 1))
+        problem = _nozzle_problem(t_idx, target, report, live, nozzle_kinds)
+        if problem:
+            reasons.append(problem)
             continue
         assigned[str(t_idx)] = tid
         used.add(tid)
@@ -320,6 +359,31 @@ def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exa
     if not any(by_id[tid]["kind"] == "ace" for tid in assigned.values()):
         raise _MismatchError(tr("no filament assigned to an ACE slot"))
     return assigned, "loadout"
+
+
+def _check_picked(assignment, report, live, nozzle_kinds):
+    """The checks a picked assignment can't skip: the spool exists and is wired as multiACE says, every filament
+    has one, the nozzle fits, at least one ACE slot is used (head mode). Material and colour are the user's call."""
+    if live["mode"] == "head":
+        by_id, by_t = _head_index(report, live)
+        if set(assignment) != {str(t) for t in by_t}:
+            raise PrinterError(tr(INVALID))
+        for k, tid in assignment.items():
+            target = by_id.get(tid)
+            if target is None or target.get("ghost"):
+                raise PrinterError(tr(INVALID))
+            _live_source(target, live)
+            problem = _nozzle_problem(int(k), target, report, live, nozzle_kinds)
+            if problem:
+                raise PrinterError(tr(FAILED) % problem)
+        if not any(by_id[tid].get("kind") == "ace" for tid in assignment.values()):
+            raise PrinterError(tr(FAILED) % tr("no filament assigned to an ACE slot"))
+        return
+    slots = {s["ace"] * 4 + s["slot"] for s in live["live_slots"]}
+    filaments = report.get("slicer_colors") or []
+    if set(assignment) != {str(f["t"]) for f in filaments} \
+            or any(type(v) is not int or v not in slots for v in assignment.values()):
+        raise PrinterError(tr(INVALID))
 
 
 def _plan_multi(report, live, require_token=True, tolerance="exact"):
@@ -336,12 +400,14 @@ def _plan_multi(report, live, require_token=True, tolerance="exact"):
         t_idx = f["t"]
         t_label = "T%d" % (t_idx + 1)
         f_mat = str(f.get("material") or "").strip()
+        if not f_mat:
+            raise PrinterError(tr(INVALID))
         sl = slot_map.get(t_idx)
         if not sl:
             reasons.append(tr("%s (%s): ACE slot %d is empty") % (t_label, f_mat or "?", t_idx + 1))
             continue
         s_mat = str(sl.get("material") or "").strip()
-        if f_mat and s_mat.casefold() != f_mat.casefold():
+        if s_mat.casefold() != f_mat.casefold():
             reasons.append(tr("%s (%s): material mismatch with slot %d (%s)") % (t_label, f_mat, t_idx + 1, s_mat))
             continue
         col_ok, de = _colour_ok(sl.get("color"), f.get("hex"), tolerance)
@@ -356,6 +422,8 @@ def _plan_multi(report, live, require_token=True, tolerance="exact"):
 
 
 def _requirements(path, report):
+    """The export's own filaments and nozzles must be what multiACE's report describes: anything else is a broken
+    report (INVALID), never a spool mismatch a picker could paper over. Returns the sliced nozzle types."""
     lines, _ = gcode.read(path)
     cfg = gcode.settings(lines)
     types_ = gcode.split_list(cfg.get("filament_type"))
@@ -370,18 +438,17 @@ def _requirements(path, report):
             raise PrinterError(tr(INVALID))
         t = row["t"]
         if not 0 <= t < min(len(types_), len(colours), len(nozzles)):
-            raise _MismatchError(tr("T%d: filament metadata missing in G-code") % (t + 1))
+            raise PrinterError(tr(INVALID))
         if str(row.get("material") or "").strip().casefold() != types_[t].strip().casefold():
-            raise _MismatchError(tr("T%d: slicer material %s ≠ report %s") % (t + 1, types_[t], row.get("material")))
+            raise PrinterError(tr(INVALID))
         if str(row.get("hex") or "").lower() != str(colours[t] or "").lower():
-            raise _MismatchError(tr("T%d: slicer colour %s ≠ report %s") % (t + 1, colours[t], row.get("hex")))
+            raise PrinterError(tr(INVALID))
         if (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
-            raise _MismatchError(tr("T%d: nozzle diameter mismatch") % (t + 1))
+            raise PrinterError(tr(INVALID))
         actual.add(t)
     used = gcode.used_tools(lines)
     if used and not set(used) <= actual:
-        missing = ", ".join("T%d" % (t + 1) for t in sorted(set(used) - actual))
-        raise _MismatchError(tr("used tools missing from preflight report: %s") % missing)
+        raise PrinterError(tr(INVALID))
     return gcode.sliced_nozzles(cfg)
 
 
@@ -526,6 +593,11 @@ def _loaded_set(live):
     return loaded
 
 
+def _hex(colour):
+    """A colour the picker may put in a style attribute: #rrggbb, else ""."""
+    return colour if isinstance(colour, str) and HEX.fullmatch(colour) else ""
+
+
 def _picker_data(report, live):
     mode = live.get("mode") or "head"
     ctx = live.get("head_ctx") or {}
@@ -536,21 +608,21 @@ def _picker_data(report, live):
     filaments = []
     for f in report.get("slicer_colors") or []:
         if isinstance(f, dict) and type(f.get("t")) is int:
-            filaments.append({**f, "nozzle": report_nozzles.get(str(f["t"]))})
+            filaments.append({**f, "nozzle": report_nozzles.get(str(f["t"])), "hex": _hex(f.get("hex"))})
 
     targets = []
     if mode == "head":
         for t in report.get("targets") or []:
             if isinstance(t, dict) and t.get("id") and not t.get("ghost"):
                 is_loaded = t.get("kind") == "pin" or (t.get("ace"), t.get("slot")) in loaded
-                targets.append({**t, "loaded": bool(is_loaded),
+                targets.append({**t, "color": _hex(t.get("color")), "loaded": bool(is_loaded),
                                 "nozzle": head_nozzles.get(str(t.get("head")))})
     else:
         for s in live.get("live_slots") or []:
             idx = s["ace"] * 4 + s["slot"]
             targets.append({
                 "id": str(idx), "kind": "ace", "ace": s["ace"], "slot": s["slot"],
-                "head": 0, "material": s.get("material") or "", "color": s.get("color") or "",
+                "head": 0, "material": s.get("material") or "", "color": _hex(s.get("color")),
                 "name": s.get("name") or "", "loaded": (s["ace"], s["slot"]) in loaded, "nozzle": None,
             })
 
@@ -627,12 +699,12 @@ def _pick_assignment(report, live, reason="", cancelled=None):
                 msg = inbox.get(timeout=0.15)
             except queue.Empty:
                 if not win.is_open():
-                    raise UploadCancelled()
+                    raise PickCancelled()
                 continue
             if not isinstance(msg, dict):
                 continue
             if msg.get("action") == "cancel":
-                raise UploadCancelled()
+                raise PickCancelled()
             if msg.get("action") == "ok":
                 raw = msg.get("assignment")
                 if not isinstance(raw, dict):
@@ -656,23 +728,28 @@ def _pick_assignment(report, live, reason="", cancelled=None):
 
 
 def _resolve_assignment(path, report, live, require_token, options, cancelled):
-    """(assignment, plan) from the automatic match, or from the picker as multiace_select says."""
+    """(assignment, plan, picked) from the automatic match, or from the picker as multiace_select says.
+    Unknown setting values mean the safe defaults: auto, exact."""
     if require_token and not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
         raise PrinterError(tr(INVALID))
-    select_mode = (options or {}).get("multiace_select") or "auto"
-    tolerance = (options or {}).get("multiace_tolerance") or "exact"
-    mode = live.get("mode") or "head"
-    if select_mode == "manual":
-        return _pick_assignment(report, live, "", cancelled)
-    try:
-        nozzle_kinds = _requirements(path, report)
-        if mode == "head":
-            return _plan_head(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance)
-        return _plan_multi(report, live, require_token=require_token, tolerance=tolerance)
-    except _MismatchError as e:
-        if select_mode == "on_mismatch":
-            return _pick_assignment(report, live, str(e), cancelled)
-        raise
+    select_mode = (options or {}).get("multiace_select")
+    select_mode = select_mode if select_mode in SELECT_MODES else "auto"
+    tolerance = (options or {}).get("multiace_tolerance")
+    tolerance = tolerance if tolerance in TOLERANCES else "exact"
+    nozzle_kinds = _requirements(path, report)   # first, for every mode: a broken report never reaches the picker
+    reason = ""
+    if select_mode != "manual":
+        try:
+            if live["mode"] == "head":
+                return _plan_head(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
+            return _plan_multi(report, live, require_token=require_token, tolerance=tolerance) + (False,)
+        except _MismatchError as e:
+            if select_mode != "on_mismatch":
+                raise
+            reason = str(e)
+    assignment, plan = _pick_assignment(report, live, reason, cancelled)
+    _check_picked(assignment, report, live, nozzle_kinds)
+    return assignment, plan, True
 
 
 def _load_local_engine(client, end, cancelled):
@@ -723,7 +800,7 @@ def _rewrite_local(client, path, live, end, cancelled, options):
         raise _LocalUnavailable(repr(e)) from e
     picking = time.monotonic()
     try:
-        assignment, plan_name = _resolve_assignment(path, report, live, False, options, cancelled)
+        assignment, plan_name, picked = _resolve_assignment(path, report, live, False, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError, ValueError) as e:
@@ -731,6 +808,7 @@ def _rewrite_local(client, path, live, end, cancelled, options):
     end += time.monotonic() - picking   # time spent in the spool picker isn't the printer's
     if _snapshot(client, end, cancelled) != live:
         raise PrinterError(tr(CHANGED))
+    before = _stamp(path)
 
     def set_stage(st, pc):
         _check(cancelled, end)
@@ -764,9 +842,14 @@ def _rewrite_local(client, path, live, end, cancelled, options):
         if _snapshot(client, end, cancelled) != live:
             raise PrinterError(tr(CHANGED))
         os.replace(final, path)
-    except (PrinterError, UploadCancelled, _LocalUnavailable):
+    except (PrinterError, UploadCancelled):
         raise
     except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
+        # After a pick (a second picker, a stale deadline) or once the engine touched the job file, stop here.
+        if picked or _stamp(path) != before:
+            raise PrinterError(tr(FAILED) % type(e).__name__) from e
+        if isinstance(e, _LocalUnavailable):
+            raise
         raise _LocalUnavailable(repr(e)) from e
     finally:
         for tmp in (tmp_a, tmp_b):
@@ -776,6 +859,14 @@ def _rewrite_local(client, path, live, end, cancelled, options):
             except OSError:
                 pass
     return {"origin": _origin(client), "live": live, "assignment": assignment}
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+        return st.st_size, st.st_mtime_ns
+    except OSError:
+        return None
 
 
 def _rewrite_remote(client, path, live, size, end, cancelled, options):
@@ -799,7 +890,7 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
                     "Content-Length": str(len(head) + size + len(tail))})
     picking = time.monotonic()
     try:
-        assignment, plan_name = _resolve_assignment(path, report, live, True, options, cancelled)
+        assignment, plan_name, _ = _resolve_assignment(path, report, live, True, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError, ValueError) as e:

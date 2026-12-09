@@ -584,6 +584,31 @@ class MultiModeTests(PreflightBase):
                               "nozzles": {"0": 0.4, "1": 0.4}}
         self.client.job = {"job_id": JOB, "deliver": "return", "mode": "multi"}
         self.client.status = {**self.client.job, "done": True, "error": None, "result": True, "size": len(OUTPUT)}
+        self.props()["remap"] = {"anyOf": [{"type": "object", "additionalProperties": {"type": "integer"}},
+                                           {"type": "null"}], "default": None}
+
+    def props(self):
+        return self.client.schema["components"]["schemas"]["Preflight"]["properties"]
+
+    def test_multi_api_must_declare_remap(self):
+        del self.props()["remap"]
+        with self.assertRaisesRegex(PrinterError, "1.94 or newer"):
+            self.rewrite(mode="multi")
+        self.assertFalse(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
+        self.assert_untouched()
+
+    def test_multi_mode_refuses_a_filament_without_material(self):
+        self.client.report["slicer_colors"][0]["material"] = ""
+        with self.assertRaises(PrinterError):
+            self.rewrite(mode="multi", options={"multiace_tolerance": "material"})
+        self.assert_untouched()
+
+    def test_picked_multi_slot_must_exist_live(self):
+        live = {"mode": "multi", "live_slots": self.client.live["live_slots"], "head_ctx": {}}
+        preflight._check_picked({"0": 0, "1": 1}, self.client.report, live, ())
+        for bad in ({"0": 0, "1": 5}, {"0": 0}, {"0": "0", "1": 1}):
+            with self.assertRaises(PrinterError):
+                preflight._check_picked(bad, self.client.report, live, ())
 
     def test_multi_mode_sends_slot_remap(self):
         self.rewrite(mode="multi")
@@ -604,6 +629,147 @@ class MultiModeTests(PreflightBase):
         with self.assertRaises(PrinterError):
             self.rewrite(mode="head")
         self.assert_untouched()
+
+
+class ReviewTests(PreflightBase):
+    """Reviewer follow-up on #225: live data, picked answers and broken reports."""
+
+    def setUp(self):
+        super().setUp()
+        import fakes
+        self.orca = fakes.install_orca()
+        self.reply = None
+        create = self.orca.host.ui.create_window
+
+        def create_window(html, **kw):
+            window = create(html, **kw)
+            if self.reply is not None:
+                kw["on_message"](self.reply)
+            return window
+        self.orca.host.ui.create_window = create_window
+
+    def pick(self, select="manual", **kw):
+        return off_main(lambda: self.rewrite(options={"multiace_select": select, **kw.pop("options", {})}, **kw))
+
+    def posted(self):
+        return any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls)
+
+    def test_live_slot_colour_must_match_not_only_the_reports(self):
+        self.client.live["live_slots"][0]["color"] = "#0000ff"   # the report still says #ff0000
+        with self.assertRaisesRegex(PrinterError, "incomplete or unsafe"):
+            self.rewrite()
+        self.assertFalse(self.posted())
+        self.assert_untouched()
+
+    def test_live_slot_colour_follows_the_tolerance(self):
+        self.client.live["live_slots"][0]["color"] = "#fa0505"   # close to #ff0000
+        with self.assertRaises(PrinterError):
+            self.rewrite()
+        self.rewrite(options={"multiace_tolerance": "near"})
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_feeder_colour_must_match(self):
+        self.client.report["targets"][1] = {"id": "feeder-1", "kind": "pin", "head": 1, "material": "PLA",
+                                            "color": "#00ff00"}
+        self.client.report["plans"]["loadout"]["mapping"][1]["target_id"] = "feeder-1"
+        self.client.live["head_ctx"]["head_nozzles"]["1"] = 0.4
+        self.client.live["head_ctx"]["feeders"] = [{"head": 1, "material": "PLA", "color": "#00ff00"}]
+        self.rewrite()
+        self.assertEqual(self.content(), OUTPUT)
+        with open(self.path, "wb") as f:
+            f.write(self.original)
+        self.client = copy.deepcopy(self.client)
+        self.client.calls = []
+        self.client.live["head_ctx"]["feeders"][0]["color"] = "#000000"
+        with self.assertRaises(PrinterError):
+            self.rewrite()
+        self.assertFalse(self.posted())
+
+    def test_unknown_tolerance_is_exact(self):
+        self.client.live["live_slots"][0]["color"] = "#fa0505"
+        self.client.report["targets"][0]["color"] = "#fa0505"
+        with self.assertRaises(PrinterError):
+            self.rewrite(options={"multiace_tolerance": "anything"})
+        self.assert_untouched()
+
+    def test_broken_report_never_opens_the_picker(self):
+        for change in (lambda r: r["slicer_colors"][0].update(material="PETG"),
+                       lambda r: r["slicer_colors"][0].update(hex="#123456"),
+                       lambda r: r["nozzles"].update({"0": 0.6}),
+                       lambda r: r.update(slicer_colors=r["slicer_colors"][:1])):   # T2 used, not reported
+            for select in ("on_mismatch", "manual"):
+                with self.subTest(select=select):
+                    self.client = FakeClient()
+                    change(self.client.report)
+                    self.reply = {"action": "ok", "assignment": {"0": "slot-1-2", "1": "slot-1-3"}}
+                    with self.assertRaisesRegex(PrinterError, "incomplete or unsafe"):
+                        self.pick(select)
+                    self.assertEqual(self.orca.guides, [])
+                    self.assertFalse(self.posted())
+                    self.assert_untouched()
+
+    def test_picked_spool_must_be_wired_live_and_fit_the_nozzle(self):
+        changes = (lambda c: c.live["head_ctx"].update(head_ace={"0": 2}),          # wiring
+                   lambda c: c.live["live_slots"].pop(1),                            # spool gone
+                   lambda c: c.live["head_ctx"]["head_nozzles"].update({"0": 0.6}),  # nozzle
+                   lambda c: c.live["head_ctx"].update(max_copies=2))
+        for change in changes:
+            with self.subTest():
+                self.client = FakeClient()
+                change(self.client)
+                self.reply = {"action": "ok", "assignment": {"0": "slot-1-2", "1": "slot-1-3"}}
+                with self.assertRaises(PrinterError):
+                    self.pick("manual")
+                self.assertFalse(self.posted())
+                self.assert_untouched()
+
+    def test_picked_material_or_colour_difference_is_the_users_call(self):
+        self.reply = {"action": "ok", "assignment": {"0": "slot-1-3", "1": "slot-1-3"}}
+        self.pick("manual")
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_picked_feeders_only_is_refused(self):
+        self.client.report["targets"].append({"id": "feeder-1", "kind": "pin", "head": 1, "material": "PLA",
+                                              "color": "#00ff00"})
+        self.client.live["head_ctx"]["head_nozzles"]["1"] = 0.4
+        self.client.live["head_ctx"]["feeders"] = [{"head": 1, "material": "PLA", "color": "#00ff00"}]
+        self.reply = {"action": "ok", "assignment": {"0": "feeder-1", "1": "feeder-1"}}
+        with self.assertRaisesRegex(PrinterError, "ACE slot"):
+            self.pick("manual")
+        self.assertFalse(self.posted())
+
+    def test_engine_failure_after_a_pick_stops_without_fallback(self):
+        self.client.pysrc = engine("rewrite_pipeline", "SystemExit(2)")
+        self.reply = {"action": "ok", "assignment": {"0": "slot-1-2", "1": "slot-1-3"}}
+        with self.assertRaisesRegex(PrinterError, "SystemExit"):
+            self.pick("manual")
+        self.assertEqual(len(self.orca.guides), 1)   # no second picker
+        self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
+        self.assert_untouched()
+
+    def test_engine_that_touched_the_job_file_stops_without_fallback(self):
+        self.client.pysrc = engine()
+        self.client.pysrc["core"] = self.client.pysrc["core"].replace(
+            "    if FAIL_AT == \"rewrite_pipeline\":",
+            "    open(src_path, 'ab').write(b'half')\n    raise SystemExit(3)\n    if FAIL_AT == \"rewrite_pipeline\":")
+        with self.assertRaises(PrinterError):
+            self.rewrite()
+        self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
+
+    def test_picker_html_takes_only_hex_colours(self):
+        self.client.report["slicer_colors"][0]["hex"] = "red;background:url(http://x/)"
+        self.client.report["targets"][0]["color"] = "blue\" onmouseover=\"x"
+        self.client.report["filename"] = "job.gcode"
+        self.reply = {"action": "cancel"}
+        page = preflight._picker_data(self.client.report, {"mode": "head", "live_slots": [], "head_ctx": {}})
+        self.assertEqual(page[1][0]["hex"], "")
+        self.assertEqual(page[2][0]["color"], "")
+        self.assertEqual(page[2][1]["color"], "#00ff00")
+
+    def test_user_cancel_is_pick_cancelled(self):
+        self.reply = {"action": "cancel"}
+        with self.assertRaises(preflight.PickCancelled):
+            self.pick("manual")
 
 
 class OptionTests(unittest.TestCase):
@@ -908,6 +1074,24 @@ class BridgeEntryTests(JobEntryTests):
         self.assertEqual(refused.exception.status, 409)
         self.assertIn("4 minutes", str(refused.exception))
         self.assertFalse(orca.guides[0].open)
+        self.assertEqual(self.client.events, [])
+
+    def test_bridge_user_cancel_in_the_spool_picker_says_cancelled(self):
+        orca = sys.modules["orca"]
+        create = orca.host.ui.create_window
+
+        def cancel_at_once(html, **kw):
+            window = create(html, **kw)
+            kw["on_message"]({"action": "cancel"})
+            return window
+        orca.host.ui.create_window = cancel_at_once
+        self.signed()
+        self.options["multiace_select"] = "manual"
+        with self.assertRaises(self.bridge.Refused) as refused:
+            off_main(lambda: self.bridge_job(True))
+        self.assertEqual(refused.exception.status, 409)
+        self.assertIn("cancelled", str(refused.exception))
+        self.assertNotIn("timeout", str(refused.exception))
         self.assertEqual(self.client.events, [])
 
     def test_bridge_missing_liveness_guard_never_prepares_or_uploads(self):

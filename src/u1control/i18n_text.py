@@ -1168,36 +1168,16 @@ MESSAGES = {
         '%s (%s %s): el color no coincide con la ranura %d (%s, ΔE %.1f)',
         '%s (%s %s): Farbe passt nicht zu Steckplatz %d (%s, ΔE %.1f)',
         '%s（%s %s）：颜色与槽位 %d（%s，ΔE %.1f）不符'),
-    'T%d: filament metadata missing in G-code': _m(
-        'T%d: faltam os dados do filamento no G-code',
-        'T%d: faltan los datos del filamento en el G-Code',
-        'T%d: Filamentangaben fehlen im G-Code',
-        'T%d：G-code 中缺少耗材丝信息'),
-    'T%d: slicer material %s ≠ report %s': _m(
-        'T%d: material do fatiador %s ≠ relatório %s',
-        'T%d: material del laminador %s ≠ informe %s',
-        'T%d: Slicer-Material %s ≠ Bericht %s',
-        'T%d：切片材料 %s ≠ 报告 %s'),
-    'T%d: slicer colour %s ≠ report %s': _m(
-        'T%d: cor do fatiador %s ≠ relatório %s',
-        'T%d: color del laminador %s ≠ informe %s',
-        'T%d: Slicer-Farbe %s ≠ Bericht %s',
-        'T%d：切片颜色 %s ≠ 报告 %s'),
-    'T%d: nozzle diameter mismatch': _m(
-        'T%d: diâmetro do bico diferente',
-        'T%d: el diámetro de la boquilla no coincide',
-        'T%d: Düsendurchmesser passt nicht',
-        'T%d：喷嘴直径不符'),
-    'used tools missing from preflight report: %s': _m(
-        'ferramentas usadas ausentes no relatório de preparo: %s',
-        'faltan herramientas usadas en el informe de preparación: %s',
-        'verwendete Werkzeuge fehlen im Vorbereitungsbericht: %s',
-        '预检报告中缺少已使用的工具：%s'),
     'multiACE preflight: pick the spools': _m(
         'Preparo do multiACE: escolha os carretéis',
         'Preparación de multiACE: elija las bobinas',
         'multiACE-Vorbereitung: Spulen wählen',
         'multiACE 预检：选择料卷'),
+    'spool picking was cancelled; nothing was started': _m(
+        'a escolha dos carretéis foi cancelada; nada foi iniciado',
+        'se canceló la elección de bobinas; no se inició nada',
+        'die Spulenauswahl wurde abgebrochen; es wurde nichts gestartet',
+        '已取消选择料卷；未启动任何操作'),
     'Cancel': _m(
         'Cancelar',
         'Cancelar',

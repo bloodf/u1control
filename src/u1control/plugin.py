@@ -1484,7 +1484,9 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         if start:
             client.print_start(name)
             show_tab_after_print()
-    except UploadCancelled:   # the bridge's clock ran out (or OrcaSlicer hung up) during the multiACE preparation
+    except UploadCancelled as e:   # the bridge's clock ran out (or OrcaSlicer hung up) during the multiACE preparation
+        if preparing and isinstance(e, multiace_preflight.PickCancelled):   # the user cancelled or closed the picker
+            raise bridge.Refused(409, tr(multiace_preflight.PICK_CANCELLED)) from None
         if preparing:   # the 240 s include the spool picker: a slower pick ends here, said as such
             raise bridge.Refused(409, tr(multiace_preflight.FAILED) % tr(multiace_preflight.BRIDGE_TIMEOUT)) from None
         raise
