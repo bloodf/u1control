@@ -611,7 +611,7 @@ class AccountPluginTests(PluginTests):
         self.assertNotIn("https://id.snapmaker.com", self.ns["network_grants"](self.page))
 
     def test_a_bad_printer_choice_is_not_saved(self):
-        for bad in ("U1", {"id": "1"}, {"sn": ""}, {"sn": "x" * 65}):
+        for bad in ("U1", {"id": "1"}, {"sn": ""}, {"sn": "x" * 65}, {"sn": "+"}, {"sn": "a/b"}, {"sn": "#"}, {"sn": "a b"}):
             self.store.update({"cloud_printer": bad})
             self.assertEqual(self.store.effective()["cloud_printer"], {})
 
@@ -650,6 +650,17 @@ class CloudPrintTests(unittest.TestCase):
             self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
         self.assertEqual(self.fake.started, ["part.gcode"])
         self.assertTrue(self.ns["bridge_wanted"](self.store.effective()))
+
+    def test_a_u1_the_print_setup_named_still_gets_it(self):
+        self.store.update({"printers": [{"name": "Bench", "host": self.fake.host, "api_key": ""}]})
+        with mock.patch.object(self.ns["bridge"], "routed_host", lambda path, key: self.fake.host), \
+                mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
+            self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
+        self.assertEqual(self.fake.started, ["part.gcode"])
+
+    def test_the_password_is_only_taken_from_orcaslicers_own_tab(self):
+        for kind in ("cloud_sign_in", "cloud_send_code"):
+            self.assertIn(kind, self.ns["BROWSER_REFUSED"])
 
     def test_signed_out_says_so(self):
         with self.assertRaises(Exception) as e:

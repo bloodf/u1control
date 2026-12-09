@@ -233,6 +233,40 @@ class Refresh(Base):
         self.assertTrue(self.account.signed_in)
         self.assertTrue(os.path.exists(self.path))
 
+    def test_a_server_error_during_refresh_keeps_the_sign_in(self):
+        self.now[0] += 7200
+        for answer in ((502, {"message": "Bad Gateway"}), (302, {}), (200, b"<html>maintenance</html>")):
+            self.server.routes.clear()
+            self.server.on("/api/oauth2/token", answer)
+            with self.assertRaises(snapid.Unreachable):
+                self.account.devices()
+            self.assertTrue(self.account.signed_in, answer)
+
+    def test_a_refresh_answer_without_a_new_refresh_token_keeps_the_old_one(self):
+        self.now[0] += 7200
+        self.server.on("/api/oauth2/token", (200, {"code": 200, "data": {"access_token": "eyJaccess.two", "expires_in": 3600}}))
+        self.server.on("/api/user/device/list", (200, {"code": 200, "data": []}))
+        self.account.devices()
+        self.assertTrue(self.account.signed_in)
+        with open(self.path, encoding="utf-8") as f:
+            saved = json.load(f)
+        self.assertEqual((saved["access_token"], saved["refresh_token"]), ("eyJaccess.two", REFRESH))
+
+    def test_a_late_refresh_of_an_old_token_never_touches_a_new_sign_in(self):
+        old = self.account._data["access_token"]
+        self.server.on("/api/oauth2/token", token_answer("eyJaccess.B", "refresh-B"))
+        self.account.sign_in("b@example.com", PASSWORD)
+        self.server.requests.clear()
+        self.account._refresh(old)   # the refresh that was waiting for the old token
+        self.assertEqual(self.server.requests, [])
+        self.assertEqual(self.account.email, "b@example.com")
+
+    def test_a_server_error_on_the_api_is_no_answer(self):
+        self.server.on("/api/user/device/list", (503, {}))
+        with self.assertRaises(snapid.Unreachable):
+            self.account.devices()
+        self.assertTrue(self.account.signed_in)
+
     def test_rate_limited_api_is_busy(self):
         self.server.on("/api/user/device/list", (429, {}))
         with self.assertRaises(snapid.Unreachable):

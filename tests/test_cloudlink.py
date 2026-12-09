@@ -134,6 +134,7 @@ class FakeBroker:
 
 class FakeAccount:
     signed_in = True
+    email = "me@example.com"
 
     def __init__(self, cert):
         self.cert, self.cert_calls, self.uploads, self._origins = cert, 0, [], set()
@@ -298,6 +299,16 @@ class CloudTests(Broker):
             cloud.upload(path, "part.gcode")
         self.assertIn("printer is busy", str(e.exception))
 
+    def test_a_storage_name_with_a_path_is_never_used(self):
+        self.answers({"server.files.pull": {"state": "success"}, "server.files.get_status": {"state": "idle"},
+                      "server.files.metadata": {"size": 4}})
+        self.account.upload = lambda *a: "https://files.example.com/u/..%2F..%2Fconfig%2Fprinter.cfg"
+        cloud = cloudlink.Cloud(self.link)
+        path = os.path.join(self.folder, "part.gcode")
+        with open(path, "wb") as f:
+            f.write(b"G28\n")
+        self.assertEqual(cloud.upload(path, "part.gcode")["item"]["path"], "part.gcode")
+
     def test_what_needs_the_u1s_web_server_stays_on_the_lan(self):
         cloud = cloudlink.Cloud(self.link)
         for call in (lambda: cloud.thumbnail("x.png"), lambda: cloud.file_bytes("gcodes/x", 10),
@@ -328,6 +339,24 @@ class ConfigureTests(unittest.TestCase):
         self.assertIsNone(cloudlink.current())
         cloudlink.configure(None, None, "")
         self.assertIsNone(cloudlink.current())
+
+    def test_another_account_on_the_same_printer_gets_its_own_session(self):
+        account = FakeAccount({})
+        account.email = "a@example.com"
+        cloudlink.configure(account, SN, "")
+        first = cloudlink.current().link
+        account.email = "b@example.com"   # signed out (refused refresh) and in again as someone else
+        self.assertIsNone(cloudlink.current())
+        cloudlink.configure(account, SN, "")
+        self.assertIsNot(cloudlink.current().link, first)
+
+    def test_certificate_files_a_crash_left_are_removed(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        for n in ("broker-abc.pem", "broker-abc-key.pem", "other.json"):
+            open(os.path.join(folder, n), "w").close()
+        cloudlink.Link(FakeAccount({}), SN, folder)
+        self.assertEqual(os.listdir(folder), ["other.json"])
 
 
 if __name__ == "__main__":

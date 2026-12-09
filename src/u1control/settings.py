@@ -244,7 +244,8 @@ def clean_cloud_printer(value):
     """{"sn", "id", "name"} (short strings, sn required) or {}; None when it can't be used."""
     if value == {}:
         return {}
-    if not isinstance(value, dict) or not isinstance(value.get("sn"), str) or not 0 < len(value["sn"].strip()) <= 64:
+    if not isinstance(value, dict) or not isinstance(value.get("sn"), str) \
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value["sn"]):   # an MQTT topic part: no / + # or spaces
         return None
     return {k: " ".join(value[k].split())[:64] if isinstance(value.get(k), str) else "" for k in ("sn", "id", "name")}
 

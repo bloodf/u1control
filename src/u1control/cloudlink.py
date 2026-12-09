@@ -62,6 +62,8 @@ class Link:
 
     def __init__(self, account, sn, folder, client_factory=mqtt.Client):
         self.account, self.sn, self.folder = account, sn, folder
+        self.email = account.email   # the account this session is for: another sign-in gets a new Link
+        _sweep(folder)
         self._factory = client_factory
         self._client = None
         self._cert = None
@@ -253,7 +255,9 @@ class Cloud:
         url = self.link.account.upload(self.device_id, local_path, name, cancelled)
         if progress:
             progress(size, size)
-        saved = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]) or name
+        saved = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
+        if not saved or "/" in saved or "\\" in saved or saved.startswith("."):
+            saved = name   # never a path from the storage address
         kind = "3mf" if name.lower().endswith(".3mf") else "gcode"
         answer = self.ws_call("server.files.pull", {"url": url, "type": kind, "auto_start": False, "size": size})
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
@@ -289,19 +293,39 @@ _current_lock = threading.Lock()
 
 
 def configure(account, sn, folder, device_id="", name=""):
-    """Use the account's printer `sn` (None: none). An unchanged printer keeps its broker session."""
+    """Use the account's printer `sn` (None: none). An unchanged printer and account keep their broker session; the
+    old one is closed on its own thread (it may be in the middle of a login: never wait for that here)."""
+    signed_in = account is not None and account.signed_in
+    old = None
     with _current_lock:
         link = _current["link"]
-        if link is not None and (not sn or link.sn != sn or link.account is not account):
-            link.close()
-            link = None
-        if sn and link is None:
+        if link is not None and (not sn or not signed_in or link.sn != sn or link.account is not account
+                                 or link.email != account.email):
+            old, link = link, None
+        if sn and signed_in and link is None:
             link = Link(account, sn, folder)
         _current.update(link=link, device_id=device_id, name=name)
+    if old is not None:
+        threading.Thread(target=old.close, name="u1control-cloud-close", daemon=True).start()
 
 
 def current():
-    """A Cloud client of the configured printer, or None."""
+    """A Cloud client of the configured printer, or None (signed out, or signed in to another account since)."""
     with _current_lock:
         link = _current["link"]
-        return Cloud(link, _current["device_id"], _current["name"]) if link and link.account.signed_in else None
+        ok = link is not None and link.account.signed_in and link.account.email == link.email
+        return Cloud(link, _current["device_id"], _current["name"]) if ok else None
+
+
+def _sweep(folder):
+    """Remove broker certificate files a crash left behind (_context deletes its own at once)."""
+    try:
+        names = os.listdir(folder) if folder else []
+    except OSError:
+        return
+    for n in names:
+        if n.startswith("broker-") and n.endswith(".pem"):
+            try:
+                os.remove(os.path.join(folder, n))
+            except OSError:
+                pass
