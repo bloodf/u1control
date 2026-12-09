@@ -7,7 +7,7 @@ import { config, form, save, saving } from '../app/settings';
 import * as bridge from '../core/bridge';
 // Snapmaker Cloud through Snapmaker Orca (src/u1control/snapcloud.py): off by default, read-only. Its texts come
 // translated with the config (settings.cloud_text), so the page carries no copy of them per language.
-interface CloudState { state: 'not_running' | 'signed_out' | 'no_printer' | 'connected'; text: string }
+interface CloudState { state: 'not_running' | 'signed_out' | 'no_printer' | 'no_answer' | 'no_access' | 'connected'; text: string }
 /** shown: this page is the one open in Settings. The chip is read again each time it is, so it never shows an old state. */
 const props = defineProps<{ shown?: boolean }>();
 const text = computed<Record<string, string>>(() => config.value?.settings.cloud_text ?? {});

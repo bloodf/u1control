@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.37.2] - 2026-12-09
+
 ### Fixed
 - In Snapmaker Cloud mode the emergency stop and the printer controls are off from the start, also before the first
   reading arrives or while Snapmaker Orca isn't answering. Nothing could be sent that way before either, but the button
