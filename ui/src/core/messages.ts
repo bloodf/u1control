@@ -1,5 +1,5 @@
 // Every visible string of the U1 Control pages, in English and Brazilian Portuguese (Spanish, German, Simplified
-// Chinese, Polish and Czech: messages-es.ts, messages-de.ts, messages-zh.ts, messages-pl.ts, messages-cs.ts; tests/unit/i18n.test.ts keeps the seven complete and alike). Texts that come from the
+// Chinese, Polish, Czech and Russian: messages-es.ts, messages-de.ts, messages-zh.ts, messages-pl.ts, messages-cs.ts, messages-ru.ts; tests/unit/i18n.test.ts keeps the eight complete and alike). Texts that come from the
 // printer or from Python (error details, Extended Firmware labels) are shown inside these, not translated.
 export const en = {
   'app.brand': 'U1 Control',
@@ -688,6 +688,7 @@ export const en = {
   'lang.zh-CN': '简体中文',
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
+  'lang.ru': 'Русский',
   'lang.help': 'Automatic follows OrcaSlicer’s language, then the system’s. Your choice is kept in this OrcaSlicer only.',
   'theme.label': 'Theme',
   'theme.auto': 'Automatic',
@@ -1646,6 +1647,7 @@ export const ptBR: Record<MessageKey, string> = {
   'lang.zh-CN': '简体中文',
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
+  'lang.ru': 'Русский',
   'lang.help': 'Automático segue o idioma do OrcaSlicer e depois o do sistema. A escolha fica guardada só neste OrcaSlicer.',
   'theme.label': 'Tema',
   'theme.auto': 'Automático',

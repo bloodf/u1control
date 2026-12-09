@@ -425,9 +425,10 @@ test('i18n: ago is seconds under a minute, minutes under an hour, else the time;
 });
 
 // ------------------------------------------------------------------ prime-locale
-test('primeLocale: own labels for es, de, zh-CN, pl and cs; the foundation\'s for pt-BR; none for English', () => {
+test('primeLocale: own labels for es, de, zh-CN, pl, cs and ru; the foundation\'s for pt-BR; none for English', () => {
   assert.equal(primeLocale('es')?.accept, 'Confirmar');
   assert.equal(primeLocale('cs')?.aria?.close, 'Zavřít');
+  assert.equal(primeLocale('ru')?.aria?.close, 'Закрыть');
   assert.equal(primeLocale('pt-BR')?.reject, 'Voltar');
   assert.equal(primeLocale('en'), undefined);
 });

@@ -5,11 +5,12 @@ import { de } from './messages-de';
 import { zhCN } from './messages-zh';
 import { pl } from './messages-pl';
 import { cs } from './messages-cs';
+import { ru } from './messages-ru';
 import { formats, interpolate, isClock, isLocale, pluralKey, resolveLocale, type ClockPref, type LangPref, type Locale } from './i18n-core';
 import { boot } from './boot';
 
 const PREF_KEY = 'u1control.lang';
-const dicts: Record<Locale, Record<MessageKey, string>> = { en, 'pt-BR': ptBR, es, de, 'zh-CN': zhCN, pl, cs };
+const dicts: Record<Locale, Record<MessageKey, string>> = { en, 'pt-BR': ptBR, es, de, 'zh-CN': zhCN, pl, cs, ru };
 
 // The explicit choice lives in the plugin's settings (boot "pref"); localStorage is only a fallback cache.
 let persist: (value: LangPref) => void = () => {};
@@ -39,7 +40,7 @@ export function setLangPref(value: LangPref): void {
 export function t(key: MessageKey, params?: Record<string, unknown>): string {
   return interpolate(dicts[locale.value][key] ?? en[key] ?? key, params);
 }
-/** Plural keys come in pairs "<base>_one" / "<base>_other"; Polish adds "_few" and "_many", Czech "_few". */
+/** Plural keys come in pairs "<base>_one" / "<base>_other"; Polish and Russian add "_few" and "_many", Czech "_few". */
 export function tn(base: string, n: number, params?: Record<string, unknown>): string {
   return t(pluralKey(locale.value, base, n, dicts[locale.value]) as MessageKey, { n, ...params });
 }

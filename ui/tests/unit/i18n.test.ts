@@ -1,4 +1,4 @@
-// Seven complete dictionaries (Polish adds "_few" / "_many" plural forms, Czech "_few") with the same placeholders, plural pairs and the number/date/duration formats.
+// Eight complete dictionaries (Polish and Russian add "_few" / "_many" plural forms, Czech "_few") with the same placeholders, plural pairs and the number/date/duration formats.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { en, ptBR } from '../../src/core/messages.ts';
@@ -7,17 +7,18 @@ import { de } from '../../src/core/messages-de.ts';
 import { zhCN } from '../../src/core/messages-zh.ts';
 import { pl } from '../../src/core/messages-pl.ts';
 import { cs } from '../../src/core/messages-cs.ts';
+import { ru } from '../../src/core/messages-ru.ts';
 import { formats, pluralKey, LOCALES, type Locale } from '../../src/core/i18n-core.ts';
 
-const DICTS: Record<Locale, Record<string, string>> = { en, 'pt-BR': ptBR, es, de, 'zh-CN': zhCN, pl, cs };
+const DICTS: Record<Locale, Record<string, string>> = { en, 'pt-BR': ptBR, es, de, 'zh-CN': zhCN, pl, cs, ru };
 const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
 
 test('every language has every key, no extra key, no empty text', () => {
   const keys = Object.keys(en).sort();
-  // Polish adds "_few" and "_many" next to every "_one" / "_other" pair
+  // Polish and Russian add "_few" and "_many" next to every "_one" / "_other" pair
   const plural = Object.keys(en).filter(k => k.endsWith('_one')).flatMap(k => [k.replace(/_one$/, '_few'), k.replace(/_one$/, '_many')]);
   for (const l of LOCALES) {
-    const extra = l === 'pl' ? plural : l === 'cs' ? plural.filter(k => k.endsWith('_few')) : [];
+    const extra = l === 'pl' || l === 'ru' ? plural : l === 'cs' ? plural.filter(k => k.endsWith('_few')) : [];
     assert.deepEqual(Object.keys(DICTS[l]).sort(), [...keys, ...extra].sort(), l);
     for (const k of extra) assert.deepEqual(holes(DICTS[l][k]), holes((en as Record<string, string>)[k.replace(/_(few|many)$/, '_other')]), `${l} ${k}`);
     for (const k of keys) assert.ok(DICTS[l][k].trim(), `${l} ${k} empty`);
@@ -29,7 +30,7 @@ test('every translation keeps the English placeholders', () => {
 });
 
 test('new languages are really translated (most texts differ from English)', () => {
-  for (const l of ['es', 'de', 'zh-CN', 'pl', 'cs'] as const) {
+  for (const l of ['es', 'de', 'zh-CN', 'pl', 'cs', 'ru'] as const) {
     const same = Object.keys(en).filter(k => DICTS[l][k] === (en as Record<string, string>)[k] && /[a-z]{4}/.test(DICTS[l][k]));
     assert.ok(same.length < Object.keys(en).length * 0.05, `${l}: ${same.length} same as English: ${same.slice(0, 20).join(', ')}`);
   }
@@ -70,6 +71,23 @@ test('Czech plurals: one, few and other by Intl.PluralRules(\'cs\')', () => {
   assert.equal(say('setup.layers', 4), '4 vrstvy');
 });
 
+test('Russian plurals: one, few and many by Intl.PluralRules(\'ru\')', () => {
+  const dict = ru as Record<string, string>;
+  const say = (base: string, n: number) => dict[pluralKey('ru', base, n, dict)].replace('{n}', String(n));
+  assert.equal(pluralKey('ru', 'tl.count', 1, dict), 'tl.count_one');
+  assert.equal(pluralKey('ru', 'tl.count', 21, dict), 'tl.count_other', '21 is "one" in Russian; "_one" says 1');
+  for (const n of [2, 4, 22]) assert.equal(pluralKey('ru', 'tl.count', n, dict), 'tl.count_few', String(n));
+  for (const n of [0, 5, 11, 12, 25]) assert.equal(pluralKey('ru', 'tl.count', n, dict), 'tl.count_many', String(n));
+  assert.equal(say('stock.spools', 1), '1 катушка');
+  assert.equal(say('stock.spools', 3), '3 катушки');
+  assert.equal(say('stock.spools', 5), '5 катушек');
+  assert.equal(say('stock.spools', 22), '22 катушки');
+  assert.equal(say('stock.spools', 21), '21 катушка');
+  assert.equal(say('files.count', 31), '31 файл');
+  assert.equal(say('files.count', 0), '0 файлов');
+  assert.equal(say('setup.sendWarn', 11), 'Отправить на U1 с 11 предупреждениями');
+});
+
 test('numbers, sizes, durations and dates follow the language', () => {
   const f = (l: Locale) => formats(l, { hm: DICTS[l]['dur.hm'], m: DICTS[l]['dur.m'] });
   assert.equal(f('de').number(1234.5, 1), '1.234,5'); assert.equal(f('en').number(1234.5, 1), '1,234.5');
@@ -87,4 +105,5 @@ test('numbers, sizes, durations and dates follow the language', () => {
   assert.match(formats('de', { hm: '', m: '' }, '12').time(at), /AM|PM|vorm|nachm/i);
   assert.equal(formats('en', { hm: '', m: '' }, 'auto').time(at), formats('en', { hm: '', m: '' }).time(at));
   assert.match(f('cs').number(1234.5, 1), /^1\s234,5$/); assert.match(f('cs').dateTime(day), /16\.\s?11\.\s?26/); assert.match(f('zh-CN').dateTime(day), /2026\/11\/16/);
+  assert.match(f('ru').number(1234.5, 1), /^1\s234,5$/); assert.match(f('ru').dateTime(day), /16\.11\.2026/);
 });

@@ -158,7 +158,7 @@ def apply(planned, orca, log=print):
 
 # --- Text ----------------------------------------------------------------------------------------
 
-LANGUAGES = {"en": "en", "pt": "pt-BR", "es": "es", "de": "de", "zh": "zh-CN", "pl": "pl", "cs": "cs"}
+LANGUAGES = {"en": "en", "pt": "pt-BR", "es": "es", "de": "de", "zh": "zh-CN", "pl": "pl", "cs": "cs", "ru": "ru"}
 
 TEXT = {
     "en": {
@@ -209,6 +209,13 @@ TEXT = {
         "add_slots": "Přidejte {value} pozic(e) filamentu tlačítkem + nad seznamem filamentů a synchronizujte znovu.",
         "colour_by_hand": "Zbývají jen barvy: klikněte na barvu každého filamentu a sjednoťte ji, protože tento OrcaSlicer nedovoluje pluginům barvy nastavit.",
         "slot_failed": "Nezměněno: filament {value}.",
+    },
+    "ru": {
+        "done": "Филаменты проекта взяты из принтера.",
+        "same": "Филаменты проекта уже совпадают с принтером.",
+        "add_slots": "Добавьте слоты филамента ({value} шт.) кнопкой + над списком филаментов и синхронизируйте снова.",
+        "colour_by_hand": "Осталось задать только цвета: нажмите на цвет каждого филамента и подберите такой же, так как этот OrcaSlicer не позволяет плагинам задавать цвета.",
+        "slot_failed": "Не изменено: филамент {value}.",
     },
 }
 

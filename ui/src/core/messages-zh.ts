@@ -689,6 +689,7 @@ export const zhCN: Record<MessageKey, string> = {
   'lang.zh-CN': '简体中文',
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
+  'lang.ru': 'Русский',
   'lang.help': '“自动”先跟随 OrcaSlicer 的语言，其次是系统语言。您的选择只保存在此 OrcaSlicer 中。',
   'theme.label': '主题',
   'theme.auto': '自动',

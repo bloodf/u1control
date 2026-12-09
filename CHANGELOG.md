@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- **Russian translation.** The tab, the U1 print setup window, the setup guide and the messages in OrcaSlicer's
+  Print dialog follow an OrcaSlicer set to Russian (ru_RU), or pick **Русский** under **Settings > Language**.
+  Counts use Russian plural forms (1 катушка, 3 катушки, 5 катушек, 21 катушка).
 - **multiACE preflight in head and multi mode, with spool picking.** The experimental multiACE preflight
   (Settings > Printing, off by default) now also works in multiACE's multi mode. When the printer offers it,
   U1 Control runs multiACE's own preflight engine inside OrcaSlicer, and uses multiACE's web preflight when the

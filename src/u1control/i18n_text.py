@@ -1,12 +1,13 @@
 """Translations of the texts Python writes (see i18n.py). Key: the English text, exactly as in the source.
 
-Every entry has all five languages and the same placeholders in the same order as its key (Polish and Czech are kept apart, in
-i18n_text_pl.py and i18n_text_cs.py, and joined in below). Words for shared terms are OrcaSlicer's own (toolhead, nozzle, bed, preset,
-time-lapse). German is formal ("Sie"), Spanish neutral, Chinese uses its own punctuation, Polish and Czech informal ("ty"). Text from the printer, Spoolman or the system fills the placeholders as it came.
+Every entry has every language and the same placeholders in the same order as its key (Polish, Czech and Russian are kept
+apart, in i18n_text_pl.py, i18n_text_cs.py and i18n_text_ru.py, and joined in below). Words for shared terms are OrcaSlicer's own (toolhead, nozzle, bed, preset,
+time-lapse). German is formal ("Sie"), Spanish neutral, Chinese uses its own punctuation, Polish and Czech informal ("ty"), Russian formal ("вы"). Text from the printer, Spoolman or the system fills the placeholders as it came.
 """
 
 from i18n_text_cs import CS
 from i18n_text_pl import PL
+from i18n_text_ru import RU
 
 
 def _m(pt, es, de, zh):
@@ -1935,3 +1936,6 @@ MESSAGES.update({'multiACE 1.94 or newer with the return-only preflight API is r
                                                                                                     'spuštěno'}})
 
 MESSAGES["invalid multiACE preparation metadata"] = {'pt-BR': 'metadados de preparo multiACE invalidos', 'es': 'metadatos de preparacion multiACE no validos', 'de': 'ungueltige multiACE-Vorbereitungsmetadaten', 'zh-CN': 'multiACE preflight 元数据无效', 'pl': 'nieprawidlowe metadane przygotowania multiACE', 'cs': 'neplatna metadata pripravy multiACE'}
+
+# Russian joins last, over every text above.
+MESSAGES = {key: {**langs, **({"ru": RU[key]} if key in RU else {})} for key, langs in MESSAGES.items()}

@@ -4,7 +4,7 @@ export interface Boot {
   mode: 'app' | 'setup';
   version: string;
   lang: string | null;
-  pref?: 'auto' | 'en' | 'pt-BR' | 'es' | 'de' | 'zh-CN' | 'pl' | 'cs';
+  pref?: 'auto' | 'en' | 'pt-BR' | 'es' | 'de' | 'zh-CN' | 'pl' | 'cs' | 'ru';
   theme?: 'auto' | 'light' | 'dark';
   clock?: 'auto' | '24' | '12';
   data?: unknown;
