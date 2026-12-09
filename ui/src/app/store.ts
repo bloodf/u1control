@@ -112,9 +112,14 @@ export const statusAge = computed(() => (s.statusAt ? (s.now - s.statusAt) / 100
 export const stale = computed(() => !!s.status && (s.phase === 'unreachable' || !!s.offline || statusAge.value > STALE_STATUS_S));
 export const printing = computed(() => s.status?.state === 'printing' || s.status?.state === 'paused');
 /** Snapmaker Cloud through Snapmaker Orca never takes a command: known from the saved setting as well, so nothing is
- *  offered before (or without) a first status. '' when the target can take commands. */
-const readOnly = computed(() => s.status?.read_only
-  || (s.config?.settings.snapmaker_cloud === true ? s.config.settings.cloud_text?.read_only || t('reason.waiting') : ''));
+ *  offered before (or without) a first status. cloud_text.read_only is '' when signed in to the user's own account (the
+ *  cloud's U1 takes commands). '' when the target can take commands. */
+const readOnly = computed(() => {
+  if (s.status?.read_only) return s.status.read_only;
+  const st = s.config?.settings;
+  if (st?.snapmaker_cloud !== true || st.cloud_text?.read_only === '') return '';
+  return st.cloud_text?.read_only || t('reason.waiting');
+});
 /** Why printer commands are off, or '' when they can be used. Emergency stop has its own rule (estopReason). */
 export const controlsOff = computed(() => {
   if (s.phase === 'noTarget') return t('reason.noTarget');

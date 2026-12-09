@@ -132,7 +132,7 @@ Para usar a janela Imprimir do próprio OrcaSlicer, marque **Use printer agents 
 
 ## 🔒 Privacidade e segurança
 
-O U1 Control fala só com a sua impressora e, se você configurar, com o seu servidor Spoolman, na sua rede local. Não tem serviço de nuvem e não envia nada para a internet.
+O U1 Control fala só com a sua impressora e, se você configurar, com o seu servidor Spoolman, na sua rede local. Não tem serviço de nuvem e não envia nada para a internet. Com o Snapmaker Cloud ligado (Configurações > Snapmaker Cloud, experimental) e a sua conta Snapmaker conectada, ele também fala com os servidores de login e de conta da Snapmaker e com a conexão de nuvem da sua U1, e envia os arquivos que você imprime assim para o armazenamento de arquivos da Snapmaker. A senha só vai para a Snapmaker como o código de mão única que o próprio login da Snapmaker usa e nunca é guardada; o login fica na pasta de dados do U1 Control, legível só por você.
 
 | Ação | Detalhe |
 |---|---|

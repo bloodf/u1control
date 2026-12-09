@@ -24,6 +24,7 @@ import traceback
 
 import extended as ext
 import settings
+import cloudlink
 import snapcloud
 import spoolman as sm
 import u1
@@ -92,8 +93,11 @@ class Target:
 
 
 def connect(host, api_key=""):
-    """The client for a target: Snapmaker Orca's read-only connection for snapcloud.HOST, else the U1's Moonraker."""
-    return snapcloud.Gateway() if host == snapcloud.HOST else Moonraker(host, api_key)
+    """The client for a target. snapcloud.HOST: the U1 through the user's Snapmaker account (cloudlink) when signed in
+    and one is chosen, else Snapmaker Orca's read-only connection. Any other host: the U1's Moonraker."""
+    if host == snapcloud.HOST:
+        return cloudlink.current() or snapcloud.Gateway()
+    return Moonraker(host, api_key)
 
 
 class Service(FilesMixin, usage.UsageMixin, StockMixin):
@@ -330,7 +334,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 now = time.monotonic()
                 with self.lock:
                     active = now < self.lease_until and self.client is not None
-                    sees = active and getattr(self.client, "read_only", False) is not True   # Snapmaker Cloud: no camera/screen
+                    sees = active and getattr(self.client, "remote", False) is not True   # Snapmaker Cloud: no camera/screen
                     camera = sees and self.camera_on
                     screen = sees and self.screen_on
                     gen, client, target = self.generation, self.client, self.target

@@ -1937,5 +1937,9 @@ MESSAGES.update({'multiACE 1.94 or newer with the return-only preflight API is r
 
 MESSAGES["invalid multiACE preparation metadata"] = {'pt-BR': 'metadados de preparo multiACE invalidos', 'es': 'metadatos de preparacion multiACE no validos', 'de': 'ungueltige multiACE-Vorbereitungsmetadaten', 'zh-CN': 'multiACE preflight 元数据无效', 'pl': 'nieprawidlowe metadane przygotowania multiACE', 'cs': 'neplatna metadata pripravy multiACE'}
 
+from i18n_text_cloud import CLOUD  # noqa: E402  (Snapmaker Cloud's own texts, kept apart)
+
+MESSAGES.update({k: v for k, v in CLOUD.items() if k not in MESSAGES})
+
 # Russian joins last, over every text above.
 MESSAGES = {key: {**langs, **({"ru": RU[key]} if key in RU else {})} for key, langs in MESSAGES.items()}
