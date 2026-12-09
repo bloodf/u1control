@@ -199,7 +199,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
         # Reporting off, or the user cleared this printer's Spoolman URL: stop waiting (and retrying) silently. A URL
         # that is only missing now (Spooler not started yet) drops nothing: each job keeps the Spoolman it was sent with.
-        cleared = prev is not None and prev.host == target.host and prev.spoolman_url and not self._spoolman_url(target)
+        cleared = prev is not None and prev.job_ident == target.job_ident and prev.spoolman_url \
+            and not self._spoolman_url(target)
         if not target.spoolman_report_usage or cleared:
             self.ledger.forget_pending(None if not target.spoolman_report_usage else target.job_ident)
 

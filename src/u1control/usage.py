@@ -558,6 +558,9 @@ class UsageMixin:
             if bindings is None:
                 views = [sm.spool_view(s) for s in smc.spools()]
                 bindings = sm.bindings_from_locations(views, job.printer_name, job.others)
+        except snapcloud.OtherU1:   # booked once that U1 is chosen again; no notice every retry meanwhile
+            self.ledger.retry_later(job)
+            return
         except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
             self.ledger.retry_later(job)
             self.log("u1control: booking %s waits for a retry: %s" % (job.path, e))

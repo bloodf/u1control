@@ -58,7 +58,8 @@ class CloudIdentityTests(unittest.TestCase):
             self.assertIs(service.connect(host), chosen)
 
     def test_a_finished_job_waits_while_another_cloud_u1_is_chosen(self):
-        svc = service.Service(lambda m: None, log=lambda m: None, ledger_path=os.path.join(self.dir, "ledger.json"))
+        notices = []
+        svc = service.Service(notices.append, log=lambda m: None, ledger_path=os.path.join(self.dir, "ledger.json"))
         self.addCleanup(svc.close)
         job = svc.remember_job("part.gcode", {0: 0}, [{"index": 0, "weight": 3.0}], host=snapcloud.host_for("SN1"),
                                options={"spoolman_url": "http://spoolman.test:7912", "printer_name": "Shop"})
@@ -66,6 +67,7 @@ class CloudIdentityTests(unittest.TestCase):
             svc._book(job)
         self.assertIsNotNone(job.retry_at)   # kept for a later try, not dropped or booked against SN2
         self.assertIn(job, svc.ledger.pending())
+        self.assertEqual(notices, [])   # it waits quietly: no notice every retry while SN2 is chosen
 
     def test_spool_links_stay_with_their_cloud_u1(self):
         path = os.path.join(self.dir, "spool_cache.json")
