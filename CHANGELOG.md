@@ -6,6 +6,12 @@
 - **Russian translation.** The tab, the U1 print setup window, the setup guide and the messages in OrcaSlicer's
   Print dialog follow an OrcaSlicer set to Russian (ru_RU), or pick **Русский** under **Settings > Language**.
   Counts use Russian plural forms (1 катушка, 3 катушки, 5 катушек, 21 катушка).
+- **Snapmaker Cloud without Snapmaker Orca.** Sign in to your Snapmaker account in Settings > Snapmaker Cloud (email
+  and password, or a code sent by email; global or China mainland), choose your U1, and control it from anywhere:
+  status, pause, resume, stop, emergency stop, G-code, files, and OrcaSlicer's Print and Send through Snapmaker's file
+  storage. The password is never kept; the sign-in is kept readable only by you and renewed on its own. The camera,
+  touchscreen view and file previews stay on your network. Not signed in, the read-only view through Snapmaker Orca
+  stays as before.
 - **multiACE preflight in head and multi mode, with spool picking.** The experimental multiACE preflight
   (Settings > Printing, off by default) now also works in multiACE's multi mode. When the printer offers it,
   U1 Control runs multiACE's own preflight engine inside OrcaSlicer, and uses multiACE's web preflight when the

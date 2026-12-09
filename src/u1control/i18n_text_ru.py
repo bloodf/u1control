@@ -337,3 +337,47 @@ RU = {
     'multiACE preflight is deferred to the upload; no filament was loaded and nothing started': 'Предпроверка multiACE отложена до загрузки файла; филамент не загружался и ничего не запущено',
     'invalid multiACE preparation metadata': 'недопустимые метаданные подготовки multiACE',
 }
+
+# Snapmaker Cloud (i18n_text_cloud.py)
+RU_CLOUD = {
+    "Snapmaker didn't accept the sign-in: %s": "Snapmaker не принял вход: %s",
+    "Signed out of Snapmaker: sign in again in Settings > Snapmaker Cloud.":
+        "Вы вышли из Snapmaker: войдите снова в «Настройки > Snapmaker Cloud».",
+    "Snapmaker Cloud is busy. Try again in a minute.": "Snapmaker Cloud занят. Повторите через минуту.",
+    "Snapmaker Cloud didn't answer (%s).": "Snapmaker Cloud не ответил (%s).",
+    "Snapmaker Cloud refused the request: %s": "Snapmaker Cloud отклонил запрос: %s",
+    "enter your email and password": "введите почту и пароль",
+    "enter your email": "введите почту",
+    "enter your email and the code": "введите почту и код",
+    "upload cancelled": "загрузка отменена",
+    "no storage folder": "нет папки данных",
+    "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online.":
+        "U1 не ответил через Snapmaker Cloud. Проверьте, что он включён и в сети.",
+    "Snapmaker Cloud's connection failed (%s). U1 Control keeps trying.":
+        "Подключение к Snapmaker Cloud не удалось (%s). U1 Control продолжает попытки.",
+    "Not available through Snapmaker Cloud: connect to the U1 on your network for this.":
+        "Недоступно через Snapmaker Cloud: для этого подключитесь к U1 в своей сети.",
+    "The U1 couldn't fetch the file from Snapmaker Cloud (%s).": "U1 не смог получить файл из Snapmaker Cloud (%s).",
+    "Signed in. Choose your U1 below.": "Вход выполнен. Выберите свой U1 ниже.",
+    "See and control your U1 through your Snapmaker account, also away from your network.":
+        "Следите за своим U1 и управляйте им через аккаунт Snapmaker, в том числе вне своей сети.",
+    "Use Snapmaker Cloud": "Использовать Snapmaker Cloud",
+    "Camera and touchscreen stay on your network. Not signed in: the U1 selected in Snapmaker Orca, read-only, while "
+    "Snapmaker Orca is open and signed in.":
+        "Камера и сенсорный экран доступны только в вашей сети. Без входа: U1, выбранный в Snapmaker Orca, только для "
+        "чтения, пока Snapmaker Orca открыт и в нём выполнен вход.",
+    "Snapmaker account": "Аккаунт Snapmaker",
+    "U1 Control sends your password to Snapmaker only as a one-way code and never keeps it; it keeps the sign-in on "
+    "this computer.":
+        "U1 Control отправляет пароль в Snapmaker только в виде необратимого кода и никогда его не хранит; вход "
+        "сохраняется на этом компьютере.",
+    "Email": "Почта", "Password": "Пароль", "Code from the email": "Код из письма", "Region": "Регион",
+    "Global": "Глобальный", "China mainland": "Материковый Китай", "Sign in": "Войти",
+    "Email me a code": "Прислать код на почту", "Code sent. Check your email.": "Код отправлен. Проверьте почту.",
+    "Use my password": "Войти с паролем", "Signed in as %s": "Вход выполнен: %s", "Sign out": "Выйти",
+    "Choose your U1": "Выберите свой U1",
+    "No printer on this account. Add your U1 in the Snapmaker app first.":
+        "В этом аккаунте нет принтеров. Сначала добавьте свой U1 в приложении Snapmaker.",
+    "Reload": "Обновить",
+}
+RU.update(RU_CLOUD)

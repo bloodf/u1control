@@ -32,7 +32,9 @@ import peers
 import requirements
 import copies
 import settings
+import cloudlink
 import snapcloud
+import snapid
 import spoolman as sm
 import spooler_bridge
 import preview
@@ -560,7 +562,8 @@ def json_for_html(data):
 
 # What the page in the Device tab can't do: write the project's presets, and change the saved printers (Automagic
 # points the presets at them, and with fewer than two the bridge serving that page stops).
-BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard", "ai_control")   # discover_add: OrcaSlicer's dialog
+BROWSER_REFUSED = ("sync_project", "printers", "printer_edit", "discover_add", "open_wizard", "ai_control",
+                   "cloud_sign_in", "cloud_send_code")   # the password only from OrcaSlicer's own tab   # discover_add: OrcaSlicer's dialog
 
 
 class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
@@ -628,8 +631,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def _target(self):
         cfg = self._config()
         name = cfg.get("printer_name")
-        if cfg["snapmaker_cloud"]:   # the U1 Snapmaker Orca has selected, read-only; never a LAN fallback
-            host, key, known = snapcloud.HOST, "", []
+        if cfg["snapmaker_cloud"]:   # the account's U1 (cloudlink), else Snapmaker Orca's, read-only; never the LAN
+            host, key, known = snapcloud.HOST, cloud_use(cfg), []
         else:
             host, key, choices = self._choices(cfg)
             known = settings.printer_locations(cfg, host)
@@ -692,18 +695,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._post({"type": "ai_activity", "items": _mcp.items()})
                 if not browser:
                     self._auto_pipeline()
-            elif kind == "cloud_state":   # Settings: what Snapmaker Orca's connection shows (asks for its grants)
-                rid = data.get("id")
-
-                def cloud_job():   # loopback HTTP with timeouts of seconds: never on OrcaSlicer's UI thread
-                    try:
-                        state = snapcloud.Gateway().state()
-                        text = tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected" \
-                            else tr(snapcloud.REASONS[state["state"]])
-                        self._post({"type": "reply", "id": rid, "result": {**state, "text": text}})
-                    except Exception as e:
-                        self._post({"type": "reply", "id": rid, "error": str(e)})
-                threading.Thread(target=cloud_job, name="u1control-cloud-state", daemon=True).start()
+            elif kind in CLOUD_MESSAGES:   # Settings > Snapmaker Cloud: account, printers, the chip's state
+                self._cloud(kind, data)
             elif kind == "lease":
                 svc.touch(camera=data.get("camera"), screen=data.get("screen"), stock=data.get("stock") is True)
             elif kind == "frame_ack":
@@ -865,6 +858,42 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._auto_pipeline()
         except Exception as e:
             self._post({"type": "reply", "id": data.get("id"), "error": str(e)})
+
+    def _cloud(self, kind, data):
+        """Settings > Snapmaker Cloud. Network calls run on a plugin thread (seconds of timeouts); OrcaSlicer is asked
+        for Snapmaker's address first, here on the UI thread, where a click may open its permission prompt."""
+        rid, account = data.get("id"), cloud_account()
+        if account is None:
+            raise RuntimeError(tr("no storage folder"))
+        region = data.get("region") if data.get("region") in snapid.REGIONS else account.region
+        if kind == "cloud_sign_out":
+            account.sign_out()
+            cloudlink.configure(None, None, "")
+            self._post({"type": "reply", "id": rid, "result": cloud_account_view(account)})
+            return
+        if kind != "cloud_state" or account.signed_in:
+            moonraker.ask_host_wide(account.api_origin(region), force=kind != "cloud_state")
+
+        def job():
+            try:
+                if kind == "cloud_sign_in":
+                    if data.get("code"):
+                        account.sign_in_code(data.get("email"), data.get("code"), region)
+                    else:
+                        account.sign_in(data.get("email"), data.get("password"), region)
+                    result = cloud_account_view(account)
+                elif kind == "cloud_send_code":
+                    account.send_code(data.get("email"), region)
+                    result = {"sent": True}
+                elif kind == "cloud_printers":
+                    result = {"printers": account.devices()}
+                else:
+                    result = {**cloud_state(account), **cloud_account_view(account)}
+                    remember_origins(self._settings(), *account.origins)
+                self._post({"type": "reply", "id": rid, "result": result})
+            except Exception as e:   # never the request itself: it carries the password or the tokens
+                self._post({"type": "reply", "id": rid, "error": str(e)})
+        threading.Thread(target=job, name="u1control-cloud", daemon=True).start()
 
     def _fleet_printers(self):
         """(the printers the header's select offers, named as it names them, the one in use); none with Snapmaker Orca's
@@ -1045,8 +1074,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         "choices": None if kind == "bool" else list(kind)}
                        for k, label, hint, value, kind in settings.AUTOMATIONS if k != "mode"]
         cfg["ai"] = ai_state(cfg)
-        cfg["cloud_text"] = {**{k: tr(v) for k, v in snapcloud.TEXT.items()},
-                             "read_only": tr(snapcloud.READ_ONLY)}   # the page's reason before the first status
+        account = cloud_account()
+        own = account is not None and account.signed_in and bool(cfg["cloud_printer"].get("sn"))
+        cfg["cloud_text"] = {**{k: tr(v) for k, v in snapcloud.TEXT.items()},   # the page's reason before the first status:
+                             "read_only": "" if own else tr(snapcloud.READ_ONLY)}   # Snapmaker Orca's connection only
         cfg["multiace_text"] = {k: tr(v) for k, v in multiace_preflight.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
@@ -1298,7 +1329,8 @@ def host_plan(cfg):
     plan = None
     running = _bridge   # read once: sync_bridge may stop it on another thread
     key = bridge_key() if running is not None else ""
-    if cfg.get("auto_add_pipeline") and len(cfg.get("printers") or []) >= 2 and running is not None and key:
+    if cfg.get("auto_add_pipeline") and (len(cfg.get("printers") or []) >= 2 or cloud_chosen(cfg)) \
+            and running is not None and key:
         values = {"print_host": bridge.address(running.port), "printhost_apikey": key}
         if clean(preset_value(bundle, printer, "host_type")) != "octoprint":
             values["host_type"] = "octoprint"
@@ -1311,7 +1343,8 @@ def host_plan(cfg):
         if len(values) > 2 or not (current == values["print_host"] and preset_value(bundle, printer, "printhost_apikey") == key):
             plan = (printer.name, {} if getattr(printer, "is_system", False) else values,
                     BRIDGE_SYSTEM if getattr(printer, "is_system", False) else BRIDGE_ADDED)
-    elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1:
+    elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1 \
+            and not cloud_chosen(cfg):
         direct = bridge_target(cfg)
         if direct and not getattr(printer, "is_system", False):
             plan = (printer.name, {"print_host": direct["host"], "printhost_apikey": direct["api_key"]}, BRIDGE_REMOVED)
@@ -1368,7 +1401,7 @@ BRIDGE_DOWN = "U1 Control's print bridge is not running (%s), so Print and Send 
 
 def bridge_wanted(cfg):
     """Several saved U1s, or a preset already sent through the bridge (bridge_used): uploads must find it."""
-    return len(cfg.get("printers") or []) >= 2 or bool(cfg.get("bridge_used"))
+    return len(cfg.get("printers") or []) >= 2 or bool(cfg.get("bridge_used")) or cloud_chosen(cfg)
 
 
 def on_bridge(print_host):
@@ -1407,10 +1440,17 @@ def direct_address(host, key):
 
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
-    picked = bridge_target(get_store(None).effective(), bridge.routed_host(path, bridge_key()))
+    cfg = get_store(None).effective()
+    routed = bridge.routed_host(path, bridge_key())
+    # Snapmaker Cloud on with the account's U1 chosen: Print and Send go there, unless the print setup named a U1
+    cloud = cloud_client(cfg) if not routed else None
+    if cloud is None and cloud_chosen(cfg) and not routed:
+        raise bridge.Refused(409, tr(snapid.SIGNED_OUT))
+    picked = {"name": cloud.hostname, "host": snapcloud.HOST, "api_key": ""} if cloud is not None \
+        else bridge_target(cfg, routed)
     if picked is None:
         raise bridge.Refused(409, tr("the U1 picked in the print setup is no longer in Settings > Printers; send again"))
-    client = Moonraker(picked["host"], picked["api_key"], timeout=10)
+    client = cloud or Moonraker(picked["host"], picked["api_key"], timeout=10)
     name = agent.upload_name(filename, path)
     label = picked["name"] or client.address
     preparing = False
@@ -1418,7 +1458,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         try:
             view = u1.summarize(client.query(u1.STATUS_OBJECTS))
         except PrinterError:   # a new DHCP address: found again by its serial, else the error stands
-            moved = relocated(picked)
+            moved = relocated(picked) if cloud is None else None
             if moved is None:
                 raise
             client = Moonraker(moved["host"], moved["api_key"], timeout=10)
@@ -1431,6 +1471,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         head_preflight = multiace_preflight.enabled(options, view)
         if bridge.has_preflight(path) and not head_preflight:
             raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
+        if head_preflight and cloud is not None:   # it reads the U1's own web server
+            raise bridge.Refused(409, tr(cloudlink.LAN_ONLY))
         if head_preflight:
             preparing = True
             if start and (cancelled is None or cancelled()):
@@ -2273,10 +2315,80 @@ def network_grants(cap):
         cfg = load_settings(cap)
         addresses += [clean(cfg.get("host")), clean(cfg.get("spoolman_url"))] + cfg["network_origins"] \
             + [p["host"] for p in cfg["printers"]] + (["http://" + bridge.HOST] if bridge_wanted(cfg) else []) \
-            + (["http://127.0.0.1"] if cfg["snapmaker_cloud"] else [])
+            + (["http://127.0.0.1"] if cfg["snapmaker_cloud"] else []) + cloud_grants(cfg)
     except Exception as e:
         log("network permission: settings not readable at load (%s)" % e)
     return _origins(addresses)
+
+
+ACCOUNT_FILE = "snapmaker_account.json"   # in the storage folder; holds the Snapmaker sign-in (snapid.py, 0600)
+CLOUD_MESSAGES = ("cloud_state", "cloud_sign_in", "cloud_send_code", "cloud_sign_out", "cloud_printers")
+_cloud_account = None
+
+
+def cloud_account():
+    """The Snapmaker account U1 Control signs in to (snapid.Account), or None without a storage folder."""
+    global _cloud_account
+    if _cloud_account is None:
+        folder = _storage() or _package_storage()
+        if folder:
+            _cloud_account = snapid.Account(os.path.join(folder, ACCOUNT_FILE))
+    return _cloud_account
+
+
+def cloud_use(cfg):
+    """Point cloudlink at the signed-in account's chosen U1. The target's key names that printer and account, so a
+    sign-in, sign-out or another choice makes a new client; "" = Snapmaker Orca's read-only connection instead."""
+    account, pick = cloud_account(), cfg["cloud_printer"]
+    sn = pick.get("sn") if account is not None and account.signed_in else ""
+    folder = os.path.join(os.path.dirname(account.path), "snapmaker_cloud") if sn else ""
+    cloudlink.configure(account, sn or None, folder, pick.get("id", ""), pick.get("name", ""))
+    return "%s@%s" % (sn, account.email) if sn else ""
+
+
+def cloud_chosen(cfg):
+    """Snapmaker Cloud on and one of the account's printers chosen (signed in or not: the bridge stays put)."""
+    return bool(cfg.get("snapmaker_cloud")) and bool((cfg.get("cloud_printer") or {}).get("sn"))
+
+
+def cloud_client(cfg):
+    """The cloudlink client of the chosen printer when cloud_chosen and signed in, else None."""
+    if not cloud_chosen(cfg):
+        return None
+    cloud_use(cfg)
+    return cloudlink.current()
+
+
+def cloud_account_view(account):
+    """What the page may know of the account: never a token."""
+    return {"signed_in": account.signed_in, "email": account.email, "region": account.region}
+
+
+def cloud_state(account):
+    """Settings' chip: {"state", "text"}. Signed in: the chosen U1 through the account; else Snapmaker Orca's."""
+    if not account.signed_in:
+        state = snapcloud.Gateway().state()
+        return {**state, "text": tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected"
+                else tr(snapcloud.REASONS[state["state"]])}
+    client = cloudlink.current()
+    if client is None:
+        return {"state": "no_printer", "text": tr(snapcloud.CHOOSE)}
+    try:
+        state = client.state()
+    except Exception as e:
+        return {"state": "no_answer", "text": str(e)}
+    return {**state, "text": tr(snapcloud.CONNECTED) % state["name"]}
+
+
+def cloud_grants(cfg):
+    """Snapmaker's sign-in and account address when signed in, for the load-time request (the broker and the file
+    storage host are remembered in network_origins once used)."""
+    try:
+        account = cloud_account()
+        return [account.api_origin()] if cfg["snapmaker_cloud"] and account is not None and account.signed_in else []
+    except Exception as e:
+        log("network permission: Snapmaker account not readable at load (%s)" % e)
+        return []
 
 
 def cloud_reads(cap):

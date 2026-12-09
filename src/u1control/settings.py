@@ -65,7 +65,8 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "show_tab_after_print": False,   # a print U1 Control started brings its tab forward (OrcaSlicer with show_page)
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "multiace_preflight": False,   # opt-in return-only remote head preflight; never enabled by Automagic
-         "snapmaker_cloud": False,   # experimental: the tab shows the U1 selected in Snapmaker Orca, read-only (snapcloud)
+         "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
+         "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
          "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
@@ -237,6 +238,16 @@ def setup_purifier(options):
     modes), else the setting. "auto" is kept as "auto", so Snapmaker's rule is worked out again for each print."""
     last = options.get("purifier_last")
     return last if options.get("remember_print_options") and last in PURIFIER_CHOICES else options["purifier"]
+
+
+def clean_cloud_printer(value):
+    """{"sn", "id", "name"} (short strings, sn required) or {}; None when it can't be used."""
+    if value == {}:
+        return {}
+    if not isinstance(value, dict) or not isinstance(value.get("sn"), str) \
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value["sn"]):   # an MQTT topic part: no / + # or spaces
+        return None
+    return {k: " ".join(value[k].split())[:64] if isinstance(value.get(k), str) else "" for k in ("sn", "id", "name")}
 
 
 def automagic_values():
@@ -417,6 +428,10 @@ class Store:
                             data["ai_control"] = {k: v for k, v in data["ai_control"].items() if printer_key(k) not in gone}
                 elif key == "ai_control":
                     clean = clean_ai_control(value)
+                    if clean is not None:
+                        data[key] = clean
+                elif key == "cloud_printer":
+                    clean = clean_cloud_printer(value)
                     if clean is not None:
                         data[key] = clean
                 elif key == "dashboard":
