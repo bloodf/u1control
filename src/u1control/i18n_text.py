@@ -1143,11 +1143,11 @@ MESSAGES = {
         '%s: tipo de boquilla %s ≠ %s en el T%d',
         '%s: Düsentyp %s ≠ %s an T%d',
         '%s：喷嘴类型 %s ≠ %s（T%d）'),
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': _m(
-        '%s: bico %.2g mm ≠ %.2g mm no T%d',
-        '%s: boquilla %.2g mm ≠ %.2g mm en el T%d',
-        '%s: Düse %.2g mm ≠ %.2g mm an T%d',
-        '%s：喷嘴 %.2g mm ≠ %.2g mm（T%d）'),
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': _m(
+        'Filamento %d → T%d: fatiado para um bico de %s mm, instalado um de %s mm',
+        'Filamento %d → T%d: laminado para una boquilla de %s mm, montada una de %s mm',
+        'Filament %d → T%d: für eine %s-mm-Düse geslict, eingebaut ist eine %s-mm-Düse',
+        '耗材 %d → T%d：按 %s mm 喷嘴切片，实际安装的是 %s mm 喷嘴'),
     'not all filaments could be assigned to loaded spools': _m(
         'nem todos os filamentos puderam ser atribuídos a carretéis carregados',
         'no se pudieron asignar todos los filamentos a bobinas cargadas',

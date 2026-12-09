@@ -297,7 +297,7 @@ CS = {
     '%s (%s): material mismatch with %s': '%s (%s): materiál neodpovídá %s',
     '%s (%s %s): colour mismatch with %s (ΔE %.1f)': '%s (%s %s): barva neodpovídá %s (ΔE %.1f)',
     '%s: nozzle type %s ≠ %s on T%d': '%s: typ trysky %s ≠ %s na T%d',
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': '%s: tryska %.2g mm ≠ %.2g mm na T%d',
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': 'Filament %d → T%d: slicováno pro trysku %s mm, nasazena je tryska %s mm',
     'not all filaments could be assigned to loaded spools': 'ne všechny filamenty šlo přiřadit k zavedeným cívkám',
     'no filament assigned to an ACE slot': 'žádný filament není přiřazen ke slotu ACE',
     '%s (%s): ACE slot %d is empty': '%s (%s): slot ACE %d je prázdný',
