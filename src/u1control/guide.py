@@ -59,7 +59,8 @@ def actions(store, scan, check, send_rows, on_saved=None):
         host = str(item.get("id") or args.get("typed") or "").strip()
         if not settings.valid_address(host):
             return _fail(tr("Type the printer's IP address or network name"))
-        store().update({"host": host, "active_printer": host})   # with saved printers the tab follows active_printer
+        # with saved printers the tab follows active_printer; a U1 picked here is used on the LAN, not Snapmaker Cloud
+        store().update({"host": host, "active_printer": host, "snapmaker_cloud": False})
         if on_saved:
             on_saved(host)
         return _ok()

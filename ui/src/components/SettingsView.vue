@@ -25,6 +25,7 @@ import type { LangPref } from '../core/i18n-core';
 import { boot } from '../core/boot';
 import * as bridge from '../core/bridge';
 import { deviceTab } from '../core/host';
+import { openUrl } from '../app/links';
 
 // Settings > Connection: how often the page re-reads Spoolman (stored by the plugin as spoolman_refresh_s; 0 = off).
 const REFRESH = computed(() => [0, 10, 15, 30, 60, 120, 300].map(n => ({ value: n, label: n ? t('sm.refreshOption', { n }) : t('sm.refreshOff') })));
@@ -137,14 +138,14 @@ const reqs = computed(() => {
       detail: sp.status === 'ok' ? t('spooler.installed') : '', install: t('spooler.suggest'), url: sp.details.url, urlLabel: undefined },
     // Optional, last: everything works without OrcaSlicer's printer agents. Plugins can't read the preference, so
     // "not seen" is a neutral Optional chip (never missing or an error); the steps live in the documentation.
-    { key: 'agents', test: 'req-agents', name: t('req.agents.name'), why: t('req.agents.why'), status: asked(agents.status === 'ok' ? 'found' : 'unknown'),
+    { key: 'agents', test: 'req-agents', name: t('req.agents.name'), why: t('req.agents.why'), status: asked(agents.status === 'ok' ? 'found' : 'missing'),
       detail: agents.status === 'ok' ? '' : t('req.agents.note'), install: '', url: AGENT_DOCS, urlLabel: t('req.agents.link'), optional: true },
-  ].map(r => ({ ...r, label: t(r.optional && r.status === 'unknown' ? 'req.optional' : CHIP[r.status]) }));
+  ].map(r => ({ ...r, label: t(r.optional && r.status === 'missing' ? 'req.optional' : CHIP[r.status]) }));
 });
 // One Check again for the list: the plugin looks again and, with a printer that answers, the spools are read again
 // (checkRequirements), which is what says whether Spoolman is reachable. Off only while the plugin looks.
 const reqBusy = computed(() => s.reqChecking);
-// About: where to read more. Opened as normal links (the plugin's page opens them in the system browser).
+// About: where to read more, opened in the system browser by the plugin (openUrl).
 const REPO = 'https://github.com/bloodf/u1control';
 const ABOUT_LINKS = computed(() => [
   { href: `${REPO}/blob/main/CHANGELOG.md`, label: t('about.whatsNew') },
@@ -318,7 +319,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
         <div class="oui-stack u1-pad">
           <p class="oui-meta">{{ t('about.text', { version: config?.version || boot.version }) }}</p>
           <ul class="u1-links" data-test="about-links">
-            <li v-for="l in ABOUT_LINKS" :key="l.href"><a :href="l.href" target="_blank" rel="noopener noreferrer" class="u1-inline"><OuiIcon :icon="external" :size="14" />{{ l.label }}</a></li>
+            <li v-for="l in ABOUT_LINKS" :key="l.href"><a :href="l.href" class="u1-inline" @click.prevent="openUrl(l.href)"><OuiIcon :icon="external" :size="14" />{{ l.label }}</a></li>
           </ul>
         </div>
       </OuiFormSection>
@@ -326,7 +327,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
         <OuiBanner v-for="c in s.copies" :key="c" show role="alert" tone="warn" :title="c" data-test="req-copies" />
         <OuiRequirementList :check-label="t('req.check')" :checking="reqBusy" role="status" class="u1-reqs" data-test="requirements" @check="checkRequirements">
           <OuiRequirement v-for="r in reqs" :key="r.key" :name="r.name" :why="r.why" :status="r.status" :status-label="r.label" :detail="r.detail || undefined"
-                          :install-text="r.install" :install-url="r.url" :install-label="r.urlLabel" :data-test="r.test" />
+                          :install-text="r.install" :install-url="r.url" :install-label="r.urlLabel" :data-test="r.test" @open="openUrl" />
         </OuiRequirementList>
       </OuiFormSection>
     </div>

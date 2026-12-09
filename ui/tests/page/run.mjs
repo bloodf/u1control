@@ -2756,13 +2756,19 @@ test('requirements: one section; each row says status, why and how; Check again 
   eq(reqStatus('ext'), 'Missing', 'stock firmware');
   assert(text(reqRow('ext')).includes('Official firmware'), 'the detail says it is the official firmware');
   assert(reqSteps('ext').some(x => x.includes('firmware_config: true')), 'how to install the Extended Firmware');
-  assert(q('a[href*="SnapmakerU1-Extended-Firmware"]', reqRow('ext')), 'links the project');
+  assert(text(q('.oui-req-link', reqRow('ext'))).length && !q('a[target]', reqRow('ext')), 'links the project, never as a link OrcaSlicer would load in the tab');
+  await click(q('.oui-req-link', reqRow('ext')));
+  await until(() => last('open_url'), 'opened by the plugin, in the system browser');
+  eq(last('open_url').url, 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware', 'the project page');
   eq(reqStatus('spoolman'), 'Missing', 'no Spoolman');
   assert(text(reqRow('spoolman')).includes('Not set'), 'the detail says none is set');
   assert(reqSteps('spoolman').some(x => x.startsWith('macOS')) && reqSteps('spoolman').some(x => x.startsWith('Linux')), 'one line per OS: ' + reqSteps('spoolman'));
-  assert(q('a[href="https://github.com/Donkie/Spoolman"]', reqRow('spoolman')), 'official Spoolman link');
+  await click(q('.oui-req-link', reqRow('spoolman')));
+  await until(() => last('open_url').url === 'https://github.com/Donkie/Spoolman', 'official Spoolman link');
   eq(reqRow('spooler').dataset.status, 'missing', 'Spooler from the plugin check');
-  eq(q('.oui-req-link', reqRow('spooler')).getAttribute('href'), 'https://example.invalid/spooler', 'Spooler install link');
+  await click(q('.oui-req-link', reqRow('spooler')));
+  await until(() => last('open_url').url === 'https://example.invalid/spooler', 'Spooler install link');
+  assert(q('.oui-req-link', reqRow('agents')), 'agents off: its documentation is linked (the steps are there)');
   await post({type: 'requirements', items: REQS('ok', 'ok', 'ok')});
   eq(reqStatus('agents'), 'Ready', 'agents on');
   eq(reqStatus('spoolman'), 'Ready', 'Spoolman set');
@@ -3181,6 +3187,14 @@ test('AI assistants: each printer\'s AI control is sent on its own; the warning 
   assert(text(rows[0]).includes('pause') && !q('[data-state="error"]', rows[0]), 'a refusal is a warning, never an error: ' + text(rows[0]));
   assert(q('[data-state="ok"]', rows[1]), 'a call that was done is ok');
 `);
+test('Snapmaker Cloud: through the account the camera and touchscreen say they need the LAN', `
+  await connect('extended');
+  const why = 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.';
+  await post({type: 'status', data: VIEW({lan_only: why})});
+  assert(byTest('camera').disabled && text(q('.oui-camera')).includes(why), 'no camera start that never answers: ' + text(q('.oui-camera')));
+  assert(byTest('screen-show').disabled && text(byTest('screen-card')).includes(why), 'nor a touchscreen: ' + text(byTest('screen-card')));
+  assert(!q('[data-load="0"]').disabled, 'the controls stay on');
+`);
 test('Snapmaker Cloud: read-only status turns controls and E-stop off with the reason', `
   await connect();
   const why = "Not available through Snapmaker Orca's connection";
@@ -3189,6 +3203,7 @@ test('Snapmaker Cloud: read-only status turns controls and E-stop off with the r
   assert(text(byTest('heads-why')).includes(why), 'the reason is shown: ' + text(byTest('heads-why')));
   assert(q('[data-test="estop"]').disabled, 'E-stop off too: nothing can be sent');
   assert(byTest('camera').disabled && text(q('.oui-camera')).includes(why), 'no camera that way, and it says why: ' + text(q('.oui-camera')));
+
   await EXPERT();
   await until(() => q('#console-cmd'), 'the console is on the expert dashboard');
   assert(q('#console-cmd').disabled && text(byTest('console')).includes(why), 'the console is off and says why: ' + text(byTest('console')));
@@ -3353,6 +3368,21 @@ test('Snapmaker Cloud: signed in, controls are on; signing out asks again', PAGE
   await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
   await until(() => byTest('cloud-login'), 'the sign-in form again');
 `, { lastPage: 'about' });
+test('Snapmaker Cloud: a failed state read says why and offers Try again', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await fail(last('cloud_state'), 'no storage folder');
+  await until(() => byTest('cloud-problem'), 'the reason');
+  assert(text(byTest('cloud-problem')).includes('no storage folder'), 'says it: ' + text(byTest('cloud-problem')));
+  await click(byTest('cloud-retry'));
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'asked again');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
+  await until(() => byTest('cloud-login'), 'the sign-in form');
+`, { lastPage: 'about' });
 test('Snapmaker Cloud: E-stop and controls are off from the saved setting before any status arrives', `
   await connect();
   const why = "Not available through Snapmaker Orca's connection";
@@ -3486,7 +3516,13 @@ test('settings: About links the changes, the documentation, issues and licences;
   await tab('settings');
   const links = qa('a', byTest('about-links'));
   eq(links.map(a => text(a)), ['What’s new', 'Documentation', 'Report a problem', 'Licences'], 'four links');
-  assert(links.every(a => a.href.startsWith('https://github.com/bloodf/u1control') && a.target === '_blank'), 'the project pages');
+  assert(links.every(a => a.href.startsWith('https://github.com/bloodf/u1control') && !a.target), 'the project pages');
+  await click(links[3]);
+  await until(() => last('open_url'), 'opened by the plugin, in the system browser: OrcaSlicer would load a link in the tab');
+  eq(last('open_url').url, 'https://github.com/bloodf/u1control/blob/main/docs/credits.md', 'the licences page');
+  assert(location.protocol !== 'https:', 'the page stayed');
+  await reply(last('open_url'), {opened: false});
+  await until(() => toasts().includes('docs/credits.md'), 'not opened: the address to copy');
   const cal = ['bed_mesh', 'input_shaper', 'flow'].map(k => q('[data-cal="' + k + '"]'));
   eq(new Set(cal.map(b => q('svg', b).innerHTML)).size, 3, 'a different icon each');
   assert(cal.every(b => text(q('.oui-formrow-label .oui-meta', b.closest('.oui-formrow'))).length > 20), 'one line each on what it does');

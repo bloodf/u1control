@@ -9,7 +9,9 @@ import { t } from '../core/i18n';
 
 /** The remote screen is the Extended Firmware's: on other firmware the card stays, off, and says why. */
 const needsExt = computed(() => s.info?.firmware.kind === 'stock');
-const off = computed(() => (s.info?.firmware.kind === 'extended' ? '' : needsExt.value ? t('scr.needsExt') : t('reason.waiting')));
+// Snapmaker Cloud: the touchscreen needs the U1's own web server.
+const off = computed(() => s.status?.read_only || s.status?.lan_only
+  || (s.info?.firmware.kind === 'extended' ? '' : needsExt.value ? t('scr.needsExt') : t('reason.waiting')));
 
 // A card scrolled out of view (or behind a maximised widget) is not streamed to: the lease says so.
 const panel = ref<{ $el: Element }>();

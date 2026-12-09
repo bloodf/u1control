@@ -695,6 +695,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._post({"type": "ai_activity", "items": _mcp.items()})
                 if not browser:
                     self._auto_pipeline()
+            elif kind == "open_url":   # a link of the page, in the system browser (OrcaSlicer would load it in the tab)
+                self._post({"type": "reply", "id": data.get("id"), "result": {"opened": open_url(data.get("url"))}})
             elif kind in CLOUD_MESSAGES:   # Settings > Snapmaker Cloud: account, printers, the chip's state
                 self._cloud(kind, data)
             elif kind == "lease":
@@ -763,6 +765,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "ui_language":   # the page's language choice; nothing else is touched
                 self._settings().update({"ui_language": data.get("value")})
                 use_language(self)
+                self._post(self._config_message())   # its texts from here (Snapmaker Cloud, multiACE) in the new language
             elif kind == "ui_theme":      # the page's light/dark choice; nothing else is touched
                 self._settings().update({"ui_theme": data.get("value")})
             elif kind == "ui_clock":      # the page's 24-hour or 12-hour clock; nothing else is touched
@@ -867,9 +870,18 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             raise RuntimeError(tr("no storage folder"))
         region = data.get("region") if data.get("region") in snapid.REGIONS else account.region
         if kind == "cloud_sign_out":
-            account.sign_out()
+            # The session ends now; the sign-out itself waits on a plugin thread for a token refresh that may be
+            # running (it holds the account), never here on the UI thread.
             cloudlink.configure(None, None, "")
-            self._post({"type": "reply", "id": rid, "result": cloud_account_view(account)})
+
+            def out():
+                try:
+                    account.sign_out()
+                    self._post({"type": "reply", "id": rid, "result": cloud_account_view(account)})
+                except Exception as e:
+                    self._post({"type": "reply", "id": rid, "error": str(e)})
+                self._post({"type": "selection_changed"})   # the page says hello: the tab leaves the account's U1
+            threading.Thread(target=out, name="u1control-cloud", daemon=True).start()
             return
         if kind != "cloud_state" or account.signed_in:
             moonraker.ask_host_wide(account.api_origin(region), force=kind != "cloud_state")
@@ -882,6 +894,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     else:
                         account.sign_in(data.get("email"), data.get("password"), region)
                     result = cloud_account_view(account)
+                    self._post({"type": "selection_changed"})   # hello: the chosen U1 through the account again
                 elif kind == "cloud_send_code":
                     account.send_code(data.get("email"), region)
                     result = {"sent": True}
@@ -1517,15 +1530,19 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 return {"name": name}
             finally:
                 agent._remove(tmp)
-        client.upload(path, name, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
+        client.upload(path, name, cancelled=cancelled, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
             log("print bridge: %s stored on busy %s, not started" % (name, client.address))
             raise bridge.Refused(409, agent.busy_stored(label, view))
         if start and u1.multiace(view) and u1.map_left_over(view):   # multiACE routes: U1 Control sent no map
             raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
+        if start and cancelled is not None and cancelled():   # OrcaSlicer cancelled (or hung up) meanwhile
+            raise UploadCancelled()
         if start:
             client.print_start(name)
             show_tab_after_print()
+    except PermissionError as e:   # OrcaSlicer's network permission (the cloud's file storage) is still being asked
+        raise bridge.Refused(403, str(e)) from None
     except UploadCancelled as e:   # the bridge's clock ran out (or OrcaSlicer hung up) during the multiACE preparation
         if preparing and isinstance(e, multiace_preflight.PickCancelled):   # the user cancelled or closed the picker
             raise bridge.Refused(409, tr(multiace_preflight.PICK_CANCELLED)) from None
@@ -1536,7 +1553,15 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         if preparing:
             raise bridge.Refused(409, str(e)) from None
         log("print bridge: %s did not take %s: %s" % (client.address, name, e))
+        if cloud is not None:   # Snapmaker Cloud says what went wrong (signed out, the broker, the U1 offline)
+            raise bridge.Refused(502, str(e)) from None
         raise bridge.Refused(502, tr("%s did not answer; check that it is on, then send again") % label) from None
+    finally:
+        if cloud is not None:   # the file storage and broker hosts: asked for at the next load
+            try:
+                remember_origins(get_store(None), *cloud.link.account.origins)
+            except Exception as e:
+                log("network permission: Snapmaker Cloud hosts not remembered (%s)" % e)
     log("print bridge: %s %s on %s" % (name, "printing" if start else "uploaded", client.address))
     return {"name": name}
 
@@ -1661,14 +1686,20 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         problem = bridge_problem() if bridged else ""
         if problem:   # stop before OrcaSlicer's upload fails with "Connection refused" on port 8766
             raise PrinterError(problem)
-        if bridged:
+        # Snapmaker Cloud with the account's U1 chosen: the bridge sends it there (_bridge_upload), so it is set up here
+        cloud = cloud_client(options) if bridged and sending and cloud_chosen(options) else None
+        if bridged and sending and cloud_chosen(options) and cloud is None:
+            raise PrinterError(tr(snapid.SIGNED_OUT))
+        if cloud is not None:
+            host, key = snapcloud.HOST, ""
+        elif bridged:
             default = bridge_target(options)
             host, key = (default["host"], default["api_key"]) if default else ("", "")
-        printers = settings.printer_choices(options, host, key) if host else []
+        printers = settings.printer_choices(options, host, key) if host and cloud is None else []
         index = printers.index(settings.chosen_printer(options, printers)) if printers else 0
         if printers:
             host, key = printers[index]["host"], printers[index]["api_key"]
-        client = Moonraker(host, key, timeout=5) if host else None
+        client = cloud or (Moonraker(host, key, timeout=5) if host else None)
         asking = Later(lambda: client.query(u1.STATUS_OBJECTS)) if client else None   # while the G-code is read
         lines, newline = gcode.read(ctx.gcode_path)
         cfg = gcode.settings(lines)
@@ -1719,6 +1750,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             if actual_mode != selected_mode:
                 raise PrinterError(tr(multiace_preflight.CHANGED))
         if ace and options.get("multiace_preflight") and selected_mode in ("head", "multi"):
+            if cloud is not None:   # the preflight reads the U1's own web server
+                raise PrinterError(tr(cloudlink.LAN_ONLY))
             # the top cover mode this job gets (a remembered one too, without print setup)
             multiace_preflight.check_options({**options, "purifier": purifier}, choice)
             if not bridged:
@@ -1753,7 +1786,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         # the last line names the U1 picked, and the bridge sends it there.
         if not ace or bridged:
             gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else [agent.SETUP_DONE])
-                        + ([bridge.route_line(host, bridge_key())] if bridged else []), newline)
+                        + ([bridge.route_line(host, bridge_key())] if bridged and cloud is None else []), newline)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself.
             # Stored, never started: this step isn't told whether Print or Send was pressed (the bridge is).
             run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=UPLOAD_TIMEOUT)
@@ -2322,6 +2355,25 @@ def network_grants(cap):
     return _origins(addresses)
 
 
+OPEN_URLS = ("https://github.com/", "https://cloud.orcaslicer.com/")   # the page's links: docs, Spooler, firmware
+_open_in_browser = wizard.open_in_browser
+
+
+def open_url(url):
+    """One of the page's links in the system browser: OrcaSlicer loads a link (new window or not) in the plugin's tab,
+    which navigates U1 Control away. Only GitHub and Orca Cloud addresses, plain ASCII; False when not opened."""
+    if not isinstance(url, str) or len(url) > 2000 or not url.startswith(OPEN_URLS) \
+            or not re.fullmatch(r"[!-~]+", url) or any(c in url for c in "\"'<>\\`"):
+        log("link not opened: not one of U1 Control's addresses")
+        return False
+    try:
+        _open_in_browser(url)
+        return True
+    except Exception as e:   # OrcaSlicer may refuse starting a process: the page shows the address instead
+        log("link not opened (%r)" % e)
+        return False
+
+
 ACCOUNT_FILE = "snapmaker_account.json"   # in the storage folder; holds the Snapmaker sign-in (snapid.py, 0600)
 CLOUD_MESSAGES = ("cloud_state", "cloud_sign_in", "cloud_send_code", "cloud_sign_out", "cloud_printers")
 _cloud_account = None
@@ -2846,7 +2898,10 @@ class U1Agent(pa.PrinterAgentBase):
         printer preset's address; "" when there is none. OrcaSlicer lists printers before it connects."""
         with self._lock:
             host = self.host
-        return host or host_of(clean(self._settings().effective().get("host"))) or self._preset_host()
+        cfg = self._settings().effective()
+        if not host and cloud_chosen(cfg):   # Snapmaker Cloud: the account's U1 (connect_printer reaches it that way)
+            return snapcloud.HOST
+        return host or host_of(clean(cfg.get("host"))) or self._preset_host()
 
     @staticmethod
     def _preset_host():
@@ -2893,8 +2948,13 @@ class U1Agent(pa.PrinterAgentBase):
     def connect_printer(self, params):
         """UI thread: remember the printer and start the status thread (which does all the I/O)."""
         given, key, port = clean(getattr(params, "host", "")), clean(getattr(params, "password", "")), getattr(params, "port", "")
-        if on_bridge(given):   # a preset sending through the print bridge: the U1 it sends to by default
-            (given, key), port = direct_address(given, key), ""
+        cloud = None
+        if on_bridge(given) or host_of(given) == snapcloud.HOST:   # through the print bridge: the U1 it sends to by default
+            cfg = self._settings().effective()
+            cloud = cloud_client(cfg)   # Snapmaker Cloud with the account's U1 chosen: that one, through the account
+            if cloud is None and (cloud_chosen(cfg) or host_of(given) == snapcloud.HOST):
+                return ERR_INVALID_HANDLE   # signed out: never the LAN U1 instead
+            (given, key), port = ((snapcloud.HOST, ""), "") if cloud is not None else (direct_address(given, key), "")
         host = host_of(given)
         if not host or not getattr(params, "dev_id", ""):
             return ERR_INVALID_HANDLE
@@ -2902,9 +2962,10 @@ class U1Agent(pa.PrinterAgentBase):
         _agent_seen()   # OrcaSlicer uses us as the printer agent: its "Use printer agents" preference is on
         # the address as given: an https scheme or a reverse-proxy path prefix is part of how the U1 is reached
         base = base_url(given, port, bool(getattr(params, "use_ssl", False)))
-        client = Moonraker(base, key, timeout=5)
+        client = cloud or Moonraker(base, key, timeout=5)
         try:
-            remember_origins(self._settings(), base)
+            if cloud is None:
+                remember_origins(self._settings(), base)
         except Exception as e:   # only the next load's permission request misses it
             log("network permission: can't remember %s (%s)" % (base, e))
         self._catalog_at = float("-inf")   # the first push re-reads Spooler's profiles.json
@@ -3092,10 +3153,12 @@ class U1Agent(pa.PrinterAgentBase):
                         return
                     self.view = view
                 logged_unreachable = False
+                remote = getattr(client, "remote", False) is True   # Snapmaker Cloud: no camera (the U1's web server)
                 if not connected:
                     connected = True   # MRA perform_connection_async: ConnectStatusOk, then printer_connected
-                    threading.Thread(target=self._read_camera, args=(stop, client), name="u1control-camera",
-                                     daemon=True).start()   # never holds up the status push
+                    if not remote:
+                        threading.Thread(target=self._read_camera, args=(stop, client), name="u1control-camera",
+                                         daemon=True).start()   # never holds up the status push
                     dev_id = self._dev_id()
                     self._emit("local_connect", 0, dev_id, "0")
                     self._emit("printer_connected", dev_id)
@@ -3105,7 +3168,8 @@ class U1Agent(pa.PrinterAgentBase):
                     thumb = (view.get("filename") if got else None,) + (got or ("", None))
                 view["estimated_time"] = thumb[2]
                 self._message(agent.push_status(view, self._preferred(), thumb[1], u1_model_id()))
-                self._keep_camera(stop, client)
+                if not remote:
+                    self._keep_camera(stop, client)
             except Exception as e:
                 if connected:
                     log("agent: the U1 stopped answering (%s)" % e)
@@ -3259,10 +3323,12 @@ class U1Agent(pa.PrinterAgentBase):
         address = "" if on_bridge(address) else address   # the bridge stands for the connected U1
         asked = host_of(address)
         with self._lock:
-            connected, key, base = self.host, self.api_key, self.base
+            connected, key, base, current = self.host, self.api_key, self.base, self.client
         host = asked or connected
         if not host:
             raise PrinterError(tr(NO_ADDRESS))
+        if host == connected and getattr(current, "remote", False) is True:   # Snapmaker Cloud: the account's U1
+            return host, "", current
         if host != connected:   # another U1: its own address and key from the job
             key, base = clean(getattr(params, "password", "")), base_url(address)
         return host, key, Moonraker(base, key, timeout=10)
@@ -3332,7 +3398,8 @@ class U1Agent(pa.PrinterAgentBase):
             options = self._settings().effective()
             with self._lock:   # a job OrcaSlicer's Multi-device tab names for another U1 goes there, no pick
                 connected = self.host
-            printers = settings.printer_choices(options, host, key) if settings.same_printer(host, connected) else []
+            printers = settings.printer_choices(options, host, key) \
+                if settings.same_printer(host, connected) and not getattr(client, "remote", False) else []
             index = printers.index(settings.chosen_printer(options, printers)) if printers else 0
             if printers and not settings.same_printer(printers[index]["host"], host):   # starts on the one picked last
                 host, key = printers[index]["host"], printers[index]["api_key"]
@@ -3436,7 +3503,7 @@ NO_ADDRESS = "no U1 address set: set the printer preset's host to the U1's IP"
 
 # ====================================================================== plugin mesh and start wizard
 
-FOUNDATION = "5.22.3"   # the ui-foundation tag mesh.py and wizard.py come from
+FOUNDATION = "5.25.0"   # the ui-foundation tag mesh.py and wizard.py come from
 MESH_FAMILY = "u1"      # the printers U1 Control publishes in the mesh
 _mesh = None
 _guide = None

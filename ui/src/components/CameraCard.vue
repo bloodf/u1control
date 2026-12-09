@@ -30,8 +30,8 @@ watch(() => props.config.fps, n => { if (n && stored.value && n !== stored.value
 // A card scrolled out of view (or behind a maximised widget) is not streamed to: the lease says so.
 const panel = ref<{ $el: Element }>();
 watchInView(() => panel.value?.$el, seen => { s.camSeen = seen; lease(); });
-// Snapmaker Cloud (read-only) has no camera: the card says so and never starts one.
-const ro = computed(() => s.status?.read_only || '');
+// Snapmaker Cloud (Snapmaker Orca's read-only connection, or the account's) has no camera: the card says so and never starts one.
+const ro = computed(() => s.status?.read_only || s.status?.lan_only || '');
 const state = computed(() => (ro.value || !s.camOn ? 'off' : s.frame ? 'live' : s.camError ? 'error' : 'loading'));
 const title = computed(() => (ro.value ? ro.value : !s.camOn ? t('cam.off') : s.camError ? t('cam.unavailable') : t('cam.starting')));
 const text = computed(() => (ro.value ? undefined : !s.camOn ? (targetKnown.value ? undefined : t('cam.noTarget')) : s.camError ? t('cam.unavailableText') : undefined));

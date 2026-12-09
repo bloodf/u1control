@@ -95,7 +95,7 @@ class Target:
 def connect(host, api_key=""):
     """The client for a target. snapcloud.HOST: the U1 through the user's Snapmaker account (cloudlink) when signed in
     and one is chosen, else Snapmaker Orca's read-only connection. Any other host: the U1's Moonraker."""
-    if host == snapcloud.HOST:
+    if printer_ident(host) == printer_ident(snapcloud.HOST):   # a job kept in the ledger has it as http://snapmaker-cloud
         return cloudlink.current() or snapcloud.Gateway()
     return Moonraker(host, api_key)
 
@@ -393,7 +393,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             raise PrinterError(tr(NO_U1))
         with self._bound(gen, client, target):
             with self.lock:
-                check = self.firmware["kind"] == "unknown" or (
+                check = (self.firmware["kind"] == "unknown" and not self.firmware_sure) or (
                     not self.firmware_sure and time.monotonic() >= self.firmware_retry_at)
             if check:
                 self.cmd_connect()
@@ -403,6 +403,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view = u1.with_ace_labels(u1.summarize(status), client)
             view["busy"] = u1.machine_busy(view)
             view["read_only"] = tr(snapcloud.READ_ONLY) if getattr(client, "read_only", False) else ""   # why controls are off
+            # Snapmaker Cloud: no camera or touchscreen (the U1's own web server); the cards say so instead of waiting
+            view["lan_only"] = tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else ""
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)
@@ -718,6 +720,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         info = client.info() or {}
         status, conclusive = ext.Extended(client).probe()
         firmware = u1.detect_firmware(info, status)
+        if getattr(client, "read_only", False) is True and not firmware["version"]:   # Snapmaker Orca's: no version
+            firmware = {"kind": "unknown", "version": ""}
         commands = self._commands(client)
         sure = conclusive or firmware["kind"] == "extended"
         with self.lock:
@@ -759,7 +763,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     @staticmethod
     def _gcode_store(client, count):
-        result = client.request("GET", "/server/gcode_store", {"count": count}) or {}
+        if getattr(client, "remote", False) is True and hasattr(client, "ws_call"):   # Snapmaker Cloud: JSON-RPC, no HTTP
+            result = client.ws_call("server.gcode_store", {"count": count}) or {}
+        else:
+            result = client.request("GET", "/server/gcode_store", {"count": count}) or {}
         entries = result.get("gcode_store") if isinstance(result, dict) else None
         if not isinstance(entries, list):
             raise ValueError(tr("unexpected gcode store answer"))

@@ -236,6 +236,7 @@ export const pl: Record<PolishKey, string> = {
   'heads.readTag': 'Odczytaj tag',
   'heads.sync': 'Zastosuj do filamentów projektu',
   'devicetab.tabOnly': "Działa tylko w karcie U1 Control.",
+  'link.unopened': 'Nie udało się otworzyć przeglądarki. Adres: {url}',
   'devicetab.refusedTitle': "Ta strona działa tylko w OrcaSlicer",
   'devicetab.refusedBody': "Otwórz ją z karty Urządzenie w OrcaSlicer albo użyj karty U1 Control. W karcie Urządzenie wybierz ponownie profil drukarki, aby OrcaSlicer ją przeładował.",
   'devicetab.offline': "U1 Control nie odpowiada. Sprawdź, czy OrcaSlicer jest nadal otwarty.",

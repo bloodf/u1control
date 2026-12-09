@@ -110,6 +110,7 @@ def apply(planned, orca, log=print):
         problems.append(["add_slots", planned["add"] - added])
     count = planned["count"] + added
     route, tx_colour, missed = _colour_route(host), True, False
+    via_tools = hasattr(getattr(host, "tools", None), "call")   # route is tools.call, with set_slot_color behind it
     for step in (s for s in planned["steps"] if s["slot"] <= count):
         n, preset, colour = step["slot"], step["preset"], step["colour"]
         name = preset or step["current"]
@@ -132,8 +133,8 @@ def apply(planned, orca, log=print):
                         route(n, colour)
                     except Exception as e:
                         log("projectsync: colour of filament %d refused: %s" % (n, e))
-                        fallback = _slot_colour_route(host)   # tools refused (not allowed): set_slot_color, if any
-                        route = fallback if fallback is not None and fallback is not route else None
+                        # tools refused (not allowed): set_slot_color, if any, tried once; set_slot_color refused: nothing
+                        route, via_tools = _slot_colour_route(host) if via_tools else None, False
                         try:
                             if route is None:
                                 raise LookupError("no other colour route")
@@ -164,28 +165,32 @@ TEXT = {
     "en": {
         "done": "Project filaments set from the printer.",
         "same": "Project filaments already match the printer.",
-        "add_slots": "Add {value} filament slot(s) with + above the filament list, then sync again.",
+        "add_slots": {"one": "Add {value} filament slot with + above the filament list, then sync again.",
+                      "other": "Add {value} filament slots with + above the filament list, then sync again."},
         "colour_by_hand": "Only the colours are left to you: click each filament's colour to match, as this OrcaSlicer doesn't let plugins set colours.",
         "slot_failed": "Not changed: filament {value}.",
     },
     "pt-BR": {
         "done": "Filamentos do projeto definidos pela impressora.",
         "same": "Os filamentos do projeto já correspondem à impressora.",
-        "add_slots": "Adicione {value} slot(s) de filamento com + acima da lista de filamentos e sincronize de novo.",
+        "add_slots": {"one": "Adicione {value} slot de filamento com + acima da lista de filamentos e sincronize de novo.",
+                      "other": "Adicione {value} slots de filamento com + acima da lista de filamentos e sincronize de novo."},
         "colour_by_hand": "Só faltam as cores: clique na cor de cada filamento para combinar, pois este OrcaSlicer não deixa plugins definir cores.",
         "slot_failed": "Não alterado: filamento {value}.",
     },
     "es": {
         "done": "Filamentos del proyecto definidos desde la impresora.",
         "same": "Los filamentos del proyecto ya coinciden con la impresora.",
-        "add_slots": "Añade {value} ranura(s) de filamento con + sobre la lista de filamentos y sincroniza de nuevo.",
+        "add_slots": {"one": "Añade {value} ranura de filamento con + sobre la lista de filamentos y sincroniza de nuevo.",
+                      "other": "Añade {value} ranuras de filamento con + sobre la lista de filamentos y sincroniza de nuevo."},
         "colour_by_hand": "Solo quedan los colores: haz clic en el color de cada filamento para igualarlo, porque este OrcaSlicer no deja que los plugins pongan colores.",
         "slot_failed": "Sin cambiar: filamento {value}.",
     },
     "de": {
         "done": "Projektfilamente vom Drucker übernommen.",
         "same": "Die Projektfilamente passen schon zum Drucker.",
-        "add_slots": "Füge mit + über der Filamentliste {value} Filamentplatz/-plätze hinzu und synchronisiere erneut.",
+        "add_slots": {"one": "Füge mit + über der Filamentliste {value} Filamentplatz hinzu und synchronisiere erneut.",
+                      "other": "Füge mit + über der Filamentliste {value} Filamentplätze hinzu und synchronisiere erneut."},
         "colour_by_hand": "Nur die Farben bleiben dir: Klicke auf die Farbe jedes Filaments, um sie anzupassen, denn dieses OrcaSlicer lässt Plugins keine Farben setzen.",
         "slot_failed": "Nicht geändert: Filament {value}.",
     },
@@ -199,21 +204,27 @@ TEXT = {
     "pl": {
         "done": "Ustawiono filamenty projektu według drukarki.",
         "same": "Filamenty projektu już pasują do drukarki.",
-        "add_slots": "Dodaj {value} miejsc(a) na filament przyciskiem + nad listą filamentów i zsynchronizuj ponownie.",
+        "add_slots": {"one": "Dodaj {value} miejsce na filament przyciskiem + nad listą filamentów i zsynchronizuj ponownie.",
+                      "few": "Dodaj {value} miejsca na filament przyciskiem + nad listą filamentów i zsynchronizuj ponownie.",
+                      "many": "Dodaj {value} miejsc na filament przyciskiem + nad listą filamentów i zsynchronizuj ponownie."},
         "colour_by_hand": "Zostały tylko kolory: kliknij kolor każdego filamentu, aby go dopasować, bo ten OrcaSlicer nie pozwala wtyczkom ustawiać kolorów.",
         "slot_failed": "Nie zmieniono: filament {value}.",
     },
     "cs": {
         "done": "Filamenty projektu nastaveny podle tiskárny.",
         "same": "Filamenty projektu už odpovídají tiskárně.",
-        "add_slots": "Přidejte {value} pozic(e) filamentu tlačítkem + nad seznamem filamentů a synchronizujte znovu.",
+        "add_slots": {"one": "Přidejte {value} pozici filamentu tlačítkem + nad seznamem filamentů a synchronizujte znovu.",
+                      "few": "Přidejte {value} pozice filamentu tlačítkem + nad seznamem filamentů a synchronizujte znovu.",
+                      "many": "Přidejte {value} pozic filamentu tlačítkem + nad seznamem filamentů a synchronizujte znovu."},
         "colour_by_hand": "Zbývají jen barvy: klikněte na barvu každého filamentu a sjednoťte ji, protože tento OrcaSlicer nedovoluje pluginům barvy nastavit.",
         "slot_failed": "Nezměněno: filament {value}.",
     },
     "ru": {
         "done": "Филаменты проекта взяты из принтера.",
         "same": "Филаменты проекта уже совпадают с принтером.",
-        "add_slots": "Добавьте слоты филамента ({value} шт.) кнопкой + над списком филаментов и синхронизируйте снова.",
+        "add_slots": {"one": "Добавьте {value} слот для филамента кнопкой + над списком филаментов и синхронизируйте снова.",
+                      "few": "Добавьте {value} слота для филамента кнопкой + над списком филаментов и синхронизируйте снова.",
+                      "many": "Добавьте {value} слотов для филамента кнопкой + над списком филаментов и синхронизируйте снова."},
         "colour_by_hand": "Осталось задать только цвета: нажмите на цвет каждого филамента и подберите такой же, так как этот OrcaSlicer не позволяет плагинам задавать цвета.",
         "slot_failed": "Не изменено: филамент {value}.",
     },
@@ -225,10 +236,28 @@ def language(tag):
     return LANGUAGES.get(str(tag or "").strip().lower().replace("_", "-").split("-")[0], "en")
 
 
+def plural(lang, n):
+    """The CLDR plural category of a whole number n: one/few/many in ru, pl and cs, one/other elsewhere (other in zh)."""
+    n = abs(int(n))
+    if lang == "zh-CN":
+        return "other"
+    if lang in ("ru", "pl", "cs"):
+        one = n % 10 == 1 and n % 100 != 11 if lang == "ru" else n == 1
+        few = 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 if lang != "cs" else 2 <= n <= 4
+        return "one" if one else "few" if few else "many"
+    return "one" if n == 1 else "other"
+
+
 def problem_text(problem, lang="en"):
-    """One [code, value] problem in the language `lang` (a loose tag)."""
+    """One [code, value] problem in the language `lang` (a loose tag). A text given as {category: text} is chosen by
+    the plural of the value (a missing category reads as "other", then "many")."""
     code, value = problem
-    return TEXT[language(lang)][code].format(value=value)
+    lang = language(lang)
+    words = TEXT[lang][code]
+    if isinstance(words, dict):
+        form = plural(lang, value)
+        words = words.get(form) or words.get("other") or words["many"]
+    return words.format(value=value)
 
 
 _INTERNAL = re.compile(r"^(?:_local/[^/]+/|Spooler/)+", re.I)
