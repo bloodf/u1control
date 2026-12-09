@@ -660,6 +660,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         if view is not None:
             heads = view["heads"]
             mapping = {} if ace else job_mapping(ams_mapping, filaments, heads)
+            if done and not ace:   # the print follows the map the print setup sent: checked and booked by it
+                mapping = held_map(view, filaments) or mapping
             choice = choose(view, filaments, mapping, prefs, lines, cfg) if choose and not done else None
             if choice:
                 mapping, heads, ace = choice["map"], choice.get("heads") or heads, choice.get("multiace", ace)
@@ -677,6 +679,15 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
     except BaseException:
         _remove(tmp)
         raise
+
+
+def held_map(view, filaments):
+    """{filament index: toolhead} the U1 holds for the next print (extruder_map_table), or None (older firmware)."""
+    table = view.get("extruder_map")
+    if not isinstance(table, list) or len(table) < u1.TOOLHEADS:
+        return None
+    out = {f["index"]: table[f["index"]] for f in filaments if f["index"] < len(table)}
+    return out if all(type(t) is int and 0 <= t < u1.TOOLHEADS for t in out.values()) else None
 
 
 HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")   # as plugin._still_valid
