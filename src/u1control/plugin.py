@@ -877,6 +877,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             def out():
                 try:
                     account.sign_out()
+                    cloudlink.configure(None, None, "")   # one a poll made meanwhile (still signed in then) too
                     self._post({"type": "reply", "id": rid, "result": cloud_account_view(account)})
                 except Exception as e:
                     self._post({"type": "reply", "id": rid, "error": str(e)})
@@ -1530,13 +1531,14 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 return {"name": name}
             finally:
                 agent._remove(tmp)
-        client.upload(path, name, cancelled=cancelled, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
+        hung_up = getattr(cancelled, "hung_up", cancelled)   # no 240 s clock here: only OrcaSlicer's cancel
+        client.upload(path, name, cancelled=hung_up, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
             log("print bridge: %s stored on busy %s, not started" % (name, client.address))
             raise bridge.Refused(409, agent.busy_stored(label, view))
         if start and u1.multiace(view) and u1.map_left_over(view):   # multiACE routes: U1 Control sent no map
             raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
-        if start and cancelled is not None and cancelled():   # OrcaSlicer cancelled (or hung up) meanwhile
+        if start and hung_up is not None and hung_up():   # OrcaSlicer cancelled (or hung up) meanwhile
             raise UploadCancelled()
         if start:
             client.print_start(name)
@@ -2899,9 +2901,22 @@ class U1Agent(pa.PrinterAgentBase):
         with self._lock:
             host = self.host
         cfg = self._settings().effective()
-        if not host and cloud_chosen(cfg):   # Snapmaker Cloud: the account's U1 (connect_printer reaches it that way)
-            return snapcloud.HOST
+        if not host and cloud_chosen(cfg) and self._preset_on_bridge():   # Snapmaker Cloud: the account's U1
+            return snapcloud.HOST   # (connect_printer reaches it that way; a preset with a LAN address keeps that one)
         return host or host_of(clean(cfg.get("host"))) or self._preset_host()
+
+    @staticmethod
+    def _preset_on_bridge():
+        """The selected U1 preset sends through the print bridge (as Automagic sets it up for Snapmaker Cloud)."""
+        def read():
+            bundle = orca.host.preset_bundle()
+            preset = selected_u1_preset(bundle)
+            return preset is not None and on_bridge(preset_value(bundle, preset, "print_host"))
+        try:
+            return bool(on_ui_thread(read))
+        except Exception as e:
+            log("agent: the selected printer's address is not readable (%s)" % e)
+            return False
 
     @staticmethod
     def _preset_host():
@@ -3329,6 +3344,8 @@ class U1Agent(pa.PrinterAgentBase):
             raise PrinterError(tr(NO_ADDRESS))
         if host == connected and getattr(current, "remote", False) is True:   # Snapmaker Cloud: the account's U1
             return host, "", current
+        if host == snapcloud.HOST:   # the cloud printer, but this agent isn't connected through the account (any more)
+            raise PrinterError(tr(snapid.SIGNED_OUT))
         if host != connected:   # another U1: its own address and key from the job
             key, base = clean(getattr(params, "password", "")), base_url(address)
         return host, key, Moonraker(base, key, timeout=10)

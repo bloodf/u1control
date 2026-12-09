@@ -627,14 +627,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             owner.log("u1control: print bridge received %r (%d bytes, print %s)" % (filename, os.path.getsize(path),
                                                                                       "asked" if start else "no"))
             deadline = time.monotonic() + 240
-            def cancelled():
-                if time.monotonic() >= deadline:
-                    return True
+
+            def hung_up():   # OrcaSlicer cancelled the upload or went away
                 try:
                     readable, _, errors = select.select([self.connection], [], [self.connection], 0)
                     return bool(errors) or bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
                 except (OSError, ValueError):
                     return True
+
+            def cancelled():   # the multiACE preparation (spool picker included) also has a clock
+                return time.monotonic() >= deadline or hung_up()
+            cancelled.hung_up = hung_up   # a plain upload runs as long as it takes (UPLOAD_TIMEOUT), unless hung up
             args = (path, os.path.basename(filename.replace("\\", "/")), int(plate) if plate else 1, start)
             result = owner.on_upload(*args, cancelled=cancelled) if owner.guarded_upload else owner.on_upload(*args)
         finally:

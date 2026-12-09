@@ -327,7 +327,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
         <OuiBanner v-for="c in s.copies" :key="c" show role="alert" tone="warn" :title="c" data-test="req-copies" />
         <OuiRequirementList :check-label="t('req.check')" :checking="reqBusy" role="status" class="u1-reqs" data-test="requirements" @check="checkRequirements">
           <OuiRequirement v-for="r in reqs" :key="r.key" :name="r.name" :why="r.why" :status="r.status" :status-label="r.label" :detail="r.detail || undefined"
-                          :install-text="r.install" :install-url="r.url" :install-label="r.urlLabel" :data-test="r.test" @open="openUrl" />
+                          :install-text="r.install" :install-url="r.url" :install-label="r.urlLabel" :optional="r.optional" :data-test="r.test" @open="openUrl" />
         </OuiRequirementList>
       </OuiFormSection>
     </div>

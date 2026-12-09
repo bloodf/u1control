@@ -71,6 +71,7 @@ class Link:
         self._pending = {}                  # id -> [Event, answer]
         self._failed_at, self._failure = None, ""
         self._closed = False
+        self._tls_refused = 0   # TLS logins refused in a row with the current certificate
 
     @property
     def connected(self):
@@ -135,14 +136,17 @@ class Link:
                     client.close()
                     raise
             except mqtt.MqttError as e:
-                if isinstance(e, mqtt.MqttAuthError) or e.code == mqtt.TLS_REFUSED:
-                    self._cert = None   # refused (expired, revoked, rotated): a new certificate next time
+                # Refused (expired, revoked, rotated): a new certificate next time. A TLS login that fails could
+                # also be the network: only twice in a row with this certificate counts as a refusal.
+                self._tls_refused = self._tls_refused + 1 if e.code == mqtt.TLS_REFUSED else 0
+                if isinstance(e, mqtt.MqttAuthError) or self._tls_refused >= 2:
+                    self._cert, self._tls_refused = None, 0
                 return self._fail(e)
             except (ssl.SSLError, OSError, ValueError, KeyError) as e:
                 if isinstance(e, PermissionError):
                     raise
                 return self._fail(e)
-            self._client, self._failed_at = client, None
+            self._client, self._failed_at, self._tls_refused = client, None, 0
             return client
 
     def _fail(self, e):
@@ -282,12 +286,17 @@ class Cloud:
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
             raise PrinterError(tr(PULL_FAILED) % (answer.get("message") or answer.get("state")))
         deadline = _clock() + (timeout or PULL_TIMEOUT)
+        reads = 0
         while True:
             status = self.ws_call("server.files.get_status") or {}
             state = str(status.get("state") or "").lower() if isinstance(status, dict) else ""
-            if any(word in state for word in ("fail", "error", "cancel")):   # never a file of the same name left from before
+            # A failure is never taken for a finished fetch. The first read may still say how an earlier one ended:
+            # a failure counts from the second read on.
+            failed = any(word in state for word in ("fail", "error", "cancel"))
+            if failed and reads:
                 raise PrinterError(tr(PULL_FAILED) % (status.get("message") or state))
-            if state != "downloading":
+            reads += 1
+            if state != "downloading" and not failed:
                 break
             if cancelled and cancelled():
                 self.ws_call("server.files.cancel_pull")

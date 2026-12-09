@@ -89,6 +89,17 @@ class LinkSessionTests(unittest.TestCase):
             self.link.call("printer.info")
 
     def test_a_certificate_refused_in_the_tls_login_is_fetched_again(self):
+        clock = [100.0]
+        with mock.patch.object(cloudlink, "_clock", lambda: clock[0]):
+            for _ in range(2):   # twice in a row: a refusal, not the network
+                self.fail = mqtt.MqttError(mqtt.CLOSED_IN_LOGIN, mqtt.TLS_REFUSED)
+                with self.assertRaises(PrinterError):
+                    self.link._ensure()
+                clock[0] += cloudlink.RETRY_AFTER
+            self.link._ensure()
+        self.assertEqual(self.account.cert_calls, 2)
+
+    def test_one_reset_tls_login_keeps_the_certificate(self):
         self.fail = mqtt.MqttError(mqtt.CLOSED_IN_LOGIN, mqtt.TLS_REFUSED)
         clock = [100.0]
         with mock.patch.object(cloudlink, "_clock", lambda: clock[0]):
@@ -96,7 +107,7 @@ class LinkSessionTests(unittest.TestCase):
                 self.link._ensure()
             clock[0] += cloudlink.RETRY_AFTER
             self.link._ensure()
-        self.assertEqual(self.account.cert_calls, 2)
+        self.assertEqual(self.account.cert_calls, 1)
 
     def test_a_plain_network_failure_keeps_the_certificate(self):
         self.fail = mqtt.MqttError("no answer on the printer's MQTT port")
@@ -163,10 +174,21 @@ class CloudUploadTests(unittest.TestCase):
         self.assertIn("checksum mismatch", str(e.exception))
         self.assertNotIn("server.files.metadata", link.calls)
 
-    def test_cancelled_while_the_u1_fetched_it(self):
+    def test_cancelled_once_the_u1_has_it(self):
         cloud, link = self.cloud([{"state": "idle"}])
         with self.assertRaises(UploadCancelled):
             cloud.upload(self.path, "part.gcode", cancelled=lambda: True)
+
+    def test_cancelled_while_the_u1_fetches_it(self):
+        cloud, link = self.cloud([{"state": "downloading"}])
+        with self.assertRaises(UploadCancelled):
+            cloud.upload(self.path, "part.gcode", cancelled=lambda: True)
+        self.assertIn("server.files.cancel_pull", link.calls)
+
+    def test_how_an_earlier_fetch_ended_is_not_this_ones_failure(self):
+        cloud, link = self.cloud([{"state": "cancelled"}, {"state": "downloading"}, {"state": "idle"}])
+        with mock.patch.object(cloudlink, "PULL_POLL", 0.01):
+            self.assertEqual(cloud.upload(self.path, "part.gcode")["item"]["path"], "1234_part.gcode")
 
 
 class ServiceOverCloudTests(unittest.TestCase):
@@ -289,6 +311,15 @@ class BridgeCloudTests(PluginCase):
         self.assertEqual(self.client.upload.call_args.kwargs["cancelled"](), True)   # the upload is told too
         self.assertEqual(self.fake.started, [])
 
+    def test_a_plain_upload_has_no_clock_only_orcaslicers_cancel(self):
+        def cancelled():   # as the bridge's: its 240 s clock ran out, OrcaSlicer is still there
+            return True
+        cancelled.hung_up = lambda: False
+        self.client.upload = mock.Mock(return_value={})
+        self.upload(cancelled)
+        self.assertIs(self.client.upload.call_args.kwargs["cancelled"], cancelled.hung_up)
+        self.assertEqual(self.fake.started, ["part.gcode"])
+
     def test_the_storage_permission_being_asked_is_said(self):
         self.client.upload = mock.Mock(side_effect=PermissionError("waiting for your answer to OrcaSlicer's network "
                                                                    "permission for https://files.example.com"))
@@ -298,7 +329,7 @@ class BridgeCloudTests(PluginCase):
         self.assertIn("files.example.com", str(e.exception))
 
     def test_the_clouds_own_reason_is_said(self):
-        self.client.upload = mock.Mock(side_effect=snapid.SignedOut(snapid.SIGNED_OUT))
+        self.client.upload = mock.Mock()
         self.client.upload.side_effect = self.ns["snapid"].SignedOut(snapid.SIGNED_OUT)
         with self.assertRaises(self.ns["bridge"].Refused) as e:
             self.upload(lambda: False)
@@ -311,7 +342,8 @@ class AgentCloudTests(PluginCase):
     def setUp(self):
         self.fake = fakes.FakePrinter()
         self.addCleanup(self.fake.close)
-        self.orca = fakes.install_orca()
+        self.preset = {"name": "My U1", "printer_model": "Snapmaker U1", "print_host": "127.0.0.1:8766"}   # the bridge
+        self.orca = fakes.install_orca(preset=self.preset)
         self.ns = fakes.load_wheel(self.artifact)
         self.ns["log"] = lambda *a: None
         self.ns["U1Control"]().register_capabilities()
@@ -335,6 +367,10 @@ class AgentCloudTests(PluginCase):
                                                          ams_mapping="[0, 1]")
             self.assertEqual(self.agent.start_local_print(params, None, None), 0)
         self.assertEqual(self.fake.started, ["part.gcode"])
+
+    def test_a_preset_with_a_lan_address_keeps_it(self):
+        self.preset["print_host"] = self.fake.host
+        self.assertNotEqual(self.agent._announce_host(), snapcloud.HOST)
 
     def test_signed_out_connects_nothing(self):
         with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: None}):

@@ -3382,6 +3382,7 @@ test('Snapmaker Cloud: a failed state read says why and offers Try again', PAGES
   await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'asked again');
   await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
   await until(() => byTest('cloud-login'), 'the sign-in form');
+  assert(!byTest('cloud-problem'), 'the earlier failure is gone');
 `, { lastPage: 'about' });
 test('Snapmaker Cloud: E-stop and controls are off from the saved setting before any status arrives', `
   await connect();

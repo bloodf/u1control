@@ -50,6 +50,7 @@ async function check(): Promise<void> {
     const answer = await bridge.request({ type: 'cloud_state' }) as CloudState;
     if (mine === asked && saved.value) {
       state.value = answer;
+      if (!busy.value) problem.value = '';   // read again fine: an earlier failure is over (a running action says its own)
       if (answer.signed_in && printers.value === null) void loadPrinters();
     }
   } catch (e) {   // said, with Check again: never a section with no sign-in, sign-out or reason

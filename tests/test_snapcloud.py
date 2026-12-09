@@ -415,7 +415,8 @@ class ServiceOverCloudTests(GatewayCase):
         self.assertEqual(view["state"], "printing")
         self.assertEqual(view["bed"]["target"], 60)
         self.assertEqual(len(view["heads"]), 4)
-        self.assertEqual(view["firmware"]["kind"], "stock")
+        self.assertEqual(view["firmware"]["kind"], "unknown")   # Snapmaker Orca gives no version: never "stock"
+        self.assertTrue(self.svc.firmware_sure)   # and not asked again every status
 
     def test_commands_are_refused_with_the_reason(self):
         for command in (self.svc.cmd_pause, self.svc.cmd_resume, self.svc.cmd_cancel, self.svc.cmd_emergency_stop,
