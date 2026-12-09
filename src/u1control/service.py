@@ -189,7 +189,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         # that is only missing now (Spooler not started yet) drops nothing: each job keeps the Spoolman it was sent with.
         cleared = prev is not None and prev.host == target.host and prev.spoolman_url and not self._spoolman_url(target)
         if not target.spoolman_report_usage or cleared:
-            self.ledger.forget_pending()
+            self.ledger.forget_pending(None if not target.spoolman_report_usage else target.ident)
 
     def clear_target(self):
         """The selection is not a usable U1: stop controlling the previous printer."""

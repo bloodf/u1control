@@ -251,10 +251,11 @@ class Ledger:
             self._save()
         return replaced
 
-    def forget_pending(self):
-        """Reporting was turned off: drop every job not being booked right now, silently."""
+    def forget_pending(self, host=None):
+        """Reporting was turned off (or `host`'s Spoolman URL cleared): drop every job (of `host`) not being booked
+        right now, silently."""
         with self.lock:
-            keep = {k: j for k, j in self.jobs.items() if j.booking}
+            keep = {k: j for k, j in self.jobs.items() if j.booking or (host is not None and j.host != host)}
             if len(keep) != len(self.jobs):
                 self.jobs = keep
                 self._save()
@@ -310,7 +311,8 @@ class Ledger:
                 job.retry_at = None
                 job.booking = True
                 self.jobs[("booking", job.id)] = job
-            if ready or getattr(self.store, "owned", None) is False:   # idle: no rewrite every JOB_POLL, only a takeover try
+            # idle: no rewrite every JOB_POLL; only a takeover try, or another try at a save that failed
+            if ready or self.save_error or getattr(self.store, "owned", None) is False:
                 self._save()
         return [j for _, j in ready]
 

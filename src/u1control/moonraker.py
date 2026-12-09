@@ -295,7 +295,7 @@ class Moonraker:
         that fails leaves the first one: the request itself then says what is wrong."""
         if not self.base and len(self.candidates) > 1:
             try:
-                self.info()
+                self.request("GET", "/printer/info", timeout=3)   # short: the call itself waits its own time after it
             except Exception:   # best effort, whatever went wrong
                 pass
         return self.base or self.candidates[0]

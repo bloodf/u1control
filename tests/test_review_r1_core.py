@@ -4,6 +4,7 @@ Moonraker's port, camera retries, data folders and small leftovers. Fakes only; 
 Run: python3 -m unittest tests/test_review_r1_core.py -v"""
 
 import contextlib
+import json
 import copy
 import io
 import os
@@ -34,7 +35,11 @@ import u1  # noqa: E402
 import usage  # noqa: E402
 from moonraker import Moonraker, PrinterError  # noqa: E402
 from service import Service, Target  # noqa: E402
+import fakes  # noqa: E402
+from test_automagic import PluginBase, write  # noqa: E402
+from test_multiace_nozzle import ace_status  # noqa: E402
 from test_neon_leftovers_core import make  # noqa: E402
+from test_u1control import SAMPLE  # noqa: E402
 
 JPEG = b"\xff\xd8 picture"
 
@@ -82,6 +87,14 @@ class IdleLedgerTests(unittest.TestCase):
                 self.assertEqual(ledger.due(), [])
         save.assert_not_called()
 
+    def test_idle_due_tries_a_failed_save_again(self):
+        ledger = usage.Ledger()
+        ledger.store = mock.MagicMock(owned=True)
+        ledger.save_error = "disk full"
+        ledger.due()
+        ledger.store.save.assert_called_once()
+        self.assertEqual(ledger.save_error, "")
+
     def test_idle_due_still_takes_over_a_ledger_another_window_left(self):
         store = mock.MagicMock(owned=False)
         store.claim.return_value = True
@@ -100,6 +113,15 @@ class PendingJobTests(unittest.TestCase):
             svc.ledger.add(job(svc.target.ident))
             svc.set_target(Target("10.0.0.7"))   # restart: no URL of its own, Spooler's not known yet
         self.assertEqual([j.path for j in svc.ledger.pending()], ["a.gcode"])
+
+    def test_clearing_a_printers_url_drops_only_its_jobs(self):
+        with mock.patch.object(Service, "spooler_spoolman", return_value=""):
+            svc, _, _, _ = make(self, spoolman_url="http://sm:7912")
+            svc.ledger.add(job(svc.target.ident))
+            other = usage.Job("http://10.0.0.8", "", "b.gcode", {0: 1.0}, {0: 5}, "U1", "http://sm:7912")
+            svc.ledger.add(other)
+            svc.set_target(Target("10.0.0.7"))   # the user cleared its URL
+        self.assertEqual([j.path for j in svc.ledger.pending()], ["b.gcode"])
 
     def test_turning_reporting_off_drops_them(self):
         svc, _, _, _ = make(self)
@@ -146,12 +168,6 @@ class PreflightGuardTests(unittest.TestCase):
             preflight._snapshot_unchecked(None, time.monotonic() + 5, None)
         self.assertEqual(str(e.exception), preflight.INVALID)
 
-    def test_remembered_top_cover_mode_is_refused_without_print_setup(self):
-        options = {"purifier": "auto", "remember_print_options": True, "purifier_last": "strong"}
-        with self.assertRaises(PrinterError):
-            preflight.check_options(options)
-        preflight.check_options({**options, "remember_print_options": False})   # the setting alone: auto
-
     def test_printer_engine_gets_a_copy_of_the_live_snapshot(self):
         live = {"mode": "head", "live_slots": [{"ace": 1, "slot": 2}], "head_ctx": {"mode": "head"},
                 "cost_params": {"a": 1}}
@@ -191,6 +207,26 @@ class PreflightGuardTests(unittest.TestCase):
                 self.assertRaises(PrinterError):
             preflight._rewrite_remote(client, path, {"mode": "multi"}, 3, time.monotonic() + 5, None, {})
         self.assertEqual(sorted(os.listdir(os.path.dirname(path))), ["job.gcode"])
+
+
+class RememberedPurifierTests(PluginBase):
+    def test_slicing_without_print_setup_refuses_the_remembered_top_cover_mode(self):
+        storage = tmpdir(self)
+        with open(os.path.join(storage, "settings.json"), "w") as f:
+            json.dump({"mode": settings.EXPERT, "print_dialog": False, "multiace_preflight": True,
+                       "remember_print_options": True, "purifier_last": "strong"}, f)
+        fake = fakes.FakePrinter()
+        self.addCleanup(fake.close)
+        fake.extra["ace"] = ace_status()
+        path = os.path.join(storage, "job.gcode")
+        write(path, SAMPLE)
+        ctx = type("X", (), dict(step="post", gcode_path=path, host="OctoPrint", output_name="p.gcode",
+                                 config_value=lambda self, k: {"print_host": fake.host}.get(k, "")))()
+        orca, ns = self.load(storage=storage)
+        self.addCleanup(lambda: ns["service"]().close())
+        result = ns["U1PrintSetup"]().execute(ctx)
+        self.assertNotEqual(result.status, "success")
+        self.assertIn(preflight.LOCAL, result.message)
 
 
 class SettingsTests(unittest.TestCase):

@@ -18,7 +18,6 @@ import urllib.parse
 import filmatch
 import gcode
 import locks
-import settings
 
 from i18n import tr
 from moonraker import PrinterError, UploadCancelled
@@ -85,8 +84,7 @@ def enabled(options, view):
 def check_options(options, choice=None):
     """The prepared file is multiACE's output: U1 Control's G-code edits (stored pressure advance, top cover mode, fan
     speeds) can't go into it, so a job that asks for them is refused rather than printed without them."""
-    purifier = settings.setup_purifier({"purifier": "auto", **options}) if choice is None else options.get("purifier", "auto")
-    if options.get("stored_pa") or (choice or {}).get("pa") or purifier != "auto" \
+    if options.get("stored_pa") or (choice or {}).get("pa") or options.get("purifier", "auto") != "auto" \
             or (choice or {}).get("purifier", "auto") != "auto" \
             or any((choice or {}).get("prefs", {}).get(k, 60) != 60 for k in ("exhaust_fan", "inner_fan")):
         raise PrinterError(tr(LOCAL))

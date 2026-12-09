@@ -1719,7 +1719,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             if actual_mode != selected_mode:
                 raise PrinterError(tr(multiace_preflight.CHANGED))
         if ace and options.get("multiace_preflight") and selected_mode in ("head", "multi"):
-            multiace_preflight.check_options(options, choice)
+            # the top cover mode this job gets (a remembered one too, without print setup)
+            multiace_preflight.check_options({**options, "purifier": purifier}, choice)
             if not bridged:
                 raise PrinterError(tr(MULTIACE_BRIDGE_REQUIRED))
             # No live commands at slice time: the bridge knows whether this is Print or Send.
