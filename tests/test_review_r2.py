@@ -289,7 +289,8 @@ class BridgeTests(PluginCase):
     def test_the_printer_it_was_set_up_for_takes_it_and_its_use_follows_the_stored_name(self):
         self.routed(SN)
         svc = self.ns["service"]()
-        svc.remember_job("part.gcode", {0: 0}, [{"index": 0, "weight": 3.0}], host=snapcloud.HOST,
+        svc.remember_job("part.gcode", {0: 0}, [{"index": 0, "weight": 3.0}],
+                         host=snapcloud.host_for(SN),
                          options={"spoolman_url": "http://spoolman.test:7912", "printer_name": "Shop"})
         self.client.upload = mock.Mock(return_value={"item": {"path": "1234_part.gcode", "root": "gcodes"}})
         self.client.print_start = mock.Mock()

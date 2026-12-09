@@ -382,5 +382,7 @@ RU_CLOUD = {
     "Reload": "Обновить",
     "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again":
         "U1, выбранный в настройках печати, больше не выбран в «Настройки > Snapmaker Cloud»; отправьте ещё раз",
+    "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now":
+        "U1, на который он был отправлен, сейчас не выбран в «Настройки > Snapmaker Cloud»",
 }
 RU.update(RU_CLOUD)

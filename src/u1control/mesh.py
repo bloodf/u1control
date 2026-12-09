@@ -385,6 +385,16 @@ def _read_json(path):
     return data if isinstance(data, dict) else None
 
 
+def _replace(src, dst, tries=20):
+    for n in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if n == tries - 1 or os.name != "nt":
+                raise
+            time.sleep(0.025)
+
+
 def _write_json(path, value):
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
@@ -392,7 +402,7 @@ def _write_json(path, value):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(value, f, separators=(",", ":"))
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)

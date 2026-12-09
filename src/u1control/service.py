@@ -76,8 +76,9 @@ class Target:
     """Where to connect, resolved by the plugin on the UI thread."""
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
-                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=()):
+                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial=""):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
+        self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
         self.others = tuple(others)   # the other known printers' Spoolman location prefixes (settings.other_labels)
         self.spoolman_url = spoolman_url
         self.spoolman_auto = spoolman_auto
@@ -91,12 +92,23 @@ class Target:
     def ident(self):
         return printer_ident(self.host)
 
+    @property
+    def job_ident(self):
+        """The ledger's and spool cache's name for this printer: one per Snapmaker Cloud U1, else ident."""
+        return printer_ident(snapcloud.host_for(self.serial)) if self.serial else self.ident
+
 
 def connect(host, api_key=""):
     """The client for a target. snapcloud.HOST: the U1 through the user's Snapmaker account (cloudlink) when signed in
     and one is chosen, else Snapmaker Orca's read-only connection. Any other host: the U1's Moonraker."""
     if printer_ident(host) == printer_ident(snapcloud.HOST):   # a job kept in the ledger has it as http://snapmaker-cloud
         return cloudlink.current() or snapcloud.Gateway()
+    sn = snapcloud.serial_of(host)
+    if sn:   # a job of one of the account's U1s: only through the account, and only while that U1 is the chosen one
+        cloud = cloudlink.current()
+        if cloud is None or cloud.link.sn != sn:
+            raise snapcloud.OtherU1(tr(snapcloud.OTHER_U1))
+        return cloud
     return Moonraker(host, api_key)
 
 
@@ -187,9 +199,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
         # Reporting off, or the user cleared this printer's Spoolman URL: stop waiting (and retrying) silently. A URL
         # that is only missing now (Spooler not started yet) drops nothing: each job keeps the Spoolman it was sent with.
-        cleared = prev is not None and prev.host == target.host and prev.spoolman_url and not self._spoolman_url(target)
+        cleared = prev is not None and prev.job_ident == target.job_ident and prev.spoolman_url \
+            and not self._spoolman_url(target)
         if not target.spoolman_report_usage or cleared:
-            self.ledger.forget_pending(None if not target.spoolman_report_usage else target.ident)
+            self.ledger.forget_pending(None if not target.spoolman_report_usage else target.job_ident)
 
     def clear_target(self):
         """The selection is not a usable U1: stop controlling the previous printer."""
@@ -409,7 +422,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)
             self._spoolman_follow(view, gen)
-            for job, outcome in self.ledger.observe(target.ident, view["state"], view["filename"]):
+            for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
                 self._settle(job, outcome)
             with self.lock:
                 if gen != self.generation:

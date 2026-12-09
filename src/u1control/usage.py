@@ -24,6 +24,7 @@ import uuid
 import extended as ext
 import locks
 import settings
+import snapcloud
 import spoolman as sm
 import u1
 from moonraker import PrinterError, normalize_host
@@ -450,10 +451,10 @@ class UsageMixin:
                 per_head[t] = per_head.get(t, 0) + f["weight"]
         with self.lock:
             target, kind, bindings = self.target, self.firmware["kind"], dict(self.bindings)
-        ident = printer_ident(host) if host else (target.ident if target else "")
+        ident = printer_ident(host) if host else (target.job_ident if target else "")
         if not ident or not per_head:
             return None
-        same = target is not None and target.ident == ident
+        same = target is not None and target.job_ident == ident
         opts = options or {}
         name = opts.get("printer_name") or (target.name if target else settings.CONNECTION["printer_name"])
         others = opts["others"] if "others" in opts else (target.others if same else ())
@@ -489,6 +490,8 @@ class UsageMixin:
                     try:
                         stats = (self.client_factory(host, key).query({"print_stats": ["state", "filename"]})
                                  .get("print_stats") or {})
+                    except snapcloud.OtherU1:
+                        continue   # another of the account's U1s is chosen: its jobs wait, quietly
                     except Exception as e:
                         self.log("u1control: job check on %s failed: %s" % (host, e))
                         continue
@@ -535,8 +538,8 @@ class UsageMixin:
         another attempt."""
         if not job.spoolman_url or not job.report:
             return   # Spoolman not set up for this job: nothing to book, nothing to say
-        client = self.client_factory(job.host, job.api_key)
         try:
+            client = self.client_factory(job.host, job.api_key)   # another cloud U1 chosen: waits (OtherU1)
             if self._job_on_extended(job, client):
                 return   # SpoolLink / Moonraker book it
             smc = sm.Spoolman(job.spoolman_url, client)
@@ -555,6 +558,9 @@ class UsageMixin:
             if bindings is None:
                 views = [sm.spool_view(s) for s in smc.spools()]
                 bindings = sm.bindings_from_locations(views, job.printer_name, job.others)
+        except snapcloud.OtherU1:   # booked once that U1 is chosen again; no notice every retry meanwhile
+            self.ledger.retry_later(job)
+            return
         except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
             self.ledger.retry_later(job)
             self.log("u1control: booking %s waits for a retry: %s" % (job.path, e))
@@ -598,7 +604,7 @@ class UsageMixin:
 
     def _job_on_extended(self, job, client):
         with self.lock:
-            if self.target is not None and self.target.ident == job.host and self.firmware_sure:
+            if self.target is not None and self.target.job_ident == job.host and self.firmware_sure:
                 return self.firmware["kind"] == "extended"
         status, conclusive = ext.Extended(client).probe()
         firmware = u1.detect_firmware(client.info(), status)
