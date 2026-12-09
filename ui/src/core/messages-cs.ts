@@ -679,6 +679,7 @@ export const cs: Record<CzechKey, string> = {
   'lang.zh-CN': '简体中文',
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
+  'lang.ru': 'Русский',
   'lang.help': 'Automaticky sleduje jazyk OrcaSliceru, poté systému. Volba se ukládá pouze pro tento OrcaSlicer.',
   'theme.label': 'Motiv',
   'theme.auto': 'Automaticky',

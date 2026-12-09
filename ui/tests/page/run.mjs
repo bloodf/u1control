@@ -1749,6 +1749,25 @@ test('i18n: host language cs_CZ gives cs, including safety dialogs and errors', 
   assert(alerts().includes('Pozastavit selhalo') && alerts().includes('timeout'), 'errors in cs, printer text as given: ' + alerts());
 `, { lang: 'cs_CZ' });
 
+test('i18n: host language ru_RU gives ru, including safety dialogs and errors', `
+  await until(() => last('hello'));
+  eq(document.documentElement.lang, 'ru', 'lang attribute');
+  assert(text(q('[data-tab="dash"]')).includes('Панель') && text(q('[data-tab="settings"]')).includes('Настройки'), 'nav in ru');
+  await connect();
+  await post({type: 'status', data: VIEW({state: 'printing', busy: true})});
+  assert(text(byTest('state')).startsWith('Печать'), 'state translated: ' + text(byTest('state')));
+  await click(byTest('cancel'));
+  assert(btn('Отменить печать', dialogEl()) && btn('Продолжить печать', dialogEl()), 'cancel dialog in ru');
+  await no();
+  await click(byTest('estop'));
+  assert(btn('Остановить сейчас', dialogEl()) && btn('Назад', dialogEl()), 'E-stop dialog in ru');
+  await no();
+  await fail(last('cmd', 'spools') || {id: -1}, 'x');
+  await click(byTest('pause'));
+  await fail(last('cmd', 'pause'), 'timeout');
+  assert(alerts().includes('Пауза: ошибка') && alerts().includes('timeout'), 'errors in ru, printer text as given: ' + alerts());
+`, { lang: 'ru_RU' });
+
 test('i18n: Traditional Chinese OrcaSlicer reads Simplified Chinese', `
   await until(() => last('hello'));
   eq(document.documentElement.lang, 'zh-CN', 'zh_TW -> zh-CN');
@@ -1761,7 +1780,7 @@ test('i18n: unknown host language falls back to English', `
   assert(text(q('[data-tab="settings"]')).includes('Settings'), 'nav in English');
 `, { lang: 'fr_FR' });
 
-test('i18n: Deutsch, Español, 简体中文, Polski and Čeština can be chosen by hand and are kept', `
+test('i18n: Deutsch, Español, 简体中文, Polski, Čeština and Русский can be chosen by hand and are kept', `
   await connect();
   await tab('settings');
   await pick(byTest('lang'), 'Deutsch');
@@ -1779,6 +1798,11 @@ test('i18n: Deutsch, Español, 简体中文, Polski and Čeština can be chosen 
   await pick(byTest('lang'), 'Čeština');
   assert(text(q('[data-tab="settings"]')).includes('Nastavení'), 'switched to Czech');
   eq(last('ui_language').value, 'cs', 'Czech kept');
+  await pick(byTest('lang'), 'Русский');
+  assert(text(q('[data-tab="settings"]')).includes('Настройки'), 'switched to Russian');
+  eq(last('ui_language').value, 'ru', 'Russian kept');
+  await pick(byTest('lang'), 'Автоматически (English)');
+  eq(last('ui_language').value, 'auto', 'automatic from Russian');
   await pick(byTest('lang'), 'Polski');
   await pick(byTest('lang'), 'Automatycznie (English)');
   eq(last('ui_language').value, 'auto', 'automatic from Polish');
@@ -2694,7 +2718,7 @@ test('settings: says whether the process preset runs the toolhead choice and whe
 `);
 
 // PrimeVue's InputNumber reads only the locale's decimal sign; '.' typed or pasted must not turn 2.5 into 25.
-for (const [lang, shown] of [['de_DE', '2,5'], ['es_ES', '2,5'], ['pt_BR', '2,5'], ['pl_PL', '2,5'], ['cs_CZ', '2,5'], ['en', '2.5']]) {
+for (const [lang, shown] of [['de_DE', '2,5'], ['es_ES', '2,5'], ['pt_BR', '2,5'], ['pl_PL', '2,5'], ['cs_CZ', '2,5'], ['ru_RU', '2,5'], ['en', '2.5']]) {
   test(`decimal input: "2.5" typed or pasted is 2.5 in ${lang}`, `
     await connect();
     await post({type: 'status', data: VIEW()});
@@ -4139,6 +4163,14 @@ test('found: list in every language', `
   eq(text(q('[data-found-add="10.0.0.8"]')), 'Zezwól i użyj', 'Polish');
   eq(text(byTest('found-search')), 'Przeszukaj sieć', 'Polish search');
 `, {lang: 'pl'});
+test('found: list in Russian', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'x', {no_target: true});
+  await until(() => last('discover'));
+  await reply(last('discover'), {printers: [{ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: true}], moved: []});
+  eq(text(q('[data-found-add="10.0.0.8"]')), 'Разрешить и использовать', 'Russian');
+  eq(text(byTest('found-search')), 'Искать в сети', 'Russian search');
+`, {lang: 'ru'});
 
 test('found: a saved U1 with an API key at a new address waits for Accept or Ignore (review H2)', `
   await connect();
