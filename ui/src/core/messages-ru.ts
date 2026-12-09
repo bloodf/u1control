@@ -238,6 +238,7 @@ export const ru: Record<RussianKey, string> = {
   'heads.readTag': 'Прочитать метку',
   'heads.sync': 'Применить к филаментам проекта',
   'devicetab.tabOnly': 'Работает только на вкладке U1 Control.',
+  'link.unopened': 'Не удалось открыть браузер. Адрес: {url}',
   'devicetab.refusedTitle': 'Эта страница работает только в OrcaSlicer',
   'devicetab.refusedBody': 'Откройте её на вкладке «Устройство» в OrcaSlicer или используйте вкладку U1 Control. На вкладке «Устройство» заново выберите профиль принтера, чтобы OrcaSlicer перезагрузил его.',
   'devicetab.offline': 'U1 Control не отвечает. Проверьте, что OrcaSlicer всё ещё открыт.',

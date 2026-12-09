@@ -245,6 +245,7 @@ export const zhCN: Record<MessageKey, string> = {
   'heads.readTag': '读取标签',
   'heads.sync': '应用到项目耗材丝',
   'devicetab.tabOnly': "仅在 U1 Control 标签页中可用。",
+  'link.unopened': '无法打开浏览器。地址：{url}',
   'devicetab.refusedTitle': "此页面只能在 OrcaSlicer 中使用",
   'devicetab.refusedBody': "请从 OrcaSlicer 的设备标签页打开，或使用 U1 Control 标签页。如果已在设备标签页中，请重新选择打印机预设，让 OrcaSlicer 重新加载页面。",
   'devicetab.offline': "U1 Control 没有响应。请确认 OrcaSlicer 仍在运行。",

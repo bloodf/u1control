@@ -20,7 +20,7 @@ import urllib.parse
 import mqtt
 import snapid
 from i18n import tr
-from moonraker import PrinterError, ask_host_wide
+from moonraker import PrinterError, UploadCancelled, ask_host_wide
 
 AMAZON_ROOT_CA1 = """-----BEGIN CERTIFICATE-----
 MIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF
@@ -70,16 +70,25 @@ class Link:
         self._lock = threading.Lock()       # one login at a time
         self._pending = {}                  # id -> [Event, answer]
         self._failed_at, self._failure = None, ""
+        self._closed = False
+        self._tls_refused = 0   # TLS logins refused in a row with the current certificate
 
     @property
     def connected(self):
         return self._client is not None and self._client.connected
 
     def close(self):
+        """For good: a closed session (signed out, another printer or account) never logs in again, and its
+        certificate is dropped."""
         with self._lock:
-            client, self._client = self._client, None
+            client, self._client, self._closed, self._cert = self._client, None, True, None
         if client:
             client.close()
+
+    def _check_account(self):
+        """A closed session, or one whose account signed out (or is someone else's now), never reaches the broker."""
+        if self._closed or not self.account.signed_in or self.account.email != self.email:
+            raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
 
     def _context(self, cert):
         """TLS with the account's certificate, the broker checked against Amazon Root CA 1. The PEMs are on disk only
@@ -104,9 +113,11 @@ class Link:
         return ctx
 
     def _ensure(self):
+        self._check_account()
         if self.connected:
             return self._client
         with self._lock:
+            self._check_account()
             if self.connected:
                 return self._client
             if self._failed_at is not None and _clock() - self._failed_at < RETRY_AFTER:
@@ -116,26 +127,37 @@ class Link:
                 self.account.used("https://" + cert["endpoint"])
                 ask_host_wide("https://" + cert["endpoint"])   # OrcaSlicer's grant for the broker's host
                 client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=self._context(cert),
-                                       keepalive=60, timeout=10, on_message=self._on_message)
+                                       keepalive=60, timeout=10, on_message=self._on_message,
+                                       on_close=lambda reason: self._on_close(client))
                 client.connect()
                 try:
                     client.subscribe(self.sn + "/response")
                 except BaseException:
                     client.close()
                     raise
-            except mqtt.MqttAuthError as e:
-                self._cert = None   # a new certificate next time
+            except mqtt.MqttError as e:
+                # Refused (expired, revoked, rotated): a new certificate next time. A TLS login that fails could
+                # also be the network: only twice in a row with this certificate counts as a refusal.
+                self._tls_refused = self._tls_refused + 1 if e.code == mqtt.TLS_REFUSED else 0
+                if isinstance(e, mqtt.MqttAuthError) or self._tls_refused >= 2:
+                    self._cert, self._tls_refused = None, 0
                 return self._fail(e)
-            except (mqtt.MqttError, ssl.SSLError, OSError, ValueError, KeyError) as e:
+            except (ssl.SSLError, OSError, ValueError, KeyError) as e:
                 if isinstance(e, PermissionError):
                     raise
                 return self._fail(e)
-            self._client, self._failed_at = client, None
+            self._client, self._failed_at, self._tls_refused = client, None, 0
             return client
 
     def _fail(self, e):
         self._failed_at, self._failure = _clock(), str(e) or type(e).__name__
         raise PrinterError(tr(NO_BROKER) % self._failure) from e
+
+    def _on_close(self, client):
+        """A broker session ended: every call waiting for an answer on it fails now, not at its timeout."""
+        for waiter in list(self._pending.values()):
+            if waiter[2] is client:
+                waiter[0].set()
 
     def _on_message(self, topic, payload):
         try:
@@ -151,7 +173,7 @@ class Link:
         """Moonraker's "result" for one JSON-RPC call to the U1."""
         client = self._ensure()
         rid = random.randint(1, 0x7FFFFFFF)
-        waiter = self._pending[rid] = [threading.Event(), None]
+        waiter = self._pending[rid] = [threading.Event(), None, client]
         try:
             client.publish(self.sn + "/request", json.dumps({"jsonrpc": "2.0", "method": method,
                                                              "params": params or {}, "id": rid}))
@@ -162,6 +184,8 @@ class Link:
         finally:
             self._pending.pop(rid, None)
         answer = waiter[1]
+        if answer is None:   # woken by the session's end (_on_close)
+            raise PrinterError(tr(NO_BROKER) % "connection lost")
         if "error" in answer:
             err = answer["error"]
             raise PrinterError(tr(PRINTER_SAID) % (err.get("message", err) if isinstance(err, dict) else err))
@@ -262,16 +286,26 @@ class Cloud:
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
             raise PrinterError(tr(PULL_FAILED) % (answer.get("message") or answer.get("state")))
         deadline = _clock() + (timeout or PULL_TIMEOUT)
+        reads = 0
         while True:
             status = self.ws_call("server.files.get_status") or {}
-            if status.get("state") != "downloading":
+            state = str(status.get("state") or "").lower() if isinstance(status, dict) else ""
+            # A failure is never taken for a finished fetch. The first read may still say how an earlier one ended:
+            # a failure counts from the second read on.
+            failed = any(word in state for word in ("fail", "error", "cancel"))
+            if failed and reads:
+                raise PrinterError(tr(PULL_FAILED) % (status.get("message") or state))
+            reads += 1
+            if state != "downloading" and not failed:
                 break
             if cancelled and cancelled():
                 self.ws_call("server.files.cancel_pull")
-                raise PrinterError(tr("upload cancelled"))
+                raise UploadCancelled()
             if _clock() >= deadline:
                 raise PrinterError(tr(PULL_FAILED) % "timeout")
             time.sleep(PULL_POLL)
+        if cancelled and cancelled():
+            raise UploadCancelled()
         try:
             self.metadata(saved)
         except PrinterError as e:

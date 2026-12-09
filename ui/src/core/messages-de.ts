@@ -246,6 +246,7 @@ export const de: Record<MessageKey, string> = {
   'heads.readTag': 'Tag lesen',
   'heads.sync': 'Auf Projektfilamente anwenden',
   'devicetab.tabOnly': "Funktioniert nur im Tab U1 Control.",
+  'link.unopened': 'Der Browser ließ sich nicht öffnen. Die Adresse: {url}',
   'devicetab.refusedTitle': "Diese Seite funktioniert nur in OrcaSlicer",
   'devicetab.refusedBody': "Öffnen Sie sie über den Geräte-Tab von OrcaSlicer oder nutzen Sie den Tab U1 Control. Wählen Sie im Geräte-Tab das Druckerprofil erneut, damit OrcaSlicer sie neu lädt.",
   'devicetab.offline': "U1 Control antwortet nicht. Prüfen Sie, ob OrcaSlicer noch geöffnet ist.",

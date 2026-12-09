@@ -6,6 +6,7 @@ import { external, spoolman } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
 import { config } from '../app/settings';
 import { t } from '../core/i18n';
+import { openUrl } from '../app/links';
 
 // Spooler (the sibling plugin): on the Dashboard a suggestion until it is installed or closed. Closing it is kept in
 // the plugin's settings, so it does not come back. Settings lists Spooler as a requirement (SettingsView).
@@ -17,7 +18,7 @@ const dismiss = () => bridge.post({ type: 'save_settings', settings: { spooler_h
              dismissible :close-label="t('spooler.dismiss')" @dismiss="dismiss">
     {{ t('spooler.suggest') }}
     <template v-if="sp.url" #actions>
-      <Button as="a" :href="sp.url" target="_blank" rel="noopener noreferrer" size="small" severity="secondary" :label="t('spooler.get')" data-test="spooler-get">
+      <Button as="a" :href="sp.url" size="small" severity="secondary" :label="t('spooler.get')" data-test="spooler-get" @click.prevent="openUrl(sp.url)">
         <template #icon><OuiIcon :icon="external" :size="14" /></template></Button>
     </template>
   </OuiBanner>

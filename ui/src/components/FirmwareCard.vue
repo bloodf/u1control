@@ -8,7 +8,10 @@ import * as bridge from '../core/bridge';
 import { s, run, tracker, targetKnown, printing } from '../app/store';
 import { ask, prompt } from '../core/dialog';
 import { t } from '../core/i18n';
+import { openUrl } from '../app/links';
 import { message } from '../core/tracker';
+
+const EXT_URL = 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware';
 
 interface Opt { value: string; label: string; confirm?: string; hidden?: boolean; inputs?: { name: string; label: string; placeholder?: string; regex?: string }[] }
 interface Item { id: string; label: string; description?: string; current?: string; hidden?: boolean; print_safe?: boolean; options: Opt[] }
@@ -98,7 +101,7 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
     <template #title><span id="fw-h">{{ t('ext.title') }}</span></template>
     <OuiEmpty v-if="!targetKnown || !s.info" compact :state="s.phase === 'connecting' ? 'loading' : 'offline'" :title="s.phase === 'connecting' ? t('ext.detecting') : t('ext.noTarget')" />
     <OuiEmpty v-else-if="s.info.firmware.kind !== 'extended'" compact :icon="wrench" :title="t('ext.stock')">
-      <template #actions><a class="u1-inline" href="https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware"><OuiIcon :icon="external" :size="14" />{{ t('ext.link') }}</a></template>
+      <template #actions><a class="u1-inline" :href="EXT_URL" @click.prevent="openUrl(EXT_URL)"><OuiIcon :icon="external" :size="14" />{{ t('ext.link') }}</a></template>
     </OuiEmpty>
     <OuiEmpty v-else-if="state === 'loading'" compact state="loading" :title="t('ext.detecting')" role="status" />
     <OuiEmpty v-else-if="state === 'error'" state="error" :title="t('ext.error', { error })" :text="t('ext.errorHelp')">

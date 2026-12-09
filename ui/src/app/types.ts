@@ -15,6 +15,7 @@ export interface Status {
   light?: boolean | null; speed_factor?: number; power_loss?: boolean; reprint?: unknown; exceptions?: unknown[];
   firmware?: { kind: string; version?: string }; ace?: Ace | null;
   read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
+  lan_only?: string;    // why the camera and touchscreen are off: Snapmaker Cloud (they need the U1's own web server)
 }
 /** multiACE (u1.ace_view): null without it. heads: which unit and slot feeds each toolhead. */
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;

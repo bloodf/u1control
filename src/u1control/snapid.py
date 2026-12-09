@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 from i18n import tr
-from moonraker import _NO_PROXY, PrinterError
+from moonraker import _NO_PROXY, PrinterError, UploadCancelled
 
 REGIONS = {   # region -> (API base, client "id:secret" of Snapmaker's own apps)
     "global": ("https://id.snapmaker.com/api", "mall-app:123456"),
@@ -315,7 +315,7 @@ class Account:
                                                       "Content-Length": str(size),
                                                       "x-amz-checksum-sha256": body["checkSum"]})
                 if cancelled and cancelled():
-                    raise CloudError(tr("upload cancelled"))
+                    raise UploadCancelled()
                 status, _ = self._send(req, UPLOAD_TIMEOUT)
             if status not in (200, 201, 204):
                 raise CloudError(tr(REFUSED) % ("upload HTTP %d" % status))
