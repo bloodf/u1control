@@ -145,5 +145,12 @@ CLOUD = {
         "Brak drukarek na tym koncie. Najpierw dodaj U1 w aplikacji Snapmaker.",
         "Na tomto účtu není žádná tiskárna. Nejdřív přidej U1 v aplikaci Snapmaker."),
     "Reload": _c("Recarregar", "Recargar", "Neu laden", "重新加载", "Odśwież", "Načíst znovu"),
+    "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again": _c(
+        "a U1 escolhida no preparo da impressão não é mais a selecionada em Configurações > Snapmaker Cloud; envie de novo",
+        "la U1 elegida en la preparación de la impresión ya no es la seleccionada en Ajustes > Snapmaker Cloud; envíala de nuevo",
+        "der in der Druckvorbereitung gewählte U1 ist nicht mehr der unter Einstellungen > Snapmaker Cloud gewählte; senden Sie erneut",
+        "打印准备中选择的 U1 已不是 设置 > Snapmaker Cloud 中选定的那台；请重新发送",
+        "U1 wybrana w ustawieniach druku nie jest już tą wybraną w Ustawienia > Snapmaker Cloud; wyślij ponownie",
+        "U1 vybraná v přípravě tisku už není ta zvolená v Nastavení > Snapmaker Cloud; pošli znovu"),
 }
 

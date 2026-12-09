@@ -345,7 +345,9 @@ class Client:
         try:
             with self._io:
                 return sock.recv(65536)
-        except TimeoutError:  # a partial TLS record; the rest arrives on a later read
+        except TimeoutError as e:  # a partial TLS record; the rest arrives on a later read
+            if e.errno is not None:   # the OS gave up on the connection (ETIMEDOUT): the session is over
+                raise
             return None
 
     def _dispatch(self, ptype, flags, body):

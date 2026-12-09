@@ -188,7 +188,10 @@ class Link:
             raise PrinterError(tr(NO_BROKER) % "connection lost")
         if "error" in answer:
             err = answer["error"]
-            raise PrinterError(tr(PRINTER_SAID) % (err.get("message", err) if isinstance(err, dict) else err))
+            e = PrinterError(tr(PRINTER_SAID) % (err.get("message", err) if isinstance(err, dict) else err))
+            if isinstance(err, dict) and err.get("code") in (404, -32601):   # no such method: Moonraker's HTTP 404
+                e.status = 404
+            raise e
         return answer.get("result")
 
 
@@ -276,6 +279,8 @@ class Cloud:
         own cloud print does, server.files.pull). Returns once the U1 has it, shaped as Moonraker's upload answer."""
         size = os.path.getsize(local_path)
         url = self.link.account.upload(self.device_id, local_path, name, cancelled)
+        if cancelled and cancelled():   # never ask the U1 to fetch a file OrcaSlicer no longer sends
+            raise UploadCancelled()
         if progress:
             progress(size, size)
         saved = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
@@ -299,7 +304,10 @@ class Cloud:
             if state != "downloading" and not failed:
                 break
             if cancelled and cancelled():
-                self.ws_call("server.files.cancel_pull")
+                try:   # best effort: the cancel stands even when the U1 can't be told
+                    self.ws_call("server.files.cancel_pull", timeout=3)
+                except PrinterError:
+                    pass
                 raise UploadCancelled()
             if _clock() >= deadline:
                 raise PrinterError(tr(PULL_FAILED) % "timeout")

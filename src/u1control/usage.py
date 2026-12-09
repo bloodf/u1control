@@ -251,6 +251,18 @@ class Ledger:
             self._save()
         return replaced
 
+    def rename(self, host, old, new):
+        """The printer stored `old` as `new` (Snapmaker Cloud's storage renames uploads): the job waits for that name."""
+        old, new = job_key(old), job_key(new)
+        with self.lock:
+            job = self.jobs.get((host, old)) if old != new else None
+            if job is None:
+                return
+            del self.jobs[(host, old)]
+            job.path = new
+            self.jobs[job.key] = job
+            self._save()
+
     def forget_pending(self, host=None):
         """Reporting was turned off (or `host`'s Spoolman URL cleared): drop every job (of `host`) not being booked
         right now, silently."""
@@ -459,6 +471,12 @@ class UsageMixin:
             self._notice(tr("U1 Control %s.") % self.ledger.save_error)
         return job
 
+    def rename_job(self, host, old, new):
+        """Track the job sent to `host` as `old` under the name the printer stored it as."""
+        ident = printer_ident(host)
+        if ident:
+            self.ledger.rename(ident, old, new)
+
     def _track(self):
         """Follow every printer with a pending job, whether the page is open or not."""
         while not self._closing.wait(JOB_POLL):
@@ -522,10 +540,15 @@ class UsageMixin:
             if self._job_on_extended(job, client):
                 return   # SpoolLink / Moonraker book it
             smc = sm.Spoolman(job.spoolman_url, client)
-            smc.connect()
-            if smc.via_moonraker:
+            try:
+                smc.connect()
+            except (PrinterError, sm.SpoolmanError, OSError, ValueError):
+                if getattr(smc, "printer_spoolman", None) is True:
+                    return   # the printer's own Spoolman books it: the URL here need not answer
+                raise
+            if smc.via_moonraker or getattr(smc, "printer_spoolman", False) is True:
                 return   # Moonraker's spoolman books the active spool
-            if getattr(smc, "printer_spoolman", False) is None and not getattr(client, "remote", False):
+            if getattr(smc, "printer_spoolman", False) is None:
                 # no clear answer (timeout, 5xx): Moonraker's own [spoolman] may book this print too
                 raise PrinterError(tr("can't tell yet whether the printer books Spoolman use itself"))
             bindings, views = job.bindings, None

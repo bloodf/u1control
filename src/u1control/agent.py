@@ -364,13 +364,20 @@ def camera_source(webcams, base):
     return "HTTP_SNAPSHOT", absolute(STOCK_CAMERA)
 
 
+def stored_name(uploaded, filename):
+    """The name the printer stored an upload under (Moonraker's upload answer item.path), else filename."""
+    item = uploaded.get("item") if isinstance(uploaded, dict) else None
+    path = item.get("path") if isinstance(item, dict) else None
+    return path if isinstance(path, str) and path else filename
+
+
 def thumbnail_url(metadata, filename, base):
     """The URL of the largest thumbnail in a /server/files/metadata result for filename (relative to the gcodes root;
     the thumbnail paths are relative to its folder), or ""."""
     thumbs = metadata.get("thumbnails") if isinstance(metadata, dict) else None
     thumbs = [t for t in thumbs if isinstance(t, dict) and isinstance(t.get("relative_path"), str)
               and t["relative_path"] and ".." not in t["relative_path"].split("/")] if isinstance(thumbs, list) else []
-    if not thumbs or not filename:
+    if not thumbs or not filename or not base:   # no web server to fetch it from (Snapmaker Cloud)
         return ""
     best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
     folder = str(filename).lstrip("/").rpartition("/")[0]
@@ -804,6 +811,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             if cancelled and cancelled():
                 raise Cancelled()
         client.print_start(filename)
+        if getattr(client, "remote", False) is True:   # Snapmaker Cloud's storage may rename it: tracked as the U1 prints it
+            filename = stored_name(uploaded, filename)
         return {"filename": filename, "mapping": mapping, "filaments": filaments, "script": script, "choice": choice}
     finally:
         _remove(tmp)
