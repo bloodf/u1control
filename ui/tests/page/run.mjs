@@ -3212,7 +3212,7 @@ test('switch to the U1 Control tab after a print: offered only when OrcaSlicer c
 test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Orca shows', PAGES_JS + `
   await connect();
   const cloudCfg = on => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
-    snapmaker_cloud: on, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Read-only.', enable: "Use Snapmaker Orca's connection", note: 'Note.'}}});
+    snapmaker_cloud: on, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Help.', enable: 'Use Snapmaker Cloud', note: 'Note.', read_only: 'Read-only.'}}});
   await cloudCfg(false);
   await tab('settings');
   await click(link('cloud'));
@@ -3231,7 +3231,7 @@ test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Or
 test('Snapmaker Cloud: the chip is read again each time its page opens, and a late answer never replaces a newer one', PAGES_JS + `
   await connect();
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
-    snapmaker_cloud: true, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Read-only.', enable: "Use Snapmaker Orca's connection", note: 'Note.'}}});
+    snapmaker_cloud: true, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Help.', enable: 'Use Snapmaker Cloud', note: 'Note.', read_only: 'Read-only.'}}});
   await tab('settings');
   const asks = () => sent().filter(m => m.type === 'cloud_state');
   await click(link('cloud'));
@@ -3245,6 +3245,89 @@ test('Snapmaker Cloud: the chip is read again each time its page opens, and a la
   await reply(first, {state: 'not_running', text: "Snapmaker Orca isn't running."});
   await settle();
   assert(text(byTest('cloud-chip')).includes('Connected'), 'the older answer is dropped: ' + text(byTest('cloud-chip')));
+`, { lastPage: 'about' });
+const CLOUD_TEXT = "{title: 'Snapmaker Cloud (experimental)', help: 'Help.', enable: 'Use Snapmaker Cloud', note: 'Note.', account: 'Snapmaker account', " +
+  "account_help: 'Never kept.', email: 'Email', password: 'Password', code: 'Code from the email', region: 'Region', region_global: 'Global', " +
+  "region_cn: 'China mainland', sign_in: 'Sign in', send_code: 'Email me a code', code_sent: 'Code sent.', use_password: 'Use my password', " +
+  "signed_in_as: 'Signed in as %s', sign_out: 'Sign out', printer: 'Printer', choose_printer: 'Choose your U1', no_printers: 'No printer.', reload: 'Reload'}";
+test('Snapmaker Cloud: sign in with email and password, choose the U1; the password is never kept in the page', PAGES_JS + `
+  await connect();
+  const cfg = (printer, ro) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_printer: printer, cloud_text: {...${CLOUD_TEXT}, read_only: ro}}});
+  await cfg({}, 'Read-only.');
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'not_running', text: "Snapmaker Orca isn't running.", signed_in: false, email: '', region: 'global'});
+  await until(() => byTest('cloud-login'), 'the sign-in form');
+  assert(byTest('cloud-sign-in').disabled, 'nothing to send yet');
+  await type(byTest('cloud-email'), 'me@example.com');
+  await type(byTest('cloud-password'), 'hunter2');
+  await settle();
+  assert(!byTest('cloud-sign-in').disabled, 'filled: can sign in');
+  await click(byTest('cloud-sign-in'));
+  await until(() => last('cloud_sign_in'), 'sign-in sent');
+  const asked = last('cloud_sign_in');
+  eq([asked.email, asked.password, asked.region], ['me@example.com', 'hunter2', 'global'], 'what the plugin gets');
+  await fail(asked, "Snapmaker didn't accept the sign-in: Incorrect account or password");
+  await until(() => byTest('cloud-problem'), 'the reason is shown');
+  assert(text(byTest('cloud-problem')).includes('Incorrect'), text(byTest('cloud-problem')));
+  await click(byTest('cloud-sign-in'));
+  await until(() => sent().filter(m => m.type === 'cloud_sign_in').length === 2, 'tried again');
+  await reply(last('cloud_sign_in'), {signed_in: true, email: 'me@example.com', region: 'global'});
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  assert(!byTest('cloud-password') || byTest('cloud-password').value === '', 'the password field is emptied');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'me@example.com', region: 'global'});
+  await until(() => byTest('cloud-account'), 'signed in');
+  assert(text(byTest('cloud-account')).includes('me@example.com'), text(byTest('cloud-account')));
+  await until(() => last('cloud_printers'), 'asks for the printers');
+  await reply(last('cloud_printers'), {printers: [{id: '42', sn: 'U1SN0001', name: 'Shop', model: 'U1', online: true}]});
+  await pick(byTest('cloud-printer'), 'Shop (U1SN0001)');
+  await until(() => last('save_settings'), 'the choice is saved at once');
+  eq(last('save_settings').settings.cloud_printer, {sn: 'U1SN0001', id: '42', name: 'Shop'}, 'the U1 chosen');
+  assert(!JSON.stringify(sent().filter(m => m.type !== 'cloud_sign_in')).includes('hunter2'), 'the password went only with the sign-in');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: sign in with an emailed code instead of the password', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
+  await until(() => byTest('cloud-email'), 'form');
+  await type(byTest('cloud-email'), 'me@example.com');
+  await pick(byTest('cloud-region'), 'China mainland');
+  await click(byTest('cloud-send-code'));
+  await until(() => last('cloud_send_code'), 'code asked for');
+  eq([last('cloud_send_code').email, last('cloud_send_code').region], ['me@example.com', 'cn'], 'email and region');
+  await reply(last('cloud_send_code'), {sent: true});
+  await until(() => byTest('cloud-code'), 'the code field');
+  assert(!byTest('cloud-password'), 'no password field meanwhile');
+  await type(byTest('cloud-code'), '123456');
+  await click(byTest('cloud-sign-in'));
+  await until(() => last('cloud_sign_in'), 'sign-in sent');
+  eq([last('cloud_sign_in').code, last('cloud_sign_in').password, last('cloud_sign_in').region], ['123456', undefined, 'cn'], 'the code, no password');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: signed in, controls are on; signing out asks again', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_printer: {sn: 'U1SN0001', id: '42', name: 'Shop'}, cloud_text: {...${CLOUD_TEXT}, read_only: ''}}});
+  await settle();
+  assert(byTest('estop') && !byTest('estop').disabled, 'E-stop usable through the account');
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'connected', text: 'Connected to Shop', signed_in: true, email: 'me@example.com', region: 'global'});
+  await until(() => last('cloud_printers'), 'printers');
+  await reply(last('cloud_printers'), {printers: []});
+  await until(() => byTest('cloud-printer'), 'select');
+  await click(byTest('cloud-sign-out'));
+  await until(() => last('cloud_sign_out'), 'sign-out sent');
+  await reply(last('cloud_sign_out'), {signed_in: false});
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
+  await until(() => byTest('cloud-login'), 'the sign-in form again');
 `, { lastPage: 'about' });
 test('Snapmaker Cloud: E-stop and controls are off from the saved setting before any status arrives', `
   await connect();

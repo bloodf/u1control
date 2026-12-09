@@ -540,8 +540,122 @@ class PluginTests(unittest.TestCase):
     def test_the_settings_texts_come_with_the_config(self):
         self.store.update({"snapmaker_cloud": True})
         config = self.page._config_message()
-        self.assertEqual(set(config["settings"]["cloud_text"]), {"title", "help", "enable", "note", "read_only"})
+        self.assertEqual(set(config["settings"]["cloud_text"]), set(snapcloud.TEXT) | {"read_only"})
+        self.assertTrue(config["settings"]["cloud_text"]["read_only"])   # not signed in: Snapmaker Orca's, read-only
         self.assertIs(config["settings"]["snapmaker_cloud"], True)
+
+
+class AccountPluginTests(PluginTests):
+    """Settings > Snapmaker Cloud signed in to the user's own account (snapid + cloudlink), the page's messages."""
+
+    def setUp(self):
+        super().setUp()
+        from test_snapid import FakeServer, token_answer, PASSWORD
+        self.server, self.password = FakeServer(), PASSWORD
+        self.server.on("/api/oauth2/token", token_answer())
+        self.server.on("/api/user/device/list", (200, {"code": 200, "data": [{"id": 42, "sn": "U1SN0001", "name": "Shop",
+                                                                             "online": 1}]}))
+        snapid = self.ns["snapid"]
+        real = snapid.Account.__init__
+        server = self.server
+
+        def init(account, path, opener=None, clock=time.time):
+            real(account, path, opener=server, clock=clock)
+        patch = mock.patch.object(snapid.Account, "__init__", init)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.ns["cloudlink"].configure, None, None, "")
+
+    def _sign_in(self):
+        self.page.on_message({"type": "cloud_sign_in", "id": 1, "email": "me@example.com", "password": self.password})
+        return self._reply(1)
+
+    def test_sign_in_answers_the_account_and_never_a_token_or_the_password(self):
+        reply = self._sign_in()
+        self.assertEqual(reply["result"], {"signed_in": True, "email": "me@example.com", "region": "global"})
+        account = self.ns["cloud_account"]()
+        self.assertTrue(account.path.startswith(self.ns["_storage"]()))
+        dump = json.dumps(self.posted)
+        for secret in ("eyJaccess", "refresh-token-one", self.password):
+            self.assertNotIn(secret, dump)
+        with open(account.path, encoding="utf-8") as f:
+            self.assertNotIn(self.password, f.read())
+
+    def test_a_wrong_password_is_an_error_reply(self):
+        self.server.routes["/api/oauth2/token"] = [(400, {"code": 400, "msg": "Incorrect account or password"})]
+        reply = self._sign_in()
+        self.assertIn("Incorrect account or password", reply["error"])
+        self.assertNotIn(self.password, json.dumps(self.posted))
+
+    def test_printers_then_the_tab_controls_the_chosen_one(self):
+        self._sign_in()
+        self.page.on_message({"type": "cloud_printers", "id": 2})
+        printers = self._reply(2)["result"]["printers"]
+        self.assertEqual([p["sn"] for p in printers], ["U1SN0001"])
+        self.store.update({"snapmaker_cloud": True, "cloud_printer": {"sn": "U1SN0001", "id": "42", "name": "Shop"}})
+        target = self.page._target()
+        self.assertEqual((target.host, target.api_key), (snapcloud.HOST, "U1SN0001@me@example.com"))
+        client = sys.modules[self.ns["Service"].__module__].connect(target.host, target.api_key)
+        self.assertEqual((type(client).__name__, client.read_only, client.hostname), ("Cloud", False, "Shop"))
+        self.assertEqual(self.page._config_message()["settings"]["cloud_text"]["read_only"], "")
+        self.assertIn("https://id.snapmaker.com", self.ns["network_grants"](self.page))
+
+    def test_signed_out_falls_back_to_snapmaker_orca(self):
+        self._sign_in()
+        self.store.update({"snapmaker_cloud": True, "cloud_printer": {"sn": "U1SN0001", "id": "42", "name": "Shop"}})
+        self.page.on_message({"type": "cloud_sign_out", "id": 3})
+        self.assertFalse(self._reply(3)["result"]["signed_in"])
+        target = self.page._target()
+        self.assertEqual(target.api_key, "")
+        self.assertEqual(type(sys.modules[self.ns["Service"].__module__].connect(target.host, "")).__name__, "Gateway")
+        self.assertNotIn("https://id.snapmaker.com", self.ns["network_grants"](self.page))
+
+    def test_a_bad_printer_choice_is_not_saved(self):
+        for bad in ("U1", {"id": "1"}, {"sn": ""}, {"sn": "x" * 65}):
+            self.store.update({"cloud_printer": bad})
+            self.assertEqual(self.store.effective()["cloud_printer"], {})
+
+
+class CloudPrintTests(unittest.TestCase):
+    """OrcaSlicer's Print button through the print bridge goes to the account's U1 when Snapmaker Cloud is on."""
+
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import build
+        cls.artifact = str(build.build(out_dir=pathlib.Path(tempfile.mkdtemp())))
+
+    def setUp(self):
+        from test_u1control import SAMPLE
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        self.fake = fakes.FakePrinter()   # stands for the U1 behind the cloud: the client is swapped in below
+        self.addCleanup(self.fake.close)
+        fakes.install_orca(storage=storage.name)
+        self.ns = fakes.load_wheel(self.artifact)
+        self.ns["log"] = lambda *a: None
+        self.ns["U1Control"]().register_capabilities()
+        self.addCleanup(self.ns["stop_bridge"])
+        self.path = os.path.join(storage.name, "job.gcode")
+        with open(self.path, "w", newline="") as f:
+            f.write(SAMPLE)
+        self.store = self.ns["get_store"](None)
+        self.store.update({"snapmaker_cloud": True, "cloud_printer": {"sn": "U1SN0001", "id": "42", "name": "Shop"}})
+
+    def test_print_goes_to_the_cloud_printer(self):
+        client = self.ns["Moonraker"](self.fake.host, "", timeout=10)
+        client.hostname = "Shop"
+        with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: client}):
+            self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
+        self.assertEqual(self.fake.started, ["part.gcode"])
+        self.assertTrue(self.ns["bridge_wanted"](self.store.effective()))
+
+    def test_signed_out_says_so(self):
+        with self.assertRaises(Exception) as e:
+            self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
+        self.assertIn("Signed out of Snapmaker", str(e.exception))
+        self.assertEqual(self.fake.started, [])
 
 
 if __name__ == "__main__":
