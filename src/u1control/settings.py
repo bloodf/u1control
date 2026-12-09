@@ -47,11 +47,11 @@ AUTOMATIONS = [
     ("bed_level", "Print option: auto bed leveling", "Default for the print setup.", True, "bool"),
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
-    ("multiace_select", "multiACE preflight: slot selection",
-     "auto uses multiACE's proposal; on_mismatch opens a picker only when auto matching fails; manual always opens the picker.",
-     "auto", MULTIACE_SELECT_CHOICES),
-    ("multiace_tolerance", "multiACE preflight: colour matching tolerance",
-     "exact requires identical hex colour; near allows close shades (Delta E <= 25); material matches material only.",
+    ("multiace_select", "multiACE preflight: spool selection",
+     "Auto uses multiACE's match without asking; On mismatch opens a spool picker only when no match is found; "
+     "Manual always opens it.", "auto", MULTIACE_SELECT_CHOICES),
+    ("multiace_tolerance", "multiACE preflight: colour tolerance",
+     "Exact needs the same colour; Near accepts close shades (ΔE up to 25); Material only checks the material.",
      "exact", MULTIACE_TOLERANCE_CHOICES),
 ]
 CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {},
