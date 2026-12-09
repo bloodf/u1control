@@ -46,7 +46,7 @@ import trays
 import wizard
 from filmatch import override_name, pick_filament_preset  # noqa: F401  (shared with Spooler and Kobra Control)
 from i18n import tr
-from moonraker import Moonraker, PrinterError, permission_origin
+from moonraker import Moonraker, PrinterError, UploadCancelled, permission_origin
 from service import Service, Target
 
 VERSION = "0.0.0-dev"
@@ -1148,8 +1148,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             log("print bridge not started: %r" % e)
 
     def on_unload(self):
-        global _service
+        global _service, _page_ref
         _granted.clear()   # asked for at this load only
+        if _page_ref() is self:   # a print still finishing on the bridge must not reach a page OrcaSlicer is closing
+            _page_ref = lambda: None
         stop_link()
         leave_mesh()
         stop_bridge()
@@ -1453,8 +1455,12 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 multiace_preflight.uploaded_as(uploaded, name)
                 if start:
                     multiace_preflight.revalidate(client, receipt, cancelled)
-                    if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
+                    before = u1.summarize(client.query(u1.STATUS_OBJECTS))
+                    if u1.machine_busy(before):
                         raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
+                    if u1.map_left_over(before):   # multiACE routes: U1 Control sends no map to replace it
+                        raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started")
+                                             % tr(u1.MAP_LEFT_OVER))
                     if cancelled():
                         raise bridge.Refused(409, tr(multiace_preflight.INVALID))
                     script = u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
@@ -1473,9 +1479,15 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
             log("print bridge: %s stored on busy %s, not started" % (name, client.address))
             raise bridge.Refused(409, agent.busy_stored(label, view))
+        if start and u1.multiace(view) and u1.map_left_over(view):   # multiACE routes: U1 Control sent no map
+            raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
         if start:
             client.print_start(name)
             show_tab_after_print()
+    except UploadCancelled:   # the bridge's clock ran out (or OrcaSlicer hung up) during the multiACE preparation
+        if preparing:
+            raise bridge.Refused(409, tr(multiace_preflight.FAILED) % "timeout") from None
+        raise
     except PrinterError as e:
         if preparing:
             raise bridge.Refused(409, str(e)) from None
@@ -1658,8 +1670,8 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             if problems:
                 raise PrinterError(tr("%s. Turn on \"Show print setup before sending\" to choose toolheads.") % "; ".join(problems))
         selected_mode = (choice or {}).get("ace_mode", (view.get("ace") or {}).get("mode"))
-        if options.get("multiace_preflight"):
-            actual_mode = (u1.summarize(client.query(u1.STATUS_OBJECTS)).get("ace") or {}).get("mode")
+        if options.get("multiace_preflight"):   # printer I/O off OrcaSlicer's slicing thread
+            actual_mode = (run_off_thread(lambda: u1.summarize(client.query(u1.STATUS_OBJECTS))).get("ace") or {}).get("mode")
             if actual_mode != selected_mode:
                 raise PrinterError(tr(multiace_preflight.CHANGED))
         if ace and options.get("multiace_preflight") and selected_mode == "head":
@@ -3274,8 +3286,11 @@ class U1Agent(pa.PrinterAgentBase):
         try:
             multiace_preflight.refuse_staged_reprint(name)
             _, _, client = self._job_client(params)
-            if u1.machine_busy(u1.summarize(client.query(u1.STATUS_OBJECTS))):
+            view = u1.summarize(client.query(u1.STATUS_OBJECTS))
+            if u1.machine_busy(view):
                 raise PrinterError(tr("the U1 is busy; wait for it to finish first"))
+            if u1.multiace(view) and u1.map_left_over(view):
+                raise PrinterError(tr(u1.MAP_LEFT_OVER))
             client.print_start(name)
         except Exception as e:
             return self._fail(update_fn, ERR_LP_PUBLISH, e)

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed
+- **multiACE prints no longer start on a left-over toolhead map.** When multiACE routes the filaments, U1 Control
+  sends no toolhead map, so a map the U1 still held from a print that never started could send the job to the wrong
+  toolheads. U1 Control now checks the U1's map before it starts such a print (OrcaSlicer's Print, a file from the
+  Files tab or OrcaSlicer's printer files, and the AI assistants) and stops with a message if it isn't the U1's own.
+  The file stays on the U1. The U1 clears the map itself when any print ends or is cancelled, and at a restart.
+  Reported in #225, thanks to @Veisen.
+- A multiACE preflight print through OrcaSlicer's Print that ran out of time now says "multiACE preflight failed:
+  timeout; nothing was started" instead of a general sending error.
+- The multiACE mode check during slicing no longer asks the printer on OrcaSlicer's slicing thread, and a print that
+  finishes while U1 Control is being unloaded no longer tries to bring forward a tab that is closing.
+
 ## [0.37.2] - 2026-12-09
 
 ### Fixed

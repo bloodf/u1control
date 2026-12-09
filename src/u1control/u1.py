@@ -448,6 +448,7 @@ def summarize(status):
         "reprint": task.get("reprint_info") if sd.get("pl_env_valid") else None,
         "exceptions": (status.get("exception_manager") or {}).get("exceptions") or [],
         "ace": ace_view(status.get("ace")),
+        "extruder_map": task.get("extruder_map_table"),   # filament -> toolhead the next print follows
     }
 
 
@@ -897,6 +898,19 @@ def ace_setup_advice(filaments, ace):
 def multiace(view):
     """True when multiACE routes the filaments: U1 Control then leaves the toolhead mapping and the file to it."""
     return bool((view or {}).get("ace"))
+
+
+MAP_LEFT_OVER = ("the U1 still holds a toolhead map from a print that didn't start; restart the U1 (or start and "
+                 "cancel any print on it), then print again")
+
+
+def map_left_over(view):
+    """True when the U1 still holds a filament -> toolhead map for T1-T4 other than its own (each filament on its own
+    toolhead). The firmware resets the map when a print ends, is cancelled and at boot, so this is a map sent for a
+    print that never started. With multiACE routing U1 Control sends no map, so the job would follow that one and
+    print on the wrong toolheads. Unknown (older firmware) = False."""
+    table = (view or {}).get("extruder_map")
+    return isinstance(table, list) and len(table) >= 4 and list(table[:4]) != [0, 1, 2, 3]
 
 
 def ace_dry_command(unit, start):

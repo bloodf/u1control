@@ -71,6 +71,12 @@ class ShowTabAfterPrintTests(unittest.TestCase):
         self.assertEqual(self.fake.started, ["part.gcode"])
         self.page.show_page.assert_called_once_with()
 
+    def test_a_print_finishing_after_the_tab_unloads_does_not_reach_the_page(self):
+        self.turn_on()
+        self.page.on_unload()
+        self.ns["show_tab_after_print"]()
+        self.page.show_page.assert_not_called()
+
     def test_send_only_does_not_show_the_tab(self):
         self.turn_on()
         self.bridge_print(start=False)
@@ -111,6 +117,21 @@ class ShowTabAfterPrintTests(unittest.TestCase):
         self.fake.state = "printing"
         self.assertNotEqual(self.sdcard_print(), 0)
         self.page.show_page.assert_not_called()
+
+    def test_multiace_prints_never_start_on_a_left_over_toolhead_map(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="multi")
+        self.fake.task["extruder_map_table"] = [3, 1, 2, 0] + [0] * 28
+        self.assertNotEqual(self.sdcard_print(), 0)
+        with self.assertRaises(self.ns["bridge"].Refused) as refused:
+            self.bridge_print()
+        self.assertEqual(refused.exception.status, 409)
+        self.assertIn("toolhead map", str(refused.exception))
+        self.assertEqual(self.fake.started, [])
+        self.bridge_print(start=False)   # Send never checks: nothing starts
+        self.fake.task.pop("extruder_map_table")   # an older firmware without the field: as before
+        self.bridge_print()
+        self.assertEqual(self.fake.started, ["part.gcode"])
 
     def test_older_orcaslicer_without_show_page_prints_as_before(self):
         self.turn_on()

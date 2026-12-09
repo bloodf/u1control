@@ -278,7 +278,9 @@ class Ops:
             raise ValueError("file is a .gcode file on the U1, as `files` lists it")
         multiace_preflight.refuse_staged_reprint(file)
         client = self._client(printer)
-        self._idle(printer, client)
+        v = self._idle(printer, client)
+        if u1.multiace(v) and u1.map_left_over(v):
+            raise Refused(u1.MAP_LEFT_OVER)
         client.print_start(file)
         return {"printer": printer["name"], "printing": file}
 

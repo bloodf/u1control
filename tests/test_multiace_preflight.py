@@ -360,6 +360,27 @@ class JobEntryTests(PreflightTests):
         self.assertNotIn("EXTRUDER_MAP", events[1][1])
         self.assertEqual(self.content(), self.original)
 
+    def test_native_print_never_starts_on_a_left_over_toolhead_map(self):
+        # The firmware resets the map after every print; a map sent for a print that never started stays, and with
+        # multiACE routing U1 Control sends none to replace it, so the job would run on the wrong toolheads.
+        self.status["print_task_config"]["extruder_map_table"] = [3, 2, 1, 0] + [0] * 28
+        with self.assertRaisesRegex(self.agent.JobError, "toolhead map"):
+            self.run_job()
+        self.assertEqual([e[0] for e in self.client.events], ["upload"])
+
+    def test_print_without_multiace_sends_its_own_map_and_starts(self):
+        self.options["multiace_preflight"] = False
+        self.status.pop("ace")
+        self.status["print_task_config"]["extruder_map_table"] = [3, 2, 1, 0] + [0] * 28
+        self.run_job()
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
+        self.assertIn("SET_PRINT_EXTRUDER_MAP", self.client.events[1][1])
+
+    def test_native_print_starts_on_the_u1s_own_map(self):
+        self.status["print_task_config"]["extruder_map_table"] = [0, 1, 2, 3] + [0] * 28
+        self.run_job()
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
+
     def test_native_send_prepares_and_uploads_without_gcode_or_start(self):
         self.agent.send_job(self.client, self.path, "saved", 1, self.options, "dev", self.folder.name)
         self.assertEqual([e[0] for e in self.client.events], ["upload"])
@@ -517,8 +538,18 @@ class BridgeEntryTests(JobEntryTests):
 
     def test_bridge_disconnect_after_upload_never_sends_prefs_or_starts(self):
         self.signed()
-        with self.assertRaises(UploadCancelled):
+        with self.assertRaises(self.bridge.Refused) as refused:   # said as a refusal, not a bare 500
             self.bridge_job(True, cancelled=lambda: bool(self.client.events))
+        self.assertEqual(refused.exception.status, 409)
+        self.assertIn("timeout", str(refused.exception))
+        self.assertEqual([e[0] for e in self.client.events], ["upload"])
+
+    def test_bridge_print_never_starts_on_a_left_over_toolhead_map(self):
+        self.signed()
+        self.status["print_task_config"]["extruder_map_table"] = [2, 1, 0, 3] + [0] * 28
+        with self.assertRaises(self.bridge.Refused) as refused:
+            self.bridge_job(True)
+        self.assertIn("toolhead map", str(refused.exception))
         self.assertEqual([e[0] for e in self.client.events], ["upload"])
 
     def test_bridge_missing_liveness_guard_never_prepares_or_uploads(self):

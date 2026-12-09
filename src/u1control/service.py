@@ -935,7 +935,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         path = _safe_path(path, (GCODE_ROOT,))
         if "/" not in path:   # the gcodes folder itself, not a file
             raise ValueError(tr("bad path %r") % path)
-        self._require_idle()
+        view = self._require_idle()
+        if u1.multiace(view) and u1.map_left_over(view):
+            raise PrinterError(tr(u1.MAP_LEFT_OVER))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
     def cmd_save_pa(self, head):
