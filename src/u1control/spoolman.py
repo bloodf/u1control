@@ -71,10 +71,13 @@ class Spoolman:
     def connect(self):
         """Prefer the printer's own Spoolman link; fall back to the configured URL."""
         if self.mr is not None:
+            remote = getattr(self.mr, "remote", False) is True   # Snapmaker Cloud: Moonraker's JSON-RPC, no HTTP
             try:
-                status = self.mr.request("GET", "/server/spoolman/status", timeout=3) or {}
+                status = (self.mr.ws_call("server.spoolman.status", timeout=5) if remote
+                          else self.mr.request("GET", "/server/spoolman/status", timeout=3)) or {}
+                status = status if isinstance(status, dict) else {}
                 self.printer_spoolman = bool(status.get("spoolman_connected"))
-                if self.printer_spoolman:
+                if self.printer_spoolman and not remote:   # its proxy is HTTP: through the cloud, the URL below
                     self.via_moonraker = True
                     return {"via": "moonraker", "active_spool": status.get("spool_id")}
             except PrinterError as e:

@@ -182,7 +182,7 @@ class CloudUploadTests(unittest.TestCase):
     def test_cancelled_while_the_u1_fetches_it(self):
         cloud, link = self.cloud([{"state": "downloading"}])
         with self.assertRaises(UploadCancelled):
-            cloud.upload(self.path, "part.gcode", cancelled=lambda: True)
+            cloud.upload(self.path, "part.gcode", cancelled=lambda: "server.files.pull" in link.calls)
         self.assertIn("server.files.cancel_pull", link.calls)
 
     def test_how_an_earlier_fetch_ended_is_not_this_ones_failure(self):
@@ -253,6 +253,7 @@ class CloudPrintSetupTests(PluginCase):
         self.port, self.key = self.ns["_bridge"].port, self.ns["bridge_key"]()
         self.client = self.ns["Moonraker"](self.fake.host, "", timeout=10)
         self.client.hostname, self.client.remote = "Shop", True
+        self.client.link = types.SimpleNamespace(sn=SN)   # as cloudlink.Cloud: the account's U1
 
     def run_setup(self):
         ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
@@ -266,8 +267,9 @@ class CloudPrintSetupTests(PluginCase):
             result = self.run_setup()
             self.assertEqual(result.status, "success", result.message)
             self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.fake.scripts))
-            with open(self.path) as f:
-                self.assertNotIn("route", f.read().splitlines()[-1])
+            with open(self.path) as f:   # the account's U1 by its serial, never a LAN address
+                last = f.read().splitlines()[-1]
+            self.assertTrue(last.startswith(self.ns["bridge"].ROUTE + snapcloud.HOST + "/" + SN + " #"), last)
             with open(self.path, "rb") as f:
                 self.assertEqual(post(self.port, self.key, f.read(), True)[0], 201)
         self.assertEqual(self.fake.started, ["part.gcode"])
@@ -352,6 +354,7 @@ class AgentCloudTests(PluginCase):
         self.ns["get_store"](None).update({**CLOUD, "print_dialog": False})
         self.client = self.ns["Moonraker"](self.fake.host, "", timeout=10)
         self.client.hostname, self.client.remote = "Shop", True
+        self.client.link = types.SimpleNamespace(sn=SN)   # as cloudlink.Cloud: the account's U1
         fd, self.path = tempfile.mkstemp(suffix=".gcode")
         with os.fdopen(fd, "w", newline="") as f:
             f.write(SAMPLE)
@@ -372,10 +375,18 @@ class AgentCloudTests(PluginCase):
         self.preset["print_host"] = self.fake.host
         self.assertNotEqual(self.agent._announce_host(), snapcloud.HOST)
 
-    def test_signed_out_connects_nothing(self):
-        with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: None}):
+    def test_signed_out_connects_nothing_until_a_sign_in(self):
+        signed_in = []
+        with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.client if signed_in else None,
+                                       "AGENT_POLL": 0.05}):
             conn = self.orca.printer_agent.PrinterConnectionParams(dev_id="u1", host=snapcloud.HOST)
-            self.assertEqual(self.agent.connect_printer(conn), self.ns["ERR_INVALID_HANDLE"])
+            self.assertEqual(self.agent.connect_printer(conn), 0)   # waits for a sign-in: never the LAN U1 instead
+            self.assertIsNone(self.agent.client)
+            time.sleep(0.3)
+            self.assertIsNone(self.agent.view)
+            signed_in.append(True)
+            self.assertTrue(wait_for(lambda: self.agent.view is not None))
+        self.assertIs(self.agent.client, self.client)
 
 
 class PagePluginTests(PluginCase):

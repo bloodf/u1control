@@ -11,6 +11,7 @@ Account keeps {region, email, access_token, refresh_token, expires_at} in one fi
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import threading
@@ -19,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import locks
 from i18n import tr
 from moonraker import _NO_PROXY, PrinterError, UploadCancelled
 
@@ -95,7 +97,7 @@ class Account:
         try:
             with open(tmp, "x", encoding="utf-8", opener=_private) as f:
                 json.dump(data, f)
-            os.replace(tmp, self.path)
+            locks.replace(tmp, self.path)   # another window may be reading it (Windows refuses a bare replace)
         except BaseException:
             try:
                 os.remove(tmp)
@@ -175,8 +177,11 @@ class Account:
                                          "Accept": "application/json"})
         status, answer = self._send(req)
         data = answer.get("data") if isinstance(answer, dict) else None
-        if status == 429:
+        code = answer.get("code") if isinstance(answer, dict) else None
+        if status == 429 or code == 429:   # as _call: a busy or failing server inside a 200 is no refusal (no sign-out)
             raise Unreachable(tr(BUSY))
+        if type(code) is int and 500 <= code < 600:   # an HTTP-style server error (Snapmaker's own codes are 5 digits)
+            raise Unreachable(tr(NO_ANSWER) % ("code %d" % code))
         if status not in (200, 400, 401, 403) or (status == 200 and not answer):
             raise Unreachable(tr(NO_ANSWER) % ("HTTP %d" % status))
         refresh = data.get("refresh_token") if isinstance(data, dict) else None
@@ -215,11 +220,12 @@ class Account:
         if self._clock() >= self._data.get("expires_at", 0) - REFRESH_EARLY:
             self._refresh(self._data.get("access_token"))
         for attempt in (1, 2):
-            token = self._data.get("access_token")
+            data = self._data   # one snapshot: a sign-out meanwhile never sends this token to another region
+            token = data.get("access_token")
             if not token:
                 raise SignedOut(tr(SIGNED_OUT))
             try:
-                return self._call(self.region, method, path, body, token)
+                return self._call(data.get("region", "global"), method, path, body, token)
             except SignedOut:
                 if attempt == 2:
                     with self._lock:
@@ -255,10 +261,14 @@ class Account:
         except urllib.error.HTTPError as e:
             status, body = e.code, e.read(65536)
             e.close()
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, PermissionError):   # OrcaSlicer's network permission: not "no answer"
+                raise e.reason from e
+            raise Unreachable(tr(NO_ANSWER) % e.reason) from e
         except PermissionError:
             raise
-        except OSError as e:
-            raise Unreachable(tr(NO_ANSWER) % getattr(e, "reason", e)) from e
+        except (OSError, http.client.HTTPException) as e:   # HTTPException: a broken answer, not an OSError
+            raise Unreachable(tr(NO_ANSWER) % (getattr(e, "reason", None) or repr(e))) from e
         if len(body) > MAX_ANSWER:
             raise Unreachable(tr(NO_ANSWER) % "too large")
         try:
@@ -310,7 +320,7 @@ class Account:
         size = os.path.getsize(local_path)
         try:
             with open(local_path, "rb") as f:
-                req = urllib.request.Request(target["url"], data=f, method=str(target.get("method") or "PUT").upper(),
+                req = urllib.request.Request(target["url"], data=_Cancellable(f, cancelled), method=str(target.get("method") or "PUT").upper(),
                                              headers={"Content-Type": "application/octet-stream",
                                                       "Content-Length": str(size),
                                                       "x-amz-checksum-sha256": body["checkSum"]})
@@ -319,6 +329,8 @@ class Account:
                 status, _ = self._send(req, UPLOAD_TIMEOUT)
             if status not in (200, 201, 204):
                 raise CloudError(tr(REFUSED) % ("upload HTTP %d" % status))
+            if cancelled and cancelled():
+                raise UploadCancelled()
             done = self.api("POST", "/user/device/upload/completed", {**body, **({"uploadId": target["uploadId"]}
                                                                                    if target.get("uploadId") else {})})
         except BaseException:
@@ -332,6 +344,19 @@ class Account:
         if not isinstance(url, str) or not url:
             raise CloudError(tr(REFUSED) % "no file address")
         return url
+
+
+class _Cancellable:
+    """An upload body whose reads stop with UploadCancelled once cancelled() says so: a cancel ends the PUT between
+    blocks, not after the whole file."""
+
+    def __init__(self, f, cancelled):
+        self._f, self._cancelled = f, cancelled
+
+    def read(self, n=-1):
+        if self._cancelled and self._cancelled():
+            raise UploadCancelled()
+        return self._f.read(n)
 
 
 def _reason(answer, status):

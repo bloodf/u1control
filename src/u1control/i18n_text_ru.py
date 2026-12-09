@@ -380,5 +380,7 @@ RU_CLOUD = {
     "No printer on this account. Add your U1 in the Snapmaker app first.":
         "В этом аккаунте нет принтеров. Сначала добавьте свой U1 в приложении Snapmaker.",
     "Reload": "Обновить",
+    "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again":
+        "U1, выбранный в настройках печати, больше не выбран в «Настройки > Snapmaker Cloud»; отправьте ещё раз",
 }
 RU.update(RU_CLOUD)
