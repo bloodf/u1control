@@ -3228,6 +3228,35 @@ test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Or
   await until(() => byTest('cloud-chip'), 'chip shown');
   assert(text(byTest('cloud-chip')).includes('Sign in'), 'the state in words: ' + text(byTest('cloud-chip')));
 `, { lastPage: 'about' });
+test('Snapmaker Cloud: the chip is read again each time its page opens, and a late answer never replaces a newer one', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Read-only.', enable: "Use Snapmaker Orca's connection", note: 'Note.'}}});
+  await tab('settings');
+  const asks = () => sent().filter(m => m.type === 'cloud_state');
+  await click(link('cloud'));
+  await until(() => asks().length === 1, 'asks when the page opens');
+  const first = asks()[0];
+  await click(link('general'));
+  await click(link('cloud'));
+  await until(() => asks().length === 2, 'asks again when the page opens again');
+  await reply(asks()[1], {state: 'connected', text: 'Connected to Workshop U1'});
+  await until(() => byTest('cloud-chip'), 'chip shown');
+  await reply(first, {state: 'not_running', text: "Snapmaker Orca isn't running."});
+  await settle();
+  assert(text(byTest('cloud-chip')).includes('Connected'), 'the older answer is dropped: ' + text(byTest('cloud-chip')));
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: E-stop and controls are off from the saved setting before any status arrives', `
+  await connect();
+  const why = "Not available through Snapmaker Orca's connection";
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: {read_only: why}}});
+  await settle();
+  assert(byTest('estop') && byTest('estop').disabled, 'E-stop off while the status is still missing');
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', snapmaker_cloud: false}});
+  await settle();
+  assert(!byTest('estop').disabled, 'a LAN printer keeps its E-stop with no status yet');
+`);
 test('settings pages: narrow shows the list, then one page with Back', PAGES_JS + `
   await connect(); await CFG();
   await tab('settings');

@@ -111,16 +111,20 @@ export const statusAge = computed(() => (s.statusAt ? (s.now - s.statusAt) / 100
 /** Last known values of a printer the page no longer hears from: drawn grey, never as live. */
 export const stale = computed(() => !!s.status && (s.phase === 'unreachable' || !!s.offline || statusAge.value > STALE_STATUS_S));
 export const printing = computed(() => s.status?.state === 'printing' || s.status?.state === 'paused');
+/** Snapmaker Cloud through Snapmaker Orca never takes a command: known from the saved setting as well, so nothing is
+ *  offered before (or without) a first status. '' when the target can take commands. */
+const readOnly = computed(() => s.status?.read_only
+  || (s.config?.settings.snapmaker_cloud === true ? s.config.settings.cloud_text?.read_only || t('reason.waiting') : ''));
 /** Why printer commands are off, or '' when they can be used. Emergency stop has its own rule (estopReason). */
 export const controlsOff = computed(() => {
   if (s.phase === 'noTarget') return t('reason.noTarget');
-  if (s.status?.read_only) return s.status.read_only;   // Snapmaker Cloud through Snapmaker Orca: never a command
+  if (readOnly.value) return readOnly.value;   // Snapmaker Cloud through Snapmaker Orca: never a command
   if (s.phase === 'unreachable' || s.offline) return t('reason.offline');
   if (s.phase === 'connecting' || !s.status) return t('reason.waiting');
   return '';
 });
 /** E-stop stays usable for a known printer even when its status is offline or late (urgent path, no queue). */
-export const estopReason = computed(() => (s.status?.read_only ? s.status.read_only : targetKnown.value ? '' : s.phase === 'noTarget' ? t('reason.noTarget') : t('reason.waiting')));
+export const estopReason = computed(() => (readOnly.value ? readOnly.value : targetKnown.value ? '' : s.phase === 'noTarget' ? t('reason.noTarget') : t('reason.waiting')));
 export const busy = computed(() => !!s.status?.busy);
 /** Same question and urgent path from the app bar on every tab: one press away, never queued behind another command. */
 export async function estop(): Promise<void> {

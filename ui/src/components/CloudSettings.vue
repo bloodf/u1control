@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { OuiFormRow, OuiFormSection, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { external } from '@orca-plugins/ui-foundation/src/icons';
@@ -8,19 +8,30 @@ import * as bridge from '../core/bridge';
 // Snapmaker Cloud through Snapmaker Orca (src/u1control/snapcloud.py): off by default, read-only. Its texts come
 // translated with the config (settings.cloud_text), so the page carries no copy of them per language.
 interface CloudState { state: 'not_running' | 'signed_out' | 'no_printer' | 'connected'; text: string }
+/** shown: this page is the one open in Settings. The chip is read again each time it is, so it never shows an old state. */
+const props = defineProps<{ shown?: boolean }>();
 const text = computed<Record<string, string>>(() => config.value?.settings.cloud_text ?? {});
 const saved = computed(() => config.value?.settings.snapmaker_cloud === true);
 const state = ref<CloudState | null>(null);
 const tone = computed(() => (state.value?.state === 'connected' ? 'ok' : 'warn'));
+let asked = 0;   // only the newest answer is shown: an older one arriving late (switch flipped meanwhile) is dropped
 
 async function check(): Promise<void> {
+  const mine = ++asked;
   try {
-    state.value = await bridge.request({ type: 'cloud_state' });
+    const answer = await bridge.request({ type: 'cloud_state' }) as CloudState;
+    if (mine === asked && saved.value) state.value = answer;
   } catch {
-    state.value = null;
+    if (mine === asked) state.value = null;
   }
 }
-watch(saved, on => { state.value = null; if (on) void check(); }, { immediate: true });
+watch([saved, () => props.shown !== false], ([on, look], old) => {
+  if (on !== old?.[0]) { asked++; state.value = null; }   // switched: nothing of the other setting stays on screen
+  if (on && look) void check();
+}, { immediate: true });
+const onVisible = () => { if (!document.hidden && saved.value && props.shown !== false) void check(); };
+onMounted(() => document.addEventListener('visibilitychange', onVisible));
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible));
 
 /** The switch is saved at once, like choosing a printer: the tab moves to (or away from) Snapmaker Orca's U1. */
 function toggle(on: boolean): void {

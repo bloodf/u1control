@@ -693,10 +693,17 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 if not browser:
                     self._auto_pipeline()
             elif kind == "cloud_state":   # Settings: what Snapmaker Orca's connection shows (asks for its grants)
-                state = snapcloud.Gateway().state()
-                text = tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected" \
-                    else tr(snapcloud.REASONS[state["state"]])
-                self._post({"type": "reply", "id": data.get("id"), "result": {**state, "text": text}})
+                rid = data.get("id")
+
+                def cloud_job():   # loopback HTTP with timeouts of seconds: never on OrcaSlicer's UI thread
+                    try:
+                        state = snapcloud.Gateway().state()
+                        text = tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected" \
+                            else tr(snapcloud.REASONS[state["state"]])
+                        self._post({"type": "reply", "id": rid, "result": {**state, "text": text}})
+                    except Exception as e:
+                        self._post({"type": "reply", "id": rid, "error": str(e)})
+                threading.Thread(target=cloud_job, name="u1control-cloud-state", daemon=True).start()
             elif kind == "lease":
                 svc.touch(camera=data.get("camera"), screen=data.get("screen"), stock=data.get("stock") is True)
             elif kind == "frame_ack":
@@ -1038,7 +1045,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         "choices": None if kind == "bool" else list(kind)}
                        for k, label, hint, value, kind in settings.AUTOMATIONS if k != "mode"]
         cfg["ai"] = ai_state(cfg)
-        cfg["cloud_text"] = {k: tr(v) for k, v in snapcloud.TEXT.items()}
+        cfg["cloud_text"] = {**{k: tr(v) for k, v in snapcloud.TEXT.items()},
+                             "read_only": tr(snapcloud.READ_ONLY)}   # the page's reason before the first status
         cfg["multiace_text"] = {k: tr(v) for k, v in multiace_preflight.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},

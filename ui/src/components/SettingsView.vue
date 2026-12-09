@@ -300,7 +300,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
     </OuiFormSection>
 
     <AiControl />
-    <CloudSettings />
+    <CloudSettings :shown="pages?.current === 'cloud'" />
 
     <div id="printer" class="u1-page">
       <OuiFormSection id="calibration" :icon="target" tone="cobalt" :title="t('cal.title')" :aria-label="t('cal.title')" :description="busy && !controlsOff ? t('cal.busy') : t('cal.help')">
