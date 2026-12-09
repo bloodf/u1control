@@ -9,6 +9,7 @@ screen, file bytes) stays LAN-only.
 configure() sets the printer the tab uses; current() hands it to service.connect.
 """
 
+import itertools
 import json
 import os
 import random
@@ -63,6 +64,8 @@ class Link:
     def __init__(self, account, sn, folder, client_factory=mqtt.Client):
         self.account, self.sn, self.folder = account, sn, folder
         self.email = account.email   # the account this session is for: another sign-in gets a new Link
+        self.region = account.region   # and its region: a sign-in to the other region's broker gets a new Link too
+        self.session = next(_sessions)   # this Link's number: a new one after a close gives the target a new key
         _sweep(folder)
         self._factory = client_factory
         self._client = None
@@ -87,7 +90,7 @@ class Link:
 
     def _check_account(self):
         """A closed session, or one whose account signed out (or is someone else's now), never reaches the broker."""
-        if self._closed or not self.account.signed_in or self.account.email != self.email:
+        if self._closed or not _same_account(self):
             raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
 
     def _context(self, cert):
@@ -123,10 +126,12 @@ class Link:
             if self._failed_at is not None and _clock() - self._failed_at < RETRY_AFTER:
                 raise PrinterError(tr(NO_BROKER) % self._failure)
             try:
-                cert = self._cert = self._cert or self.account.mqtt_cert()
+                cert = self._cert or self.account.mqtt_cert()
+                context = self._context(cert)   # a certificate ssl can't load is never kept: a new one next time
+                self._cert = cert
                 self.account.used("https://" + cert["endpoint"])
                 ask_host_wide("https://" + cert["endpoint"])   # OrcaSlicer's grant for the broker's host
-                client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=self._context(cert),
+                client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=context,
                                        keepalive=60, timeout=10, on_message=self._on_message,
                                        on_close=lambda reason: self._on_close(client))
                 client.connect()
@@ -331,30 +336,39 @@ class Cloud:
 
 _current = {"link": None, "device_id": "", "name": ""}
 _current_lock = threading.Lock()
+_sessions = itertools.count(1)
+
+
+def _same_account(link):
+    """The link's account is still signed in as the same user, in the same region."""
+    account = link.account
+    return account.signed_in and account.email == link.email and account.region == link.region
 
 
 def configure(account, sn, folder, device_id="", name=""):
     """Use the account's printer `sn` (None: none). An unchanged printer and account keep their broker session; the
-    old one is closed on its own thread (it may be in the middle of a login: never wait for that here)."""
+    old one is closed on its own thread (it may be in the middle of a login: never wait for that here). Returns the
+    Link now in use, or None."""
     signed_in = account is not None and account.signed_in
     old = None
     with _current_lock:
         link = _current["link"]
         if link is not None and (not sn or not signed_in or link.sn != sn or link.account is not account
-                                 or link.email != account.email):
+                                 or link._closed or not _same_account(link)):
             old, link = link, None
         if sn and signed_in and link is None:
             link = Link(account, sn, folder)
         _current.update(link=link, device_id=device_id, name=name)
     if old is not None:
         threading.Thread(target=old.close, name="u1control-cloud-close", daemon=True).start()
+    return link
 
 
 def current():
     """A Cloud client of the configured printer, or None (signed out, or signed in to another account since)."""
     with _current_lock:
         link = _current["link"]
-        ok = link is not None and link.account.signed_in and link.account.email == link.email
+        ok = link is not None and _same_account(link)
         return Cloud(link, _current["device_id"], _current["name"]) if ok else None
 
 

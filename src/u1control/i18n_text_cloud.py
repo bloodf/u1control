@@ -152,5 +152,12 @@ CLOUD = {
         "打印准备中选择的 U1 已不是 设置 > Snapmaker Cloud 中选定的那台；请重新发送",
         "U1 wybrana w ustawieniach druku nie jest już tą wybraną w Ustawienia > Snapmaker Cloud; wyślij ponownie",
         "U1 vybraná v přípravě tisku už není ta zvolená v Nastavení > Snapmaker Cloud; pošli znovu"),
+    "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now": _c(
+        "a U1 para a qual foi enviada não é a selecionada agora em Configurações > Snapmaker Cloud",
+        "la U1 a la que se envió no es la seleccionada ahora en Ajustes > Snapmaker Cloud",
+        "der U1, an den er ging, ist jetzt nicht der unter Einstellungen > Snapmaker Cloud gewählte",
+        "它所发送到的 U1 现在不是 设置 > Snapmaker Cloud 中选定的那台",
+        "U1, do której trafił, nie jest teraz tą wybraną w Ustawienia > Snapmaker Cloud",
+        "U1, na kterou šel, teď není ta zvolená v Nastavení > Snapmaker Cloud"),
 }
 

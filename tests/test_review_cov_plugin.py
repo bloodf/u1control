@@ -465,6 +465,15 @@ class PageTests(Base):
         self.p.handle({"type": "bogus", "id": 1})
         self.assertEqual(self.p.posted, [])
 
+    def test_save_settings_starts_or_stops_the_bridge_before_the_preset_pass(self):   # review r3
+        order = []
+        with mock.patch.dict(self.ns, {"sync_bridge": lambda: order.append("bridge"), "bridge_wanted": lambda cfg: True,
+                                       "bridge_problem": lambda: "port 8766 not opened"}):
+            self.p._auto_pipeline = lambda: order.append("pipeline")
+            self.p.handle({"type": "save_settings", "id": 3, "settings": {"snapmaker_cloud": True}})
+        self.assertEqual(order, ["bridge", "pipeline"])   # a cloud U1 chosen: the preset pass sees the running bridge
+        self.assertIn("port 8766 not opened", [m.get("text") for m in self.p.posted if m["type"] == "notice"])
+
     def test_save_settings_from_device_page_skips_auto_pipeline(self):
         ran = []
         self.p._auto_pipeline = lambda: ran.append(1)

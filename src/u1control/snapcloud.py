@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from i18n import tr
@@ -38,6 +39,23 @@ _clock = time.monotonic
 READ_ONLY = "Not available through Snapmaker Orca's connection"
 NOT_RUNNING = "Snapmaker Orca isn't running. Open it to see your U1 through Snapmaker Cloud."
 SIGNED_OUT = "Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud."
+OTHER_U1 = "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now"
+
+
+class OtherU1(PrinterError):
+    """A job of one of the account's U1s while another one is chosen: it waits, never reads the other U1."""
+
+
+def host_for(sn):
+    """One of the account's U1s by serial: its print jobs and spool links are its own, never another U1's."""
+    return HOST + "/" + urllib.parse.quote(sn, safe="") if sn else HOST
+
+
+def serial_of(host):
+    """host_for's serial, "" for any other host (the plain HOST included)."""
+    text = str(host or "").strip().rstrip("/").split("://", 1)[-1]
+    head, _, sn = text.partition("/")
+    return urllib.parse.unquote(sn) if head.lower() == HOST and sn else ""
 NO_PRINTER = "Select your U1 in Snapmaker Orca's Device tab."
 NO_ANSWER = "Snapmaker Orca isn't answering. U1 Control keeps trying."
 NO_ACCESS = "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it."

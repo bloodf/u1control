@@ -274,7 +274,7 @@ class CloudPrintSetupTests(PluginCase):
                 self.assertEqual(post(self.port, self.key, f.read(), True)[0], 201)
         self.assertEqual(self.fake.started, ["part.gcode"])
         job, = self.ns["service"]().ledger.jobs.values()
-        self.assertEqual(job.host, self.ns["usage"].printer_ident(snapcloud.HOST))
+        self.assertEqual(job.host, self.ns["usage"].printer_ident(snapcloud.HOST + "/" + SN))   # its own, by serial
 
     def test_signed_out_says_so_before_anything_is_sent(self):
         with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: None}):

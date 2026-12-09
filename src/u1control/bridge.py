@@ -28,7 +28,7 @@ import json
 import os
 import re
 import secrets
-import select
+import selectors
 import socket
 import socketserver
 import sys
@@ -629,9 +629,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             deadline = time.monotonic() + 240
 
             def hung_up():   # OrcaSlicer cancelled the upload or went away
-                try:
-                    readable, _, errors = select.select([self.connection], [], [self.connection], 0)
-                    return bool(errors) or bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
+                try:   # not select.select: it fails for a descriptor above 1023 (a long OrcaSlicer session)
+                    with selectors.DefaultSelector() as sel:
+                        sel.register(self.connection, selectors.EVENT_READ)
+                        readable = sel.select(0)
+                    return bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
                 except (OSError, ValueError):
                     return True
 

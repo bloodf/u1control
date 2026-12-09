@@ -53,7 +53,7 @@ class StockMixin:
 
     @staticmethod
     def _spools_key(target):
-        return target.spoolman_url or "printer:" + target.ident
+        return target.spoolman_url or "printer:" + target.job_ident
 
     def _read_spool_cache(self):
         doc, _ = peers.read_json(self.spool_cache_path)
@@ -65,7 +65,7 @@ class StockMixin:
     def load_spool_cache(self, target):
         """Fill self.spools / self.bindings from the saved list of this printer's Spoolman and this printer's links."""
         doc = self._read_spool_cache()
-        spools, bindings = doc["spools"].get(self._spools_key(target)), doc["bindings"].get(target.ident) or {}
+        spools, bindings = doc["spools"].get(self._spools_key(target)), doc["bindings"].get(target.job_ident) or {}
         if not isinstance(spools, list) or not isinstance(bindings, dict):
             return
         try:
@@ -83,7 +83,7 @@ class StockMixin:
             target, spools, bindings = self.target, list(self.spools), {str(k): v for k, v in self.bindings.items()}
         if target is None:
             return
-        entry = (self._spools_key(target), spools, target.ident, bindings)
+        entry = (self._spools_key(target), spools, target.job_ident, bindings)
         with _CACHE_LOCK:
             if entry == self._cache_saved:
                 return
@@ -93,7 +93,7 @@ class StockMixin:
                     return
                 doc = self._read_spool_cache()   # the other printers' entries stay
                 doc = {"version": SPOOL_CACHE_VERSION, "spools": _keep_last(doc["spools"], entry[0], spools),
-                       "bindings": _keep_last(doc["bindings"], target.ident, bindings)}
+                       "bindings": _keep_last(doc["bindings"], target.job_ident, bindings)}
                 try:
                     peers.write_json(self.spool_cache_path, doc)
                     self._cache_saved = entry

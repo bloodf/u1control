@@ -135,6 +135,7 @@ class FakeBroker:
 class FakeAccount:
     signed_in = True
     email = "me@example.com"
+    region = "global"
 
     def __init__(self, cert):
         self.cert, self.cert_calls, self.uploads, self._origins = cert, 0, [], set()

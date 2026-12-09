@@ -630,9 +630,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def _target(self):
         cfg = self._config()
-        name = cfg.get("printer_name")
+        name, serial = cfg.get("printer_name"), ""
         if cfg["snapmaker_cloud"]:   # the account's U1 (cloudlink), else Snapmaker Orca's, read-only; never the LAN
             host, key, known = snapcloud.HOST, cloud_use(cfg), []
+            serial = cfg["cloud_printer"].get("sn", "") if key else ""   # its jobs and spool links are its own
         else:
             host, key, choices = self._choices(cfg)
             known = settings.printer_locations(cfg, host)
@@ -641,7 +642,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 host, key, name = picked["host"], picked["api_key"], picked["name"] or name
         return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
-                      settings.other_labels(known, host))
+                      settings.other_labels(known, host), serial)
 
     def _post(self, message):
         to_pages(message, self.post_message)
@@ -857,7 +858,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     result["connect_error"] = str(e)
                 self._post(self._config_message())
                 self._post({"type": "reply", "id": data.get("id"), "result": result})
-                if not browser:
+                if not browser:   # Snapmaker Cloud on or off, a cloud U1 chosen: the bridge first, as for "printers"
+                    sync_bridge()
+                    problem = bridge_problem() if bridge_wanted(self._config()) else ""
+                    if problem:
+                        self._post({"type": "notice", "text": problem})
                     self._auto_pipeline()
         except Exception as e:
             self._post({"type": "reply", "id": data.get("id"), "error": str(e)})
@@ -1461,12 +1466,12 @@ def cloud_route(cloud):
     return CLOUD_ROUTE + cloud.link.sn
 
 
-def _cloud_stored(name, uploaded):
+def _cloud_stored(cloud, name, uploaded):
     """Snapmaker Cloud's storage may store an upload under another name: its filament use waits for that one."""
     saved = agent.stored_name(uploaded, name)
     if saved != name:
         try:
-            service().rename_job(snapcloud.HOST, name, saved)
+            service().rename_job(snapcloud.host_for(cloud.link.sn), name, saved)
         except Exception as e:   # the print runs; only the filament booking is lost
             log("print bridge: filament use of %s not tracked as %s (%r)" % (name, saved, e))
 
@@ -1558,7 +1563,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         hung_up = getattr(cancelled, "hung_up", cancelled)   # no 240 s clock here: only OrcaSlicer's cancel
         uploaded = client.upload(path, name, cancelled=hung_up, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if cloud is not None:
-            _cloud_stored(name, uploaded)
+            _cloud_stored(cloud, name, uploaded)
         if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
             log("print bridge: %s stored on busy %s, not started" % (name, client.address))
             raise bridge.Refused(409, agent.busy_stored(label, view))
@@ -1828,7 +1833,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
             log("print setup: options and printer not remembered (%s)" % e)
             name = next((p["name"] for p in printers if settings.same_printer(p["host"], host)), "") \
                 or options.get("printer_name")
-        service().remember_job(filename, mapping, filaments, host=host, api_key=key, options={
+        service().remember_job(filename, mapping, filaments, host=job_host(host, client), api_key=key, options={
             "printer_name": settings.printer_label(clean(name)),
             "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), host),
             "spoolman_url": clean(options.get("spoolman_url")),
@@ -2424,8 +2429,15 @@ def cloud_use(cfg):
     account, pick = cloud_account(), cfg["cloud_printer"]
     sn = pick.get("sn") if account is not None and account.signed_in else ""
     folder = os.path.join(os.path.dirname(account.path), "snapmaker_cloud") if sn else ""
-    cloudlink.configure(account, sn or None, folder, pick.get("id", ""), pick.get("name", ""))
-    return "%s@%s" % (sn, account.email) if sn else ""
+    link = cloudlink.configure(account, sn or None, folder, pick.get("id", ""), pick.get("name", ""))
+    # + the session: signed out and in again (same printer, same email) is a new Link the client must follow
+    return "%s@%s#%d" % (sn, account.email, link.session) if link is not None else ""
+
+
+def job_host(host, client):
+    """Where a print's filament use is tracked: the account's U1 by its serial (snapcloud.host_for), else `host`."""
+    sn = getattr(getattr(client, "link", None), "sn", "") if host_of(host) == snapcloud.HOST else ""
+    return snapcloud.host_for(sn) if sn else host
 
 
 def close_cloud():
@@ -3551,7 +3563,8 @@ class U1Agent(pa.PrinterAgentBase):
                 or options.get("printer_name")
         others = settings.other_labels(settings.printer_locations(options, clean(options.get("host")) or connected), host)
         try:
-            service().remember_job(job["filename"], job["mapping"], job["filaments"], host=host, api_key=key, options={
+            service().remember_job(job["filename"], job["mapping"], job["filaments"], host=job_host(host, client),
+                                   api_key=key, options={
                 "printer_name": settings.printer_label(clean(printer_name)), "others": others,
                 "spoolman_url": clean(options.get("spoolman_url")),
                 "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
