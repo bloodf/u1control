@@ -369,6 +369,15 @@ class FakeJobTests(unittest.TestCase):
             self.client.upload(self.path, "z.gcode", cancelled=lambda: asked.append(1) or len(asked) > 1)
         self.assertEqual(list(self.fake.uploads), ["x.gcode"])
 
+    def test_marked_gcode_follows_the_map_the_print_setup_sent(self):
+        # Owner 2026-12-09 (review r1 #14): no second script; the U1's held map is what prints and gets booked
+        with open(self.path, "a", newline="") as f:
+            f.write("\n" + agent.SETUP_DONE + "\n")
+        self.fake.task["extruder_map_table"] = [3, 0, 2, 1] + [0] * 28
+        job = self.run_job(ams="[1, 1]")
+        self.assertEqual((job["script"], job["mapping"]), ("", {0: 3, 1: 0}))
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "start"])
+
     def test_print_maps_fixes_uploads_then_sets_options_then_starts(self):
         job = self.run_job()
         self.assertEqual([k for k, _ in self.fake.order], ["upload", "gcode", "start"])

@@ -296,7 +296,7 @@ PL = {
     '%s (%s): material mismatch with %s': '%s (%s): materiał nie pasuje do %s',
     '%s (%s %s): colour mismatch with %s (ΔE %.1f)': '%s (%s %s): kolor nie pasuje do %s (ΔE %.1f)',
     '%s: nozzle type %s ≠ %s on T%d': '%s: typ dyszy %s ≠ %s na T%d',
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': '%s: dysza %.2g mm ≠ %.2g mm na T%d',
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': 'Filament %d → T%d: slicowany dla dyszy %s mm, zamontowana jest dysza %s mm',
     'not all filaments could be assigned to loaded spools': 'nie wszystkie filamenty dało się przypisać do załadowanych szpul',
     'no filament assigned to an ACE slot': 'żaden filament nie trafił do slotu ACE',
     '%s (%s): ACE slot %d is empty': '%s (%s): slot ACE %d jest pusty',

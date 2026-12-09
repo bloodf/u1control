@@ -172,7 +172,16 @@ class WindowTests(unittest.TestCase):   # noqa: D101
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
         self.assertEqual(windows, [])
         self.assertEqual(self.fake.uploads["part.gcode"].decode(), before)   # uploaded unchanged
-        self.assertEqual(len([s for s in self.fake.scripts if "SET_PRINT_EXTRUDER_MAP" in s]), 1)   # one script
+        # Owner 2026-12-09 (review r1 #14): the print setup sent the pre-print script; the agent sends no second one
+        self.assertEqual(self.fake.scripts, [])
+
+    def test_marked_gcode_is_not_refused_on_warnings_the_setup_already_showed(self):
+        self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
+        with open(self.path, "a", newline="") as f:
+            f.write("\n; u1control: print setup done\n")
+        code = self.agent.start_local_print(self.params(ams_mapping="[1, 0]"), self.update, None)   # PETG on PLA
+        self.assertEqual((code, self.fake.scripts), (0, []))
+        self.assertEqual(self.fake.started, ["part.gcode"])
 
     def test_agent_marks_what_it_set_up(self):
         self.answer({"map": {}, "prefs": {}, "purifier": "auto"})

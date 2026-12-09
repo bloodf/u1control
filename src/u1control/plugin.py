@@ -1506,16 +1506,17 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         except agent.JobError as e:
             raise bridge.Refused(409, str(e)) from None
         options = get_store(None).effective()
-        head_preflight = multiace_preflight.enabled(options, view)
-        if bridge.has_preflight(path) and not head_preflight:
+        # Send stores the file as sliced: the multiACE preparation is Print's
+        head_preflight = start and multiace_preflight.enabled(options, view)
+        if start and bridge.has_preflight(path) and not head_preflight:
             raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
         if head_preflight and cloud is not None:   # it reads the U1's own web server
             raise bridge.Refused(409, tr(cloudlink.LAN_ONLY))
         if head_preflight:
             preparing = True
-            if start and (cancelled is None or cancelled()):
+            if cancelled is None or cancelled():
                 raise bridge.Refused(409, tr(multiace_preflight.INVALID))
-            if start and u1.machine_busy(view):
+            if u1.machine_busy(view):
                 raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
             multiace_preflight.check_options(options)
             tmp = agent._copy_job(path, plate_index, _storage())
@@ -1533,25 +1534,24 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 name = agent.prepared_name(name)
                 uploaded = client.upload(tmp, name, cancelled=cancelled, timeout=UPLOAD_TIMEOUT)
                 multiace_preflight.uploaded_as(uploaded, name)
-                if start:
-                    multiace_preflight.revalidate(client, receipt, cancelled)
-                    before = u1.summarize(client.query(u1.STATUS_OBJECTS))
-                    if u1.machine_busy(before):
-                        raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
-                    if cancelled():
-                        raise bridge.Refused(409, tr(multiace_preflight.INVALID))
-                    # first the U1's own toolhead map (a left-over one included), then the options
-                    script = u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
-                    client.gcode(multiace_preflight.reset_map_script() + ("\n" + script if script else ""))
-                    multiace_preflight.revalidate(client, receipt, cancelled)
-                    final = u1.summarize(client.query(u1.STATUS_OBJECTS))
-                    if cancelled() or u1.machine_busy(final):
-                        raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
-                    if u1.map_left_over(final):   # the reset above didn't take
-                        raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started")
-                                             % tr(u1.MAP_LEFT_OVER))
-                    client.print_start(name)
-                    show_tab_after_print()
+                multiace_preflight.revalidate(client, receipt, cancelled)
+                before = u1.summarize(client.query(u1.STATUS_OBJECTS))
+                if u1.machine_busy(before):
+                    raise bridge.Refused(409, tr("the U1 is busy; wait for it to finish first"))
+                if cancelled():
+                    raise bridge.Refused(409, tr(multiace_preflight.INVALID))
+                # first the U1's own toolhead map (a left-over one included), then the options
+                script = u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
+                client.gcode(multiace_preflight.reset_map_script() + ("\n" + script if script else ""))
+                multiace_preflight.revalidate(client, receipt, cancelled)
+                final = u1.summarize(client.query(u1.STATUS_OBJECTS))
+                if cancelled() or u1.machine_busy(final):
+                    raise bridge.Refused(409, tr(multiace_preflight.CHANGED))
+                if u1.map_left_over(final):   # the reset above didn't take
+                    raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started")
+                                         % tr(u1.MAP_LEFT_OVER))
+                client.print_start(name)
+                show_tab_after_print()
                 return {"name": name}
             finally:
                 agent._remove(tmp)
