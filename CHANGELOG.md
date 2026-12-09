@@ -13,10 +13,9 @@
   touchscreen view and file previews stay on your network. Not signed in, the read-only view through Snapmaker Orca
   stays as before.
 - **multiACE preflight in head and multi mode, with spool picking.** The experimental multiACE preflight
-  (Settings > Printing, off by default) now also works in multiACE's multi mode. When the printer offers it,
-  U1 Control runs multiACE's own preflight engine inside OrcaSlicer, and uses multiACE's web preflight when the
-  engine isn't offered or fails before any spool was picked by hand. Errors the engine raises are caught and shown
-  as a stopped job; an engine that hangs can still hold up the job. Two new Expert settings:
+  (Settings > Printing, off by default) now also works in multiACE's multi mode. Preparation uses only multiACE's
+  return-only web API: printer-provided Python is never downloaded or run inside OrcaSlicer. Installations that
+  do not support that API are refused without uploading or starting the job. Two new Expert settings:
   **multiACE preflight: spool selection** (Auto, the default, takes multiACE's match; On mismatch opens a spool
   picker only when no spool matches; Manual always opens it) and **multiACE preflight: colour tolerance** (Exact,
   the default; Near accepts close shades; Material only). Before a prepared print starts, U1 Control sends the

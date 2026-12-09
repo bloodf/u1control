@@ -36,6 +36,13 @@ SCHEMA = {"paths": {"/api/preflight/print": {"post": {"requestBody": {"content":
                                        {"type": "null"}], "default": None}}}}}}
 
 
+DATA_ROUTES = {
+    "/multiace/api/version", "/multiace/openapi.json", "/multiace/api/preflight/livedata",
+    "/multiace/api/preflight", "/multiace/api/preflight/print",
+    "/multiace/api/preflight/print/status", "/multiace/api/preflight/result",
+}
+
+
 class FakeClient:
     candidates = ["https://printer.example/prefix"]
     base = "https://printer.example/prefix:7125"
@@ -54,7 +61,6 @@ class FakeClient:
         self.status = {**self.job, "done": True, "error": None, "result": True, "size": len(OUTPUT)}
         self.output = OUTPUT
         self.fail = None
-        self.pysrc = None   # no local engine offered: the remote API path
 
     def raw(self, method, path, body=None, headers=None, timeout=None, base=None, limit=None, key=True):
         if body is not None and not isinstance(body, (bytes, bytearray)):
@@ -63,12 +69,13 @@ class FakeClient:
         if self.fail:
             raise self.fail
         route = path.split("?", 1)[0]
+        if route not in DATA_ROUTES:
+            raise AssertionError("unexpected preflight route: " + route)
         data = {"/multiace/api/version": self.version, "/multiace/openapi.json": self.schema,
                 "/multiace/api/preflight/livedata": self.live,
                 "/multiace/api/preflight": self.report, "/multiace/api/preflight/print": self.job,
                 "/multiace/api/preflight/print/status": self.status,
-                "/multiace/api/preflight/result": self.output,
-                "/multiace/api/preflight/pysrc": self.pysrc}.get(route)
+                "/multiace/api/preflight/result": self.output}.get(route)
         if data is None:   # like Moonraker.raw on an HTTP 404
             raise PrinterError("HTTP 404")
         return (data if isinstance(data, bytes) else json.dumps(data).encode()), {}
@@ -115,6 +122,29 @@ class PreflightTests(PreflightBase):
         self.assertFalse(request.get("eject"))
         self.assertTrue(all(x[4] == self.client.candidates[0] and x[5] is False for x in self.client.calls))
         self.assertEqual(sum(x[1].startswith("/multiace/api/preflight/result?") for x in self.client.calls), 1)
+
+    def test_preparation_uses_only_the_data_api(self):
+        self.rewrite()
+        self.assertEqual({c[1].split("?", 1)[0] for c in self.client.calls}, DATA_ROUTES)
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_unsupported_api_stops_before_upload_or_picker_for_every_selection(self):
+        for select in preflight.SELECT_MODES:
+            for version, schema in (({"web": "1.93"}, SCHEMA), ({"web": "1.99"}, {})):
+                with self.subTest(select=select, version=version, schema=schema):
+                    self.client = FakeClient()
+                    self.client.version, self.client.schema = version, schema
+                    with mock.patch.object(preflight, "_pick_assignment") as picker:
+                        with self.assertRaisesRegex(PrinterError, "return-only"):
+                            self.rewrite(options={"multiace_select": select})
+                        picker.assert_not_called()
+                    self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
+                    self.assert_untouched()
+
+    def test_ace_mode_the_u1_reports_must_match_multiaces(self):
+        with self.assertRaises(PrinterError):
+            self.rewrite(mode="multi")
+        self.assert_untouched()
 
     def test_bad_or_old_version_never_reaches_side_effect_endpoint(self):
         for version in (None, {}, {"web": "1.93"}, {"web": "bad"}, {"web": "1.94-dev"}, {"web": True}):
@@ -323,36 +353,6 @@ class PreflightTests(PreflightBase):
             self.assert_untouched()
 
 
-LOCAL_OUTPUT = b"; multiACE processed: local\n"
-# A stand-in for multiACE's engine sources (/multiace/api/preflight/pysrc): FAIL_AT and EXC say where it breaks.
-ENGINE_CORE = """
-import json
-REPORT = json.loads(%r)
-FAIL_AT, EXC = %r, %s
-if FAIL_AT == "import":
-    raise EXC
-def parse_meta(pp, fh, with_header=False):
-    fh.read()
-    return ["#ff0000", "#00ff00"], ["PLA", "PLA"], 2, set(), None, {}, ""
-def build_report(pp, **kw):
-    if FAIL_AT == "build_report":
-        raise EXC
-    return dict(REPORT, filename=kw["filename"])
-def rewrite_pipeline(pp, src_path, tmp_a, tmp_b, **kw):
-    if FAIL_AT == "rewrite_pipeline":
-        raise EXC
-    with open(tmp_a, "wb") as f:
-        f.write(%r + json.dumps({"mode": kw["mode"], "plan": kw["head_plan"],
-                                 "assignment": kw["head_assignment"]}).encode())
-    return tmp_a
-"""
-
-
-def engine(fail_at=None, exc="SystemExit(2)"):
-    report = {k: v for k, v in REPORT.items() if k != "token"}
-    return {"core": ENGINE_CORE % (json.dumps(report), fail_at, exc, LOCAL_OUTPUT), "postprocess": "VERSION = 1\n"}
-
-
 def off_main(fn):
     """Run fn on a worker thread (the picker refuses OrcaSlicer's UI thread, the main one); its result or error."""
     box = {}
@@ -368,85 +368,6 @@ def off_main(fn):
     if "error" in box:
         raise box["error"]
     return box.get("result")
-
-
-class LocalEngineTests(PreflightBase):
-    """The engine multiACE serves as source runs here; whatever it raises falls back to the remote API or ends in
-    PrinterError, never past rewrite()."""
-
-    def test_local_engine_prepares_without_the_remote_api(self):
-        self.client.pysrc = engine()
-        receipt = self.rewrite()
-        data = self.content()
-        self.assertTrue(data.startswith(LOCAL_OUTPUT))
-        self.assertEqual(json.loads(data[len(LOCAL_OUTPUT):]),
-                         {"mode": "head", "plan": "loadout", "assignment": {"0": "slot-1-2", "1": "slot-1-3"}})
-        self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
-        self.assertEqual(receipt["assignment"], {"0": "slot-1-2", "1": "slot-1-3"})
-        self.assertEqual(os.listdir(self.folder.name), ["source.gcode"])
-
-    def test_local_engine_mismatch_is_refused_like_the_remote_one(self):
-        self.client.pysrc = engine()
-        self.client.live["live_slots"][0]["color"] = "#0000ff"
-        self.client.pysrc["core"] = self.client.pysrc["core"].replace('"#ff0000"}, {"id": "slot-1-3"',
-                                                                      '"#0000ff"}, {"id": "slot-1-3"')
-        with self.assertRaises(PrinterError):
-            self.rewrite()
-        self.assert_untouched()
-
-    def test_engine_failures_fall_back_to_the_remote_api(self):
-        for fail_at in ("import", "build_report", "rewrite_pipeline"):
-            for exc in ("SystemExit(2)", "KeyboardInterrupt()", "ValueError('bad')", "GeneratorExit()"):
-                with self.subTest(fail_at=fail_at, exc=exc):
-                    with open(self.path, "wb") as f:
-                        f.write(self.original)
-                    self.client = FakeClient()
-                    self.client.pysrc = engine(fail_at, exc)
-                    self.rewrite()
-                    self.assertEqual(self.content(), OUTPUT)   # the remote API's answer
-                    self.assertTrue(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
-                    self.assertEqual(os.listdir(self.folder.name), ["source.gcode"])
-
-    def test_engine_failure_without_remote_api_is_a_printer_error(self):
-        for fail_at in ("import", "build_report", "rewrite_pipeline"):
-            with self.subTest(fail_at=fail_at):
-                self.client = FakeClient()
-                self.client.version = {"web": "1.93"}
-                self.client.pysrc = engine(fail_at, "SystemExit(2)")
-                with self.assertRaises(PrinterError):
-                    self.rewrite()
-                self.assert_untouched()
-
-    def test_engine_sources_that_do_not_compile_fall_back(self):
-        for sources in ({"core": "def (", "postprocess": ""}, {"core": 7, "postprocess": "x"}, {"postprocess": "x"}):
-            with self.subTest(sources=sources):
-                with open(self.path, "wb") as f:
-                    f.write(self.original)
-                self.client = FakeClient()
-                self.client.pysrc = sources
-                self.rewrite()
-                self.assertEqual(self.content(), OUTPUT)
-
-    def test_engine_result_must_be_its_own_temp_file(self):
-        self.client.pysrc = engine()
-        self.client.pysrc["core"] = self.client.pysrc["core"].replace("    return tmp_a\n", "    return src_path + 'x'\n")
-        self.rewrite()
-        self.assertEqual(self.content(), OUTPUT)   # refused locally: the remote API prepared it
-
-    def test_cancel_inside_the_engine_is_not_turned_into_a_fallback(self):
-        self.client.pysrc = engine()
-        self.client.pysrc["core"] = self.client.pysrc["core"].replace(
-            "    with open(tmp_a", "    kw['set_stage']('rewrite', 50)\n    with open(tmp_a")
-        with self.assertRaises(UploadCancelled):
-            self.rewrite(cancelled=lambda: any(c[1].endswith("/pysrc") for c in self.client.calls)
-                         and len(self.client.calls) >= 3)
-        self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
-        self.assert_untouched()
-
-    def test_ace_mode_the_u1_reports_must_match_multiaces(self):
-        with self.assertRaises(PrinterError):
-            self.rewrite(mode="multi")
-        self.assert_untouched()
 
 
 class PickerTests(PreflightBase):
@@ -589,6 +510,25 @@ class MultiModeTests(PreflightBase):
 
     def props(self):
         return self.client.schema["components"]["schemas"]["Preflight"]["properties"]
+
+    def test_multi_selection_modes_use_the_same_return_only_data_api(self):
+        for select in preflight.SELECT_MODES:
+            with self.subTest(select=select):
+                with open(self.path, "wb") as f:
+                    f.write(self.original)
+                self.client.calls.clear()
+                # Explicit manual mode and an automatic mismatch both use the same guarded picker answer.
+                mismatch = select == "on_mismatch"
+                with mock.patch.object(preflight, "_plan_multi", side_effect=preflight._MismatchError("mismatch")) if mismatch else mock.patch.object(preflight, "_plan_multi", wraps=preflight._plan_multi):
+                    with mock.patch.object(preflight, "_pick_assignment", return_value=({"0": 0, "1": 1}, "loadout")) as picker:
+                        self.rewrite(mode="multi", options={"multiace_select": select})
+                        self.assertEqual(picker.call_count, int(select != "auto"))
+                request = json.loads([c for c in self.client.calls if c[1] == "/multiace/api/preflight/print"][-1][2])
+                self.assertEqual(request["remap"], {"0": 0, "1": 1})
+                self.assertEqual(request["deliver"], "return")
+                self.assertFalse(any(request[k] for k in ("bed_mesh", "camera", "flow_cal", "queue")))
+                self.assertEqual({c[1].split("?", 1)[0] for c in self.client.calls}, DATA_ROUTES)
+                self.assertEqual(self.content(), OUTPUT)
 
     def test_multi_api_must_declare_remap(self):
         del self.props()["remap"]
@@ -738,23 +678,18 @@ class ReviewTests(PreflightBase):
             self.pick("manual")
         self.assertFalse(self.posted())
 
-    def test_engine_failure_after_a_pick_stops_without_fallback(self):
-        self.client.pysrc = engine("rewrite_pipeline", "SystemExit(2)")
+    def test_remote_failure_after_a_pick_stops_without_a_second_picker(self):
+        raw = self.client.raw
+        def failed(method, path, *a, **kw):
+            if path == "/multiace/api/preflight/print":
+                raise PrinterError("preparation unavailable")
+            return raw(method, path, *a, **kw)
+        self.client.raw = failed
         self.reply = {"action": "ok", "assignment": {"0": "slot-1-2", "1": "slot-1-3"}}
-        with self.assertRaisesRegex(PrinterError, "SystemExit"):
+        with self.assertRaisesRegex(PrinterError, "preparation unavailable"):
             self.pick("manual")
-        self.assertEqual(len(self.orca.guides), 1)   # no second picker
-        self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
+        self.assertEqual(len(self.orca.guides), 1)
         self.assert_untouched()
-
-    def test_engine_that_touched_the_job_file_stops_without_fallback(self):
-        self.client.pysrc = engine()
-        self.client.pysrc["core"] = self.client.pysrc["core"].replace(
-            "    if FAIL_AT == \"rewrite_pipeline\":",
-            "    open(src_path, 'ab').write(b'half')\n    raise SystemExit(3)\n    if FAIL_AT == \"rewrite_pipeline\":")
-        with self.assertRaises(PrinterError):
-            self.rewrite()
-        self.assertFalse(any(c[0] == "POST" for c in self.client.calls))
 
     def test_picker_html_takes_only_hex_colours(self):
         self.client.report["slicer_colors"][0]["hex"] = "red;background:url(http://x/)"
