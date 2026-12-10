@@ -274,13 +274,18 @@ def setup_purifier(options):
     return last if options.get("remember_print_options") and last in PURIFIER_CHOICES else options["purifier"]
 
 
+def preset_key(name):
+    """A printer preset's name as preset_hosts keys it ("" for none)."""
+    return " ".join(name.split())[:200] if isinstance(name, str) else ""
+
+
 def clean_preset_hosts(value):
     """{printer preset name: {"host", "api_key"}} with valid addresses, the PRINTERS_MAX latest; None when not a dict."""
     if not isinstance(value, dict):
         return None
     out = {}
     for name, entry in value.items():
-        name = " ".join(name.split())[:200] if isinstance(name, str) else ""
+        name = preset_key(name)
         if not name or not isinstance(entry, dict) or not valid_address(entry.get("host")):
             continue
         key = entry.get("api_key") if isinstance(entry.get("api_key"), str) else ""

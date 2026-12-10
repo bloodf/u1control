@@ -1388,11 +1388,13 @@ def host_plan(cfg):
             if plan[1] and current and not on_bridge(current) and not clean(cfg.get("host")) and not cfg.get("printers"):
                 # its U1 is known from this preset alone: kept for this preset (never as Settings > Printer address,
                 # which every preset would then use), so switching Snapmaker Cloud off gives it back (BRIDGE_REMOVED)
-                plan += ({printer.name: {"host": current,
+                plan += ({settings.preset_key(printer.name): {"host": current,
                                          "api_key": clean(preset_value(bundle, printer, "printhost_apikey"))}},)
     elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1 \
             and not cloud_chosen(cfg):
-        direct = (cfg.get("preset_hosts") or {}).get(printer.name) or bridge_target(cfg)   # its own U1 first
+        own = (cfg.get("preset_hosts") or {}).get(settings.preset_key(printer.name)) \
+            if not clean(cfg.get("host")) and not cfg.get("printers") else None   # kept under these conditions only
+        direct = own or bridge_target(cfg)   # its own U1 first
         if direct and not getattr(printer, "is_system", False):
             plan = (printer.name, {"print_host": direct["host"], "printhost_apikey": direct["api_key"]}, BRIDGE_REMOVED)
     elif current and not on_bridge(current) and moved_to(current):
@@ -1425,10 +1427,13 @@ def apply_host(plan):
         _host_done.discard((name, values.get("print_host", ""), notice))
         return None
     if len(plan) > 3:   # the preset's own U1, kept before the preset loses it (host_plan)
-        try:
-            get_store(None).update({"preset_hosts": plan[3]})
+        try:   # an address clean_preset_hosts refuses isn't kept: the preset then keeps it too
+            kept = all(k in get_store(None).update({"preset_hosts": plan[3]})["preset_hosts"] for k in plan[3])
         except Exception as e:   # another window holds the settings: the preset stays as it is, tried again later
-            log("printer preset %s left on its own U1: its address could not be kept (%s)" % (name, e))
+            kept = False
+            log("printer preset %s: its address could not be kept (%s)" % (name, e))
+        if not kept:
+            log("printer preset %s left on its own U1: its address could not be kept" % name)
             _host_done.discard((name, values.get("print_host", ""), notice))
             return None
     for k, v in values.items():

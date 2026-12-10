@@ -254,6 +254,30 @@ class PresetAddressTests(unittest.TestCase):
         self.assertEqual(self.orca.printer_calls, [])   # the preset keeps its own U1
         self.assertIsNotNone(ns["host_plan"](store.effective()))   # tried again on the next event
 
+    def test_a_kept_address_never_beats_a_printer_set_up_later(self):
+        ns, store = self.window("Shop A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        ns["apply_host"](ns["host_plan"](store.effective()))
+        store.update({"host": "10.0.0.9", "api_key": "k9"})   # Settings > Printer address set since
+        ns_a, store_a = self.window("Shop A", "127.0.0.1:8766", ns["bridge_key"]())
+        self.cloud(store_a, False)
+        self.assertEqual(ns_a["host_plan"](store_a.effective())[1], {"print_host": "10.0.0.9", "printhost_apikey": "k9"})
+
+    def test_an_address_that_is_not_kept_leaves_the_preset_alone(self):
+        ns, store = self.window("Shop  A", "10.0.0.5 extra", "ka")   # not an address clean_preset_hosts keeps
+        self.cloud(store, True)
+        plan = ns["host_plan"](store.effective())
+        self.assertIsNone(ns["apply_host"](plan))
+        self.assertEqual(self.orca.printer_calls, [])
+
+    def test_a_preset_name_with_extra_spaces_gets_its_address_back(self):
+        ns, store = self.window("Shop  A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        ns["apply_host"](ns["host_plan"](store.effective()))
+        ns_a, store_a = self.window("Shop  A", "127.0.0.1:8766", ns["bridge_key"]())
+        self.cloud(store_a, False)
+        self.assertEqual(ns_a["host_plan"](store_a.effective())[1]["print_host"], "10.0.0.5")
+
     def test_the_page_never_sees_or_sets_the_kept_addresses(self):
         ns, store = self.window("Shop A", "10.0.0.5", "ka")
         self.cloud(store, True)
