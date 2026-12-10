@@ -75,6 +75,7 @@ class StockMixin:
         with self.lock:
             if self.target is target and not self.spools_fresh and not self.spools:
                 self.spools, self.bindings = [x for x in spools if isinstance(x, dict) and "id" in x], bindings
+                self.links_cached = True
 
     def save_spool_cache(self):
         if not self.spool_cache_path:

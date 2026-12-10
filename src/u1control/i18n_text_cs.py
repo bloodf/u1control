@@ -219,6 +219,7 @@ CS = {
     "%s finished, but u1control never saw it printing, so its filament use was not recorded. Check Spoolman.": "Tisk %s skončil, ale u1control ho neviděl tisknout, takže spotřeba filamentu nebyla zapsána. Zkontroluj Spoolman.",
     "%s was cancelled or failed; its filament use was not recorded.": "Tisk %s byl zrušen nebo selhal; spotřeba filamentu nebyla zapsána.",
     "This U1's spools now have their own Spoolman location: %s": "Cívky této U1 mají teď ve Spoolmanu vlastní umístění: %s",
+    "Spoolman usage for %s was not recorded: it waited three days for Spoolman or for that U1 to be chosen again. Check Spoolman.": "Spotřeba pro %s nebyla zapsána do Spoolmanu: tři dny čekala na Spoolman nebo na opětovný výběr této U1. Zkontrolujte Spoolman.",
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": "u1control přestal čekat na dokončení %s; spotřeba filamentu nebyla zapsána.",
     "Spoolman usage for %s waits for a retry: %s": "Spotřeba ve Spoolmanu pro %s čeká na opakování: %s",
     "Spoolman usage for %s waits: %s.": "Spotřeba ve Spoolmanu pro %s čeká: %s.",

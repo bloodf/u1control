@@ -69,6 +69,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
          "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
          "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)
+         "preset_hosts": {},   # printer preset name -> {"host", "api_key"}: the U1 it sent to before Snapmaker Cloud put it on the bridge
          "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
@@ -221,11 +222,13 @@ def printer_choices(cfg, default_host="", default_key=""):
 def printer_locations(cfg, default_host=""):
     """[{"host", "name"}]: every printer U1 Control knows (printer_choices; without saved printers the default one,
     none when its address is unknown) with the Spoolman location prefix its links use (printer_label), and the
-    Snapmaker Cloud U1 chosen (its host snapcloud.host_for, its prefix cloud_label)."""
+    Snapmaker Cloud U1s: the one chosen and every one whose spools moved to their own prefix (cloud_links_moved),
+    each by its host snapcloud.host_for and its prefix cloud_label."""
     choices = printer_choices(cfg, default_host) or ([{"name": "", "host": default_host}] if default_host else [])
     sn = (cfg.get("cloud_printer") or {}).get("sn")
+    serials = dict.fromkeys(([sn] if sn else []) + list(cfg.get("cloud_links_moved") or []))
     return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices] \
-        + ([{"host": snapcloud.host_for(sn), "name": cloud_label(sn)}] if sn else [])
+        + [{"host": snapcloud.host_for(s), "name": cloud_label(s)} for s in serials]
 
 
 def cloud_label(sn):
@@ -269,6 +272,26 @@ def setup_purifier(options):
     modes), else the setting. "auto" is kept as "auto", so Snapmaker's rule is worked out again for each print."""
     last = options.get("purifier_last")
     return last if options.get("remember_print_options") and last in PURIFIER_CHOICES else options["purifier"]
+
+
+def preset_key(name):
+    """A printer preset's name as preset_hosts keys it ("" for none)."""
+    return " ".join(name.split())[:200] if isinstance(name, str) else ""
+
+
+def clean_preset_hosts(value):
+    """{printer preset name: {"host", "api_key"}} with valid addresses, the PRINTERS_MAX latest; None when not a dict."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for name, entry in value.items():
+        name = preset_key(name)
+        if not name or not isinstance(entry, dict) or not valid_address(entry.get("host")):
+            continue
+        key = entry.get("api_key") if isinstance(entry.get("api_key"), str) else ""
+        out.pop(name, None)   # written again: the latest
+        out[name] = {"host": str(entry["host"]).strip().strip('"')[:200], "api_key": key.strip()[:200]}
+    return dict(list(out.items())[-PRINTERS_MAX:])
 
 
 def clean_cloud_printer(value):
@@ -412,6 +435,7 @@ class Store:
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
             out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
             out["cloud_links_moved"] = clean_moved(out["cloud_links_moved"]) or []
+            out["preset_hosts"] = clean_preset_hosts(out["preset_hosts"]) or {}
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):
@@ -428,8 +452,8 @@ class Store:
             # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
             # a file that can't be used now keeps what this one has
             stored = self._read()
-            if stored is not None:
-                self.data, self._known = stored, True
+            if stored is not None:   # readable again (another window repaired it): no damaged copy to keep
+                self.data, self._known, self._bad = stored, True, None
             elif self.path and self._bad is None and not self._known:   # there but unreadable (not damaged): never replaced by a save
                 raise Busy(tr("Settings not saved: %s can't be read. Check its permissions and try again.") % self.path)
             data = dict(self.data)
@@ -481,6 +505,10 @@ class Store:
                     clean = clean_moved(value)
                     if clean is not None:
                         data[key] = clean_moved((clean_moved(data.get(key)) or []) + clean)
+                elif key == "preset_hosts":   # merged: another window's presets are never dropped
+                    clean = clean_preset_hosts(value)
+                    if clean is not None:
+                        data[key] = clean_preset_hosts({**(clean_preset_hosts(data.get(key)) or {}), **clean})
                 elif key == "dashboard":
                     clean = clean_dashboard(value)
                     if clean is not None:

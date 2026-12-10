@@ -9,6 +9,20 @@
 - **multiACE multi mode checks.** When multiACE reports that no unit is connected, the job stops instead of
   treating every unit as connected. The spool picker shows each slot's own toolhead and nozzle, so a nozzle
   mismatch is visible before Apply. A nozzle size that isn't a real number never counts as a match.
+- A Snapmaker Cloud U1 never takes the spools at another cloud U1's own Spoolman location, and a LAN U1 never takes
+  them either. A cloud print sent before its tab was opened books by the U1's own location when a LAN U1 uses the
+  shared printer name, and a booking prefers the exact location over a name that only ends in "U1".
+- A Spoolman booking that keeps waiting (Spoolman unreachable, or another cloud U1 chosen) stops three days after
+  its first wait, with a notice, instead of retrying forever.
+- Automatic spool follow notices a spool of another colour again: since the colour match moved to CIEDE2000, nearly
+  any colour swap of the same material looked like the same spool.
+- Unlinking or relinking a toolhead re-reads the spool first and never clears a location another printer took.
+- A print snapshots spool links only once they were read from Spoolman this session, not the list saved last time.
+- A mistyped Spoolman address (an unclosed "[") is treated as no address instead of showing the U1 offline.
+- Turning Snapmaker Cloud off and on again in one session points the printer preset at the print bridge again.
+- A U1 known only from its printer preset gets its address back when Snapmaker Cloud is switched off. The address is
+  kept for that preset alone, so another preset never takes it.
+- Background threads no longer read OrcaSlicer's printer presets when telling Spooler the printers' locations.
 
 ## [0.38.0] - 2026-12-10
 
