@@ -137,6 +137,7 @@ class JointCase(unittest.TestCase):
         self.data = self.tmp / "OrcaSlicer"
         self.storage = self.data / "orca_plugins" / "plugin_data" / "u1control"
         self.storage.mkdir(parents=True)
+        (self.data / "system").mkdir()   # OrcaSlicer makes it at startup: what marks this as its data folder
         self.bridge = self.data / "spooler"
         plugin_dir = self.data / "orca_plugins" / "spooler"
         plugin_dir.mkdir()

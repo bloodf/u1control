@@ -35,6 +35,7 @@ class PresetMatchTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         self.storage = os.path.join(self.root, "orca_plugins", "u1control_data")
         os.makedirs(self.storage)
+        os.makedirs(os.path.join(self.root, "system"))
         self.spooler = os.path.join(self.root, "spooler")
         self.orca = fakes.install_orca(filament_names=NAMES, storage=self.storage)
         self.ns = fakes.load_wheel(self.artifact)
