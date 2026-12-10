@@ -32,6 +32,7 @@ class OtherCopiesTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.plugins = os.path.join(tmp.name, "orca_plugins")
+        os.makedirs(os.path.join(tmp.name, "system"))   # OrcaSlicer's data folder; a checkout has none
 
     def test_alone(self):
         here = install(os.path.join(self.plugins, "u1control_any.whl"), "u1control_any.whl")
