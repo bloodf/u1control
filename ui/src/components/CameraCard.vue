@@ -4,7 +4,7 @@ import Button from 'primevue/button';
 import { OuiCamera, OuiIcon, OuiPanel, OuiWidgetMaximize } from '@orca-plugins/ui-foundation/src/components';
 import { camera, cameraOff, download, refresh } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
-import { s, lease, run, tracker, targetKnown, printerName, stale } from '../app/store';
+import { s, lease, run, tracker, targetKnown, printerName, stale, remoteWhy } from '../app/store';
 import { t } from '../core/i18n';
 import { watchInView } from '../core/in-view';
 import { config as stored } from '../app/settings';
@@ -31,7 +31,7 @@ watch(() => props.config.fps, n => { if (n && stored.value && n !== stored.value
 const panel = ref<{ $el: Element }>();
 watchInView(() => panel.value?.$el, seen => { s.camSeen = seen; lease(); });
 // Snapmaker Cloud (Snapmaker Orca's read-only connection, or the account's) has no camera: the card says so and never starts one.
-const ro = computed(() => s.status?.read_only || s.status?.lan_only || '');
+const ro = computed(() => remoteWhy.value);
 const state = computed(() => (ro.value || !s.camOn ? 'off' : s.frame ? 'live' : s.camError ? 'error' : 'loading'));
 const title = computed(() => (ro.value ? ro.value : !s.camOn ? t('cam.off') : s.camError ? t('cam.unavailable') : t('cam.starting')));
 const text = computed(() => (ro.value ? undefined : !s.camOn ? (targetKnown.value ? undefined : t('cam.noTarget')) : s.camError ? t('cam.unavailableText') : undefined));

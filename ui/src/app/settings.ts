@@ -46,15 +46,25 @@ export async function save(): Promise<void> {
     ...Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => form.mode === 'expert' || v !== savedExpert(k))),
   };
   if (form.apiKey !== '••••') settings.api_key = form.apiKey.trim();
+  if (await send(settings)) form.draft = {};
+}
+
+/** Save just `changes` (a switch that applies at once), leaving what is typed elsewhere in Settings as it is. */
+export async function saveOnly(changes: Record<string, unknown>): Promise<boolean> {
+  return !saving.value && send(changes);
+}
+
+async function send(settings: Record<string, unknown>): Promise<boolean> {
   saving.value = true;
   try {
     const r = await bridge.request({ type: 'save_settings', settings });
-    form.draft = {};
     if (r?.connect_error) tracker.notify('unknown', t('settings.savedBut', { error: r.connect_error }));   // saved: never an error tone
     else tracker.notify('success', t('ok.settings'));
     void hello();
+    return true;
   } catch (e) {
     tracker.notify('error', t('settings.notSaved', { error: message(e) }));
+    return false;
   } finally {
     saving.value = false;
   }

@@ -3249,6 +3249,33 @@ test('Snapmaker Cloud: through the account the camera and touchscreen say they n
   assert(byTest('screen-show').disabled && text(byTest('screen-card')).includes(why), 'nor a touchscreen: ' + text(byTest('screen-card')));
   assert(!q('[data-load="0"]').disabled, 'the controls stay on');
 `);
+test('Snapmaker Cloud: through the account, Extended settings, file saves and previews say they need the LAN (r4 #11, #12, #25)', PAGES_JS + `
+  const why = 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.';
+  await until(() => last('hello'), 'hello sent');
+  await reply(last('hello'), {firmware: {kind: 'extended', version: '1'}, address: 'Snapmaker Cloud', printer: 'Shop', generation: 1, limits: {hotend: 320, bed: 110}, lan_only: why});
+  await tab('settings');
+  await click(link('printer'));
+  await until(() => byTest('fw-remote'), 'the firmware card says why');
+  assert(text(byTest('fw-remote')).includes('on your network'), text(byTest('fw-remote')));
+  await settle();
+  eq(cmds('ext_settings'), [], 'no Extended settings read that can only fail, even before the first status');
+  await post({type: 'status', data: VIEW({lan_only: why})});
+  await tab('files');
+  await trees();
+  await until(() => last('cmd', 'files'));
+  await reply(last('cmd', 'files'), {...${JSON.stringify(FILES)}, files: [{name: 'benchy.gcode', size: 10, modified: 5, time: 60, thumb: '.thumbs/benchy.png'}]});
+  await click(q('[data-file="gcodes/benchy.gcode"]'));
+  await until(() => byTest('file-save'), 'details');
+  assert(byTest('file-save').disabled, 'Save off');
+  await settle();
+  eq(cmds('thumbnail'), [], 'no preview asked for');
+`);
+test('Snapmaker Cloud: on official firmware the screen card says the cloud reason, not Requirements (r4 #25)', `
+  await connect('stock');
+  await post({type: 'status', data: VIEW({lan_only: 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.'})});
+  assert(text(byTest('screen-card')).includes('on your network'), text(byTest('screen-card')));
+  assert(!byTest('screen-req'), 'no Requirements button under the cloud reason');
+`);
 test('Snapmaker Cloud: read-only status turns controls and E-stop off with the reason', `
   await connect();
   const why = "Not available through Snapmaker Orca's connection";
@@ -3313,7 +3340,7 @@ test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Or
   assert(!byTest('cloud-chip'), 'off: no chip');
   await click(q('#c-cloud'));
   await until(() => last('save_settings'), 'saved at once');
-  eq(last('save_settings').settings.snapmaker_cloud, true, 'the switch is sent');
+  eq(last('save_settings').settings, {snapmaker_cloud: true}, 'the switch alone is sent, nothing typed elsewhere (r4 #15)');
   await reply(last('save_settings'), {saved: true});
   await cloudCfg(true);
   await until(() => last('cloud_state'), 'asks for the state');

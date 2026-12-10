@@ -5,7 +5,7 @@ import { OuiEmpty, OuiIcon, OuiMenu, OuiPanel } from '@orca-plugins/ui-foundatio
 import { download as downloadIcon, refresh, trash, video } from '@orca-plugins/ui-foundation/src/icons';
 import TimelapseCover from './TimelapseCover.vue';
 import * as bridge from '../core/bridge';
-import { s, run, tracker, targetKnown } from '../app/store';
+import { s, run, tracker, targetKnown, lanOnly } from '../app/store';
 import { covers } from '../app/thumbs';
 import { ask } from '../core/dialog';
 import { t, tn, fmt } from '../core/i18n';
@@ -68,7 +68,7 @@ const menu = ref<InstanceType<typeof OuiMenu>>();
 // The page's Refresh reads the time-lapses again too (FilesView).
 defineExpose({ reload: load, loading: computed(() => state.value === 'loading') });
 const rowMenu = (event: MouseEvent, v: Video) => menu.value?.open(event, [
-  { label: t('files.save'), icon: downloadIcon, id: 'save', disabled: tracker.isBusy(saveKey(v)) || tracker.isBusy(delKey(v)), run: () => void save(v) },
+  { label: t('files.save'), icon: downloadIcon, id: 'save', disabled: !!lanOnly.value || tracker.isBusy(saveKey(v)) || tracker.isBusy(delKey(v)), run: () => void save(v) },
   { label: t('files.delete'), icon: trash, id: 'delete', danger: true, disabled: tracker.isBusy(saveKey(v)) || tracker.isBusy(delKey(v)), run: () => void del(v) }]);
 </script>
 <template>
@@ -86,14 +86,14 @@ const rowMenu = (event: MouseEvent, v: Video) => menu.value?.open(event, [
           <th scope="col" class="oui-end"><span class="oui-sr">{{ t('files.col.actions') }}</span></th></tr></thead>
         <tbody>
           <tr v-for="v in videos" :key="`${v.path}|${v.cover ?? ''}`" :data-timelapse="v.path" @contextmenu="rowMenu($event, v)">
-            <td class="tl-cover-col"><TimelapseCover :gen="coverGen" :path="v.cover" /></td>
+            <td class="tl-cover-col"><TimelapseCover :gen="coverGen" :path="lanOnly ? null : v.cover" /></td>
             <td :title="v.file"><div class="tl-name oui-strong">{{ v.name }}</div>
               <div class="tl-narrow oui-meta">{{ [when(v), fmt.bytes(v.size)].filter(Boolean).join(' · ') }}</div></td>
             <td class="tl-wide tl-date">{{ when(v) }}</td>
             <td class="tl-wide oui-num">{{ fmt.bytes(v.size) }}</td>
             <td class="oui-end"><div class="tl-acts">
               <Button size="small" severity="secondary" :label="t('files.save')" :aria-label="t('tl.saveLabel', { name: v.file })" :loading="tracker.isBusy(saveKey(v))"
-                      :disabled="tracker.isBusy(delKey(v))" @click="save(v)"><template #icon><OuiIcon :icon="downloadIcon" :size="14" /></template></Button>
+                      :disabled="!!lanOnly || tracker.isBusy(delKey(v))" :title="lanOnly || undefined" @click="save(v)"><template #icon><OuiIcon :icon="downloadIcon" :size="14" /></template></Button>
               <Button size="small" severity="danger" outlined class="tl-del" :aria-label="t('tl.deleteLabel', { name: v.file })" :title="t('files.delete')" :loading="tracker.isBusy(delKey(v))"
                       :disabled="tracker.isBusy(saveKey(v))" @click="del(v)"><template #icon><OuiIcon :icon="trash" :size="14" /></template></Button>
             </div></td>

@@ -76,8 +76,9 @@ class Account:
         self._open = (opener or _NO_PROXY).open
         self._clock = clock
         self._lock = threading.RLock()   # one refresh, save or sign-out at a time; a refresh's waiters use its tokens
-        self._stamp = self._file_stamp()
-        self._data = self._load()[0]
+        stamp = self._file_stamp()
+        self._data, read = self._load()
+        self._stamp = stamp if read else False   # a file that couldn't be read now is read again at the next _sync
         self._origins = set()   # scheme://host it reached (plugin.remember_origins: asked for at the next load)
 
     # ---------------------------------------------------------------- storage

@@ -826,6 +826,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             firmware = dict(self.firmware)
         return {"address": client.address, "firmware": firmware, "hostname": info.get("hostname"),
                 "klipper_state": info.get("state"), "printer": target.name, "generation": gen,
+                # Snapmaker Cloud: known before the first status, so nothing asks the U1's web server meanwhile
+                "lan_only": tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else "",
                 "limits": {"hotend": HOTEND_MAX, "bed": BED_MAX}}
 
     def _gcode(self, script):

@@ -21,7 +21,7 @@ export interface Status {
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;
   units: { index: number; name: string; connected: boolean; temp: number | null; humidity: number | null; dryer: boolean;
     drying: { temp: number | null; left: number | null } | null; slots: { material: string; status: string; brand: string; colour: string | null }[] }[] }
-export interface Info { address: string; firmware: { kind: string; version?: string }; printer: string; generation: number;
+export interface Info { lan_only?: string; address: string; firmware: { kind: string; version?: string }; printer: string; generation: number;
   limits?: { hotend: number; bed: number } }
 export interface Spool { id: number; name: string; vendor: string; material: string; colour?: string; colours?: string[];
   remaining?: number | null; initial?: number | null; location?: string; filament_id?: number; low?: boolean; use_first?: boolean;

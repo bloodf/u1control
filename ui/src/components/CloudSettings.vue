@@ -6,7 +6,7 @@ import Select from 'primevue/select';
 import ToggleSwitch from 'primevue/toggleswitch';
 import { OuiFormRow, OuiFormSection, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { external } from '@orca-plugins/ui-foundation/src/icons';
-import { config, form, save, saving } from '../app/settings';
+import { config, saveOnly, saving } from '../app/settings';
 import * as bridge from '../core/bridge';
 import { message } from '../core/tracker';
 import { deviceTab } from '../core/host';
@@ -32,7 +32,9 @@ const account = computed(() => (state.value?.signed_in ? state.value : null));
 let asked = 0;   // only the newest answer is shown: an older one arriving late (switch flipped meanwhile) is dropped
 
 const login = reactive({ email: '', password: '', code: '', region: 'global', byCode: false, codeSent: false });
-const busy = ref(false);
+// Actions can overlap (a sign-in reads the printers too): busy until the last one ends, not the first.
+const pending = ref(0);
+const busy = computed(() => pending.value > 0);
 const problem = ref('');
 const printers = ref<CloudPrinter[] | null>(null);
 const regions = computed(() => [{ value: 'global', label: text.value.region_global ?? 'Global' },
@@ -67,15 +69,15 @@ onMounted(() => document.addEventListener('visibilitychange', onVisible));
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible));
 
 /** The switch is saved at once, like choosing a printer: the tab moves to (or away from) the cloud's U1. */
+// Only this setting is sent: whatever is typed but unsaved elsewhere in Settings stays a draft (saveOnly).
 function toggle(on: boolean): void {
-  form.draft = { ...form.draft, snapmaker_cloud: on };
-  void save();
+  void saveOnly({ snapmaker_cloud: on });
 }
 
 async function run(job: () => Promise<void>): Promise<void> {
-  busy.value = true;
+  pending.value++;
   problem.value = '';
-  try { await job(); } catch (e) { problem.value = message(e); } finally { busy.value = false; }
+  try { await job(); } catch (e) { problem.value = message(e); } finally { pending.value--; }
 }
 
 function signIn(): Promise<void> {
@@ -119,8 +121,7 @@ function loadPrinters(): Promise<void> {
 function choose(sn: string): void {
   const p = (printers.value ?? []).find(x => x.sn === sn);
   if (!p) return;
-  form.draft = { ...form.draft, cloud_printer: { sn: p.sn, id: p.id, name: p.name } };
-  void save().then(check);
+  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name } }).then(check);
 }
 </script>
 

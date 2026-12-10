@@ -26,6 +26,17 @@
 - A U1 known only from its printer preset gets its address back when Snapmaker Cloud is switched off. The address is
   kept for that preset alone, so another preset never takes it.
 - Background threads no longer read OrcaSlicer's printer presets when telling Spooler the printers' locations.
+- Snapmaker Cloud: a sign-out (a refused renewal, or another window) closes the broker session and drops its
+  certificate; signing in again starts a new one. The Settings chip finds the chosen U1 right after a sign-in, and
+  asks an offline U1 again every 30 s so it shows it back without the tab open.
+- **Use** on a saved or found LAN U1 leaves Snapmaker Cloud instead of staying on the cloud U1.
+- Another window's sign-in to the China mainland region asks OrcaSlicer for that region's address.
+- Check U1 connection and Sync U1 toolheads use the cloud U1 when Snapmaker Cloud is on, whatever the preset says.
+- Through Snapmaker Cloud, the Extended Firmware settings, file and time-lapse Save, and previews say they need the
+  LAN instead of failing; the touchscreen card no longer offers Requirements under that reason.
+- The Snapmaker Cloud switch and printer choice save only themselves, not what is typed elsewhere in Settings.
+- The printer agent never opens a cloud session after the plugin is unloaded, and drops OrcaSlicer's callbacks.
+- A Snapmaker sign-in file that couldn't be read at start is read once it can be.
 
 ## [0.38.0] - 2026-12-10
 

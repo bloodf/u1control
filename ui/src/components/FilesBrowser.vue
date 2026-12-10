@@ -10,7 +10,7 @@ import InputText from 'primevue/inputtext';
 import { fuzzyFilter, OuiFileBrowser, OuiHint, OuiIcon, useFileBackend, type OuiFile, type OuiFileBackend, type OuiFileBrowserLabels, type OuiFileMenuItem } from '@orca-plugins/ui-foundation/src/components';
 import { download as downloadIcon, folderMove, printer, rename, trash } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
-import { s, run, tracker, printerName } from '../app/store';
+import { s, run, tracker, printerName, lanOnly } from '../app/store';
 import { newFolder, watchThumb } from '../app/thumbs';
 import { ask } from '../core/dialog';
 import { t, tn, fmt } from '../core/i18n';
@@ -111,7 +111,7 @@ const wrap = ref<HTMLElement>();
 let unwatch: (() => void)[] = [];
 function watchRows() {
   unwatch.forEach(stop => stop()); unwatch = [];
-  if (root.value !== 'gcodes') return;
+  if (root.value !== 'gcodes' || lanOnly.value) return;   // Snapmaker Cloud: no previews (the U1's web server)
   for (const f of files.files as Listed[]) {
     const el = f.rel && !thumbs.value[f.id] ? wrap.value?.querySelector(`[data-file="${CSS.escape(f.id)}"]`) : null;
     if (el) unwatch.push(watchThumb(el, gen, { path: f.id, thumb: f.rel }, src => { thumbs.value = { ...thumbs.value, [f.id]: src }; }));
@@ -130,11 +130,11 @@ async function download(id: string) {
   const r = await run({ key: `dl:${id}`, label: t('act.download'), cmd: 'download', args: { path: id }, timeoutMs: 120000 });
   if (r.ok) tracker.notify('success', t('ok.saved', { path: r.result }));
 }
-const onOpen = (id: string) => (root.value === 'gcodes' ? print(id) : download(id));
+const onOpen = (id: string) => (root.value === 'gcodes' ? print(id) : lanOnly.value ? undefined : download(id));
 // A file's (the selection's) context menu starts with what the page adds: print it, save it.
 const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
   ...(root.value === 'gcodes' ? [{ label: t('files.print'), icon: printer, disabled: !!s.status?.busy, run: () => void print(ids[0]) }] : []),
-  { label: t('files.save'), icon: downloadIcon, run: () => void download(ids[0]) }];
+  { label: t('files.save'), icon: downloadIcon, disabled: !!lanOnly.value, run: () => void download(ids[0]) }];
 </script>
 <template>
   <div ref="wrap" class="fv" data-test="files" data-scroll-ok>
@@ -157,7 +157,7 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
       <template #actions="{ file }">
         <Button v-if="root === 'gcodes'" :label="t('files.print')" :aria-label="t('files.printLabel', { name: file.name })" :disabled="!!s.status?.busy" :aria-describedby="s.status?.busy ? 'heads-why' : undefined" data-test="file-print" @click="print(file.id)">
           <template #icon><OuiIcon :icon="printer" :size="14" /></template></Button>
-        <Button severity="secondary" :label="t('files.save')" :aria-label="t('files.saveLabel', { name: file.name })" :loading="tracker.isBusy(`dl:${file.id}`)" data-test="file-save" @click="download(file.id)">
+        <Button severity="secondary" :label="t('files.save')" :aria-label="t('files.saveLabel', { name: file.name })" :loading="tracker.isBusy(`dl:${file.id}`)" :disabled="!!lanOnly" :title="lanOnly || undefined" data-test="file-save" @click="download(file.id)">
           <template #icon><OuiIcon :icon="downloadIcon" :size="14" /></template></Button>
         <Button v-if="root === 'gcodes'" severity="secondary" text :label="t('files.rename')" :aria-label="t('files.renameLabel', { name: file.name })" data-test="file-rename" @click="browser?.rename(file.id)">
           <template #icon><OuiIcon :icon="rename" :size="14" /></template></Button>

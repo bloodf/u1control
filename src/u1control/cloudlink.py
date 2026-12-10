@@ -50,6 +50,8 @@ ROOT_CA = AMAZON_ROOT_CA1   # what the broker's certificate must chain to
 RPC_TIMEOUT = 15        # s: one answer from the U1 through the cloud; unanswered this long = offline (staleness)
 RETRY_AFTER = 5.0       # s: the first pause after a failed broker login; doubles after each failure in a row
 RETRY_MAX = 300.0       # s: the longest pause (each pause is jittered down to half, so windows never retry in step)
+PRESENCE_WAIT = 10.0   # s: only a request left unanswered at least this long marks the U1 offline
+PROBE_EVERY = 30.0     # s: Settings' chip asks an offline U1 again at most this often
 PULL_POLL = 2.0         # s: between download status reads while the U1 fetches an uploaded file
 PULL_TIMEOUT = 900.0    # s: the longest the U1 may take to fetch one
 # Sent even to a U1 known to be offline: the status read is how it is seen again; an emergency stop is always tried.
@@ -118,6 +120,7 @@ class Link:
         self._heard_at = None   # _clock() of the last message from the U1
         self.seen_at = None     # its wall time, for the page ("last seen")
         self._offline = False
+        self._probed_at = None
 
     @property
     def connected(self):
@@ -144,6 +147,16 @@ class Link:
                 return "offline"
             return "unknown" if self._heard_at is None else "online"
 
+    def probe_due(self):
+        """Settings' chip asks an offline U1 again at most every PROBE_EVERY seconds (the tab's status reads ask it
+        anyway): without the tab open nothing else would ever see it back."""
+        with self._state:
+            now = _clock()
+            if self._probed_at is not None and now - self._probed_at < PROBE_EVERY:
+                return False
+            self._probed_at = now
+            return True
+
     def _heard(self, online=True):
         with self._state:
             self._offline = not online
@@ -157,8 +170,14 @@ class Link:
                 self._offline = True
 
     def _check_account(self):
-        """A closed session, or one whose account signed out (or is someone else's now), never reaches the broker."""
-        if self._closed or not _same_account(self):
+        """A closed session, or one whose account signed out (a refused refresh, another window) or is someone else's
+        now, never reaches the broker: such a session is closed for good (its socket, thread and certificate), so a
+        sign-in again makes a new one (configure)."""
+        if self._closed:
+            raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
+        if not _same_account(self):
+            threading.Thread(target=self.close, name="u1control-cloud-close", daemon=True).start()   # may hold _lock
+            self._closed = True
             raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
 
     def _context(self, cert):
@@ -233,11 +252,14 @@ class Link:
     def _refused(self, e):
         """A failed broker login. Refused (expired, revoked, rotated): a new certificate next time; a TLS login that
         fails could also be the network, so only twice in a row with one certificate counts as a refusal. A fresh
-        certificate refused as well is the account's problem: said once, never tried again by this session."""
+        certificate refused as well (by the broker itself) is the account's problem: said once, never tried again by this
+        session; a new sign-in makes a new one."""
         self._tls_refused = self._tls_refused + 1 if e.code == mqtt.TLS_REFUSED else 0
         if isinstance(e, mqtt.MqttAuthError) or self._tls_refused >= 2:
             self._cert, self._tls_refused = None, 0
-            self._certs_refused += 1
+            # Only the broker's own refusal (CONNACK) counts against the account: a TLS login that fails is also what a
+            # captive portal, a TLS-inspecting proxy or a flapping VPN looks like.
+            self._certs_refused += isinstance(e, mqtt.MqttAuthError)
             if self._certs_refused >= 2:
                 self._account_problem = str(e) or type(e).__name__
                 log.warning("Snapmaker Cloud: the broker refused the account's certificate twice (%s)", self._account_problem)
@@ -276,8 +298,11 @@ class Link:
         self._heard()
         if kind != "response" or not isinstance(message, dict):
             return
+        rid = message.get("id")
+        if type(rid) is not int:   # ours are ints; anything else (a list, another client's id) is not for us
+            return
         with self._state:
-            waiter = self._pending.get(message.get("id"))
+            waiter = self._pending.get(rid)
             if waiter is None or waiter[1] is not None:   # late (gave up already) or a duplicate: ignored
                 return
             waiter[1] = message
@@ -297,7 +322,8 @@ class Link:
             client.publish(self.sn + "/request", json.dumps({"jsonrpc": "2.0", "method": method,
                                                              "params": params or {}, "id": rid}))
             if not waiter[0].wait(timeout) and waiter[1] is None:
-                self._missed(sent)
+                if timeout >= PRESENCE_WAIT:   # a short wait (a cancel, a quick probe) says nothing about presence
+                    self._missed(sent)
                 raise CloudOffline(tr(NOT_ANSWERING))
         except mqtt.MqttError as e:
             raise CloudOffline(tr(NO_BROKER) % e) from e
@@ -336,7 +362,7 @@ class Cloud:
     def state(self):
         """For Settings' chip: {"state": "connected" | "offline", "name", "sn"}; raises when the U1 can't be asked.
         Known offline: said without asking it again (and waiting for the timeout)."""
-        if self.link.presence() == "offline":
+        if self.link.presence() == "offline" and not self.link.probe_due():
             return {"state": "offline", "name": self.name or self.link.sn, "sn": self.link.sn}
         info = self.info() or {}
         return {"state": "connected", "name": self.name or info.get("hostname") or self.link.sn, "sn": self.link.sn}
@@ -473,7 +499,7 @@ def configure(account, sn, folder, device_id="", name=""):
     with _current_lock:
         link = _current["link"]
         if link is not None and (not sn or not signed_in or link.sn != sn or link.account is not account
-                                 or link._closed or link._account_problem or not _same_account(link)):
+                                 or link._closed or not _same_account(link)):
             old, link = link, None
         if sn and signed_in and link is None:
             link = Link(account, sn, folder)
@@ -487,7 +513,7 @@ def current():
     """A Cloud client of the configured printer, or None (signed out, or signed in to another account since)."""
     with _current_lock:
         link = _current["link"]
-        ok = link is not None and _same_account(link)
+        ok = link is not None and not link._closed and _same_account(link)
         return Cloud(link, _current["device_id"], _current["name"]) if ok else None
 
 

@@ -126,12 +126,16 @@ export const printing = computed(() => s.status?.state === 'printing' || s.statu
 /** Snapmaker Cloud through Snapmaker Orca never takes a command: known from the saved setting as well, so nothing is
  *  offered before (or without) a first status. cloud_text.read_only is '' when signed in to the user's own account (the
  *  cloud's U1 takes commands). '' when the target can take commands. */
-const readOnly = computed(() => {
+export const readOnly = computed(() => {
   if (s.status?.read_only) return s.status.read_only;
   const st = s.config?.settings;
   if (st?.snapmaker_cloud !== true || st.cloud_text?.read_only === '') return '';
   return st.cloud_text?.read_only || t('reason.waiting');
 });
+/** Snapmaker Cloud signed in: what needs the U1's own web server (camera, screen, file bytes, Extended settings). */
+export const lanOnly = computed(() => s.status?.lan_only || s.info?.lan_only || '');
+/** Why the U1's own web server can't be used here ('' on the LAN): read-only cloud, or the account's cloud. */
+export const remoteWhy = computed(() => readOnly.value || lanOnly.value);
 /** Why printer commands are off, or '' when they can be used. Emergency stop has its own rule (estopReason). */
 export const controlsOff = computed(() => {
   if (s.phase === 'noTarget') return t('reason.noTarget');

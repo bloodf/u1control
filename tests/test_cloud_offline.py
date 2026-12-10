@@ -22,6 +22,19 @@ import snapid  # noqa: E402
 from test_cloudlink import SN, Broker, FakeAccount  # noqa: E402
 
 
+_patches = []
+
+
+def setUpModule():   # the tests' short waits stand for the real 15 s
+    _patches.append(mock.patch.object(cloudlink, "PRESENCE_WAIT", 0.2))
+    _patches[-1].start()
+
+
+def tearDownModule():
+    for p in _patches:
+        p.stop()
+
+
 def wait(cond, seconds=5.0):
     deadline = time.monotonic() + seconds
     while not cond():
@@ -190,11 +203,26 @@ class AccountProblemTests(Broker):
         self.assertEqual(len(self.broker.connects), 2, "no login after the account problem")
         self.assertEqual(self.account.cert_calls, 2)
 
-    def test_a_link_with_an_account_problem_is_replaced_by_configure(self):
+    def test_a_link_with_an_account_problem_is_kept_until_a_new_sign_in(self):
         self.addCleanup(cloudlink.configure, None, None, "")
         first = cloudlink.configure(self.account, SN, self.folder)
         first._account_problem = "refused"
+        self.assertIs(cloudlink.configure(self.account, SN, self.folder), first, "no new session to retry with")
+        self.account.signed_in = False   # signed out (and in again): the old session is closed, a new one is made
+        with self.assertRaises(snapid.SignedOut):
+            first.call("printer.info")
+        self.account.signed_in = True
         self.assertIsNot(cloudlink.configure(self.account, SN, self.folder), first)
+
+    def test_tls_failures_alone_never_become_an_account_problem(self):
+        clock = [100.0]
+        with mock.patch.object(cloudlink, "_clock", lambda: clock[0]), \
+                mock.patch.object(self.link, "_login", side_effect=mqtt.MqttError(mqtt.CLOSED_IN_LOGIN, mqtt.TLS_REFUSED)):
+            for _ in range(8):
+                with self.assertRaises(cloudlink.CloudOffline):
+                    self.link.call("printer.info")
+                clock[0] = self.link._retry_at
+        self.assertEqual(self.link._account_problem, "")
 
     def test_signed_out_is_an_account_problem_for_the_page(self):
         self.assertEqual(cloudlink.describe(snapid.SignedOut("x"))["kind"], "account")
@@ -218,15 +246,48 @@ class OneSessionTests(Broker):
 
 
 class ChipTests(Broker):
-    def test_the_chip_says_offline_without_asking_again(self):
+    def test_the_chip_asks_an_offline_u1_again_at_most_every_probe_interval(self):
         self.broker.printer = lambda m, p: None
         cloud = cloudlink.Cloud(self.link, "42", "Shop")
         with self.assertRaises(cloudlink.CloudOffline):
             self.link.call("printer.info", timeout=0.3)
+        self.link._probed_at = cloudlink._clock()   # just asked
         sent = len(self.broker.requests)
-        state = cloud.state()
-        self.assertEqual(state["state"], "offline")
-        self.assertEqual(len(self.broker.requests), sent)
+        self.assertEqual(cloud.state()["state"], "offline")
+        self.assertEqual(len(self.broker.requests), sent, "not asked again within the interval")
+        self.link._probed_at -= cloudlink.PROBE_EVERY
+        self.broker.printer = lambda m, p: {"result": {"hostname": "u1"}}
+        self.assertEqual(cloud.state()["state"], "connected", "back: seen by the chip without the tab")
+
+    def test_a_short_wait_never_marks_the_u1_offline(self):
+        self.broker.printer = lambda m, p: None
+        with self.assertRaises(cloudlink.CloudOffline):
+            self.link.call("server.files.cancel_pull", timeout=0.05)
+        self.assertNotEqual(self.link.presence(), "offline")
+
+    def test_an_id_that_is_not_ours_is_ignored(self):
+        self.link._on_message(SN + "/response", b'{"id": [1], "result": 1}')
+        self.link._on_message(SN + "/response", b'{"id": {"a": 1}, "result": 1}')
+
+
+class SignedOutTests(Broker):
+    def test_an_automatic_sign_out_closes_the_session_and_drops_the_certificate(self):
+        self.link.call("printer.info")
+        self.assertTrue(self.link.connected)
+        self.account.signed_in = False   # a refused refresh, or another window signed out
+        with self.assertRaises(snapid.SignedOut):
+            self.link.call("printer.info")
+        self.assertTrue(wait(lambda: not self.link.connected))
+        self.assertIsNone(self.link._cert)
+        self.account.signed_in = True   # signed in again, same email and region
+        with self.assertRaises(snapid.SignedOut):
+            self.link.call("printer.info")   # the old session never logs in again
+
+    def test_current_never_hands_out_a_closed_session(self):
+        self.addCleanup(cloudlink.configure, None, None, "")
+        link = cloudlink.configure(self.account, SN, self.folder)
+        link.close()
+        self.assertIsNone(cloudlink.current())
 
 
 class ServiceOfflineMessageTests(unittest.TestCase):
