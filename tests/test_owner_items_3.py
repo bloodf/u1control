@@ -329,6 +329,11 @@ class PluginTargetTests(unittest.TestCase):
         with mock.patch.dict(self.ns, {"preset_address": mock.Mock(side_effect=ValueError("no preset"))}):
             self.assertEqual((self.target().name, self.target().moved_to), (settings.cloud_label(SN1), ""))
 
+    def test_settings_that_cannot_be_saved_never_stop_the_tab(self):
+        with mock.patch.object(type(self.store), "update", mock.Mock(side_effect=OSError("disk full"))):
+            target = self.target()
+        self.assertEqual(target.name, settings.cloud_label(SN1))
+
     def test_signed_out_it_keeps_the_printer_name_and_every_link(self):
         with mock.patch.dict(self.ns, {"cloud_use": lambda cfg: ""}):
             target = self.page._target()
@@ -462,6 +467,14 @@ class SignOutAcrossWindowsTests(unittest.TestCase):
                 self.two.devices()
         self.assertEqual(self.server.requests, [])
         self.assertTrue(self.two.signed_in)
+
+    def test_a_folder_without_a_lock_file_still_renews(self):
+        self.now[0] += 7200
+        self.server.on("/api/oauth2/token", token_answer("eyJaccess.two", "refresh-two"))
+        self.server.on("/api/user/device/list", (200, {"code": 200, "data": []}))
+        with mock.patch.object(snapid.locks, "_open", mock.Mock(side_effect=OSError("read-only"))):
+            self.assertEqual(self.two.devices(), [])
+        self.assertEqual(self.server.requests[-1]["headers"]["authorization"], "Bearer eyJaccess.two")
 
     def test_a_file_being_replaced_is_read_again_later(self):
         with mock.patch.object(self.two, "_load", return_value=({}, False)):

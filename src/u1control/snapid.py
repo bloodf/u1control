@@ -252,9 +252,10 @@ class Account:
         """New tokens from the refresh token, unless another thread or window already replaced `stale`. One window at a
         time (the file's lock): the others then use its tokens. Signs out when refused; never writes the tokens back
         over another window's sign-out or sign-in meanwhile."""
+        asked = time.monotonic()
         with self._lock, locks.exclusive(self.path + ".lock", wait=REFRESH_WAIT) as got:
-            if not got:   # another window's renewal takes this long: never spend the same refresh token beside it
-                raise Unreachable(tr(BUSY))
+            if not got and time.monotonic() - asked >= REFRESH_WAIT:   # never spend a refresh token beside another
+                raise Unreachable(tr(BUSY))   # window's renewal; a folder that can't hold a lock file renews anyway
             self._sync()
             if not self._data:
                 raise SignedOut(tr(SIGNED_OUT))

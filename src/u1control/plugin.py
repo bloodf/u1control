@@ -409,7 +409,7 @@ def _cloud_links_moved(sn):
     """Service.on_moved: that cloud U1's spools left the shared printer name; never again (settings only add it)."""
     try:
         get_store(None).update({"cloud_links_moved": [sn]})
-    except settings.Busy as e:   # another window holds the settings: moved again next time, which changes nothing
+    except Exception as e:   # another window holds the settings, or they can't be saved: tried again next time
         log("Spoolman locations moved, not remembered (%s)" % e)
 
 
