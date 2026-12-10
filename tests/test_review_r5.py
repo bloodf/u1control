@@ -45,6 +45,18 @@ class PresetOnlyU1Tests(PresetAddressTests):
         self.cloud(store, False)
         self.assertEqual(ns["preset_address"](), ("10.0.0.5", "ka"))
 
+    def test_the_printer_agent_connects_to_the_kept_u1_with_cloud_off(self):
+        ns, store = self.on_bridge()
+        self.cloud(store, False)
+        agent = ns["U1Agent"]()
+        self.addCleanup(agent.on_unload)
+        conn = self.orca.printer_agent.PrinterConnectionParams(dev_id="u1", host=BRIDGE)
+        with mock.patch.dict(ns, {"Moonraker": mock.Mock()}), \
+                mock.patch.object(type(agent), "_poll", lambda *a: None), \
+                mock.patch.object(type(agent), "_refresh_catalog", lambda self: None):
+            self.assertEqual(agent.connect_printer(conn), 0)
+        self.assertEqual(agent.host, "10.0.0.5")
+
     def test_another_preset_without_a_kept_address_still_has_none(self):
         ns, store = self.on_bridge()
         ns_c, store_c = self.window("Shop C", BRIDGE)
@@ -77,6 +89,9 @@ class LanDefaultTests(PresetAddressTests):
         cfg = {"host": "", "printers": [], "preset_hosts": {"Shop A": {"host": "10.0.0.5", "api_key": ""}}}
         self.assertEqual(ns["lan_default"](cfg, "10.0.0.7"), "10.0.0.7")
         self.assertEqual(ns["lan_default"](cfg, snapcloud.HOST), "10.0.0.5")
+        self.assertEqual(ns["lan_default"](cfg, snapcloud.HOST, kept=False), "")   # the one-time move never guesses
+        cfg["printers"] = [{"name": "Shop", "host": "10.0.0.9", "api_key": ""}]
+        self.assertEqual(ns["lan_default"](cfg, snapcloud.HOST), "")   # kept only while nothing else names a U1
 
 
 del PresetAddressTests   # run once, in test_review_r4

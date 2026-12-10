@@ -2506,22 +2506,25 @@ def kept_host(cfg, preset_name=None):
     return next(reversed(kept.values()), None)
 
 
-def lan_default(cfg, host=""):
+def lan_default(cfg, host="", kept=True):
     """The default LAN U1's address for settings.printer_locations: Settings > Printer address, else `host` (the
-    preset's or the connected U1's; "" for the bridge or Snapmaker Cloud), else one a preset kept (kept_host)."""
+    preset's or the connected U1's; "" for the bridge or Snapmaker Cloud), else (`kept`) one a preset kept."""
     if host_of(host) == snapcloud.HOST:
         host = ""
-    return clean(cfg.get("host")) or host or (kept_host(cfg) or {}).get("host", "")
+    # ponytail: any preset's kept U1 (no preset name off the UI thread); entries are never pruned, so a stale one
+    # can name a U1 no preset sends to any more. Only a print's labels use it, never the one-time spool move.
+    return clean(cfg.get("host")) or host or ((kept_host(cfg) or {}).get("host", "") if kept else "")
 
 
 def lan_locations(cfg):
     """settings.printer_locations of the LAN U1s alone: the saved ones and the default (fixed address, else the
-    preset's, else one a preset kept), as publish_locations. UI thread (it may read the presets)."""
+    preset's, its kept U1 included), as publish_locations. UI thread (it may read the presets)."""
     try:
         default = clean(cfg.get("host")) or preset_address()[0]
     except Exception:   # no U1 preset or no address: only the saved printers
         default = ""
-    return settings.printer_locations({**cfg, "cloud_printer": {}, "cloud_links_moved": []}, lan_default(cfg, default))
+    return settings.printer_locations({**cfg, "cloud_printer": {}, "cloud_links_moved": []},
+                                      lan_default(cfg, default, kept=False))   # the selected preset's own (direct_address)
 
 
 def close_cloud():
@@ -3050,6 +3053,16 @@ class U1Agent(pa.PrinterAgentBase):
             return False
 
     @staticmethod
+    def _preset_name():
+        """UI thread: the selected U1 printer preset's name (its kept U1, direct_address), None if none."""
+        try:
+            preset = selected_u1_preset(orca.host.preset_bundle())
+        except Exception as e:
+            log("agent: the selected printer preset is not readable (%s)" % e)
+            return None
+        return None if preset is None else preset.name
+
+    @staticmethod
     def _preset_host():
         """The selected U1 printer preset's address, read on OrcaSlicer's UI thread; "" (and why, in the log) if none."""
         def read():
@@ -3103,7 +3116,7 @@ class U1Agent(pa.PrinterAgentBase):
             signed_out = cloud is None and (cloud_chosen(cfg) or host_of(given) == snapcloud.HOST)
             # signed out: no client until a sign-in (never the LAN U1 instead)
             (given, key), port = ((snapcloud.HOST, ""), "") if cloud is not None or signed_out \
-                else (direct_address(given, key), "")
+                else (direct_address(given, key, self._preset_name()), "")
         host = host_of(given)
         if not host or not getattr(params, "dev_id", ""):
             return ERR_INVALID_HANDLE
