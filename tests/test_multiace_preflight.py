@@ -498,6 +498,9 @@ class PickerTests(PreflightBase):
 class MultiModeTests(PreflightBase):
     def setUp(self):
         super().setUp()
+        self.setUp_multi()
+
+    def setUp_multi(self):
         self.client.live = {"live_slots": [{"ace": 0, "slot": 0, "material": "PLA", "color": "#ff0000"},
                                            {"ace": 0, "slot": 1, "material": "PLA", "color": "#00ff00"}],
                             "head_ctx": {"mode": "multi", "connected_aces": [0], "head_nozzles": {"0": 0.4, "1": 0.4}},
@@ -530,6 +533,19 @@ class MultiModeTests(PreflightBase):
                 self.assertFalse(any(request[k] for k in ("bed_mesh", "camera", "flow_cal", "queue")))
                 self.assertEqual({c[1].split("?", 1)[0] for c in self.client.calls}, DATA_ROUTES)
                 self.assertEqual(self.content(), OUTPUT)
+
+    def test_multi_report_token_must_be_hex_before_any_picker(self):
+        for select in preflight.SELECT_MODES:
+            with self.subTest(select=select):
+                self.client = FakeClient()
+                self.setUp_multi()
+                self.client.report["token"] = "../../bad"
+                with mock.patch.object(preflight, "_pick_assignment") as picker:
+                    with self.assertRaises(PrinterError):
+                        self.rewrite(mode="multi", options={"multiace_select": select})
+                picker.assert_not_called()
+                self.assertFalse(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
+                self.assert_untouched()
 
     def test_multi_api_must_declare_remap(self):
         del self.props()["remap"]

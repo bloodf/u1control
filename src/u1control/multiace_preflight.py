@@ -306,9 +306,8 @@ def _head_index(report, live):
     return by_id, by_t
 
 
-def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
-    if report.get("head_mode") is not True or report.get("topology") != "head" \
-            or (require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or "")):
+def _plan_head(report, live, nozzle_kinds=(), tolerance="exact"):
+    if report.get("head_mode") is not True or report.get("topology") != "head":
         raise PrinterError(tr(INVALID))
     by_id, by_t = _head_index(report, live)
     plan = (report.get("plans") or {}).get("loadout") or {}
@@ -391,9 +390,7 @@ def _check_picked(assignment, report, live, nozzle_kinds):
             raise PrinterError(tr(FAILED) % problem)
 
 
-def _plan_multi(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
-    if require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or ""):
-        raise PrinterError(tr(INVALID))
+def _plan_multi(report, live, nozzle_kinds=(), tolerance="exact"):
     filaments = report.get("slicer_colors")
     if not isinstance(filaments, list) or not filaments:
         raise PrinterError(tr(INVALID))
@@ -739,10 +736,10 @@ def _pick_assignment(report, live, reason="", cancelled=None):
             pass
 
 
-def _resolve_assignment(path, report, live, require_token, options, cancelled):
-    """(assignment, plan, picked) from the automatic match, or from the picker as multiace_select says.
+def _resolve_assignment(path, report, live, options, cancelled):
+    """(assignment, plan) from the automatic match, or from the picker as multiace_select says.
     Unknown setting values mean the safe defaults: auto, exact."""
-    if require_token and not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
+    if not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
         raise PrinterError(tr(INVALID))
     select_mode = (options or {}).get("multiace_select")
     select_mode = select_mode if select_mode in SELECT_MODES else "auto"
@@ -754,15 +751,15 @@ def _resolve_assignment(path, report, live, require_token, options, cancelled):
     if select_mode != "manual":
         try:
             if live["mode"] == "head":
-                return _plan_head(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
-            return _plan_multi(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
+                return _plan_head(report, live, nozzle_kinds, tolerance=tolerance)
+            return _plan_multi(report, live, nozzle_kinds, tolerance=tolerance)
         except _MismatchError as e:
             if select_mode != "on_mismatch":
                 raise
             reason = str(e)
     assignment, plan = _pick_assignment(report, live, reason, cancelled)
     _check_picked(assignment, report, live, nozzle_kinds)
-    return assignment, plan, True
+    return assignment, plan
 
 
 def _rewrite_remote(client, path, live, size, end, cancelled, options):
@@ -786,7 +783,7 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
                     "Content-Length": str(len(head) + size + len(tail))})
     picking = time.monotonic()
     try:
-        assignment, plan_name, _ = _resolve_assignment(path, report, live, True, options, cancelled)
+        assignment, plan_name = _resolve_assignment(path, report, live, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError, ValueError) as e:

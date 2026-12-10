@@ -180,7 +180,7 @@ class PreflightGuardTests(unittest.TestCase):
                          "size": len(data)}])
         with mock.patch.object(preflight, "_compat", return_value=False), \
                 mock.patch.object(preflight, "_json", side_effect=lambda *a, **k: next(answers)), \
-                mock.patch.object(preflight, "_resolve_assignment", return_value=({}, "loadout", False)), \
+                mock.patch.object(preflight, "_resolve_assignment", return_value=({}, "loadout")), \
                 mock.patch.object(preflight, "_snapshot", return_value={"mode": "multi"}), \
                 mock.patch.object(preflight.locks, "replace", side_effect=PermissionError(13, "in use")), \
                 self.assertRaises(PrinterError):
