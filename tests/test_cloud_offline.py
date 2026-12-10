@@ -283,6 +283,24 @@ class SignedOutTests(Broker):
         with self.assertRaises(snapid.SignedOut):
             self.link.call("printer.info")   # the old session never logs in again
 
+    def test_a_sign_in_again_that_nobody_saw_the_sign_out_of_gets_a_new_session(self):
+        self.addCleanup(cloudlink.configure, None, None, "")
+        self.account.since = 1.0
+        first = cloudlink.configure(self.account, SN, self.folder)
+        self.account.since = 2.0   # signed out and in again as the same user while nothing polled
+        self.assertIsNone(cloudlink.current())
+        self.assertIsNot(cloudlink.configure(self.account, SN, self.folder), first)
+
+    def test_no_session_after_shutdown_until_reopened(self):
+        self.addCleanup(cloudlink.reopen)
+        self.addCleanup(cloudlink.configure, None, None, "")
+        link = cloudlink.configure(self.account, SN, self.folder)
+        cloudlink.shutdown()
+        self.assertTrue(link._closed)
+        self.assertIsNone(cloudlink.configure(self.account, SN, self.folder))
+        cloudlink.reopen()
+        self.assertIsNotNone(cloudlink.configure(self.account, SN, self.folder))
+
     def test_current_never_hands_out_a_closed_session(self):
         self.addCleanup(cloudlink.configure, None, None, "")
         link = cloudlink.configure(self.account, SN, self.folder)

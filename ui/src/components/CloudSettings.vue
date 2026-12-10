@@ -121,7 +121,7 @@ function loadPrinters(): Promise<void> {
 function choose(sn: string): void {
   const p = (printers.value ?? []).find(x => x.sn === sn);
   if (!p) return;
-  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name } }).then(check);
+  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name } }).then(ok => (ok ? check() : undefined));
 }
 </script>
 

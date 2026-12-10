@@ -102,6 +102,7 @@ class Link:
         self.account, self.sn, self.folder = account, sn, folder
         self.email = account.email   # the account this session is for: another sign-in gets a new Link
         self.region = account.region   # and its region: a sign-in to the other region's broker gets a new Link too
+        self.since = getattr(account, "since", None)   # and the sign-in itself: one made after a sign-out we missed
         self.session = next(_sessions)   # this Link's number: a new one after a close gives the target a new key
         _sweep(folder)
         self._factory = client_factory
@@ -481,20 +482,22 @@ class Cloud:
 
 _current = {"link": None, "device_id": "", "name": ""}
 _current_lock = threading.Lock()
+_shut = [False]   # shutdown() was called
 _sessions = itertools.count(1)
 
 
 def _same_account(link):
     """The link's account is still signed in as the same user, in the same region."""
     account = link.account
-    return account.signed_in and account.email == link.email and account.region == link.region
+    return (account.signed_in and account.email == link.email and account.region == link.region
+            and getattr(account, "since", None) == link.since)   # a sign-in again (even as the same user): new session
 
 
 def configure(account, sn, folder, device_id="", name=""):
     """Use the account's printer `sn` (None: none). An unchanged printer and account keep their broker session; the
     old one is closed on its own thread (it may be in the middle of a login: never wait for that here). Returns the
     Link now in use, or None."""
-    signed_in = account is not None and account.signed_in
+    signed_in = account is not None and account.signed_in and not _shut[0]
     old = None
     with _current_lock:
         link = _current["link"]
@@ -507,6 +510,17 @@ def configure(account, sn, folder, device_id="", name=""):
     if old is not None:
         threading.Thread(target=old.close, name="u1control-cloud-close", daemon=True).start()
     return link
+
+
+def shutdown():
+    """The plugin is unloading: close the session, and configure() never makes another one in this process."""
+    _shut[0] = True
+    configure(None, None, "")
+
+
+def reopen():
+    """The plugin is loaded (again): sessions may be made."""
+    _shut[0] = False
 
 
 def current():

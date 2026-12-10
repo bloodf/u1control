@@ -73,6 +73,8 @@ class PluginR4(test_snapcloud.AccountPluginTests):
         self.assertIs(self.ns["_queue_on_main"], queue_fn)
         agent.on_unload()
         self.assertEqual(agent._cb, {})
+        agent.set_on_message_fn(lambda *a: None)
+        self.assertEqual(agent._cb, {}, "nothing kept after unload")
         self.assertIsNone(self.ns["_queue_on_main"])
         before = {t.ident for t in threading.enumerate()}
         agent._start_poll(threading.Event(), None, True)
@@ -105,6 +107,22 @@ class AccountReadTests(unittest.TestCase):
             os.chmod(path, 0o600)
         self.assertTrue(account.signed_in, "read again although the file itself didn't change")
         self.assertEqual(account.email, "me@example.com")
+
+    def test_6_a_renewal_keeps_the_sign_in_a_new_sign_in_changes_it(self):
+        from test_snapid import FakeServer, token_answer, PASSWORD
+        server = FakeServer()
+        server.on("/api/oauth2/token", token_answer())
+        path = os.path.join(tempfile.mkdtemp(), "account.json")
+        account = snapid.Account(path, opener=server)
+        account.sign_in("me@example.com", PASSWORD)
+        first = account.since
+        self.assertIsNotNone(first)
+        server.on("/api/oauth2/token", token_answer(access="eyJaccess.two", refresh="refresh-two"))
+        account._refresh(account._data["access_token"])
+        self.assertEqual(account.since, first, "a renewal is the same sign-in")
+        with mock.patch.object(snapid.time, "time", lambda: first + 5):
+            account.sign_in("me@example.com", PASSWORD)
+        self.assertNotEqual(account.since, first)
 
 
 if __name__ == "__main__":

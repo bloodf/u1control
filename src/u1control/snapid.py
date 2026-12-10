@@ -165,6 +165,11 @@ class Account:
         return self._data.get("email", "")
 
     @property
+    def since(self):
+        """When this sign-in was made (kept through renewals): tells a new sign-in as the same user apart."""
+        return self._data.get("since")
+
+    @property
     def region(self):
         return self._data.get("region", "global")
 
@@ -202,7 +207,7 @@ class Account:
         data = self._token(region, email, {"grant_type": "password", "username": email,
                                            "password": password_hash(email, password), "scope": "profile openid"})
         with self._lock:
-            self._save(data)
+            self._save({**data, "since": time.time()})
 
     def send_code(self, email, region="global"):
         email = (email or "").strip()
@@ -217,7 +222,7 @@ class Account:
         data = self._token(region, email, {"grant_type": "urn:ietf:params:oauth:grant-type:email", "email": email,
                                            "code": code, "scope": "profile openid"})
         with self._lock:
-            self._save(data)
+            self._save({**data, "since": time.time()})
 
     def _token(self, region, email, form):
         """The account data a token answer gives (not saved). Unreachable when Snapmaker didn't really answer (no
@@ -279,7 +284,7 @@ class Account:
                 if not self._data:
                     raise SignedOut(tr(SIGNED_OUT))
                 return
-            self._write(data)
+            self._write({**data, "since": self._data.get("since")})   # a renewal is the same sign-in
 
     # ---------------------------------------------------------------- account API
 

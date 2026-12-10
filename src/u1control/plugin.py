@@ -927,7 +927,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         account.sign_in_code(data.get("email"), data.get("code"), region)
                     else:
                         account.sign_in(data.get("email"), data.get("password"), region)
-                    cloud_use(self._config())   # the chosen U1's session now: a cloud_state right after finds it
+                    try:   # the chosen U1's session now: a cloud_state right after finds it
+                        cloud_use(self._config())
+                    except Exception as e:   # signed in all the same: the next hello makes it
+                        log("Snapmaker Cloud session not prepared after sign-in: %r" % e)
                     result = cloud_account_view(account)
                     self._post({"type": "selection_changed"})   # hello: the chosen U1 through the account again
                 elif kind == "cloud_send_code":
@@ -1216,6 +1219,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         except TypeError as e:   # a host base class without weak references: no "Plugin settings" switch
             log("Plugin settings link off: %r" % e)
         _storage()  # a plugin callback: the one place storage() is sure to answer
+        cloudlink.reopen()   # loaded again in the same process (an unload shut the cloud): sessions allowed again
         use_language()
         try:
             start_link()
@@ -2537,7 +2541,7 @@ def lan_locations(cfg):
 def close_cloud():
     """End the Snapmaker Cloud session (its broker socket and reader thread) with the plugin."""
     try:
-        cloudlink.configure(None, None, "")
+        cloudlink.shutdown()   # and never a new one: a status thread still finishing can't open it again
     except Exception as e:
         log("Snapmaker Cloud session not closed: %r" % e)
 
@@ -3000,6 +3004,8 @@ class U1Agent(pa.PrinterAgentBase):
     # host callbacks: stored, may be None -------------------------------------------------------------
     def _store_cb(self, key, fn):
         with self._lock:
+            if self._unloaded:   # nothing of OrcaSlicer's is kept (or called) after unload
+                return OK
             self._cb[key] = fn
         return OK
 
@@ -3161,20 +3167,10 @@ class U1Agent(pa.PrinterAgentBase):
             self._polls = [p for p in self._polls if p.is_alive()] + [t]
         t.start()
 
-    def _start_poll(self, stop, client, bridged):
-        t = threading.Thread(target=self._poll, args=(stop, client, bridged), name="u1control-agent", daemon=True)
-        with self._lock:
-            if self._unloaded:   # never a status thread (nor a cloud session) after unload
-                return
-            self._polls = [p for p in self._polls if p.is_alive()] + [t]
-        t.start()
-
     def _bridge_target(self, client):
         """A bridged connection's U1 now, as (client, host, key, base), when it is no longer `client`: the account's
         printer chosen again, signed out (client None) or in again, Snapmaker Cloud turned on or off. None while
         unchanged; a LAN U1 stays (another one picked for a print meanwhile doesn't move the Device tab)."""
-        if self._unloaded:   # unloading: never a new cloud session (cloud_client opens one)
-            return None
         if self._unloaded:   # unloading: never a new cloud session (cloud_client opens one)
             return None
         cfg = self._settings().effective()
@@ -3227,6 +3223,7 @@ class U1Agent(pa.PrinterAgentBase):
         return OK
 
     def on_load(self):
+        cloudlink.reopen()
         u1_model_id()   # a plugin callback: OrcaSlicer's version can be read here (app_info, UI thread only)
         try:
             removed = agent.sweep_jobs(self._work_dir())
