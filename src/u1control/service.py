@@ -69,6 +69,7 @@ STALE = "the selected printer changed; nothing was sent to it"
 HOTEND_MAX, BED_MAX = u1.HOTEND_MAX, u1.BED_MAX   # °C: what cmd_temperature clamps to (the page shows and validates the same)
 NO_U1 = "no U1 selected: choose a Snapmaker U1 printer with an address"
 FOLLOW_RETRY, FOLLOW_RETRY_MAX = 30.0, 300.0   # s: spool follow back-off after a failed Spoolman read (doubling)
+SAME_SPOOL = u1.DELTA_E_NEAR / 2   # a loaded head this close to its bound spool still holds it (was 60 of redmean 120)
 MOVE_PATIENCE = 10   # Spoolman location move: tries a loaded head may not say what it holds before it is left out
 FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware Config API gave no clear answer
 
@@ -171,6 +172,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.follow_wait, self.follow_retry_at = 0.0, 0.0   # spool follow back-off after a failed Spoolman read
         self.spools, self.bindings, self.written = [], {}, {}
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
+        self.links_cached = False   # self.bindings came from the saved list (load_spool_cache), not a Spoolman read
         self.last_heads, self.last_view, self.last_rfid = None, None, None
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
         self.last_frame_at = 0.0
@@ -650,7 +652,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     spools = list(self.spools)
                 if not heads[t]["loaded"]:
                     continue  # removed: keep the binding until a new spool shows up
-                if bound and sm.match_score(heads[t], bound) is not None and sm.match_score(heads[t], bound) < 60:
+                if bound and sm.match_score(heads[t], bound) is not None and sm.match_score(heads[t], bound) < SAME_SPOOL:
                     continue  # still the same spool
                 pick = sm.best_spool(heads[t], spools, exclude=taken, others=target.others)
                 if pick:
@@ -779,7 +781,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if previous and previous != spool["id"]:
             try:
                 self._ctx()
-                smc.set_location(previous, "")
+                if _on_head(smc, previous, head, target):
+                    smc.set_location(previous, "")
             except (PrinterError, sm.SpoolmanError) as e:
                 self._reconcile()
                 raise sm.SpoolmanError(tr("spool %s is linked to T%d, but spool %s still lists T%d in Spoolman (%s); "
@@ -1112,7 +1115,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             if gen != self.generation:
                 raise PrinterError(tr(STALE))
-            self.spools, self.spools_fresh = spools, True
+            self.spools, self.spools_fresh, self.links_cached = spools, True, False
             if self.firmware["kind"] != "extended":
                 self.bindings = sm.bindings_from_locations(spools, target.name, target.others)
             bindings = {str(k): v for k, v in self.bindings.items()}
@@ -1159,7 +1162,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if extended:
             self._client().gcode("SET_SPOOL_ID CHANNEL=%d SPOOL_ID=0" % head)
         elif sid:
-            self._spoolman().set_location(sid, "")
+            smc = self._spoolman()
+            if _on_head(smc, sid, head, self._ctx()[2]):
+                smc.set_location(sid, "")
         self.links_changed()
         with self.lock:
             if gen == self.generation and self.bindings.get(head) == sid:
@@ -1200,6 +1205,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             raise PrinterError(message % (state, what))
 
 
+
+
+def _on_head(smc, sid, head, target):
+    """The spool still sits on this printer's toolhead `head` in Spoolman right now (re-read): only then is its
+    location ours to clear; another printer or window may have moved it since the list we hold was read."""
+    return sm.location_score(smc.spool(sid).get("location"), target.name, head, target.others) > 0
 
 
 def _check_tag(view, head, force):

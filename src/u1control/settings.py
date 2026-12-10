@@ -221,11 +221,13 @@ def printer_choices(cfg, default_host="", default_key=""):
 def printer_locations(cfg, default_host=""):
     """[{"host", "name"}]: every printer U1 Control knows (printer_choices; without saved printers the default one,
     none when its address is unknown) with the Spoolman location prefix its links use (printer_label), and the
-    Snapmaker Cloud U1 chosen (its host snapcloud.host_for, its prefix cloud_label)."""
+    Snapmaker Cloud U1s: the one chosen and every one whose spools moved to their own prefix (cloud_links_moved),
+    each by its host snapcloud.host_for and its prefix cloud_label."""
     choices = printer_choices(cfg, default_host) or ([{"name": "", "host": default_host}] if default_host else [])
     sn = (cfg.get("cloud_printer") or {}).get("sn")
+    serials = dict.fromkeys(([sn] if sn else []) + list(cfg.get("cloud_links_moved") or []))
     return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices] \
-        + ([{"host": snapcloud.host_for(sn), "name": cloud_label(sn)}] if sn else [])
+        + [{"host": snapcloud.host_for(s), "name": cloud_label(s)} for s in serials]
 
 
 def cloud_label(sn):
@@ -428,8 +430,8 @@ class Store:
             # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
             # a file that can't be used now keeps what this one has
             stored = self._read()
-            if stored is not None:
-                self.data, self._known = stored, True
+            if stored is not None:   # readable again (another window repaired it): no damaged copy to keep
+                self.data, self._known, self._bad = stored, True, None
             elif self.path and self._bad is None and not self._known:   # there but unreadable (not damaged): never replaced by a save
                 raise Busy(tr("Settings not saved: %s can't be read. Check its permissions and try again.") % self.path)
             data = dict(self.data)

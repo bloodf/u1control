@@ -217,7 +217,7 @@ class TrackingTests(unittest.TestCase):   # M22
                 raise RuntimeError("boom")
             closing.set()
             return []
-        fake = types.SimpleNamespace(_closing=closing, ledger=types.SimpleNamespace(due=due, hosts=lambda: []),
+        fake = types.SimpleNamespace(_closing=closing, ledger=types.SimpleNamespace(due=due, hosts=lambda: [], stale=lambda: []),
                                      log=logs.append)
         with mock.patch.object(usage, "JOB_POLL", 0):
             usage.UsageMixin._track(fake)

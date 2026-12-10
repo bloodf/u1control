@@ -58,7 +58,10 @@ class Spoolman:
             self.url = "http://" + self.url
         if not self.url.lower().startswith(("http://", "https://")):
             self.url = ""   # file:// and the like: no Spoolman address
-        parts = urllib.parse.urlsplit(self.url)
+        try:
+            parts = urllib.parse.urlsplit(self.url)
+        except ValueError:   # a typo such as an unclosed "[": no Spoolman address, never an error up the status loop
+            self.url, parts = "", urllib.parse.urlsplit("")
         self.shown = parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()   # for the log: no password
         self.mr = moonraker
         self.timeout = timeout

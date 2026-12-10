@@ -800,6 +800,14 @@ MESSAGES = {
         "Las bobinas de esta U1 ahora tienen su propia ubicación en Spoolman: %s",
         "Die Spulen dieses U1 haben jetzt einen eigenen Spoolman-Ort: %s",
         "这台 U1 的料盘现在有自己的 Spoolman 位置：%s"),
+    "Spoolman usage for %s was not recorded: it waited three days for Spoolman or for that U1 to be chosen again. Check Spoolman.": _m(
+        "O consumo de %s não foi lançado no Spoolman: esperou três dias pelo Spoolman ou que essa U1 fosse escolhida "
+        "de novo. Confira o Spoolman.",
+        "El uso de %s no se registró en Spoolman: esperó tres días a Spoolman o a que se volviera a elegir esa U1. "
+        "Revisa Spoolman.",
+        "Der Verbrauch für %s wurde nicht in Spoolman eingetragen: Er wartete drei Tage auf Spoolman oder darauf, dass "
+        "dieser U1 wieder gewählt wird. Prüfe Spoolman.",
+        "%s 的用量未记入 Spoolman：已等待 Spoolman 或重新选择该 U1 三天。请检查 Spoolman。"),
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": _m(
         "o u1control parou de esperar %s terminar; o consumo de filamento não foi lançado.",
         "u1control dejó de esperar a que %s terminara; su uso de filamento no se registró.",
@@ -1944,7 +1952,7 @@ MESSAGES.update({'multiACE 1.94 or newer with the return-only preflight API is r
                                                                                                     'nebylo '
                                                                                                     'spuštěno'}})
 
-MESSAGES["invalid multiACE preparation metadata"] = {'pt-BR': 'metadados de preparo multiACE invalidos', 'es': 'metadatos de preparacion multiACE no validos', 'de': 'ungueltige multiACE-Vorbereitungsmetadaten', 'zh-CN': 'multiACE preflight 元数据无效', 'pl': 'nieprawidlowe metadane przygotowania multiACE', 'cs': 'neplatna metadata pripravy multiACE'}
+MESSAGES["invalid multiACE preparation metadata"] = {'pt-BR': 'metadados de preparo multiACE inválidos', 'es': 'metadatos de preparación multiACE no válidos', 'de': 'ungültige multiACE-Vorbereitungsmetadaten', 'zh-CN': 'multiACE preflight 元数据无效', 'pl': 'nieprawidłowe metadane przygotowania multiACE', 'cs': 'neplatná metadata přípravy multiACE'}
 
 from i18n_text_cloud import CLOUD  # noqa: E402  (Snapmaker Cloud's own texts, kept apart)
 

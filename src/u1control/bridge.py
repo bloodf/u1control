@@ -643,5 +643,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             args = (path, os.path.basename(filename.replace("\\", "/")), int(plate) if plate else 1, start)
             result = owner.on_upload(*args, cancelled=cancelled) if owner.guarded_upload else owner.on_upload(*args)
         finally:
-            os.remove(path)
+            try:
+                os.remove(path)
+            except OSError as e:   # a scanner holding it (Windows): _sweep takes it later; the answer stands
+                owner.log("u1control: print bridge: %s not removed (%s)" % (path, e))
         return {"done": True, "files": {"local": {"name": result["name"], "origin": "local"}}, **result}
