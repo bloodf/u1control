@@ -6,6 +6,9 @@
 - **Data-only multiACE preflight.** Experimental preparation uses multiACE's return-only API instead of
   downloading or executing printer-provided Python inside OrcaSlicer. Installations without that API stop
   before upload or start. Print prepares the job; Send continues to upload the file exactly as sliced.
+- **multiACE multi mode checks.** When multiACE reports that no unit is connected, the job stops instead of
+  treating every unit as connected. The spool picker shows each slot's own toolhead and nozzle, so a nozzle
+  mismatch is visible before Apply. A nozzle size that isn't a real number never counts as a match.
 
 ## [0.38.0] - 2026-12-10
 

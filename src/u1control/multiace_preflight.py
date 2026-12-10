@@ -5,6 +5,7 @@ colour swatches, loaded-head indicator, and non-blocking warnings) and colour ma
 (exact / near / material).
 """
 import json
+import math
 import os
 import queue
 import re
@@ -209,7 +210,12 @@ def _snapshot_unchecked(client, end, cancelled):
                        for k, v in ctx["head_ace"].items()):
             raise PrinterError(tr(INVALID))
     else:
-        connected = (ctx.get("connected_aces") if isinstance(ctx, dict) else None) or [0, 1, 2, 3]
+        connected = ctx.get("connected_aces") if isinstance(ctx, dict) else None
+        if connected is None:   # multiACE: None = Klipper gave no unit list; [] = no unit connected
+            connected = [0, 1, 2, 3]
+        elif not isinstance(connected, list) or not all(type(i) is int and 0 <= i < 4 for i in connected) \
+                or len(connected) != len(set(connected)):
+            raise PrinterError(tr(INVALID))
     seen = set()
     for s in slots:
         if not isinstance(s, dict) or type(s.get("ace")) is not int or type(s.get("slot")) is not int \
@@ -276,7 +282,8 @@ def _nozzle_problem(t_idx, head, report, live, nozzle_kinds):
         return tr("%s: nozzle type %s ≠ %s on T%d") % ("T%d" % (t_idx + 1), sliced, actual, head + 1)
     nozzle = (report.get("nozzles") or {}).get(str(t_idx))
     fitted = (ctx.get("head_nozzles") or {}).get(str(head))
-    if type(nozzle) not in (int, float) or type(fitted) not in (int, float) or abs(nozzle - fitted) > 1e-6:
+    if type(nozzle) not in (int, float) or type(fitted) not in (int, float) \
+            or not math.isfinite(nozzle) or not math.isfinite(fitted) or abs(nozzle - fitted) > 1e-6:
         return tr(NOZZLE) % (t_idx + 1, head + 1, _mm(nozzle), _mm(fitted))
     return ""
 
@@ -631,8 +638,9 @@ def _picker_data(report, live):
             idx = s["ace"] * 4 + s["slot"]
             targets.append({
                 "id": str(idx), "kind": "ace", "ace": s["ace"], "slot": s["slot"],
-                "head": 0, "material": s.get("material") or "", "color": _hex(s.get("color")),
-                "name": s.get("name") or "", "loaded": (s["ace"], s["slot"]) in loaded, "nozzle": None,
+                "head": s["slot"], "material": s.get("material") or "", "color": _hex(s.get("color")),   # slot n feeds head n
+                "name": s.get("name") or "", "loaded": (s["ace"], s["slot"]) in loaded,
+                "nozzle": head_nozzles.get(str(s["slot"])),
             })
 
     target_ids = {str(t["id"]) for t in targets}

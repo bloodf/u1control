@@ -547,6 +547,32 @@ class MultiModeTests(PreflightBase):
                 self.assertFalse(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
                 self.assert_untouched()
 
+    def test_multi_no_connected_unit_is_not_every_unit(self):
+        # multiACE sends connected_aces None when Klipper gave no unit list, [] when no unit is connected.
+        self.client.live["head_ctx"]["connected_aces"] = []
+        with self.assertRaises(PrinterError):
+            self.rewrite(mode="multi")
+        self.assertFalse(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
+        self.assert_untouched()
+        self.client = FakeClient()
+        self.setUp_multi()
+        self.client.live["head_ctx"]["connected_aces"] = None
+        self.rewrite(mode="multi")
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_multi_picker_shows_each_slots_head_and_nozzle(self):
+        live = {"mode": "multi", "live_slots": self.client.live["live_slots"],
+                "head_ctx": {"head_nozzles": {"0": 0.4, "1": 0.6}}}
+        targets = preflight._picker_data(self.client.report, live)[2]
+        self.assertEqual([(t["slot"], t["head"], t["nozzle"]) for t in targets], [(0, 0, 0.4), (1, 1, 0.6)])
+
+    def test_nan_nozzle_never_fits(self):
+        live = {"mode": "multi", "live_slots": self.client.live["live_slots"],
+                "head_ctx": {"head_nozzles": {"0": float("nan"), "1": 0.4}}}
+        self.assertTrue(preflight._nozzle_problem(0, 0, {"nozzles": {"0": 0.4}}, live, ()))
+        self.assertTrue(preflight._nozzle_problem(0, 1, {"nozzles": {"0": float("nan")}}, live, ()))
+        self.assertEqual(preflight._nozzle_problem(0, 1, {"nozzles": {"0": 0.4}}, live, ()), "")
+
     def test_multi_api_must_declare_remap(self):
         del self.props()["remap"]
         with self.assertRaisesRegex(PrinterError, "1.94 or newer"):
