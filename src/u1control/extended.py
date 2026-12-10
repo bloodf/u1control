@@ -51,7 +51,10 @@ class Extended:
     def probe(self):
         """(status, conclusive). status: the API's version info, or None. conclusive: the printer really answered
         (JSON, or the web UI's page / a 4xx that says there is no API here). A timeout, a refused connection, a 5xx
-        or a broken answer is not conclusive: the API may just be starting, so ask again later."""
+        or a broken answer is not conclusive: the API may just be starting, so ask again later.
+        Through Snapmaker Cloud there is no web server to ask: (None, True), the version alone says (detect_firmware)."""
+        if getattr(self.mr, "remote", False) is True:
+            return None, True
         try:
             data, headers = self.mr.raw("GET", API + "/status", timeout=3)
         except PrinterError as e:

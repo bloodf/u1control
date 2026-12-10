@@ -302,7 +302,7 @@ class PreflightTests(PreflightBase):
 
     def test_atomic_replace_failure_preserves_private_original(self):
         with mock.patch.object(preflight.os, "replace", side_effect=OSError("disk full")):
-            with self.assertRaises(OSError):
+            with self.assertRaises((OSError, PrinterError)):   # the remote path says it as a PrinterError
                 self.rewrite()
         self.assert_untouched()
         self.assertEqual(os.listdir(self.folder.name), ["source.gcode"])
@@ -500,7 +500,8 @@ class MultiModeTests(PreflightBase):
         super().setUp()
         self.client.live = {"live_slots": [{"ace": 0, "slot": 0, "material": "PLA", "color": "#ff0000"},
                                            {"ace": 0, "slot": 1, "material": "PLA", "color": "#00ff00"}],
-                            "head_ctx": {"mode": "multi", "connected_aces": [0]}, "cost_params": {}}
+                            "head_ctx": {"mode": "multi", "connected_aces": [0], "head_nozzles": {"0": 0.4, "1": 0.4}},
+                       "cost_params": {}}
         self.client.report = {"token": TOKEN, "slicer_colors": copy.deepcopy(REPORT["slicer_colors"]),
                               "nozzles": {"0": 0.4, "1": 0.4}}
         self.client.job = {"job_id": JOB, "deliver": "return", "mode": "multi"}
@@ -544,7 +545,7 @@ class MultiModeTests(PreflightBase):
         self.assert_untouched()
 
     def test_picked_multi_slot_must_exist_live(self):
-        live = {"mode": "multi", "live_slots": self.client.live["live_slots"], "head_ctx": {}}
+        live = {"mode": "multi", "live_slots": self.client.live["live_slots"], "head_ctx": {"head_nozzles": {"0": 0.4, "1": 0.4}}}
         preflight._check_picked({"0": 0, "1": 1}, self.client.report, live, ())
         for bad in ({"0": 0, "1": 5}, {"0": 0}, {"0": "0", "1": 1}):
             with self.assertRaises(PrinterError):
@@ -818,11 +819,15 @@ class JobEntryTests(PreflightTests):
         self.run_job()
         self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
 
-    def test_native_send_prepares_and_uploads_without_gcode_or_start(self):
-        self.agent.send_job(self.client, self.path, "saved", 1, self.options, "dev", self.folder.name)
-        self.assertEqual([e[0] for e in self.client.events], ["upload"])
-        self.assertEqual(self.client.events[0][2], OUTPUT)
-        self.assertEqual(self.content(), self.original)
+    def test_native_send_uploads_the_file_as_sliced(self):
+        # Owner 2026-12-09: Send is upload only, so no multiACE preparation (that is Print's) and no G-code fixes
+        for preflight_on in (True, False):
+            with self.subTest(preflight_on=preflight_on):
+                self.options["multiace_preflight"] = preflight_on
+                self.client.events, self.client.calls = [], []
+                name = self.agent.send_job(self.client, self.path, "saved", 1, self.options, "dev", self.folder.name)
+                self.assertEqual(self.client.events, [("upload", "saved.gcode", self.original)])
+                self.assertEqual((name, self.client.calls), ("saved.gcode", []))
 
     def test_default_off_does_not_use_any_multiace_preflight_endpoint(self):
         self.options["multiace_preflight"] = False
@@ -946,11 +951,13 @@ class BridgeEntryTests(JobEntryTests):
     def bridge_job(self, start, cancelled=lambda: False):
         return self.plugin._bridge_upload(self.path, "bridge-job.gcode", 1, start, cancelled)
 
-    def test_bridge_send_only_prepares_and_stores(self):
+    def test_bridge_send_stores_the_file_as_sliced(self):
         self.signed()
+        with open(self.path, "rb") as f:
+            sent = f.read()
         self.bridge_job(False)
-        self.assertEqual([e[0] for e in self.client.events], ["upload"])
-        self.assertEqual(self.client.events[0][2], OUTPUT)
+        self.assertEqual(self.client.events, [("upload", "bridge-job.gcode", sent)])
+        self.assertEqual(self.client.calls, [])   # no multiACE preflight endpoint
 
     def test_bridge_print_defers_prefs_to_explicit_start(self):
         self.signed()
@@ -1047,3 +1054,57 @@ class BridgeEntryTests(JobEntryTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NozzleOnMappedExtruderTests(PreflightBase):
+    """Owner 2026-12-09 (review r1 #13): a filament's nozzle is its extruder's (filament_map), checked against the
+    nozzle fitted on the head it prints on; a mismatch says which filament, which head, sliced vs fitted."""
+
+    def sliced(self, nozzles, fmap):
+        self.original = ("; printer_model = Snapmaker U1\n; filament_type = PLA;PLA\n; filament_colour = #ff0000;#00ff00\n"
+                         "; nozzle_diameter = %s\n; filament_map = %s\nT0\nT1\n" % (nozzles, fmap)).encode()
+        with open(self.path, "wb") as f:
+            f.write(self.original)
+        # multiACE's report reads nozzle_diameter by position (preflight_core / parse_nozzle_diameters)
+        self.client.report["nozzles"] = {str(i): float(v) for i, v in enumerate(nozzles.split(","))}
+
+    def test_head_mode_reads_the_filaments_extruder_not_the_list_position(self):
+        self.sliced("0.6,0.4", "2,2")   # both on extruder 2 (0.4); head 0 has 0.4 fitted
+        self.rewrite()
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_head_mode_mismatch_names_filament_head_sliced_and_fitted(self):
+        self.sliced("0.6,0.4", "1,2")   # filament 1 sliced for 0.6, head 0 has 0.4
+        with self.assertRaisesRegex(PrinterError, "Filament 1 → T1: sliced for a 0.6 mm nozzle, 0.4 mm fitted"):
+            self.rewrite()
+        self.assertFalse(any(c[1] == "/multiace/api/preflight/print" for c in self.client.calls))
+        self.assert_untouched()
+
+    def test_more_filaments_than_nozzle_entries_is_no_broken_report(self):
+        self.sliced("0.4", "1,1")   # a single-extruder list: before, filament 2 had "no nozzle" and was INVALID
+        self.rewrite()
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_multi_mode_checks_the_head_the_slot_feeds(self):
+        self.client.live = {"live_slots": [{"ace": 0, "slot": 0, "material": "PLA", "color": "#ff0000"},
+                                           {"ace": 0, "slot": 1, "material": "PLA", "color": "#00ff00"}],
+                            "head_ctx": {"mode": "multi", "connected_aces": [0], "head_nozzles": {"0": 0.4, "1": 0.6}},
+                            "cost_params": {}}
+        self.client.report = {"token": TOKEN, "slicer_colors": copy.deepcopy(REPORT["slicer_colors"])}
+        self.client.job = {"job_id": JOB, "deliver": "return", "mode": "multi"}
+        self.client.status = {**self.client.job, "done": True, "error": None, "result": True, "size": len(OUTPUT)}
+        self.client.schema["components"]["schemas"]["Preflight"]["properties"]["remap"] = {
+            "anyOf": [{"type": "object", "additionalProperties": {"type": "integer"}}, {"type": "null"}], "default": None}
+        self.sliced("0.4,0.4", "1,2")
+        with self.assertRaisesRegex(PrinterError, "Filament 2 → T2: sliced for a 0.4 mm nozzle, 0.6 mm fitted"):
+            self.rewrite(mode="multi")
+        self.assert_untouched()
+        self.client.live["head_ctx"]["head_nozzles"]["1"] = 0.4
+        self.rewrite(mode="multi")
+        self.assertEqual(self.content(), OUTPUT)
+
+    def test_unknown_fitted_nozzle_refuses(self):
+        self.client.live["head_ctx"]["head_nozzles"] = {}
+        with self.assertRaisesRegex(PrinterError, "Filament 1 → T1: sliced for a 0.4 mm nozzle, \\? mm fitted"):
+            self.rewrite()
+        self.assert_untouched()

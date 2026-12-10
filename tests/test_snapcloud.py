@@ -415,7 +415,8 @@ class ServiceOverCloudTests(GatewayCase):
         self.assertEqual(view["state"], "printing")
         self.assertEqual(view["bed"]["target"], 60)
         self.assertEqual(len(view["heads"]), 4)
-        self.assertEqual(view["firmware"]["kind"], "stock")
+        self.assertEqual(view["firmware"]["kind"], "unknown")   # Snapmaker Orca gives no version: never "stock"
+        self.assertTrue(self.svc.firmware_sure)   # and not asked again every status
 
     def test_commands_are_refused_with_the_reason(self):
         for command in (self.svc.cmd_pause, self.svc.cmd_resume, self.svc.cmd_cancel, self.svc.cmd_emergency_stop,
@@ -587,6 +588,19 @@ class AccountPluginTests(PluginTests):
         self.assertIn("Incorrect account or password", reply["error"])
         self.assertNotIn(self.password, json.dumps(self.posted))
 
+    def test_signed_out_and_in_again_the_tab_follows_the_new_session(self):   # review r3
+        self._sign_in()
+        self.store.update({"snapmaker_cloud": True, "cloud_printer": {"sn": "U1SN0001", "id": "42", "name": "Shop"}})
+        first = self.page._target()
+        self.ns["cloud_account"]().sign_out()   # e.g. a refused token refresh
+        self.assertIsNone(self.ns["cloud_client"](self.store.effective()))   # a poll meanwhile closes the session
+        self.page.on_message({"type": "cloud_sign_in", "id": 7, "email": "me@example.com", "password": self.password})
+        self._reply(7)
+        second = self.page._target()
+        self.assertNotEqual(first.key(), second.key())   # Service.set_target makes a client on the new session
+        client = sys.modules[self.ns["Service"].__module__].connect(second.host, second.api_key)
+        self.assertFalse(client.link._closed)
+
     def test_printers_then_the_tab_controls_the_chosen_one(self):
         self._sign_in()
         self.page.on_message({"type": "cloud_printers", "id": 2})
@@ -594,7 +608,9 @@ class AccountPluginTests(PluginTests):
         self.assertEqual([p["sn"] for p in printers], ["U1SN0001"])
         self.store.update({"snapmaker_cloud": True, "cloud_printer": {"sn": "U1SN0001", "id": "42", "name": "Shop"}})
         target = self.page._target()
-        self.assertEqual((target.host, target.api_key), (snapcloud.HOST, "U1SN0001@me@example.com"))
+        self.assertEqual(target.host, snapcloud.HOST)
+        self.assertRegex(target.api_key, r"^U1SN0001@me@example\.com#\d+$")   # + the broker session
+        self.assertEqual(target.serial, "U1SN0001")
         client = sys.modules[self.ns["Service"].__module__].connect(target.host, target.api_key)
         self.assertEqual((type(client).__name__, client.read_only, client.hostname), ("Cloud", False, "Shop"))
         self.assertEqual(self.page._config_message()["settings"]["cloud_text"]["read_only"], "")

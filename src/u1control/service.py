@@ -69,6 +69,7 @@ STALE = "the selected printer changed; nothing was sent to it"
 HOTEND_MAX, BED_MAX = u1.HOTEND_MAX, u1.BED_MAX   # °C: what cmd_temperature clamps to (the page shows and validates the same)
 NO_U1 = "no U1 selected: choose a Snapmaker U1 printer with an address"
 FOLLOW_RETRY, FOLLOW_RETRY_MAX = 30.0, 300.0   # s: spool follow back-off after a failed Spoolman read (doubling)
+MOVE_PATIENCE = 10   # Spoolman location move: tries a loaded head may not say what it holds before it is left out
 FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware Config API gave no clear answer
 
 
@@ -76,8 +77,13 @@ class Target:
     """Where to connect, resolved by the plugin on the UI thread."""
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
-                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=()):
+                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial="",
+                 moved_to=""):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
+        self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
+        # Snapmaker Cloud U1 whose spools still sit at the printer name all cloud U1s shared (name): its own location
+        # prefix (settings.cloud_names), moved to once (Service._move_cloud_links); "" = nothing to move
+        self.moved_to = moved_to
         self.others = tuple(others)   # the other known printers' Spoolman location prefixes (settings.other_labels)
         self.spoolman_url = spoolman_url
         self.spoolman_auto = spoolman_auto
@@ -91,12 +97,23 @@ class Target:
     def ident(self):
         return printer_ident(self.host)
 
+    @property
+    def job_ident(self):
+        """The ledger's and spool cache's name for this printer: one per Snapmaker Cloud U1, else ident."""
+        return printer_ident(snapcloud.host_for(self.serial)) if self.serial else self.ident
+
 
 def connect(host, api_key=""):
     """The client for a target. snapcloud.HOST: the U1 through the user's Snapmaker account (cloudlink) when signed in
     and one is chosen, else Snapmaker Orca's read-only connection. Any other host: the U1's Moonraker."""
-    if host == snapcloud.HOST:
+    if printer_ident(host) == printer_ident(snapcloud.HOST):   # a job kept in the ledger has it as http://snapmaker-cloud
         return cloudlink.current() or snapcloud.Gateway()
+    sn = snapcloud.serial_of(host)
+    if sn:   # a job of one of the account's U1s: only through the account, and only while that U1 is the chosen one
+        cloud = cloudlink.current()
+        if cloud is None or cloud.link.sn != sn:
+            raise snapcloud.OtherU1(tr(snapcloud.OTHER_U1))
+        return cloud
     return Moonraker(host, api_key)
 
 
@@ -125,6 +142,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if self.ledger.restore_notice:
             self.log("u1control: " + self.ledger.restore_notice)
         self.last_state = None
+        self.on_moved = None   # plugin: on_moved(serial) keeps that a cloud U1's spools moved (cloud_links_moved)
+        self._moved = {}   # serial -> None (done in this process) or time.monotonic() of the next try
+        self._move_waits = {}   # serial -> tries a head didn't say what it holds (MOVE_PATIENCE, then it is skipped)
         self._reset_printer_state()
         self.jobs = queue.Queue()
         self.thumbs = queue.Queue(THUMB_QUEUE)
@@ -167,7 +187,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def set_target(self, target):
         client = None
+        if target.moved_to and target.serial and self._moved.get(target.serial, 0.0) is None:
+            self._use_own(target)   # moved in this process; the setting saying so isn't read back yet
         with self.lock:
+            prev = self.target
             changed = self.target is None or self.target.key() != target.key()
         if changed:
             try:
@@ -184,8 +207,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if changed:
             self.load_spool_cache(target)
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
-        if not target.spoolman_report_usage or not self._spoolman_url(target):
-            self.ledger.forget_pending()   # reporting off or no Spoolman: stop waiting (and retrying) silently
+        # Reporting off, or the user cleared this printer's Spoolman URL: stop waiting (and retrying) silently. A URL
+        # that is only missing now (Spooler not started yet) drops nothing: each job keeps the Spoolman it was sent with.
+        cleared = prev is not None and prev.job_ident == target.job_ident and prev.spoolman_url \
+            and not self._spoolman_url(target)
+        if not target.spoolman_report_usage or cleared:
+            self.ledger.forget_pending(None if not target.spoolman_report_usage else target.job_ident)
 
     def clear_target(self):
         """The selection is not a usable U1: stop controlling the previous printer."""
@@ -389,7 +416,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             raise PrinterError(tr(NO_U1))
         with self._bound(gen, client, target):
             with self.lock:
-                check = self.firmware["kind"] == "unknown" or (
+                check = (self.firmware["kind"] == "unknown" and not self.firmware_sure) or (
                     not self.firmware_sure and time.monotonic() >= self.firmware_retry_at)
             if check:
                 self.cmd_connect()
@@ -399,11 +426,14 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view = u1.with_ace_labels(u1.summarize(status), client)
             view["busy"] = u1.machine_busy(view)
             view["read_only"] = tr(snapcloud.READ_ONLY) if getattr(client, "read_only", False) else ""   # why controls are off
+            # Snapmaker Cloud: no camera or touchscreen (the U1's own web server); the cards say so instead of waiting
+            view["lan_only"] = tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else ""
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)
+            self._move_cloud_links(view["heads"], gen)
             self._spoolman_follow(view, gen)
-            for job, outcome in self.ledger.observe(target.ident, view["state"], view["filename"]):
+            for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
                 self._settle(job, outcome)
             with self.lock:
                 if gen != self.generation:
@@ -640,6 +670,69 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if first:   # said once; later failures of the same outage stay quiet until it works again
                 self._notice(str(e), gen)
 
+    def _move_cloud_links(self, heads, gen):
+        """Once per Snapmaker Cloud U1 (target.moved_to): the spools it holds that still sit at the printer name all
+        cloud U1s shared ("<target.name> T<n>") move to its own location, then the U1 uses that one. Only a spool its
+        toolhead n is loaded with (sm.cloud_moves) and no LAN printer links; each one is read again right before it
+        moves, so a spool someone moved meanwhile stays put. Safe to run again (and from two windows): a moved spool
+        no longer sits there. Spools it can't tell stay, and still show as links (a name ending in U1)."""
+        with self.lock:
+            target = self.target if gen == self.generation else None
+        sn = target.serial if target is not None and target.moved_to else ""
+        if not sn:
+            return
+        if self._moved.get(sn, 0.0) is None:   # done in this process: a target made before the setting was saved
+            self._use_own(target)
+            return
+        if time.monotonic() < self._moved.get(sn, 0.0) or not self._spoolman_url(target) \
+                or not any(h.get("loaded") for h in heads):   # no reading of the heads yet
+            return
+        self._moved[sn] = time.monotonic() + FOLLOW_RETRY
+        old, new = target.name, target.moved_to
+        try:   # on _push_status's thread: _spoolman() is this printer's
+            mine = {printer_ident(snapcloud.host_for(sn)), printer_ident(snapcloud.HOST)}
+            taken = {sid for ident, links in self._read_spool_cache()["bindings"].items()   # other printers' links
+                     if isinstance(links, dict) and ident not in mine for sid in links.values()}
+            smc = self._spoolman()
+            waits = self._move_waits.get(sn, 0)
+            moves = sm.cloud_moves([sm.spool_view(x) for x in smc.spools()], heads, old, taken,
+                                   patient=waits < MOVE_PATIENCE)
+            if moves is None:
+                self._move_waits[sn] = waits + 1
+                return   # a head doesn't say what it holds yet
+            moved = 0
+            for sid, head in sorted(moves.items()):
+                now = smc.spool(sid)
+                if isinstance(now, dict) and sm._location_key(now.get("location")) == \
+                        sm._location_key(sm.LOCATION_FMT % (old, head + 1)):
+                    smc.set_location(sid, sm.LOCATION_FMT % (new, head + 1))
+                    moved += 1
+        except Exception as e:   # never the status loop's failure: tried again after FOLLOW_RETRY
+            self.log("u1control: Spoolman locations of %s not moved yet: %s" % (new, e))
+            return
+        self._moved[sn] = None
+        self.log("u1control: %d spool(s) moved from %s to %s" % (moved, old, new))
+        if self.on_moved is not None:
+            try:
+                self.on_moved(sn)
+            except Exception as e:   # moved again (nothing left to move) at the next start
+                self.log("u1control: Spoolman location move not remembered: %s" % e)
+        self._use_own(target)
+        try:
+            self.cmd_spools()   # the links by the new location
+        except Exception as e:
+            self.log("u1control: Spoolman links not read again: %s" % e)
+        if moved:
+            self.links_changed()
+            self._notice(tr("This U1's spools now have their own Spoolman location: %s") % new, gen)
+
+    def _use_own(self, target):
+        """The cloud U1's spools moved: `target` (and the one the plugin made since, for the same U1) use its own name."""
+        with self.lock:
+            for t in {id(x): x for x in (target, self.target) if x is not None}.values():
+                if t.serial == target.serial and t.moved_to:
+                    t.name, t.moved_to = t.moved_to, ""
+
     def _is_own_write(self, head, state):   # caller holds self.lock
         """True once (and clears the mark) when the head now shows what _bind just wrote to it."""
         expected = self.written.pop(head, None)
@@ -714,6 +807,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         info = client.info() or {}
         status, conclusive = ext.Extended(client).probe()
         firmware = u1.detect_firmware(info, status)
+        if getattr(client, "read_only", False) is True and not firmware["version"]:   # Snapmaker Orca's: no version
+            firmware = {"kind": "unknown", "version": ""}
         commands = self._commands(client)
         sure = conclusive or firmware["kind"] == "extended"
         with self.lock:
@@ -755,7 +850,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     @staticmethod
     def _gcode_store(client, count):
-        result = client.request("GET", "/server/gcode_store", {"count": count}) or {}
+        if getattr(client, "remote", False) is True and hasattr(client, "ws_call"):   # Snapmaker Cloud: JSON-RPC, no HTTP
+            result = client.ws_call("server.gcode_store", {"count": count}) or {}
+        else:
+            result = client.request("GET", "/server/gcode_store", {"count": count}) or {}
         entries = result.get("gcode_store") if isinstance(result, dict) else None
         if not isinstance(entries, list):
             raise ValueError(tr("unexpected gcode store answer"))

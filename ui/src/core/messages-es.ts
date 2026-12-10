@@ -245,6 +245,7 @@ export const es: Record<MessageKey, string> = {
   'heads.readTag': 'Leer etiqueta',
   'heads.sync': 'Aplicar a los filamentos del proyecto',
   'devicetab.tabOnly': "Solo funciona en la pestaña U1 Control.",
+  'link.unopened': 'No se pudo abrir el navegador. La dirección: {url}',
   'devicetab.refusedTitle': "Esta página solo funciona en OrcaSlicer",
   'devicetab.refusedBody': "Ábrela desde la pestaña Dispositivo de OrcaSlicer o usa la pestaña U1 Control. En la pestaña Dispositivo, vuelve a elegir el perfil de la impresora para que OrcaSlicer la recargue.",
   'devicetab.offline': "U1 Control no responde. Comprueba que OrcaSlicer sigue abierto.",

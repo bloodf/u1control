@@ -35,6 +35,7 @@ EMPTY_READS_EOF = 5  # KX-Bridge: Windows TLS sockets can return b"" briefly wit
 
 
 CLOSED_IN_LOGIN = "the broker closed the connection during the TLS/MQTT login"
+TLS_REFUSED = "tls"   # MqttError.code: the TLS login failed or the broker hung up in it (a client certificate refused)
 
 
 class MqttError(Exception):
@@ -136,7 +137,7 @@ class Client:
         self._state = threading.Lock()
         self._closing = self._open = False
         self._acks, self._next_id = {}, 0
-        self._last_in = self._last_out = 0.0
+        self._last_in = self._last_out = self._last_ping = 0.0
         self._empty_reads = 0
         self.peer_cert = None             # the server's certificate (DER) of a TLS session, else None
 
@@ -180,16 +181,16 @@ class Client:
                                 "within %g s") % (self.host, self.port, self.timeout)) from None
             if isinstance(e, (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError, ConnectionAbortedError,
                               BrokenPipeError)):   # ConnectionAbortedError: Windows (WinError 10053)
-                raise MqttError(_say(CLOSED_IN_LOGIN)) from None
+                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED) from None
             if isinstance(e, ssl.SSLError):
-                raise MqttError(_say("TLS handshake with %s:%s failed (%s)") % (self.host, self.port, e)) from None
+                raise MqttError(_say("TLS handshake with %s:%s failed (%s)") % (self.host, self.port, e), TLS_REFUSED) from None
             if isinstance(e, OSError):
                 raise MqttError(_say("MQTT handshake with %s:%s failed (%s)") % (self.host, self.port, e)) from None
             raise
         # Short read timeout from now on: the reader holds the I/O lock across recv, and a TLS record that
         # stalls half-way would otherwise block every publish for the full timeout (KX-Bridge uses 0.2 s).
         sock.settimeout(POLL)
-        self._last_in = self._last_out = time.monotonic()
+        self._last_in = self._last_out = self._last_ping = time.monotonic()
         self._open = True
         self._thread = threading.Thread(target=self._run, name="u1control-mqtt", daemon=True)
         self._thread.start()
@@ -214,7 +215,7 @@ class Client:
                                 % (self.host, self.port, self.timeout))
             data = sock.recv(65536)
             if not data:
-                raise MqttError(_say(CLOSED_IN_LOGIN))
+                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED)
             self._buf += data
         ptype, _, body = packets[0]
         if ptype != CONNACK or len(body) < 2:
@@ -327,7 +328,10 @@ class Client:
         now = time.monotonic()
         if now - self._last_in > self.keepalive * 1.5:
             raise MqttError(_say("keepalive timeout: the printer stopped answering"))
-        if now - self._last_out >= self.keepalive / 2:
+        # Also when nothing comes in: publishes to a printer that is off reset _last_out but get no answer, and
+        # without a ping the broker's silence would end a healthy session at the timeout above.
+        if now - min(self._last_out, self._last_in) >= self.keepalive / 2 and now - self._last_ping >= self.keepalive / 2:
+            self._last_ping = now
             self._send(packet(PINGREQ << 4, b""))
 
     def _recv(self):
@@ -341,7 +345,9 @@ class Client:
         try:
             with self._io:
                 return sock.recv(65536)
-        except TimeoutError:  # a partial TLS record; the rest arrives on a later read
+        except TimeoutError as e:  # a partial TLS record; the rest arrives on a later read
+            if e.errno is not None:   # the OS gave up on the connection (ETIMEDOUT): the session is over
+                raise
             return None
 
     def _dispatch(self, ptype, flags, body):

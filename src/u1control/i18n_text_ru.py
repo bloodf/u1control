@@ -227,6 +227,7 @@ RU = {
     "%s was printing before OrcaSlicer closed and u1control didn't see how it ended, so its filament use was not recorded. Check Spoolman.": 'Печать %s шла до закрытия OrcaSlicer, и u1control не увидел, чем она закончилась, поэтому расход филамента не записан. Проверьте Spoolman.',
     '%s finished, but u1control never saw it printing, so its filament use was not recorded. Check Spoolman.': 'Печать %s завершилась, но u1control не видел, как она шла, поэтому расход филамента не записан. Проверьте Spoolman.',
     '%s was cancelled or failed; its filament use was not recorded.': 'Печать %s отменена или завершилась ошибкой; расход филамента не записан.',
+    "This U1's spools now have their own Spoolman location: %s": 'У катушек этого U1 теперь своё местоположение в Spoolman: %s',
     'u1control stopped waiting for %s to finish; its filament use was not recorded.': 'u1control перестал ждать завершения печати %s; расход филамента не записан.',
     'Spoolman usage for %s waits for a retry: %s': 'Расход в Spoolman для %s ожидает повтора: %s',
     'Spoolman usage for %s waits: %s.': 'Запись расхода в Spoolman для %s отложена: %s.',
@@ -234,6 +235,7 @@ RU = {
     "Spoolman updated with this print's filament use": 'Spoolman обновлён с учётом расхода филамента этой печати',
     'No Spoolman spool was linked to %s; that filament use was not recorded.': 'Для %s не привязана ни одна катушка Spoolman; этот расход филамента не записан.',
     "can't tell yet whether the printer runs the Extended Firmware": 'пока нельзя определить, работает ли принтер на Extended Firmware',
+    "can't tell yet whether the printer books Spoolman use itself": 'пока нельзя определить, записывает ли принтер сам расход в Spoolman',
     "OrcaSlicer's upload was not understood; send it again": 'не удалось разобрать отправку из OrcaSlicer; отправьте ещё раз',
     'the U1 printer preset does not point at U1 Control: select the U1 printer again, then send again': 'профиль принтера U1 не указывает на U1 Control: выберите принтер U1 заново и отправьте ещё раз',
     'the file is too large to send': 'файл слишком велик для отправки',
@@ -296,7 +298,7 @@ RU = {
     '%s (%s): material mismatch with %s': '%s (%s): материал не совпадает с %s',
     '%s (%s %s): colour mismatch with %s (ΔE %.1f)': '%s (%s %s): цвет не совпадает с %s (ΔE %.1f)',
     '%s: nozzle type %s ≠ %s on T%d': '%s: тип сопла %s ≠ %s на T%d',
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': '%s: сопло %.2g мм ≠ %.2g мм на T%d',
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': 'Филамент %d → T%d: нарезан для сопла %s мм, а установлено сопло %s мм',
     'not all filaments could be assigned to loaded spools': 'не все филаменты удалось назначить загруженным катушкам',
     'no filament assigned to an ACE slot': 'ни один филамент не назначен слоту ACE',
     '%s (%s): ACE slot %d is empty': '%s (%s): слот ACE %d пуст',
@@ -322,7 +324,7 @@ RU = {
     'multiACE preflight': 'Предпроверка multiACE',
     'Prepare multiACE jobs automatically (experimental)': 'Готовить задания multiACE автоматически (экспериментально)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'По умолчанию отключено. Поддерживает режимы head и multi. Требуется multiACE 1.94+ с API, который только возвращает файл.',
-    "Print prepares then starts; Send only stores the prepared file. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": '«Печать» готовит и запускает; «Отправить» только сохраняет подготовленный файл. multiACE готовит файл через API, который только возвращает результат. U1 Control не выполняет код, предоставленный принтером. Правки G-code от U1 Control не применяются. Выбор катушек и допуск по цвету — в режиме эксперта.',
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": '«Печать» готовит и запускает; «Отправить» загружает файл без изменений после нарезки. multiACE готовит файл через API, который только возвращает результат. U1 Control не выполняет код, предоставленный принтером. Правки G-code от U1 Control не применяются. Выбор катушек и допуск по цвету — в режиме эксперта.',
     'multiACE 1.94 or newer with the return-only preflight API is required; nothing was started': 'Требуется multiACE 1.94 или новее с API предпроверки без запуска; ничего не запущено',
     'multiACE returned an incomplete or unsafe preflight answer; nothing was started': 'multiACE вернул неполный или небезопасный ответ предпроверки; ничего не запущено',
     "multiACE's slots, wiring or nozzles changed; run print setup again; nothing was started": 'Слоты, подключение или сопла multiACE изменились; повторите настройку печати; ничего не запущено',
@@ -379,5 +381,9 @@ RU_CLOUD = {
     "No printer on this account. Add your U1 in the Snapmaker app first.":
         "В этом аккаунте нет принтеров. Сначала добавьте свой U1 в приложении Snapmaker.",
     "Reload": "Обновить",
+    "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again":
+        "U1, выбранный в настройках печати, больше не выбран в «Настройки > Snapmaker Cloud»; отправьте ещё раз",
+    "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now":
+        "U1, на который он был отправлен, сейчас не выбран в «Настройки > Snapmaker Cloud»",
 }
 RU.update(RU_CLOUD)

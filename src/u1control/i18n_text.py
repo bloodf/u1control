@@ -795,6 +795,11 @@ MESSAGES = {
         "%s se canceló o falló; su uso de filamento no se registró.",
         "%s wurde abgebrochen oder ist fehlgeschlagen; der Filamentverbrauch wurde nicht eingetragen.",
         "%s 已取消或失败；未记录它的耗材丝用量。"),
+    "This U1's spools now have their own Spoolman location: %s": _m(
+        "As bobinas desta U1 agora têm a própria localização no Spoolman: %s",
+        "Las bobinas de esta U1 ahora tienen su propia ubicación en Spoolman: %s",
+        "Die Spulen dieses U1 haben jetzt einen eigenen Spoolman-Ort: %s",
+        "这台 U1 的料盘现在有自己的 Spoolman 位置：%s"),
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": _m(
         "o u1control parou de esperar %s terminar; o consumo de filamento não foi lançado.",
         "u1control dejó de esperar a que %s terminara; su uso de filamento no se registró.",
@@ -829,6 +834,10 @@ MESSAGES = {
         "ainda não dá para saber se a impressora usa o Extended Firmware",
         "aún no se puede saber si la impresora usa el Extended Firmware",
         "noch ist unklar, ob auf dem Drucker die Extended Firmware läuft", "尚无法判断打印机是否运行 Extended Firmware"),
+    "can't tell yet whether the printer books Spoolman use itself": _m(
+        "ainda não dá para saber se a própria impressora registra o consumo no Spoolman",
+        "aún no se puede saber si la propia impresora registra el consumo en Spoolman",
+        "noch ist unklar, ob der Drucker den Verbrauch selbst in Spoolman einträgt", "尚无法判断打印机是否会自行向 Spoolman 记录用量"),
     # ------------------------------------------------------------ print bridge (several U1s without printer agents)
     "OrcaSlicer's upload was not understood; send it again": _m(
         'o envio do OrcaSlicer não foi entendido; envie de novo',
@@ -1139,11 +1148,11 @@ MESSAGES = {
         '%s: tipo de boquilla %s ≠ %s en el T%d',
         '%s: Düsentyp %s ≠ %s an T%d',
         '%s：喷嘴类型 %s ≠ %s（T%d）'),
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': _m(
-        '%s: bico %.2g mm ≠ %.2g mm no T%d',
-        '%s: boquilla %.2g mm ≠ %.2g mm en el T%d',
-        '%s: Düse %.2g mm ≠ %.2g mm an T%d',
-        '%s：喷嘴 %.2g mm ≠ %.2g mm（T%d）'),
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': _m(
+        'Filamento %d → T%d: fatiado para um bico de %s mm, instalado um de %s mm',
+        'Filamento %d → T%d: laminado para una boquilla de %s mm, montada una de %s mm',
+        'Filament %d → T%d: für eine %s-mm-Düse geslict, eingebaut ist eine %s-mm-Düse',
+        '耗材 %d → T%d：按 %s mm 喷嘴切片，实际安装的是 %s mm 喷嘴'),
     'not all filaments could be assigned to loaded spools': _m(
         'nem todos os filamentos puderam ser atribuídos a carretéis carregados',
         'no se pudieron asignar todos los filamentos a bobinas cargadas',
@@ -1269,11 +1278,11 @@ MESSAGES = {
         'Desactivado por defecto. Funciona en los modos head y multi. Requiere multiACE 1.94+ con la API de solo devolución.',
         'Standardmäßig aus. Unterstützt die Modi head und multi. Erfordert multiACE 1.94+ mit der Return-only-API.',
         '默认关闭。支持 head 和 multi 模式。需要带有仅返回 API 的 multiACE 1.94+。'),
-    "Print prepares then starts; Send only stores the prepared file. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
-        'Imprimir prepara e depois inicia; Enviar só guarda o arquivo preparado. O multiACE prepara o arquivo pela API de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
-        'Imprimir prepara y luego inicia; Enviar solo guarda el archivo preparado. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
-        'Drucken bereitet vor und startet dann; Senden speichert nur die vorbereitete Datei. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
-        '打印会先准备再开始；发送只保存准备好的文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
+        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
+        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
+        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
+        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

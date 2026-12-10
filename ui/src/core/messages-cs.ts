@@ -236,6 +236,7 @@ export const cs: Record<CzechKey, string> = {
   'heads.readTag': 'Přečíst štítek',
   'heads.sync': 'Použít pro filamenty v projektu',
   'devicetab.tabOnly': "Funguje jen na kartě U1 Control.",
+  'link.unopened': 'Prohlížeč se nepodařilo otevřít. Adresa: {url}',
   'devicetab.refusedTitle': "Tato stránka funguje jen v OrcaSliceru",
   'devicetab.refusedBody': "Otevři ji z karty Zařízení v OrcaSliceru, nebo použij kartu U1 Control. Na kartě Zařízení znovu vyber profil tiskárny, ať ji OrcaSlicer načte znovu.",
   'devicetab.offline': "U1 Control neodpovídá. Zkontroluj, že je OrcaSlicer pořád otevřený.",

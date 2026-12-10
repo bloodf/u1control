@@ -9,6 +9,8 @@ import { external } from '@orca-plugins/ui-foundation/src/icons';
 import { config, form, save, saving } from '../app/settings';
 import * as bridge from '../core/bridge';
 import { message } from '../core/tracker';
+import { deviceTab } from '../core/host';
+import { t } from '../core/i18n';
 // Snapmaker Cloud (src/u1control/snapid.py, cloudlink.py): signed in to the user's own Snapmaker account, the tab
 // controls the chosen U1 through it; signed out, Snapmaker Orca's read-only connection (snapcloud.py). Its texts come
 // translated with the config (settings.cloud_text), so the page carries no copy of them per language.
@@ -48,10 +50,11 @@ async function check(): Promise<void> {
     const answer = await bridge.request({ type: 'cloud_state' }) as CloudState;
     if (mine === asked && saved.value) {
       state.value = answer;
+      if (!busy.value) problem.value = '';   // read again fine: an earlier failure is over (a running action says its own)
       if (answer.signed_in && printers.value === null) void loadPrinters();
     }
-  } catch {
-    if (mine === asked) state.value = null;
+  } catch (e) {   // said, with Check again: never a section with no sign-in, sign-out or reason
+    if (mine === asked && saved.value) { state.value = null; problem.value = message(e); }
   }
 }
 watch([saved, () => props.shown !== false], ([on, look], old) => {
@@ -143,6 +146,7 @@ function choose(sn: string): void {
           </span>
         </OuiFormRow>
       </template>
+      <p v-else-if="deviceTab" class="oui-meta" data-test="cloud-tab-only">{{ t('devicetab.tabOnly') }}</p>
       <form v-else class="cloud-login" data-test="cloud-login" @submit.prevent="canSignIn && signIn()">
         <OuiFormRow :label="text.account" :hint="text.account_help">
           <span class="cloud-row">
@@ -166,8 +170,11 @@ function choose(sn: string): void {
           </span>
         </OuiFormRow>
       </form>
-      <p v-if="problem" class="cloud-problem" role="alert" data-test="cloud-problem">{{ problem }}</p>
     </template>
+    <p v-if="saved && problem" class="cloud-problem" role="alert" data-test="cloud-problem">{{ problem }}</p>
+    <OuiFormRow v-if="saved && !state && problem" label="">
+      <Button size="small" severity="secondary" :label="t('common.retry')" data-test="cloud-retry" @click="check" />
+    </OuiFormRow>
   </OuiFormSection>
 </template>
 

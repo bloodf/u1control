@@ -161,6 +161,7 @@ class Downloads(unittest.TestCase):
             raise PermissionError(13, "Permission denied")
         for open_out, words in ((Full, "No space left"), (no_folder, "Permission denied")):
             client = Moonraker("10.0.0.9", opener=self.Opener(self.Resp(b"abc")))
+            client.base = client.candidates[0]   # the port is known: the one fake answer is the download's
             with self.subTest(words=words), self.assertRaises(PrinterError) as e:
                 client.download_to("gcodes/a.gcode", open_out)
             self.assertIn(words, str(e.exception))

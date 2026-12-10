@@ -208,15 +208,20 @@ in #225.
   unknown/disconnected slots, mismatched head wiring, feeder-only jobs and colour-copy configurations. Distinct
   colours on distinct slots of the **same** head are supported: multiACE inserts the required swaps during the
   job. In **multi** mode the automatic match expects each filament T*n* in ACE slot *n* (slots counted across
-  units) with the same material; any other order needs On mismatch or Manual. multiACE's live data names no
-  nozzle per slot in multi mode, so there the nozzle is only checked between the export and multiACE's report,
-  not against the printer.
+  units) with the same material; any other order needs On mismatch or Manual. Slot *n* of every unit feeds
+  head *n* there.
+- **Nozzle check, both modes.** A filament was sliced for its own extruder's nozzle (`filament_map`, else its own
+  index; a `nozzle_diameter` list longer than the U1's four extruders counts as one per filament). Before the job is
+  prepared, that diameter must be the one fitted on the head the filament will print on, as multiACE reads it from the
+  U1 (`head_nozzles`); a known standard/high-flow type must match too. Otherwise nothing is prepared or started, and
+  the reason names the filament, the head, the sliced and the fitted nozzle ("Filament 1 → T2: sliced for a 0.4 mm
+  nozzle, 0.6 mm fitted"). A head whose nozzle multiACE doesn't report is refused the same way.
 - **Print** uploads under a new unique name and checks the created path and current loadout again. Before the
   start it sends the U1's own toolhead map (`SET_PRINT_EXTRUDER_MAP` T1-T4 each to itself, so multiACE's T0-T3
   are the heads), then the chosen print preferences, checks the loadout, busy status, the map and cancellation
   once more, then explicitly starts it. A map left over from a print that never started is therefore replaced,
-  not refused; if the U1 still reports another map, nothing is started. **Send** only uploads the prepared file:
-  no map, preferences, loading, swapping or start command is issued. The bridge signs chosen preferences and
+  not refused; if the U1 still reports another map, nothing is started. **Send** uploads the file as sliced:
+  no multiACE preparation, map, preferences, loading, swapping or start command. The bridge signs chosen preferences and
   binds them to the selected address and exact export bytes; they are not executed during slicing. A
   disconnected or expired bridge Print request cannot later start a print.
 - U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting cannot
@@ -228,9 +233,9 @@ in #225.
   upload; the U1's ace mode differs from multiACE's or changed since the print setup; the U1 is busy; stored
   pressure advance or a purifier/fan override is set; the file is empty or larger than 110 MiB; multiACE's live
   data or report is malformed or disagrees with the export or with itself; the HTTP preflight is too old or
-  doesn't declare what is needed (when the engine isn't used); no spool matches under the tolerance (Auto) or
+  doesn't declare what is needed; no spool matches under the tolerance (Auto) or
   the picked answer fails a check above; the picker is cancelled, closed, never shows, times out, or is asked
-  for on OrcaSlicer's window thread; the engine fails after a pick or after changing the job copy; multiACE's
+  for on OrcaSlicer's window thread; preparation fails after a pick; multiACE's
   job reports an error, or its result is the wrong size or lacks the marker; the slots, wiring or nozzles
   change at any check; the 240-second preparation deadline (picking time not counted, except through the
   bridge's 4-minute limit) runs out, or OrcaSlicer cancels the job; the upload isn't stored under the expected

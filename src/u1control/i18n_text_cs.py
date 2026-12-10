@@ -218,6 +218,7 @@ CS = {
     "%s was printing before OrcaSlicer closed and u1control didn't see how it ended, so its filament use was not recorded. Check Spoolman.": "Tisk %s probíhal před zavřením OrcaSliceru a u1control neviděl, jak skončil, takže spotřeba filamentu nebyla zapsána. Zkontroluj Spoolman.",
     "%s finished, but u1control never saw it printing, so its filament use was not recorded. Check Spoolman.": "Tisk %s skončil, ale u1control ho neviděl tisknout, takže spotřeba filamentu nebyla zapsána. Zkontroluj Spoolman.",
     "%s was cancelled or failed; its filament use was not recorded.": "Tisk %s byl zrušen nebo selhal; spotřeba filamentu nebyla zapsána.",
+    "This U1's spools now have their own Spoolman location: %s": "Cívky této U1 mají teď ve Spoolmanu vlastní umístění: %s",
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": "u1control přestal čekat na dokončení %s; spotřeba filamentu nebyla zapsána.",
     "Spoolman usage for %s waits for a retry: %s": "Spotřeba ve Spoolmanu pro %s čeká na opakování: %s",
     "Spoolman usage for %s waits: %s.": "Spotřeba ve Spoolmanu pro %s čeká: %s.",
@@ -225,6 +226,7 @@ CS = {
     "Spoolman updated with this print's filament use": "Spoolman aktualizován o spotřebu filamentu tohoto tisku",
     "No Spoolman spool was linked to %s; that filament use was not recorded.": "K %s nebyla přiřazena žádná cívka Spoolmanu; tato spotřeba filamentu nebyla zapsána.",
     "can't tell yet whether the printer runs the Extended Firmware": "zatím nelze říct, zda tiskárna používá Extended Firmware",
+    "can't tell yet whether the printer books Spoolman use itself": "zatím nelze říct, zda tiskárna sama zapisuje spotřebu do Spoolmanu",
     "U1 print setup already done for this G-code; nothing sent again": "příprava tisku U1 už pro tento G-code proběhla; nic nebylo odesláno znovu",
     "unknown top-cover fan %r": "neznámý ventilátor horního krytu %r",
     "not supported by this firmware": "tento firmware to nepodporuje",
@@ -296,7 +298,7 @@ CS = {
     '%s (%s): material mismatch with %s': '%s (%s): materiál neodpovídá %s',
     '%s (%s %s): colour mismatch with %s (ΔE %.1f)': '%s (%s %s): barva neodpovídá %s (ΔE %.1f)',
     '%s: nozzle type %s ≠ %s on T%d': '%s: typ trysky %s ≠ %s na T%d',
-    '%s: nozzle %.2g mm ≠ %.2g mm on T%d': '%s: tryska %.2g mm ≠ %.2g mm na T%d',
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': 'Filament %d → T%d: slicováno pro trysku %s mm, nasazena je tryska %s mm',
     'not all filaments could be assigned to loaded spools': 'ne všechny filamenty šlo přiřadit k zavedeným cívkám',
     'no filament assigned to an ACE slot': 'žádný filament není přiřazen ke slotu ACE',
     '%s (%s): ACE slot %d is empty': '%s (%s): slot ACE %d je prázdný',
@@ -322,7 +324,7 @@ CS = {
     'multiACE preflight': 'Příprava multiACE',
     'Prepare multiACE jobs automatically (experimental)': 'Připravuj úlohy multiACE automaticky (experimentální)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Ve výchozím stavu vypnuto. Funguje v režimech head a multi. Vyžaduje multiACE 1.94+ s API, které jen vrací soubor.',
-    "Print prepares then starts; Send only stores the prepared file. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Tisk připraví a pak spustí; Odeslat jen uloží připravený soubor. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí. Výběr cívek a tolerance barvy jsou v režimu Expert.',
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Tisk připraví a pak spustí; Odeslat nahraje soubor beze změn po slicování. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí. Výběr cívek a tolerance barvy jsou v režimu Expert.',
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these

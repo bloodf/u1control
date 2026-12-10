@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Data-only multiACE preflight.** Experimental preparation uses multiACE's return-only API instead of
+  downloading or executing printer-provided Python inside OrcaSlicer. Installations without that API stop
+  before upload or start. Print prepares the job; Send continues to upload the file exactly as sliced.
+
+## [0.38.0] - 2026-12-10
+
+**Please test**
+- Snapmaker Cloud sign-in (Settings > Snapmaker Cloud), with email and password or a code sent by email.
+- One live print through Snapmaker Cloud: check that Spoolman usage is booked for the file name the cloud stores.
+
 ### Added
 - **Russian translation.** The tab, the U1 print setup window, the setup guide and the messages in OrcaSlicer's
   Print dialog follow an OrcaSlicer set to Russian (ru_RU), or pick **Русский** under **Settings > Language**.
@@ -13,9 +24,10 @@
   touchscreen view and file previews stay on your network. Not signed in, the read-only view through Snapmaker Orca
   stays as before.
 - **multiACE preflight in head and multi mode, with spool picking.** The experimental multiACE preflight
-  (Settings > Printing, off by default) now also works in multiACE's multi mode. Preparation uses only multiACE's
-  return-only web API: printer-provided Python is never downloaded or run inside OrcaSlicer. Installations that
-  do not support that API are refused without uploading or starting the job. Two new Expert settings:
+  (Settings > Printing, off by default) now also works in multiACE's multi mode. When the printer offers it,
+  U1 Control runs multiACE's own preflight engine inside OrcaSlicer, and uses multiACE's web preflight when the
+  engine isn't offered or fails before any spool was picked by hand. Errors the engine raises are caught and shown
+  as a stopped job; an engine that hangs can still hold up the job. Two new Expert settings:
   **multiACE preflight: spool selection** (Auto, the default, takes multiACE's match; On mismatch opens a spool
   picker only when no spool matches; Manual always opens it) and **multiACE preflight: colour tolerance** (Exact,
   the default; Near accepts close shades; Material only). Before a prepared print starts, U1 Control sends the
@@ -27,6 +39,23 @@
   still refused, as multiACE's prepared file can't carry those changes. Based on #225, thanks to @Veisen.
 
 ### Fixed
+- **Each Snapmaker Cloud U1 has its own Spoolman location.** Signed in, the chosen U1's spools are linked at
+  "Snapmaker <serial> U1 T<n>" instead of the printer name every cloud U1 and the default LAN U1 shared, so one
+  printer no longer shows or books another's spools. Once per U1, the spools it holds (the toolhead is loaded with
+  that material and a close colour) move from the shared name to its own; a spool a LAN U1 links, or one that can't be
+  told apart, stays where it is. A LAN U1 that uses the default name "Snapmaker U1" keeps its spools and nothing
+  moves; the cloud U1's spools then need linking once in its tab.
+- **Signing out of Snapmaker holds in every OrcaSlicer window.** Another open window no longer writes the account
+  back when it renews its sign-in, and stops using it at once.
+- Print jobs of a Snapmaker Cloud U1 that isn't the chosen one, or of a printer that doesn't answer, now stop being
+  tracked after three days like the others.
+- **multiACE nozzle check.** Before a multiACE job is prepared, each filament's nozzle (its own extruder's, from
+  `filament_map`) must be the one fitted on the head it will print on, in head and in multi mode. A mismatch stops the
+  job and names the filament, the head, the sliced and the fitted nozzle. Jobs with more filaments than nozzle entries
+  are no longer refused as a broken multiACE answer.
+- **One pre-print script.** G-code that already went through U1 print setup is printed without a second toolhead map
+  and print options, and without refusing warnings the setup already showed.
+- **Send uploads the file as sliced on a multiACE U1.** No multiACE preparation and no G-code changes; Print prepares.
 - **multiACE prints no longer start on a left-over toolhead map.** When multiACE routes the filaments, U1 Control
   sends no toolhead map, so a map the U1 still held from a print that never started could send the job to the wrong
   toolheads. U1 Control now checks the U1's map before it starts such a print (OrcaSlicer's Print, a file from the

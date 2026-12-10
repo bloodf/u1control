@@ -24,6 +24,7 @@ _clients = {}      # (host, api_key) -> Moonraker: keeps the port each printer a
 _estimates = {}    # (host, file name) -> the slicer's estimated_time of the print running now (None: the file has none)
 _cameras = {}      # host -> "extended" | "stock": the picture path that answered last
 _keepalive = {}    # host -> time.monotonic() of the last camera.start_monitor
+_start_failed = set()   # hosts whose last camera.start_monitor failed and was asked again at once
 
 
 def _client(host, key, factory):
@@ -76,8 +77,18 @@ def _stock_picture(client, host):
     if due:
         try:
             client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=TIMEOUT)
-        except (PrinterError, OSError, ValueError):
-            pass   # the last picture may still be there
+        except (PrinterError, OSError, ValueError):   # not started: asked again on the next poll, once
+            with _lock:
+                if _keepalive.get(host) == now and host not in _start_failed:
+                    _start_failed.add(host)
+                    if last is None:
+                        _keepalive.pop(host, None)
+                    else:
+                        _keepalive[host] = last
+            # the last picture may still be there
+        else:
+            with _lock:
+                _start_failed.discard(host)
     data = _jpeg(client, STOCK_CAMERA)   # read even when just started: it says the official camera is there
     return None if last is None else data
 
