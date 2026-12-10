@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+- **Snapmaker Cloud: a U1 that is off is a state, not an error.** The app bar says Offline and when it was last seen;
+  no red banner, no toasts, and coming back online is silent. Commands to an offline U1 are refused at once instead
+  of waiting 15 s (the emergency stop is still tried). A refused sign-in is said once, with the way to Settings.
+- **Snapmaker Cloud connection.** The U1's own status and online/offline notices tell when it is online; a lost broker
+  connection comes back on its own with growing, jittered pauses (5 s up to 5 min); a refused certificate is fetched
+  again once, then reported instead of retried; answers are matched by id and late or repeated ones are ignored; only
+  one OrcaSlicer window holds the account's broker session (a second one with the same client id would drop it).
+
 ### Fixed
 - A Snapmaker Cloud U1 never takes the spools at another cloud U1's own Spoolman location, and a LAN U1 never takes
   them either. A cloud print sent before its tab was opened books by the U1's own location when a LAN U1 uses the

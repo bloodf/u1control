@@ -358,6 +358,14 @@ RU_CLOUD = {
         "U1 не ответил через Snapmaker Cloud. Проверьте, что он включён и в сети.",
     "Snapmaker Cloud's connection failed (%s). U1 Control keeps trying.":
         "Подключение к Snapmaker Cloud не удалось (%s). U1 Control продолжает попытки.",
+    "The U1 is offline in Snapmaker Cloud. It works again here once it is back online.":
+        "U1 не в сети в Snapmaker Cloud. Он снова заработает здесь, как только вернётся в сеть.",
+    "%s is offline": "%s не в сети",
+    "Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes.":
+        "Snapmaker Cloud подключён в другом окне OrcaSlicer. Это окно подключится, когда то окно закроется.",
+    "Snapmaker Cloud refused this account's printer connection. Sign out and in again in Settings > Snapmaker Cloud.":
+        "Snapmaker Cloud отклонил подключение принтера для этой учётной записи. Выйдите и войдите снова в "
+        "«Настройки > Snapmaker Cloud».",
     "Not available through Snapmaker Cloud: connect to the U1 on your network for this.":
         "Недоступно через Snapmaker Cloud: для этого подключитесь к U1 в своей сети.",
     "The U1 couldn't fetch the file from Snapmaker Cloud (%s).": "U1 не смог получить файл из Snapmaker Cloud (%s).",

@@ -16,7 +16,7 @@ import { t } from '../core/i18n';
 // translated with the config (settings.cloud_text), so the page carries no copy of them per language.
 // The password and code only pass through here on their way to the plugin; the page never gets a token back.
 interface CloudState {
-  state: 'not_running' | 'signed_out' | 'no_printer' | 'no_answer' | 'no_access' | 'connected'; text: string;
+  state: 'not_running' | 'signed_out' | 'no_printer' | 'no_answer' | 'no_access' | 'offline' | 'connected'; text: string;
   signed_in?: boolean; email?: string; region?: string;
 }
 interface CloudPrinter { id: string; sn: string; name: string; model: string; online: boolean }
@@ -26,7 +26,8 @@ const text = computed<Record<string, string>>(() => config.value?.settings.cloud
 const saved = computed(() => config.value?.settings.snapmaker_cloud === true);
 const chosen = computed<Partial<CloudPrinter>>(() => config.value?.settings.cloud_printer ?? {});
 const state = ref<CloudState | null>(null);
-const tone = computed(() => (state.value?.state === 'connected' ? 'ok' : 'warn'));
+// A U1 that is off is a state (grey), not a warning.
+const tone = computed(() => (state.value?.state === 'connected' ? 'ok' : state.value?.state === 'offline' ? 'offline' : 'warn'));
 const account = computed(() => (state.value?.signed_in ? state.value : null));
 let asked = 0;   // only the newest answer is shown: an older one arriving late (switch flipped meanwhile) is dropped
 

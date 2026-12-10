@@ -8,8 +8,10 @@ const waiters = new Map<number, Waiter>();
 let seq = 0;
 let attached = false;
 
+/** kind/seen: the plugin's word on an outage (cloudlink.describe): 'cloud' = a Snapmaker Cloud U1 that is off or out
+ *  of reach (a state, shown calmly), 'account' = its sign-in needs the user; seen = when it was last heard (s). */
 export class ReplyError extends Error {
-  constructor(message: string, readonly noTarget = false) { super(message); }
+  constructor(message: string, readonly noTarget = false, readonly kind = '', readonly seen: number | null = null) { super(message); }
 }
 /** request() with a timeout got no reply in time; a reply after it is dropped. */
 export class NoAnswer extends Error {}
@@ -28,7 +30,7 @@ export function attach(): void {
       const w = waiters.get(m.id)!;
       waiters.delete(m.id);
       clearTimeout(w.timer);
-      if ('error' in m) w.reject(new ReplyError(String(m.error), m.no_target === true)); else w.resolve(m.result);
+      if ('error' in m) w.reject(new ReplyError(String(m.error), m.no_target === true, String(m.kind ?? ''), typeof m.seen === 'number' ? m.seen : null)); else w.resolve(m.result);
       return;
     }
     listeners.forEach(h => { try { h(m); } catch (e) { reportError(e); } });

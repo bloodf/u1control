@@ -110,7 +110,7 @@ class LinkTests(unittest.TestCase):
             with self.assertRaises(cloudlink.PrinterError):
                 link._ensure()
             self.assertIsNone(link._cert)
-            clock[0] += cloudlink.RETRY_AFTER
+            clock[0] += cloudlink.RETRY_MAX
             link._ensure()
         self.assertEqual(self.account.cert_calls, 2)
 

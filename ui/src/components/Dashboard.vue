@@ -19,7 +19,7 @@ import AceCard from './AceCard.vue';
 import UsageCard from './UsageCard.vue';
 import SpoolerHint from './SpoolerHint.vue';
 import FoundPrinters from './FoundPrinters.vue';
-import { s, openSettings, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease } from '../app/store';
+import { s, openSettings, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease, cloudOffline, cloudAccount } from '../app/store';
 import { deviceTab } from '../core/host';
 import { exceptionParts, reprintParts } from '../core/logic';
 import { config } from '../app/settings';
@@ -156,8 +156,19 @@ async function powerDiscard() {
     <SpoolerHint />
   </template>
   <!-- A printer that never answered: the same single panel, with what to do. The reason the controls point at. -->
-  <OuiPanel v-else-if="unreachable" :id="s.tab === 'dash' ? 'heads-why' : undefined" class="u1-first" flush role="alert" data-test="unreachable">
-    <OuiEmpty state="offline" :title="t('target.offline.title')" :text="t('target.offline.body', { printer: printerName, error: s.error })">
+  <!-- A Snapmaker Cloud U1 that is off: a calm state (status role, no error text); its sign-in failing: what to do. -->
+  <OuiPanel v-else-if="unreachable" :id="s.tab === 'dash' ? 'heads-why' : undefined" class="u1-first" flush :role="cloudOffline ? 'status' : 'alert'" data-test="unreachable">
+    <OuiEmpty v-if="cloudOffline" state="offline" :title="t('cloud.offline.title', { printer: printerName })" :text="t('cloud.offline.body')">
+      <template #actions>
+        <Button severity="secondary" :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
+      </template>
+    </OuiEmpty>
+    <OuiEmpty v-else-if="cloudAccount" state="error" :title="t('cloud.account.title')" :text="s.error">
+      <template #actions>
+        <Button :label="t('common.openSettings')" @click="openSettings('cloud')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
+      </template>
+    </OuiEmpty>
+    <OuiEmpty v-else state="offline" :title="t('target.offline.title')" :text="t('target.offline.body', { printer: printerName, error: s.error })">
       <template #actions>
         <Button :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
         <Button severity="secondary" :label="t('common.openSettings')" @click="openSettings('connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>

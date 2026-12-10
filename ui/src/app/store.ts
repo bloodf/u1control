@@ -24,12 +24,20 @@ export const HISTORY_MAX = 120;
 /** Open Settings at one page (conn-h, print-h, ...): a "Settings" link elsewhere on the page. */
 export function openSettings(page: string): void { s.settingsPage = page; s.tab = 'settings'; }
 
+export type OfflineKind = '' | 'cloud' | 'account';
+const offlineKind = (k: unknown): OfflineKind => (k === 'cloud' || k === 'account' ? k : '');
+
 export const s = reactive({
   phase: 'connecting' as Phase,
   epoch: 0,
   info: null as Info | null,
   error: '',
   offline: '',
+  /** Why the printer is out of reach: 'cloud' (a Snapmaker Cloud U1 off or unreachable: a calm state, no alarm),
+   *  'account' (the Snapmaker sign-in needs the user), '' (the LAN printer's error, said as before). */
+  offlineKind: '' as OfflineKind,
+  /** When a cloud U1 was last heard (ms since the epoch), 0 when not known. */
+  seenAt: 0,
   status: null as Status | null,
   statusAt: 0,
   history: {} as Record<string, (number | null)[]>,
@@ -110,6 +118,10 @@ export const targetKnown = computed(() => s.phase === 'connected' || s.phase ===
 export const statusAge = computed(() => (s.statusAt ? (s.now - s.statusAt) / 1000 : Infinity));
 /** Last known values of a printer the page no longer hears from: drawn grey, never as live. */
 export const stale = computed(() => !!s.status && (s.phase === 'unreachable' || !!s.offline || statusAge.value > STALE_STATUS_S));
+/** A Snapmaker Cloud U1 that is off or out of reach: a state (app bar, Dashboard), never a banner or a toast. */
+export const cloudOffline = computed(() => (s.phase === 'unreachable' || !!s.offline) && s.offlineKind === 'cloud');
+/** The Snapmaker sign-in or the account's printer connection needs the user: one banner with the way to fix it. */
+export const cloudAccount = computed(() => (s.phase === 'unreachable' || !!s.offline) && s.offlineKind === 'account');
 export const printing = computed(() => s.status?.state === 'printing' || s.status?.state === 'paused');
 /** Snapmaker Cloud through Snapmaker Orca never takes a command: known from the saved setting as well, so nothing is
  *  offered before (or without) a first status. cloud_text.read_only is '' when signed in to the user's own account (the
@@ -124,6 +136,8 @@ const readOnly = computed(() => {
 export const controlsOff = computed(() => {
   if (s.phase === 'noTarget') return t('reason.noTarget');
   if (readOnly.value) return readOnly.value;   // Snapmaker Cloud through Snapmaker Orca: never a command
+  if (cloudAccount.value) return t('cloud.account.title');
+  if (cloudOffline.value) return t('reason.cloudOffline');
   if (s.phase === 'unreachable' || s.offline) return t('reason.offline');
   if (s.phase === 'connecting' || !s.status) return t('reason.waiting');
   return '';
@@ -163,7 +177,7 @@ export const guidedWhy = computed(() => controlsOff.value || (busy.value ? t('re
 
 function reset(): void {
   s.epoch++;
-  Object.assign(s, { info: null, error: '', offline: '', status: null, statusAt: 0, history: {}, historyAt: 0, spools: [], bindings: {}, spoolsVia: '',
+  Object.assign(s, { info: null, error: '', offline: '', offlineKind: '', seenAt: 0, status: null, statusAt: 0, history: {}, historyAt: 0, spools: [], bindings: {}, spoolsVia: '',
     spoolsError: '', spoolsLoaded: false, spoolsStale: false, binding: 0, frame: '', camError: '', screen: '', screenError: '', usageError: '' });
   if (s.stock) s.stock = { ...s.stock, bindings: {}, same_spoolman: null, usage: 'unknown' };
   cancelDialog();
@@ -228,6 +242,7 @@ export async function hello(): Promise<void> {
     if (epoch !== s.epoch) return;
     s.phase = e instanceof bridge.ReplyError && e.noTarget ? 'noTarget' : 'unreachable';
     s.error = message(e);
+    if (e instanceof bridge.ReplyError) { s.offlineKind = offlineKind(e.kind); s.seenAt = e.seen ? e.seen * 1000 : 0; }
   } finally {
     helloInFlight = false;
     if (epoch === s.epoch) { void loadStock(false); void loadUsage(); loadRequirements(); }
@@ -349,7 +364,7 @@ function remember(d: Status): void {
 function onMessage(m: any): void {
   switch (m.type) {
     case 'status':
-      s.status = m.data; s.statusAt = Date.now(); s.offline = '';
+      s.status = m.data; s.statusAt = Date.now(); s.offline = ''; s.offlineKind = '';
       if (m.data) remember(m.data);
       if (m.data?.bindings && !s.binding) s.bindings = m.data.bindings;
       // The plugin checks the firmware again when its first answer was unclear (or after the printer was away).
@@ -362,7 +377,10 @@ function onMessage(m: any): void {
         s.spools = m.spools; s.bindings = m.bindings ?? {}; s.spoolsStale = m.stale !== false;
       }
       break;
-    case 'offline': s.offline = String(m.error ?? ''); break;
+    case 'offline':
+      s.offline = String(m.error ?? ''); s.offlineKind = offlineKind(m.kind);
+      s.seenAt = typeof m.seen === 'number' ? m.seen * 1000 : s.statusAt;
+      break;
     case 'frame': s.frame = m.image; s.camError = ''; break;
     case 'camera_error': if (s.camOn) { s.camError = String(m.error ?? ''); s.frame = ''; } break;
     case 'screen': s.screen = m.image; s.screenError = ''; break;

@@ -2565,8 +2565,12 @@ def cloud_state(account):
         return {"state": "no_printer", "text": tr(snapcloud.CHOOSE)}
     try:
         state = client.state()
+    except cloudlink.CloudOffline as e:   # off, or the broker can't be reached now: a state, said calmly
+        return {"state": "offline", "text": str(e)}
     except Exception as e:
         return {"state": "no_answer", "text": str(e)}
+    if state["state"] == "offline":
+        return {**state, "text": tr(cloudlink.OFFLINE_CHIP) % state["name"]}
     return {**state, "text": tr(snapcloud.CONNECTED) % state["name"]}
 
 

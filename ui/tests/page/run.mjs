@@ -60,6 +60,7 @@ const nestedScrolls = () => {
 };
 const toasts = () => qa('.oui-toast:not(.oui-toast-leave-active)').map(toastText).join(' | ');
 const alerts = () => [...qa('[role=alert] .oui-banner').map(text), toasts()].filter(Boolean).join(' | ');
+const visibleBanners = () => qa('.oui-banner').filter(b => b.offsetParent !== null).map(text).join(' | ');
 const ROWS = [{id: 7, filament_id: 70, name: 'Matte Black', vendor: 'Generic', material: 'PLA', colour: '#111111', colours: [], remaining: 500, low: false, use_first: false, location: 'Shelf A'},
   {id: 11, filament_id: 110, name: 'White', vendor: 'Acme', material: 'PETG', colour: '#FAFAFA', colours: [], remaining: 40, low: true, use_first: true, location: ''}];
 const SP = state => ({state, text: state === 'active' ? 'Spooler is running' : 'Spooler was unloaded or disabled.', detail: '', version: '0.21.0', origin: 'http://box:7912'});
@@ -3118,6 +3119,59 @@ test('power loss: the banner with Resume and Discard cannot be closed', `
   const b = byTest('power-loss');
   assert(b && qa('button', b).length === 2, 'banner with its two actions: ' + text(b));
   assert(!q('.oui-banner-close', b), 'no Close button');
+`);
+
+// Snapmaker Cloud: a U1 that is off is a state. No toast, no banner, nothing alarming; the app bar says Offline and when
+// it was last seen; commands are off with a reason for screen readers. Coming back is silent. Its sign-in failing is one
+// banner with the way to fix it, and stays closed once closed.
+test('cloud offline at start: a calm panel, no toast, no alert banner', `
+  await until(() => last('hello'), 'hello sent');
+  await fail(last('hello'), "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online.", {kind: 'cloud', seen: Date.now() / 1000 - 600});
+  await until(() => byTest('unreachable'), 'the panel');
+  eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(text(byTest('unreachable')).includes('is offline'), 'says offline: ' + text(byTest('unreachable')));
+  assert(!text(byTest('unreachable')).includes('didn'), 'no error text in the panel');
+  for (let i = 0; i < 4; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 600});
+  await settle();
+  eq(toasts(), '', 'no toast while offline');
+  eq(visibleBanners(), '', 'no banner while offline');
+  assert(text(byTest('conn-state')).includes('Offline'), 'app bar: ' + text(byTest('conn-state')));
+`);
+
+test('cloud U1 goes offline mid-session and back: state only, no toast, no banner, controls off with a reason', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  for (let i = 0; i < 5; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 120});
+  await settle();
+  eq(toasts(), '', 'no toast, however often it is said');
+  eq(visibleBanners(), '', 'no banner');
+  assert(text(byTest('conn-state')).includes('Offline · seen'), 'app bar says offline and when it was seen: ' + text(byTest('conn-state')));
+  assert(byTest('cloud-offline-why') && text(byTest('cloud-offline-why')).includes('offline'), 'a reason for the controls (screen readers)');
+  eq(byTest('cloud-offline-why').id, 'heads-why', 'controls point at it');
+  eq(qa('#heads-why').length, 1, 'said once');
+  assert(q('[data-load="0"]').disabled, 'printer commands off');
+  eq(q('[data-load="0"]').getAttribute('aria-describedby'), 'heads-why', 'and point at the reason');
+  assert(!byTest('estop').disabled, 'E-stop still tried');
+  eq(byTest('target-alert').textContent.trim(), '', 'nothing announced assertively');
+  await post({type: 'status', data: VIEW()});
+  await settle();
+  eq(toasts(), '', 'back online: silent');
+  assert(!byTest('cloud-offline-why'), 'reason gone');
+  assert(!text(byTest('conn-state')).includes('Offline'), 'app bar live again: ' + text(byTest('conn-state')));
+`);
+
+test('cloud sign-in problem: one banner with the way to Settings, closed stays closed', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await post({type: 'offline', error: "Snapmaker Cloud refused this account's printer connection.", kind: 'account'});
+  await until(() => byTest('cloud-account'), 'account banner');
+  assert(text(byTest('cloud-account')).includes('sign in again'), 'title: ' + text(byTest('cloud-account')));
+  eq(toasts(), '', 'a banner, not a toast');
+  await click(q('.oui-banner-close', byTest('cloud-account')));
+  for (let i = 0; i < 3; i++) await post({type: 'offline', error: "Snapmaker Cloud refused this account's printer connection.", kind: 'account'});
+  await settle();
+  assert(!byTest('cloud-account'), 'stays closed while it lasts');
+  eq(toasts(), '', 'no toast');
 `);
 
 test('notices: dismissals are keyed on the condition, survive a remount and are forgotten when it clears', `

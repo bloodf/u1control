@@ -69,7 +69,18 @@ class FakeBroker:
         self.port = self.sock.getsockname()[1]
         self.connack, self.connects, self.subscribed, self.requests, self.conns = 0, [], [], [], []
         self.printer = lambda method, params: {"result": {"method": method}}
+        self.repeat = 1   # times each answer is sent (2: a duplicate)
         threading.Thread(target=self._accept, daemon=True).start()
+
+    def push(self, topic, payload):
+        """A message from the printer side (status, notification) to every connected client."""
+        body = topic.encode()
+        data = _packet(mqtt.PUBLISH << 4, len(body).to_bytes(2, "big") + body + json.dumps(payload).encode())
+        for c in list(self.conns):
+            try:
+                c.sendall(data)
+            except OSError:
+                pass
 
     def close(self):
         self.sock.close()
@@ -121,7 +132,8 @@ class FakeBroker:
                     if answer is not None and topic == SN + "/request":
                         out = json.dumps({"jsonrpc": "2.0", "id": req["id"], **answer}).encode()
                         resp = (SN + "/response").encode()
-                        conn.sendall(_packet(mqtt.PUBLISH << 4, len(resp).to_bytes(2, "big") + resp + out))
+                        for _ in range(self.repeat):
+                            conn.sendall(_packet(mqtt.PUBLISH << 4, len(resp).to_bytes(2, "big") + resp + out))
                 elif kind == mqtt.PINGREQ:
                     conn.sendall(_packet(mqtt.PINGRESP << 4, b""))
                 elif kind == mqtt.DISCONNECT:
@@ -184,7 +196,7 @@ class LinkTests(Broker):
     def test_a_call_is_moonraker_json_rpc_on_the_printers_topics(self):
         self.assertEqual(self.link.call("printer.info"), {"method": "printer.info"})
         self.assertEqual(self.broker.connects, ["user-77"])
-        self.assertEqual(self.broker.subscribed, [SN + "/response"])
+        self.assertEqual(self.broker.subscribed, [SN + "/response", SN + "/status", SN + "/notification"])
         topic, req = self.broker.requests[0]
         self.assertEqual(topic, SN + "/request")
         self.assertEqual((req["jsonrpc"], req["method"], req["params"]), ("2.0", "printer.info", {}))
@@ -192,7 +204,7 @@ class LinkTests(Broker):
 
     def test_the_certificate_files_are_gone_once_loaded(self):
         self.link.call("printer.info")
-        self.assertEqual(os.listdir(self.folder), [])
+        self.assertEqual(os.listdir(self.folder), ["broker.lock"])   # the one-window lock (empty), no PEM
 
     def test_one_session_for_many_calls_from_many_threads(self):
         results = []
@@ -236,7 +248,7 @@ class LinkTests(Broker):
                 self.link.call("printer.info")   # within the pause: no new attempt
             self.assertEqual(len(self.broker.connects), 1)
             self.broker.connack = 0
-            clock[0] += cloudlink.RETRY_AFTER
+            clock[0] += cloudlink.RETRY_MAX
             self.assertEqual(self.link.call("printer.info"), {"method": "printer.info"})
         self.assertEqual(self.account.cert_calls, 2)
 
