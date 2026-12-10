@@ -316,8 +316,9 @@ def _package_storage():
         here, below = os.path.dirname(here), here
         if here == below:
             return ""
-    base, found, rel = here.rpartition(os.sep + "orca_plugins" + os.sep)
-    return os.path.join(base + os.sep + "orca_plugins", "plugin_data", rel) if found else ""
+    data = peers.data_root(here)
+    plugins = os.path.join(data, "orca_plugins")
+    return os.path.join(plugins, "plugin_data", os.path.relpath(here, plugins)) if data else ""
 
 
 def load_settings(cap):
@@ -2835,11 +2836,7 @@ _model_id = ""
 
 def data_dir():
     """OrcaSlicer's data folder, from where it installed this package (<data>/orca_plugins/...); "" when unknown."""
-    for path in (os.path.abspath(__file__), _storage_dir or ""):
-        base, found, _ = path.rpartition(os.sep + "orca_plugins" + os.sep)
-        if found:
-            return base
-    return ""
+    return peers.data_root(os.path.abspath(__file__)) or peers.data_root(_storage_dir or "")
 
 
 def resources_dir():
@@ -3867,7 +3864,7 @@ def join_mesh(folder):
     """register_capabilities, before request_permissions: the mesh and the guide, writing nothing yet."""
     global _mesh, _guide, _fresh
     _fresh = _fresh_install(folder)
-    _mesh = mesh.Mesh("u1control", "U1 Control", VERSION, mesh.data_root(folder), foundation=FOUNDATION, log=log)
+    _mesh = mesh.Mesh("u1control", "U1 Control", VERSION, peers.data_root(folder), foundation=FOUNDATION, log=log)
     try:   # the guide is a help: never in the way of the plugin itself
         _guide = make_guide(folder) if folder else None
     except Exception as e:

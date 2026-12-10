@@ -44,6 +44,7 @@ class LoadTimeGrants(unittest.TestCase):
         self.addCleanup(shutil.rmtree, data, ignore_errors=True)
         root = os.path.join(data, "orca_plugins", "_subscribed", "user-1", "key-1")
         os.makedirs(os.path.join(root, "__whl_extracted__"))
+        os.makedirs(os.path.join(data, "system"))
         with open(os.path.join(root, ".install_state.json"), "w") as f:
             f.write("{}")
         with zipfile.ZipFile(self.artifact) as z:

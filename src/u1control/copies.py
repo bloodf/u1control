@@ -12,6 +12,8 @@ import glob
 import os
 import zipfile
 
+import peers
+
 STATE = ".install_state.json"
 PACKAGE = "u1control/__init__.py"   # plugin.py, as scripts/build.py packs it
 
@@ -39,10 +41,10 @@ def _is_u1control(folder):
 def other_copies(here):
     """Install folders of the other U1 Control copies, given a file of this one; [] when alone or unknown."""
     own = _install_root(here)
-    base, found, _ = own.rpartition(os.sep + "orca_plugins" + os.sep)
-    if not own or not found:
+    data = peers.data_root(own)
+    if not data:
         return []
-    plugins = base + os.sep + "orca_plugins"
+    plugins = os.path.join(data, "orca_plugins")
     folders = glob.glob(os.path.join(glob.escape(plugins), "*", "")) + \
         glob.glob(os.path.join(glob.escape(plugins), "_subscribed", "*", "*", ""))
     own = os.path.realpath(own)
