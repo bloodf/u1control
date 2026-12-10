@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-10
+
+**Please test**
+- Snapmaker Cloud sign-in (Settings > Snapmaker Cloud), with email and password or a code sent by email.
+- One live print through Snapmaker Cloud: check that Spoolman usage is booked for the file name the cloud stores.
+
 ### Added
 - **Russian translation.** The tab, the U1 print setup window, the setup guide and the messages in OrcaSlicer's
   Print dialog follow an OrcaSlicer set to Russian (ru_RU), or pick **Русский** under **Settings > Language**.
@@ -32,8 +38,8 @@
   "Snapmaker <serial> U1 T<n>" instead of the printer name every cloud U1 and the default LAN U1 shared, so one
   printer no longer shows or books another's spools. Once per U1, the spools it holds (the toolhead is loaded with
   that material and a close colour) move from the shared name to its own; a spool a LAN U1 links, or one that can't be
-  told apart, stays where it is. When a LAN U1 uses that same name, its spools stay with it and nothing moves: link
-  the cloud U1's spools again in its tab.
+  told apart, stays where it is. A LAN U1 that uses the default name "Snapmaker U1" keeps its spools and nothing
+  moves; the cloud U1's spools then need linking once in its tab.
 - **Signing out of Snapmaker holds in every OrcaSlicer window.** Another open window no longer writes the account
   back when it renews its sign-in, and stops using it at once.
 - Print jobs of a Snapmaker Cloud U1 that isn't the chosen one, or of a printer that doesn't answer, now stop being
