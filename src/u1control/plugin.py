@@ -639,17 +639,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def _target(self):
         cfg = self._config()
-        name, serial, moved_from, own = cfg.get("printer_name"), "", "", None
+        name, serial, moved_to = cfg.get("printer_name"), "", ""
         if cfg["snapmaker_cloud"]:   # the account's U1 (cloudlink), else Snapmaker Orca's, read-only; never the LAN
-            host, key = snapcloud.HOST, cloud_use(cfg)
+            host, key, known, host_known = snapcloud.HOST, cloud_use(cfg), [], snapcloud.HOST
             serial = cfg["cloud_printer"].get("sn", "") if key else ""   # its jobs and spool links are its own
-            known = settings.printer_locations(cfg, clean(cfg.get("host")))   # the LAN U1s' spools are never its own
-            if serial:   # its own Spoolman location, moved to once from the printer name all cloud U1s shared
-                own = settings.cloud_label(serial)
-                moved_from = "" if serial in cfg["cloud_links_moved"] else settings.printer_label(clean(name))
-                host_known = snapcloud.host_for(serial)
-            else:
-                host_known = host
+            if serial:   # its own Spoolman location (moved to once); the LAN U1s' spools are never its own
+                known, host_known = lan_locations(cfg), snapcloud.host_for(serial)
+                name, moved_to = settings.cloud_names(cfg, serial, [p["name"] for p in known])
         else:
             host, key, choices = self._choices(cfg)
             known = settings.printer_locations(cfg, host)
@@ -657,9 +653,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             if picked:
                 host, key, name = picked["host"], picked["api_key"], picked["name"] or name
             host_known = host
-        return Target(host, key, own or settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
+        return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
-                      settings.other_labels(known, host_known), serial, moved_from)
+                      settings.other_labels(known, host_known), serial, moved_to)
 
     def _post(self, message):
         to_pages(message, self.post_message)
@@ -1852,7 +1848,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
                 or options.get("printer_name")
         tracked = job_host(host, client)
         service().remember_job(filename, mapping, filaments, host=tracked, api_key=key, options={
-            "printer_name": job_label(tracked, name),
+            "printer_name": job_label(tracked, name, options),
             "others": settings.other_labels(settings.printer_locations(options, "" if bridged else preset_host), tracked),
             "spoolman_url": clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
@@ -2458,10 +2454,22 @@ def job_host(host, client):
     return snapcloud.host_for(sn) if sn else host
 
 
-def job_label(tracked, name):
-    """The Spoolman location prefix a print's filament use is booked by: the cloud U1's own (job_host), else `name`'s."""
+def job_label(tracked, name, cfg):
+    """The Spoolman location prefix a print's filament use is booked by: a cloud U1's (job_host) as its tab uses it
+    (settings.cloud_names), else `name`'s."""
     sn = snapcloud.serial_of(tracked)
-    return settings.cloud_label(sn) if sn else settings.printer_label(clean(name))
+    return settings.cloud_names(cfg, sn, [p["name"] for p in lan_locations(cfg)])[0] if sn \
+        else settings.printer_label(clean(name))
+
+
+def lan_locations(cfg):
+    """settings.printer_locations of the LAN U1s alone: the saved ones and the default (fixed address, else the
+    preset's as the UI thread last read it), as publish_locations."""
+    try:
+        default = clean(cfg.get("host")) or preset_address()[0]
+    except Exception:   # no U1 preset or no address: only the saved printers
+        default = ""
+    return settings.printer_locations({**cfg, "cloud_printer": {}}, default)
 
 
 def close_cloud():
@@ -3591,7 +3599,7 @@ class U1Agent(pa.PrinterAgentBase):
         try:
             service().remember_job(job["filename"], job["mapping"], job["filaments"], host=tracked,
                                    api_key=key, options={
-                "printer_name": job_label(tracked, printer_name), "others": others,
+                "printer_name": job_label(tracked, printer_name, options), "others": others,
                 "spoolman_url": clean(options.get("spoolman_url")),
                 "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         except Exception as e:   # the print runs; only the filament booking is lost

@@ -29,10 +29,11 @@
 
 ### Fixed
 - **Each Snapmaker Cloud U1 has its own Spoolman location.** Signed in, the chosen U1's spools are linked at
-  "Snapmaker <end of its serial> U1 T<n>" instead of the printer name every cloud U1 and the default LAN U1 shared,
-  so one printer no longer shows or books another's spools. Once per U1, the spools it holds (the toolhead is loaded
-  with that material and a close colour) move from the shared name to its own; a spool a LAN U1 links, or one that
-  can't be told apart, stays where it is.
+  "Snapmaker <serial> U1 T<n>" instead of the printer name every cloud U1 and the default LAN U1 shared, so one
+  printer no longer shows or books another's spools. Once per U1, the spools it holds (the toolhead is loaded with
+  that material and a close colour) move from the shared name to its own; a spool a LAN U1 links, or one that can't be
+  told apart, stays where it is. When a LAN U1 uses that same name, its spools stay with it and nothing moves: link
+  the cloud U1's spools again in its tab.
 - **Signing out of Snapmaker holds in every OrcaSlicer window.** Another open window no longer writes the account
   back when it renews its sign-in, and stops using it at once.
 - Print jobs of a Snapmaker Cloud U1 that isn't the chosen one, or of a printer that doesn't answer, now stop being

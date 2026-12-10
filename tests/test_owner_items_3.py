@@ -116,12 +116,13 @@ class CloudMoveTests(unittest.TestCase):
         self.cache = os.path.join(self.dir, "spool_cache.json")
         self.notices, self.marked = [], []
 
-    def window(self, fake, sn=SN1, moved_from=OLD):
+    def window(self, fake, sn=SN1, moved=False):
         svc = service.Service(self.notices.append, log=lambda m: None, spool_cache_path=self.cache)
         self.addCleanup(svc.close)
         svc.on_moved = self.marked.append
-        svc.target = service.Target(snapcloud.HOST, "%s@me#1" % sn, settings.cloud_label(sn), URL, serial=sn,
-                                    moved_from=moved_from)
+        own = settings.cloud_label(sn)
+        svc.target = service.Target(snapcloud.HOST, "%s@me#1" % sn, own if moved else OLD, URL, serial=sn,
+                                    moved_to="" if moved else own)
         svc.client = types.SimpleNamespace(remote=True)
         patch = mock.patch.object(service.sm, "Spoolman", fake.client)
         patch.start()
@@ -141,6 +142,7 @@ class CloudMoveTests(unittest.TestCase):
         self.assertEqual(fake.locations(), {1: own + " T1", 2: own + " T2", 3: "Shelf B",
                                             4: "Snapmaker U1 T3"})   # T3 empty: not attributable, untouched
         self.assertEqual(self.marked, [SN1])
+        self.assertEqual((svc.target.name, svc.target.moved_to), (own, ""))   # the U1 uses its own location now
         # the links by the new location; the spool left at the shared name still shows as before (ends in "U1")
         self.assertEqual(svc.bindings, {0: 1, 1: 2, 2: 4})
         self.assertEqual(len(fake.spools), 4)   # nothing created or lost
@@ -208,8 +210,43 @@ class CloudMoveTests(unittest.TestCase):
     def test_nothing_happens_without_a_loaded_head_or_once_done(self):
         fake = FakeSpoolman([spool(1, "Snapmaker U1 T1")])
         self.run_move(self.window(fake), [EMPTY] * 4)
-        self.run_move(self.window(fake, moved_from=""), [head(), EMPTY, EMPTY, EMPTY])   # cloud_links_moved has it
+        self.run_move(self.window(fake, moved=True), [head(), EMPTY, EMPTY, EMPTY])   # cloud_links_moved has it
         self.assertEqual((fake.patches, self.marked), ([], []))
+
+    def test_a_head_that_does_not_say_what_it_holds_yet_waits(self):
+        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1"), spool(2, "Snapmaker U1 T2")])
+        svc = self.window(fake)
+        self.run_move(svc, [head(), dict(head(), type=""), EMPTY, EMPTY])   # T2 loaded, its material not read yet
+        self.assertEqual((fake.patches, self.marked, svc.target.name), ([], [], OLD))
+
+    def test_a_failing_spoolman_or_marker_never_breaks_the_status_loop(self):
+        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1")])
+        svc = self.window(fake)
+        with mock.patch.object(svc, "_read_spool_cache", side_effect=RuntimeError("broken cache")):
+            self.run_move(svc, [head(), EMPTY, EMPTY, EMPTY])   # no exception
+        self.assertEqual(fake.patches, [])
+        svc._moved[SN1], svc.on_moved = 0.0, mock.Mock(side_effect=OSError("disk full"))
+        self.run_move(svc, [head(), EMPTY, EMPTY, EMPTY])
+        self.assertEqual(svc.target.name, settings.cloud_label(SN1))
+
+    def test_a_job_sent_before_the_move_is_booked_on_the_moved_spool(self):
+        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1")])
+        svc = self.window(fake)
+        job = svc.remember_job("part.gcode", {0: 0}, [{"index": 0, "weight": 3.0}], host=snapcloud.host_for(SN1),
+                               options={"spoolman_url": URL, "printer_name": OLD, "others": ("Workshop U1",)})
+        self.run_move(svc, [head(), EMPTY, EMPTY, EMPTY])
+        views = [sm.spool_view(x) for x in fake.client(URL).spools()]
+        found = sm.bindings_from_locations(views, job.printer_name, job.others)
+        found = {**found, **sm.bindings_from_locations(views, settings.cloud_label(SN1), job.others)}
+        self.assertEqual(found, {0: 1})
+        uses = []
+        client = types.SimpleNamespace(via_moonraker=False, printer_spoolman=False, connect=lambda: {},
+                                       spools=fake.client(URL).spools, use_weight=lambda sid, g: uses.append((sid, g)))
+        with mock.patch.object(service.sm, "Spoolman", lambda url, c: client), \
+                mock.patch.object(svc, "client_factory", lambda host, key: object()), \
+                mock.patch.object(svc, "_job_on_extended", lambda job, c: False):
+            svc._book(job)
+        self.assertEqual(uses, [(1, 3.0)])
 
     def test_a_failed_move_is_tried_again_later(self):
         fake = FakeSpoolman([spool(1, "Snapmaker U1 T1"), spool(2, "Snapmaker U1 T2")])
@@ -253,21 +290,32 @@ class PluginTargetTests(unittest.TestCase):
         with mock.patch.dict(self.ns, {"cloud_use": lambda cfg: "%s@me#1" % SN1}):
             return self.page._target()
 
-    def test_the_cloud_u1_uses_its_own_label_and_moves_once(self):
-        target = self.target()
-        self.assertEqual((target.name, target.serial, target.moved_from), (settings.cloud_label(SN1), SN1, OLD))
-        self.assertEqual(target.others, (OLD,))   # the LAN U1's spools are never its own
-        self.ns["_cloud_links_moved"](SN1)
-        self.assertEqual(self.target().moved_from, "")
+    def test_the_cloud_u1_moves_to_its_own_label_once(self):
+        self.store.update({"host": "", "printers": [{"name": "Workshop", "host": "10.0.0.9", "api_key": ""}]})
+        with mock.patch.dict(self.ns, {"preset_address": mock.Mock(side_effect=ValueError("no preset"))}):
+            target = self.target()   # the LAN U1s are named otherwise: its spools at the shared name are its own
+            self.assertEqual((target.name, target.serial, target.moved_to), (OLD, SN1, settings.cloud_label(SN1)))
+            self.assertEqual(target.others, ("Workshop U1",))   # the LAN U1's spools are never its own
+            self.ns["_cloud_links_moved"](SN1)
+            self.assertEqual((self.target().name, self.target().moved_to), (settings.cloud_label(SN1), ""))
 
-    def test_signed_out_it_keeps_the_printer_name(self):
+    def test_a_lan_u1_with_the_shared_name_keeps_its_spools(self):
+        target = self.target()   # the U1 at 10.0.0.5 uses the printer name setting too: nothing moves
+        self.assertEqual((target.name, target.moved_to), (settings.cloud_label(SN1), ""))
+        self.assertEqual(target.others, (OLD,))
+
+    def test_signed_out_it_keeps_the_printer_name_and_every_link(self):
         with mock.patch.dict(self.ns, {"cloud_use": lambda cfg: ""}):
             target = self.page._target()
-        self.assertEqual((target.name, target.moved_from), (OLD, ""))
+        self.assertEqual((target.name, target.moved_to, target.others), (OLD, "", ()))
 
-    def test_a_cloud_print_books_by_the_u1s_own_label(self):
-        self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop"), settings.cloud_label(SN1))
-        self.assertEqual(self.ns["job_label"]("10.0.0.5", "Workshop"), "Workshop U1")
+    def test_a_cloud_print_books_by_the_name_its_tab_uses(self):
+        cfg = self.store.effective()
+        self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop", cfg), settings.cloud_label(SN1))
+        self.assertEqual(self.ns["job_label"]("10.0.0.5", "Workshop", cfg), "Workshop U1")
+        self.store.update({"host": ""})
+        with mock.patch.dict(self.ns, {"preset_address": mock.Mock(side_effect=ValueError("no preset"))}):
+            self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop", self.store.effective()), OLD)
 
 
 class SignOutAcrossWindowsTests(unittest.TestCase):
@@ -341,6 +389,40 @@ class SignOutAcrossWindowsTests(unittest.TestCase):
         self.assertEqual(self.two.devices(), [])
         self.assertTrue(os.path.exists(self.path))
         self.assertEqual(self.server.requests[-1]["headers"]["authorization"], "Bearer eyJaccess.one2")
+
+    def test_two_windows_due_at_once_refresh_once_and_neither_signs_out(self):
+        self.now[0] += 7200   # both windows' token is due; Snapmaker spends a refresh token once used
+        self.two.signed_in   # noqa: B018
+        started, release = threading.Event(), threading.Event()
+        real = self.server.open
+
+        def slow(req, timeout=None):   # one's renewal is under way while two wants one too
+            if req.full_url.endswith("/oauth2/token"):
+                started.set()
+                release.wait(10)
+            return real(req, timeout)
+        self.one._open = slow
+        self.server.on("/api/oauth2/token", token_answer("eyJaccess.two", "refresh-two"),
+                       (400, {"error": "invalid_grant"}))
+        self.server.on("/api/user/device/list", (200, {"code": 200, "data": []}))
+        first = threading.Thread(target=self.one.devices)
+        first.start()
+        self.assertTrue(started.wait(10))
+        second = threading.Thread(target=self.two.devices)
+        second.start()
+        release.set()
+        first.join(10)
+        second.join(30)
+        self.assertEqual([r["path"] for r in self.server.requests].count("/api/oauth2/token"), 1)
+        self.assertTrue(os.path.exists(self.path))
+        self.assertTrue(self.one.signed_in and self.two.signed_in)
+        self.assertEqual(self.server.requests[-1]["headers"]["authorization"], "Bearer eyJaccess.two")
+
+    def test_a_file_being_replaced_is_read_again_later(self):
+        with mock.patch.object(self.two, "_load", return_value=({}, False)):
+            self.one.sign_out()
+            self.assertTrue(self.two.signed_in)   # can't tell yet: keeps what it has, asks again
+        self.assertFalse(self.two.signed_in)
 
     def test_a_sign_in_in_the_other_window_is_taken_up(self):
         self.one.sign_out()

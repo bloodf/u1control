@@ -230,8 +230,20 @@ def printer_locations(cfg, default_host=""):
 
 def cloud_label(sn):
     """The Spoolman location prefix of the account's U1 with serial `sn`: its own, never the printer name setting
-    another U1 shares, and stable (a rename in Snapmaker's app keeps it). Ends in "U1", as Spooler needs."""
-    return "Snapmaker %s U1" % sn[-6:]
+    another U1 shares, and stable (a rename in Snapmaker's app keeps it). Ends in "U1", as Spooler needs; with " T<n>"
+    it fits Spoolman's 64 characters."""
+    return "Snapmaker %s U1" % sn[-48:]
+
+
+def cloud_names(cfg, sn, lan):
+    """(the Spoolman location prefix the account's U1 `sn` uses now, the one its spools move to once or ""). Until
+    they moved (cloud_links_moved) it keeps the printer name setting all cloud U1s shared, unless a LAN U1 (`lan`:
+    their prefixes) has that name: then the spools there are that U1's, none moves, and it starts on its own."""
+    own, old = cloud_label(sn), printer_label(cfg.get("printer_name"))
+    key = lambda text: " ".join(str(text).split()).lower()  # noqa: E731
+    if sn in (cfg.get("cloud_links_moved") or []) or key(old) in {key(n) for n in lan}:
+        return own, ""
+    return old, own
 
 
 def clean_moved(value):

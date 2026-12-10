@@ -571,6 +571,9 @@ class UsageMixin:
             if bindings is None:
                 views = [sm.spool_view(s) for s in smc.spools()]
                 bindings = sm.bindings_from_locations(views, job.printer_name, job.others)
+                sn = snapcloud.serial_of(job.host)
+                if sn:   # a cloud U1's spools moved to its own location since it was sent: those come first
+                    bindings = {**bindings, **sm.bindings_from_locations(views, settings.cloud_label(sn), job.others)}
         except snapcloud.OtherU1:   # booked once that U1 is chosen again; no notice every retry meanwhile
             self.ledger.retry_later(job)
             return

@@ -256,14 +256,19 @@ def relabel(client, old, new):
 def cloud_moves(spools, heads, old, taken=()):
     """{spool id: head index} of the spools a Snapmaker Cloud U1 holds that still sit at the shared "<old> T<n>": the
     U1's toolhead n is loaded with that material and a close colour (best_spool's limit). A head two such spools fit,
-    and a spool in `taken` (another printer's links), stay as they are: nothing is moved on a guess."""
+    an empty head, and a spool in `taken` (another printer's links) stay as they are: nothing is moved on a guess.
+    None while a loaded head with a spool waiting there doesn't say its material and colour yet (ask again later)."""
     out = {}
-    for t, head in enumerate(heads[:u1.TOOLHEADS]):
-        if not head.get("loaded"):
-            continue
+    for t in range(u1.TOOLHEADS):
+        head = heads[t] if t < len(heads) else {}
         slot = _location_key(LOCATION_FMT % (old, t + 1))
-        fits = [sp["id"] for sp in spools if not sp.get("archived") and _location_key(sp.get("location")) == slot
-                and (match_score(head, sp) is not None and match_score(head, sp) <= u1.DELTA_E_NEAR)]
+        waiting = [sp for sp in spools if not sp.get("archived") and _location_key(sp.get("location")) == slot]
+        if not waiting or not head.get("loaded"):
+            continue
+        if not head.get("type") or not u1.norm_colour(head.get("colour")):
+            return None
+        fits = [sp["id"] for sp in waiting
+                if match_score(head, sp) is not None and match_score(head, sp) <= u1.DELTA_E_NEAR]
         if len(fits) == 1 and fits[0] not in taken:
             out[fits[0]] = t
     return out

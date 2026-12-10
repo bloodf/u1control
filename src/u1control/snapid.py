@@ -76,28 +76,28 @@ class Account:
         self._clock = clock
         self._lock = threading.RLock()   # one refresh, save or sign-out at a time; a refresh's waiters use its tokens
         self._stamp = self._file_stamp()
-        self._data = self._load()
+        self._data = self._load()[0]
         self._origins = set()   # scheme://host it reached (plugin.remember_origins: asked for at the next load)
 
     # ---------------------------------------------------------------- storage
 
-    def _load(self, keep=None):
-        """The saved account, {} when signed out (no file, or one that isn't an account). keep: returned instead when
-        the file is there but can't be read now."""
+    def _load(self):
+        """(the saved account, {} when signed out: no file, or one that isn't an account; read: False when the file is
+        there but can't be read now)."""
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
         except FileNotFoundError:
-            return {}
+            return {}, True
         except OSError:
-            return {} if keep is None else keep
+            return {}, False
         except ValueError:
-            return {}
+            return {}, True
         if not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data[k]
                                                   for k in ("access_token", "refresh_token", "email")):
-            return {}
+            return {}, True
         data["region"] = data.get("region") if data.get("region") in REGIONS else "global"
-        return data
+        return data, True
 
     def _file_stamp(self):
         """What tells another window's save or sign-out apart: None without the file, False when unknown now."""
@@ -110,26 +110,27 @@ class Account:
         return st.st_mtime_ns, st.st_size, st.st_ino
 
     def _sync(self):
-        """Take up the file when another window changed it: signed out there (the file gone), signed in or refreshed."""
+        """Take up the file when another window changed it: signed out there (the file gone), signed in or refreshed.
+        A file that can't be read now (another window replacing it) is read again next time."""
         with self._lock:
             stamp = self._file_stamp()
             if stamp is not False and stamp != self._stamp:
-                self._stamp, self._data = stamp, self._load(keep=self._data)
+                data, read = self._load()
+                if read:
+                    self._stamp, self._data = stamp, data
 
-    def _save(self, data, since=None):
-        """Write `data` and use it. since: the refresh token `data` was renewed from; it is written only while the file
-        still holds that one (else another window signed out, in or refreshed meanwhile: its state is taken up and
-        False returned). Without the file's lock a renewal is used here only, never written."""
-        with locks.exclusive(self.path + ".lock") as got:
-            if since is not None:
-                if not got:
-                    self._data = data
-                    return True
-                self._sync()
-                if self._data.get("refresh_token") != since:
-                    return False
+    def _save(self, data):
+        """A sign-in: written for every window (under the file's lock when it can be had: a sign-in never fails on it)."""
+        with locks.exclusive(self.path + ".lock"):
             self._write(data)
-        return True
+
+    def _forget(self):   # caller holds self._lock
+        self._data = {}
+        try:
+            os.remove(self.path)
+        except FileNotFoundError:
+            pass
+        self._stamp = None
 
     def _write(self, data):
         folder = os.path.dirname(self.path)
@@ -173,21 +174,18 @@ class Account:
     def api_origin(self, region=None):
         return REGIONS[region or self.region][0].rsplit("/", 1)[0]
 
-    def sign_out(self, token=None):
-        """Forget the tokens here and in every window (the file goes). token: only while the file still holds that
-        access token (a refusal of an old one never signs out a newer sign-in or another window's refresh)."""
-        with self._lock, locks.exclusive(self.path + ".lock"):   # a sign-out never waits on a lock it can't get
-            if token is not None:
-                self._sync()
-                if self._data.get("access_token") != token:
-                    return False
-            self._data = {}
-            try:
-                os.remove(self.path)
-            except FileNotFoundError:
-                pass
-            self._stamp = None
-            return True
+    def sign_out(self):
+        """Forget the tokens here and in every window (the file goes). Never waits on another window's refresh: that
+        one sees the file gone and keeps nothing."""
+        with self._lock, locks.exclusive(self.path + ".lock", wait=0):
+            self._forget()
+
+    def _drop(self, token):
+        """A refused `token`: sign out, unless another window has renewed or signed in since (its tokens are used)."""
+        with self._lock, locks.exclusive(self.path + ".lock"):
+            self._sync()
+            if self._data.get("access_token") == token:
+                self._forget()
 
     # ---------------------------------------------------------------- sign-in
 
@@ -246,9 +244,10 @@ class Account:
                 "expires_at": self._clock() + (expires if type(expires) in (int, float) and expires > 0 else 3600)}
 
     def _refresh(self, stale):
-        """New tokens from the refresh token, unless another thread or window already replaced `stale`. Signs out when
-        refused, unless another window renewed or signed in meanwhile (its tokens are used then)."""
-        with self._lock:
+        """New tokens from the refresh token, unless another thread or window already replaced `stale`. One window at a
+        time (the file's lock): the others then use its tokens. Signs out when refused; never writes the tokens back
+        over another window's sign-out or sign-in meanwhile."""
+        with self._lock, locks.exclusive(self.path + ".lock", wait=TIMEOUT) as got:
             self._sync()
             if not self._data:
                 raise SignedOut(tr(SIGNED_OUT))
@@ -260,13 +259,21 @@ class Account:
             except Unreachable:
                 raise
             except CloudError as e:
-                if self.sign_out(stale):
-                    raise SignedOut(tr(SIGNED_OUT)) from e
+                self._sync()
+                if self._data.get("access_token") == stale:
+                    self._forget()
                 if not self._data:
                     raise SignedOut(tr(SIGNED_OUT)) from e
-                return   # another window's tokens
-            if not self._save(data, since=used) and not self._data:
-                raise SignedOut(tr(SIGNED_OUT))
+                return   # another window renewed or signed in meanwhile: its tokens
+            self._sync()
+            if self._data.get("refresh_token") != used:   # signed out (or in) in another window meanwhile
+                if not self._data:
+                    raise SignedOut(tr(SIGNED_OUT))
+                return
+            if got:
+                self._write(data)
+            else:   # another window holds the file: these tokens are this window's only
+                self._data = data
 
     # ---------------------------------------------------------------- account API
 
@@ -286,7 +293,7 @@ class Account:
                 return self._call(data.get("region", "global"), method, path, body, token)
             except SignedOut:
                 if attempt == 2:
-                    self.sign_out(token)   # not over a new sign-in or another window's refresh meanwhile
+                    self._drop(token)   # not over a new sign-in or another window's refresh meanwhile
                     raise
                 self._refresh(token)
 
