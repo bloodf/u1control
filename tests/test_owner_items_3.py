@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -161,10 +162,11 @@ class CloudMoveTests(unittest.TestCase):
         with open(self.cache, "w") as f:
             json.dump({"version": 2, "spools": {}, "bindings": {
                 usage.printer_ident("10.0.0.5"): {"0": 1},   # the LAN U1 that used the same name
-                usage.printer_ident(snapcloud.host_for(SN2)): {"1": 2}}}, f)   # another cloud U1: no say
-        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1"), spool(2, "Snapmaker U1 T2")])
-        self.run_move(self.window(fake), [head(), head(), EMPTY, EMPTY])
-        self.assertEqual(fake.patches, [(2, settings.cloud_label(SN1) + " T2")])
+                usage.printer_ident(snapcloud.host_for(SN2)): {"1": 2},   # another cloud U1's link
+                usage.printer_ident(snapcloud.host_for(SN1)): {"2": 3}}}, f)   # its own: no say
+        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1"), spool(2, "Snapmaker U1 T2"), spool(3, "Snapmaker U1 T3")])
+        self.run_move(self.window(fake), [head(), head(), head(), EMPTY])
+        self.assertEqual(fake.patches, [(3, settings.cloud_label(SN1) + " T3")])
 
     def test_a_spool_moved_meanwhile_is_not_taken_back(self):
         fake = FakeSpoolman([spool(1, "Snapmaker U1 T1")])
@@ -218,6 +220,25 @@ class CloudMoveTests(unittest.TestCase):
         svc = self.window(fake)
         self.run_move(svc, [head(), dict(head(), type=""), EMPTY, EMPTY])   # T2 loaded, its material not read yet
         self.assertEqual((fake.patches, self.marked, svc.target.name), ([], [], OLD))
+
+    def test_a_head_that_never_says_what_it_holds_is_left_out_in_the_end(self):
+        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1"), spool(2, "Snapmaker U1 T2")])
+        svc = self.window(fake)
+        for _ in range(service.MOVE_PATIENCE + 1):
+            svc._moved[SN1] = 0.0
+            self.run_move(svc, [head(), dict(head(), type=""), EMPTY, EMPTY])
+        self.assertEqual(fake.locations(), {1: settings.cloud_label(SN1) + " T1", 2: "Snapmaker U1 T2"})
+        self.assertEqual(self.marked, [SN1])
+
+    def test_a_target_made_after_the_move_uses_the_own_name(self):
+        fake = FakeSpoolman([spool(1, "Snapmaker U1 T1")])
+        svc = self.window(fake)
+        self.run_move(svc, [head(), EMPTY, EMPTY, EMPTY])
+        later = service.Target(snapcloud.HOST, "%s@me#1" % SN1, OLD, URL, serial=SN1,
+                               moved_to=settings.cloud_label(SN1))   # the setting wasn't saved (another window)
+        with mock.patch.object(svc, "load_spool_cache"):
+            svc.set_target(later)
+        self.assertEqual((svc.target.name, svc.target.moved_to), (settings.cloud_label(SN1), ""))
 
     def test_a_failing_spoolman_or_marker_never_breaks_the_status_loop(self):
         fake = FakeSpoolman([spool(1, "Snapmaker U1 T1")])
@@ -303,6 +324,10 @@ class PluginTargetTests(unittest.TestCase):
         target = self.target()   # the U1 at 10.0.0.5 uses the printer name setting too: nothing moves
         self.assertEqual((target.name, target.moved_to), (settings.cloud_label(SN1), ""))
         self.assertEqual(target.others, (OLD,))
+        self.assertIn(SN1, self.store.effective()["cloud_links_moved"])   # kept: another preset later changes nothing
+        self.store.update({"host": ""})
+        with mock.patch.dict(self.ns, {"preset_address": mock.Mock(side_effect=ValueError("no preset"))}):
+            self.assertEqual((self.target().name, self.target().moved_to), (settings.cloud_label(SN1), ""))
 
     def test_signed_out_it_keeps_the_printer_name_and_every_link(self):
         with mock.patch.dict(self.ns, {"cloud_use": lambda cfg: ""}):
@@ -310,12 +335,12 @@ class PluginTargetTests(unittest.TestCase):
         self.assertEqual((target.name, target.moved_to, target.others), (OLD, "", ()))
 
     def test_a_cloud_print_books_by_the_name_its_tab_uses(self):
-        cfg = self.store.effective()
-        self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop", cfg), settings.cloud_label(SN1))
-        self.assertEqual(self.ns["job_label"]("10.0.0.5", "Workshop", cfg), "Workshop U1")
-        self.store.update({"host": ""})
-        with mock.patch.dict(self.ns, {"preset_address": mock.Mock(side_effect=ValueError("no preset"))}):
-            self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop", self.store.effective()), OLD)
+        cfg = self.store.effective()   # no preset read: a print's thread may not read them
+        with mock.patch.dict(self.ns, {"preset_address": mock.Mock(side_effect=AssertionError("preset read"))}):
+            self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop", cfg), OLD)
+            self.assertEqual(self.ns["job_label"]("10.0.0.5", "Workshop", cfg), "Workshop U1")
+            cfg = {**cfg, "cloud_links_moved": [SN1]}
+            self.assertEqual(self.ns["job_label"](snapcloud.host_for(SN1), "Workshop", cfg), settings.cloud_label(SN1))
 
 
 class SignOutAcrossWindowsTests(unittest.TestCase):
@@ -417,6 +442,26 @@ class SignOutAcrossWindowsTests(unittest.TestCase):
         self.assertTrue(os.path.exists(self.path))
         self.assertTrue(self.one.signed_in and self.two.signed_in)
         self.assertEqual(self.server.requests[-1]["headers"]["authorization"], "Bearer eyJaccess.two")
+
+    def test_reading_the_sign_in_never_waits_on_a_refresh(self):
+        took = threading.Event()
+        hold = threading.Thread(target=lambda: (self.two._lock.acquire(), took.set(), time.sleep(1),
+                                                self.two._lock.release()))
+        hold.start()
+        took.wait(5)
+        started = time.monotonic()
+        self.assertTrue(self.two.signed_in)
+        self.assertLess(time.monotonic() - started, 0.5)
+        hold.join()
+
+    def test_a_refresh_that_cannot_have_the_file_says_busy_and_spends_nothing(self):
+        self.now[0] += 7200
+        with mock.patch.object(snapid, "REFRESH_WAIT", 0.05), \
+                mock.patch.object(snapid.locks, "_try", lambda f: False):
+            with self.assertRaises(snapid.Unreachable):
+                self.two.devices()
+        self.assertEqual(self.server.requests, [])
+        self.assertTrue(self.two.signed_in)
 
     def test_a_file_being_replaced_is_read_again_later(self):
         with mock.patch.object(self.two, "_load", return_value=({}, False)):

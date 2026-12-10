@@ -34,6 +34,7 @@ REGIONS = {   # region -> (API base, client "id:secret" of Snapmaker's own apps)
 TIMEOUT = 20
 UPLOAD_TIMEOUT = 600
 REFRESH_EARLY = 120   # s: a token this close to its end is refreshed before use
+REFRESH_WAIT = 2 * TIMEOUT + 5   # s a refresh waits for another window's (its sign-in server answer and file write)
 MAX_ANSWER = 4 << 20
 
 WRONG_LOGIN = "Snapmaker didn't accept the sign-in: %s"
@@ -112,12 +113,16 @@ class Account:
     def _sync(self):
         """Take up the file when another window changed it: signed out there (the file gone), signed in or refreshed.
         A file that can't be read now (another window replacing it) is read again next time."""
-        with self._lock:
+        if not self._lock.acquire(blocking=False):   # a refresh is under way (it syncs itself): never wait on it
+            return
+        try:
             stamp = self._file_stamp()
             if stamp is not False and stamp != self._stamp:
                 data, read = self._load()
                 if read:
                     self._stamp, self._data = stamp, data
+        finally:
+            self._lock.release()
 
     def _save(self, data):
         """A sign-in: written for every window (under the file's lock when it can be had: a sign-in never fails on it)."""
@@ -247,7 +252,9 @@ class Account:
         """New tokens from the refresh token, unless another thread or window already replaced `stale`. One window at a
         time (the file's lock): the others then use its tokens. Signs out when refused; never writes the tokens back
         over another window's sign-out or sign-in meanwhile."""
-        with self._lock, locks.exclusive(self.path + ".lock", wait=TIMEOUT) as got:
+        with self._lock, locks.exclusive(self.path + ".lock", wait=REFRESH_WAIT) as got:
+            if not got:   # another window's renewal takes this long: never spend the same refresh token beside it
+                raise Unreachable(tr(BUSY))
             self._sync()
             if not self._data:
                 raise SignedOut(tr(SIGNED_OUT))
@@ -270,10 +277,7 @@ class Account:
                 if not self._data:
                     raise SignedOut(tr(SIGNED_OUT))
                 return
-            if got:
-                self._write(data)
-            else:   # another window holds the file: these tokens are this window's only
-                self._data = data
+            self._write(data)
 
     # ---------------------------------------------------------------- account API
 

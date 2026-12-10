@@ -646,6 +646,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             if serial:   # its own Spoolman location (moved to once); the LAN U1s' spools are never its own
                 known, host_known = lan_locations(cfg), snapcloud.host_for(serial)
                 name, moved_to = settings.cloud_names(cfg, serial, [p["name"] for p in known])
+                if not moved_to and serial not in cfg["cloud_links_moved"]:   # a LAN U1 has the shared name: kept
+                    _cloud_links_moved(serial)   # so prints and later starts use its own name too, whatever preset
         else:
             host, key, choices = self._choices(cfg)
             known = settings.printer_locations(cfg, host)
@@ -2456,15 +2458,17 @@ def job_host(host, client):
 
 def job_label(tracked, name, cfg):
     """The Spoolman location prefix a print's filament use is booked by: a cloud U1's (job_host) as its tab uses it
-    (settings.cloud_names), else `name`'s."""
+    (its own once cloud_links_moved has it, else the shared printer name), else `name`'s."""
     sn = snapcloud.serial_of(tracked)
-    return settings.cloud_names(cfg, sn, [p["name"] for p in lan_locations(cfg)])[0] if sn \
-        else settings.printer_label(clean(name))
+    if not sn:
+        return settings.printer_label(clean(name))
+    return settings.cloud_label(sn) if sn in (cfg.get("cloud_links_moved") or []) \
+        else settings.printer_label(clean(cfg.get("printer_name")))
 
 
 def lan_locations(cfg):
     """settings.printer_locations of the LAN U1s alone: the saved ones and the default (fixed address, else the
-    preset's as the UI thread last read it), as publish_locations."""
+    preset's), as publish_locations. UI thread (it may read the presets)."""
     try:
         default = clean(cfg.get("host")) or preset_address()[0]
     except Exception:   # no U1 preset or no address: only the saved printers
@@ -3164,11 +3168,13 @@ class U1Agent(pa.PrinterAgentBase):
         except Exception as e:   # the trays keep the Spooler, Snapmaker and Generic ids
             log("agent: filament presets not indexed (%s)" % e)
         with self._lock:
-            host = self.host
+            host, client = self.host, self.client
+        tracked = job_host(host, client)   # a Snapmaker Cloud U1 by its serial: its own Spoolman location
         known = settings.printer_locations(cfg, clean(cfg.get("host")) or host)
-        name = next((p["name"] for p in known if settings.same_printer(p["host"], host)),
-                    settings.printer_label(clean(cfg.get("printer_name"))))
-        args = (clean(cfg.get("spoolman_url")), name, settings.other_labels(known, host))
+        name = job_label(tracked, "", cfg) if snapcloud.serial_of(tracked) else \
+            next((p["name"] for p in known if settings.same_printer(p["host"], host)),
+                 settings.printer_label(clean(cfg.get("printer_name"))))
+        args = (clean(cfg.get("spoolman_url")), name, settings.other_labels(known, tracked))
         threading.Thread(target=self._load_links, args=args, name="u1control-links", daemon=True).start()
 
     def _load_links(self, url, printer_name, others=()):

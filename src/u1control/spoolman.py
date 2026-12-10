@@ -253,11 +253,12 @@ def relabel(client, old, new):
     return moved
 
 
-def cloud_moves(spools, heads, old, taken=()):
+def cloud_moves(spools, heads, old, taken=(), patient=True):
     """{spool id: head index} of the spools a Snapmaker Cloud U1 holds that still sit at the shared "<old> T<n>": the
     U1's toolhead n is loaded with that material and a close colour (best_spool's limit). A head two such spools fit,
     an empty head, and a spool in `taken` (another printer's links) stay as they are: nothing is moved on a guess.
-    None while a loaded head with a spool waiting there doesn't say its material and colour yet (ask again later)."""
+    None while a loaded head with a spool waiting there doesn't say its material and colour yet (ask again later);
+    patient=False: such a head's spools stay too."""
     out = {}
     for t in range(u1.TOOLHEADS):
         head = heads[t] if t < len(heads) else {}
@@ -266,7 +267,9 @@ def cloud_moves(spools, heads, old, taken=()):
         if not waiting or not head.get("loaded"):
             continue
         if not head.get("type") or not u1.norm_colour(head.get("colour")):
-            return None
+            if patient:
+                return None
+            continue
         fits = [sp["id"] for sp in waiting
                 if match_score(head, sp) is not None and match_score(head, sp) <= u1.DELTA_E_NEAR]
         if len(fits) == 1 and fits[0] not in taken:

@@ -69,6 +69,7 @@ STALE = "the selected printer changed; nothing was sent to it"
 HOTEND_MAX, BED_MAX = u1.HOTEND_MAX, u1.BED_MAX   # °C: what cmd_temperature clamps to (the page shows and validates the same)
 NO_U1 = "no U1 selected: choose a Snapmaker U1 printer with an address"
 FOLLOW_RETRY, FOLLOW_RETRY_MAX = 30.0, 300.0   # s: spool follow back-off after a failed Spoolman read (doubling)
+MOVE_PATIENCE = 10   # Spoolman location move: tries a loaded head may not say what it holds before it is left out
 FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware Config API gave no clear answer
 
 
@@ -143,6 +144,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.last_state = None
         self.on_moved = None   # plugin: on_moved(serial) keeps that a cloud U1's spools moved (cloud_links_moved)
         self._moved = {}   # serial -> None (done in this process) or time.monotonic() of the next try
+        self._move_waits = {}   # serial -> tries a head didn't say what it holds (MOVE_PATIENCE, then it is skipped)
         self._reset_printer_state()
         self.jobs = queue.Queue()
         self.thumbs = queue.Queue(THUMB_QUEUE)
@@ -185,6 +187,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def set_target(self, target):
         client = None
+        if target.moved_to and target.serial and self._moved.get(target.serial, 0.0) is None:
+            self._use_own(target)   # moved in this process; the setting saying so isn't read back yet
         with self.lock:
             prev = self.target
             changed = self.target is None or self.target.key() != target.key()
@@ -686,12 +690,15 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self._moved[sn] = time.monotonic() + FOLLOW_RETRY
         old, new = target.name, target.moved_to
         try:   # on _push_status's thread: _spoolman() is this printer's
-            lan = {sid for ident, links in self._read_spool_cache()["bindings"].items() if isinstance(links, dict)
-                   and not snapcloud.serial_of(ident) and ident != printer_ident(snapcloud.HOST)
-                   for sid in links.values()}
+            mine = {printer_ident(snapcloud.host_for(sn)), printer_ident(snapcloud.HOST)}
+            taken = {sid for ident, links in self._read_spool_cache()["bindings"].items()   # other printers' links
+                     if isinstance(links, dict) and ident not in mine for sid in links.values()}
             smc = self._spoolman()
-            moves = sm.cloud_moves([sm.spool_view(x) for x in smc.spools()], heads, old, lan)
+            waits = self._move_waits.get(sn, 0)
+            moves = sm.cloud_moves([sm.spool_view(x) for x in smc.spools()], heads, old, taken,
+                                   patient=waits < MOVE_PATIENCE)
             if moves is None:
+                self._move_waits[sn] = waits + 1
                 return   # a head doesn't say what it holds yet
             moved = 0
             for sid, head in sorted(moves.items()):
@@ -720,9 +727,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             self._notice(tr("This U1's spools now have their own Spoolman location: %s") % new, gen)
 
     def _use_own(self, target):
+        """The cloud U1's spools moved: `target` (and the one the plugin made since, for the same U1) use its own name."""
         with self.lock:
-            if target.moved_to:
-                target.name, target.moved_to = target.moved_to, ""
+            for t in {id(x): x for x in (target, self.target) if x is not None}.values():
+                if t.serial == target.serial and t.moved_to:
+                    t.name, t.moved_to = t.moved_to, ""
 
     def _is_own_write(self, head, state):   # caller holds self.lock
         """True once (and clears the mark) when the head now shows what _bind just wrote to it."""
