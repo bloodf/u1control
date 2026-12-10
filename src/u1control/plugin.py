@@ -868,6 +868,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 if changes.get("api_key") == "••••":
                     del changes["api_key"]  # the masked value the page was shown
                 changes.pop("ai_control", None)   # only its own message changes it (Settings > AI assistants)
+                changes.pop("preset_hosts", None)   # only host_plan keeps them, never the page
                 if browser and set(changes) & {"printers", "bridge_used"}:
                     raise TabOnly()
                 self._settings().update(changes)
@@ -1098,6 +1099,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def _config_message(self):
         cfg = self._config()
         cfg["api_key"] = "••••" if cfg.get("api_key") else ""
+        cfg.pop("preset_hosts", None)   # addresses and API keys kept for printer presets: never the page's
         try:   # the header's printer select: the saved printers and, first, the preset's when it isn't one of them
             choices = self._choices(cfg)[2] if cfg["printers"] and not cfg["snapmaker_cloud"] else []
         except Exception as e:
@@ -1383,9 +1385,14 @@ def host_plan(cfg):
         if len(values) > 2 or not (current == values["print_host"] and preset_value(bundle, printer, "printhost_apikey") == key):
             plan = (printer.name, {} if getattr(printer, "is_system", False) else values,
                     BRIDGE_SYSTEM if getattr(printer, "is_system", False) else BRIDGE_ADDED)
+            if plan[1] and current and not on_bridge(current) and not clean(cfg.get("host")) and not cfg.get("printers"):
+                # its U1 is known from this preset alone: kept for this preset (never as Settings > Printer address,
+                # which every preset would then use), so switching Snapmaker Cloud off gives it back (BRIDGE_REMOVED)
+                plan += ({printer.name: {"host": current,
+                                         "api_key": clean(preset_value(bundle, printer, "printhost_apikey"))}},)
     elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1 \
             and not cloud_chosen(cfg):
-        direct = bridge_target(cfg)
+        direct = (cfg.get("preset_hosts") or {}).get(printer.name) or bridge_target(cfg)   # its own U1 first
         if direct and not getattr(printer, "is_system", False):
             plan = (printer.name, {"print_host": direct["host"], "printhost_apikey": direct["api_key"]}, BRIDGE_REMOVED)
     elif current and not on_bridge(current) and moved_to(current):
@@ -1412,11 +1419,18 @@ def apply_host(plan):
     printer preset, unsaved like a hand edit. Returns the preset name when written."""
     if plan is None or not plan[1]:
         return None
-    name, values, notice = plan
+    name, values, notice = plan[:3]
     tx = orca.host.preset.printer.begin_update("")
     if tx.target_name != name:   # the user switched printer meanwhile: leave the other preset alone
         _host_done.discard((name, values.get("print_host", ""), notice))
         return None
+    if len(plan) > 3:   # the preset's own U1, kept before the preset loses it (host_plan)
+        try:
+            get_store(None).update({"preset_hosts": plan[3]})
+        except Exception as e:   # another window holds the settings: the preset stays as it is, tried again later
+            log("printer preset %s left on its own U1: its address could not be kept (%s)" % (name, e))
+            _host_done.discard((name, values.get("print_host", ""), notice))
+            return None
     for k, v in values.items():
         tx.set(k, v)
     tx.commit()

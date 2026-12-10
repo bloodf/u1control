@@ -69,6 +69,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
          "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
          "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)
+         "preset_hosts": {},   # printer preset name -> {"host", "api_key"}: the U1 it sent to before Snapmaker Cloud put it on the bridge
          "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
@@ -273,6 +274,21 @@ def setup_purifier(options):
     return last if options.get("remember_print_options") and last in PURIFIER_CHOICES else options["purifier"]
 
 
+def clean_preset_hosts(value):
+    """{printer preset name: {"host", "api_key"}} with valid addresses, the PRINTERS_MAX latest; None when not a dict."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for name, entry in value.items():
+        name = " ".join(name.split())[:200] if isinstance(name, str) else ""
+        if not name or not isinstance(entry, dict) or not valid_address(entry.get("host")):
+            continue
+        key = entry.get("api_key") if isinstance(entry.get("api_key"), str) else ""
+        out.pop(name, None)   # written again: the latest
+        out[name] = {"host": str(entry["host"]).strip().strip('"')[:200], "api_key": key.strip()[:200]}
+    return dict(list(out.items())[-PRINTERS_MAX:])
+
+
 def clean_cloud_printer(value):
     """{"sn", "id", "name"} (short strings, sn required) or {}; None when it can't be used."""
     if value == {}:
@@ -414,6 +430,7 @@ class Store:
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
             out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
             out["cloud_links_moved"] = clean_moved(out["cloud_links_moved"]) or []
+            out["preset_hosts"] = clean_preset_hosts(out["preset_hosts"]) or {}
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):
@@ -483,6 +500,10 @@ class Store:
                     clean = clean_moved(value)
                     if clean is not None:
                         data[key] = clean_moved((clean_moved(data.get(key)) or []) + clean)
+                elif key == "preset_hosts":   # merged: another window's presets are never dropped
+                    clean = clean_preset_hosts(value)
+                    if clean is not None:
+                        data[key] = clean_preset_hosts({**(clean_preset_hosts(data.get(key)) or {}), **clean})
                 elif key == "dashboard":
                     clean = clean_dashboard(value)
                     if clean is not None:

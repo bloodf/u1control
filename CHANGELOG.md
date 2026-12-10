@@ -14,6 +14,8 @@
 - A print snapshots spool links only once they were read from Spoolman this session, not the list saved last time.
 - A mistyped Spoolman address (an unclosed "[") is treated as no address instead of showing the U1 offline.
 - Turning Snapmaker Cloud off and on again in one session points the printer preset at the print bridge again.
+- A U1 known only from its printer preset gets its address back when Snapmaker Cloud is switched off. The address is
+  kept for that preset alone, so another preset never takes it.
 - Background threads no longer read OrcaSlicer's printer presets when telling Spooler the printers' locations.
 
 ## [0.38.0] - 2026-12-10

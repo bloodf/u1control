@@ -183,5 +183,105 @@ class PluginTests(unittest.TestCase):
         self.assertIsNotNone(again)   # not taken for done: Print goes to the cloud U1 again
         self.assertEqual(again[2], ns["BRIDGE_ADDED"])
 
+
+class PresetAddressTests(unittest.TestCase):
+    """Owner item #4: a U1 known only from its printer preset gets its own address back when Snapmaker Cloud is
+    switched off. The address is kept per preset, never as Settings > Printer address."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.artifact = _artifact()
+
+    def setUp(self):
+        self.storage = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.storage, True)
+
+    def window(self, name, host, key=""):
+        """A window with printer preset `name` (print_host `host`) selected; settings shared through the file."""
+        self.orca = fakes.install_orca(storage=self.storage, preset={"name": name, "printer_model": "Snapmaker U1",
+                                                                     "print_host": host, "printhost_apikey": key})
+        ns = fakes.load_wheel(self.artifact)
+        ns["log"] = lambda *a: None
+        ns["_bridge"] = types.SimpleNamespace(port=8766, stop=lambda: None)
+        return ns, ns["get_store"](None)
+
+    def cloud(self, store, on):
+        store.update({"auto_add_pipeline": True, "snapmaker_cloud": on, "cloud_printer": {"sn": SN1, "id": "4"}})
+
+    def test_each_preset_gets_its_own_u1_back_and_no_global_address_is_set(self):
+        bridge_host = "127.0.0.1:8766"
+        ns, store = self.window("Shop A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        self.assertEqual(ns["apply_host"](ns["host_plan"](store.effective())), "Shop A")
+        ns_b, store_b = self.window("Shop B", "10.0.0.6", "kb")   # another window, another preset
+        self.assertEqual(ns_b["apply_host"](ns_b["host_plan"](store_b.effective())), "Shop B")
+        cfg = store_b.effective()
+        self.assertEqual((cfg["host"], cfg["api_key"], cfg["printers"]), ("", "", []))   # never global
+        self.assertEqual(cfg["preset_hosts"], {"Shop A": {"host": "10.0.0.5", "api_key": "ka"},
+                                               "Shop B": {"host": "10.0.0.6", "api_key": "kb"}})
+        self.cloud(store_b, False)
+        off = ns_b["host_plan"](store_b.effective())   # B selected: B's own U1, never A's
+        self.assertEqual((off[0], off[1], off[2]), ("Shop B", {"print_host": "10.0.0.6", "printhost_apikey": "kb"},
+                                                    ns_b["BRIDGE_REMOVED"]))
+        ns_a, store_a = self.window("Shop A", bridge_host, ns["bridge_key"]())   # A again, still on the bridge
+        off = ns_a["host_plan"](store_a.effective())
+        self.assertEqual(off[1], {"print_host": "10.0.0.5", "printhost_apikey": "ka"})
+        self.assertEqual(ns_a["apply_host"](off), "Shop A")
+        self.assertEqual(self.orca.printer_calls[-1], {"print_host": "10.0.0.5", "printhost_apikey": "ka"})
+
+    def test_a_preset_without_a_kept_address_is_left_alone(self):
+        ns, store = self.window("Shop A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        ns["apply_host"](ns["host_plan"](store.effective()))
+        ns_c, store_c = self.window("Shop C", "127.0.0.1:8766")   # on the bridge, its own U1 never kept
+        self.cloud(store_c, False)
+        self.assertIsNone(ns_c["host_plan"](store_c.effective()))   # never A's address
+
+    def test_a_preset_switched_meanwhile_keeps_its_address_unwritten(self):
+        ns, store = self.window("Shop A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        plan = ns["host_plan"](store.effective())
+        self.orca.host.preset.printer.begin_update = lambda name: types.SimpleNamespace(target_name="Shop B")
+        self.assertIsNone(ns["apply_host"](plan))
+        self.assertEqual(store.effective()["preset_hosts"], {})   # nothing kept for a preset that wasn't changed
+
+    def test_an_address_that_cannot_be_kept_leaves_the_preset_alone(self):
+        ns, store = self.window("Shop A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        plan = ns["host_plan"](store.effective())
+        with mock.patch.object(type(store), "update", mock.Mock(side_effect=settings.Busy("another window"))):
+            self.assertIsNone(ns["apply_host"](plan))
+        self.assertEqual(self.orca.printer_calls, [])   # the preset keeps its own U1
+        self.assertIsNotNone(ns["host_plan"](store.effective()))   # tried again on the next event
+
+    def test_the_page_never_sees_or_sets_the_kept_addresses(self):
+        ns, store = self.window("Shop A", "10.0.0.5", "ka")
+        self.cloud(store, True)
+        ns["apply_host"](ns["host_plan"](store.effective()))
+        ns["_bridge"] = None   # the page's own messages only
+        page = ns["U1ControlPage"]()
+        page.post_message = lambda m: None
+        self.addCleanup(lambda: ns["service"]().close())
+        self.assertNotIn("preset_hosts", page._config_message()["settings"])
+        page.on_message({"type": "save_settings", "settings": {"preset_hosts": {"Shop A": {"host": "10.9.9.9"}}}})
+        self.assertEqual(store.effective()["preset_hosts"], {"Shop A": {"host": "10.0.0.5", "api_key": "ka"}})
+
+
+class PresetHostsSettingTests(unittest.TestCase):
+    def test_windows_merge_and_bad_entries_are_dropped(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, "settings.json")
+        one, two = settings.Store(path), settings.Store(path)
+        one.effective(), two.effective()
+        one.update({"preset_hosts": {"A": {"host": "10.0.0.5", "api_key": "ka"}}})
+        cfg = two.update({"preset_hosts": {"B": {"host": "10.0.0.6", "api_key": ""}, "C": {"host": "not an address"},
+                                           "": {"host": "10.0.0.7"}, "D": "x"}})
+        self.assertEqual(cfg["preset_hosts"], {"A": {"host": "10.0.0.5", "api_key": "ka"},
+                                               "B": {"host": "10.0.0.6", "api_key": ""}})
+        many = {"P%d" % i: {"host": "10.0.1.%d" % i, "api_key": ""} for i in range(settings.PRINTERS_MAX + 5)}
+        self.assertEqual(len(one.update({"preset_hosts": many})["preset_hosts"]), settings.PRINTERS_MAX)
+
+
 if __name__ == "__main__":
     unittest.main()
