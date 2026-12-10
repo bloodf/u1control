@@ -13,6 +13,7 @@ import sys
 import threading
 
 import locks
+import snapcloud
 from i18n import tr
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
@@ -67,6 +68,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "multiace_preflight": False,   # opt-in return-only remote head preflight; never enabled by Automagic
          "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
          "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
+         "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)
          "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
@@ -218,9 +220,38 @@ def printer_choices(cfg, default_host="", default_key=""):
 
 def printer_locations(cfg, default_host=""):
     """[{"host", "name"}]: every printer U1 Control knows (printer_choices; without saved printers the default one,
-    none when its address is unknown) with the Spoolman location prefix its links use (printer_label)."""
+    none when its address is unknown) with the Spoolman location prefix its links use (printer_label), and the
+    Snapmaker Cloud U1 chosen (its host snapcloud.host_for, its prefix cloud_label)."""
     choices = printer_choices(cfg, default_host) or ([{"name": "", "host": default_host}] if default_host else [])
-    return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices]
+    sn = (cfg.get("cloud_printer") or {}).get("sn")
+    return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices] \
+        + ([{"host": snapcloud.host_for(sn), "name": cloud_label(sn)}] if sn else [])
+
+
+def cloud_label(sn):
+    """The Spoolman location prefix of the account's U1 with serial `sn`: its own, never the printer name setting
+    another U1 shares, and stable (a rename in Snapmaker's app keeps it). Ends in "U1", as Spooler needs; with " T<n>"
+    it fits Spoolman's 64 characters."""
+    return "Snapmaker %s U1" % sn[-48:]
+
+
+def cloud_names(cfg, sn, lan):
+    """(the Spoolman location prefix the account's U1 `sn` uses now, the one its spools move to once or ""). Until
+    they moved (cloud_links_moved) it keeps the printer name setting all cloud U1s shared, unless a LAN U1 (`lan`:
+    their prefixes) has that name: then the spools there are that U1's, none moves, and it starts on its own."""
+    own, old = cloud_label(sn), printer_label(cfg.get("printer_name"))
+    key = lambda text: " ".join(str(text).split()).lower()  # noqa: E731
+    if sn in (cfg.get("cloud_links_moved") or []) or key(old) in {key(n) for n in lan}:
+        return own, ""
+    return old, own
+
+
+def clean_moved(value):
+    """cloud_links_moved as stored: serials (clean_cloud_printer's), at most PRINTERS_MAX; None when not a list."""
+    if not isinstance(value, list):
+        return None
+    out = [sn for sn in value if isinstance(sn, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sn)]
+    return list(dict.fromkeys(out))[-PRINTERS_MAX:]
 
 
 def other_labels(locations, host):
@@ -380,6 +411,7 @@ class Store:
             out["printers"] = clean_printers(out["printers"]) or []
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
             out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
+            out["cloud_links_moved"] = clean_moved(out["cloud_links_moved"]) or []
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):
@@ -445,6 +477,10 @@ class Store:
                     clean = clean_cloud_printer(value)
                     if clean is not None:
                         data[key] = clean
+                elif key == "cloud_links_moved":   # only grows: another window's serial is never dropped
+                    clean = clean_moved(value)
+                    if clean is not None:
+                        data[key] = clean_moved((clean_moved(data.get(key)) or []) + clean)
                 elif key == "dashboard":
                     clean = clean_dashboard(value)
                     if clean is not None:

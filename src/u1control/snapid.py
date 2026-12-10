@@ -7,6 +7,9 @@ An emailed code signs in without a password. The account API answers {code, msg,
 
 Account keeps {region, email, access_token, refresh_token, expires_at} in one file readable by this user only
 (0600, written fresh and moved into place). Tokens are never logged or sent to the page; a refused refresh signs out.
+The file is shared by every OrcaSlicer window (process): each one takes up what another saved before it uses or
+refreshes the tokens (_sync), so a sign-out (the file gone) holds everywhere, and a refresh is only written back
+over the tokens it started from (under the file's lock), never over another window's sign-out or sign-in.
 """
 
 import base64
@@ -31,6 +34,7 @@ REGIONS = {   # region -> (API base, client "id:secret" of Snapmaker's own apps)
 TIMEOUT = 20
 UPLOAD_TIMEOUT = 600
 REFRESH_EARLY = 120   # s: a token this close to its end is refreshed before use
+REFRESH_WAIT = 2 * TIMEOUT + 5   # s a refresh waits for another window's (its sign-in server answer and file write)
 MAX_ANSWER = 4 << 20
 
 WRONG_LOGIN = "Snapmaker didn't accept the sign-in: %s"
@@ -72,24 +76,68 @@ class Account:
         self._open = (opener or _NO_PROXY).open
         self._clock = clock
         self._lock = threading.RLock()   # one refresh, save or sign-out at a time; a refresh's waiters use its tokens
-        self._data = self._load()
+        self._stamp = self._file_stamp()
+        self._data = self._load()[0]
         self._origins = set()   # scheme://host it reached (plugin.remember_origins: asked for at the next load)
 
     # ---------------------------------------------------------------- storage
 
     def _load(self):
+        """(the saved account, {} when signed out: no file, or one that isn't an account; read: False when the file is
+        there but can't be read now)."""
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, ValueError):
-            return {}
+        except FileNotFoundError:
+            return {}, True
+        except OSError:
+            return {}, False
+        except ValueError:
+            return {}, True
         if not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data[k]
                                                   for k in ("access_token", "refresh_token", "email")):
-            return {}
+            return {}, True
         data["region"] = data.get("region") if data.get("region") in REGIONS else "global"
-        return data
+        return data, True
+
+    def _file_stamp(self):
+        """What tells another window's save or sign-out apart: None without the file, False when unknown now."""
+        try:
+            st = os.stat(self.path)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return False
+        return st.st_mtime_ns, st.st_size, st.st_ino
+
+    def _sync(self):
+        """Take up the file when another window changed it: signed out there (the file gone), signed in or refreshed.
+        A file that can't be read now (another window replacing it) is read again next time."""
+        if not self._lock.acquire(blocking=False):   # a refresh is under way (it syncs itself): never wait on it
+            return
+        try:
+            stamp = self._file_stamp()
+            if stamp is not False and stamp != self._stamp:
+                data, read = self._load()
+                if read:
+                    self._stamp, self._data = stamp, data
+        finally:
+            self._lock.release()
 
     def _save(self, data):
+        """A sign-in: written for every window (under the file's lock when it can be had: a sign-in never fails on it)."""
+        with locks.exclusive(self.path + ".lock"):
+            self._write(data)
+
+    def _forget(self):   # caller holds self._lock
+        self._data = {}
+        try:
+            os.remove(self.path)
+        except FileNotFoundError:
+            pass
+        self._stamp = None
+
+    def _write(self, data):
         folder = os.path.dirname(self.path)
         if folder:
             os.makedirs(folder, 0o700, exist_ok=True)
@@ -104,10 +152,11 @@ class Account:
             except OSError:
                 pass
             raise
-        self._data = data
+        self._data, self._stamp = data, self._file_stamp()
 
     @property
     def signed_in(self):
+        self._sync()
         return bool(self._data)
 
     @property
@@ -131,12 +180,17 @@ class Account:
         return REGIONS[region or self.region][0].rsplit("/", 1)[0]
 
     def sign_out(self):
-        with self._lock:
-            self._data = {}
-            try:
-                os.remove(self.path)
-            except FileNotFoundError:
-                pass
+        """Forget the tokens here and in every window (the file goes). Never waits on another window's refresh: that
+        one sees the file gone and keeps nothing."""
+        with self._lock, locks.exclusive(self.path + ".lock", wait=0):
+            self._forget()
+
+    def _drop(self, token):
+        """A refused `token`: sign out, unless another window has renewed or signed in since (its tokens are used)."""
+        with self._lock, locks.exclusive(self.path + ".lock"):
+            self._sync()
+            if self._data.get("access_token") == token:
+                self._forget()
 
     # ---------------------------------------------------------------- sign-in
 
@@ -195,26 +249,42 @@ class Account:
                 "expires_at": self._clock() + (expires if type(expires) in (int, float) and expires > 0 else 3600)}
 
     def _refresh(self, stale):
-        """New tokens from the refresh token, unless another thread already replaced `stale`. Signs out when refused."""
-        with self._lock:
+        """New tokens from the refresh token, unless another thread or window already replaced `stale`. One window at a
+        time (the file's lock): the others then use its tokens. Signs out when refused; never writes the tokens back
+        over another window's sign-out or sign-in meanwhile."""
+        asked = time.monotonic()
+        with self._lock, locks.exclusive(self.path + ".lock", wait=REFRESH_WAIT) as got:
+            if not got and time.monotonic() - asked >= REFRESH_WAIT:   # never spend a refresh token beside another
+                raise Unreachable(tr(BUSY))   # window's renewal; a folder that can't hold a lock file renews anyway
+            self._sync()
             if not self._data:
                 raise SignedOut(tr(SIGNED_OUT))
             if self._data["access_token"] != stale:
                 return
+            used = self._data["refresh_token"]
             try:
-                data = self._token(self.region, self.email, {"grant_type": "refresh_token",
-                                                             "refresh_token": self._data["refresh_token"]})
+                data = self._token(self.region, self.email, {"grant_type": "refresh_token", "refresh_token": used})
             except Unreachable:
                 raise
             except CloudError as e:
-                self.sign_out()
-                raise SignedOut(tr(SIGNED_OUT)) from e
-            self._save(data)
+                self._sync()
+                if self._data.get("access_token") == stale:
+                    self._forget()
+                if not self._data:
+                    raise SignedOut(tr(SIGNED_OUT)) from e
+                return   # another window renewed or signed in meanwhile: its tokens
+            self._sync()
+            if self._data.get("refresh_token") != used:   # signed out (or in) in another window meanwhile
+                if not self._data:
+                    raise SignedOut(tr(SIGNED_OUT))
+                return
+            self._write(data)
 
     # ---------------------------------------------------------------- account API
 
     def api(self, method, path, body=None):
         """`data` of an account API answer, signed in; a token near its end, or refused once, is refreshed first."""
+        self._sync()
         if not self._data:
             raise SignedOut(tr(SIGNED_OUT))
         if self._clock() >= self._data.get("expires_at", 0) - REFRESH_EARLY:
@@ -228,9 +298,7 @@ class Account:
                 return self._call(data.get("region", "global"), method, path, body, token)
             except SignedOut:
                 if attempt == 2:
-                    with self._lock:
-                        if self._data.get("access_token") == token:   # not a new sign-in meanwhile
-                            self.sign_out()
+                    self._drop(token)   # not over a new sign-in or another window's refresh meanwhile
                     raise
                 self._refresh(token)
 

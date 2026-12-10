@@ -227,6 +227,7 @@ RU = {
     "%s was printing before OrcaSlicer closed and u1control didn't see how it ended, so its filament use was not recorded. Check Spoolman.": 'Печать %s шла до закрытия OrcaSlicer, и u1control не увидел, чем она закончилась, поэтому расход филамента не записан. Проверьте Spoolman.',
     '%s finished, but u1control never saw it printing, so its filament use was not recorded. Check Spoolman.': 'Печать %s завершилась, но u1control не видел, как она шла, поэтому расход филамента не записан. Проверьте Spoolman.',
     '%s was cancelled or failed; its filament use was not recorded.': 'Печать %s отменена или завершилась ошибкой; расход филамента не записан.',
+    "This U1's spools now have their own Spoolman location: %s": 'У катушек этого U1 теперь своё местоположение в Spoolman: %s',
     'u1control stopped waiting for %s to finish; its filament use was not recorded.': 'u1control перестал ждать завершения печати %s; расход филамента не записан.',
     'Spoolman usage for %s waits for a retry: %s': 'Расход в Spoolman для %s ожидает повтора: %s',
     'Spoolman usage for %s waits: %s.': 'Запись расхода в Spoolman для %s отложена: %s.',

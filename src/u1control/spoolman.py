@@ -119,6 +119,9 @@ class Spoolman:
     def spools(self):
         return self.call("GET", "/v1/spool", {"allow_archived": "false", "sort": "last_used:desc"}) or []
 
+    def spool(self, spool_id):
+        return self.call("GET", "/v1/spool/%d" % int(spool_id)) or {}
+
     def set_location(self, spool_id, location):
         return self.call("PATCH", "/v1/spool/%d" % int(spool_id), body={"location": location[:64]})
 
@@ -248,6 +251,30 @@ def relabel(client, old, new):
             client.set_location(sp["id"], "%s T%s" % (new, m.group(2)))
             moved += 1
     return moved
+
+
+def cloud_moves(spools, heads, old, taken=(), patient=True):
+    """{spool id: head index} of the spools a Snapmaker Cloud U1 holds that still sit at the shared "<old> T<n>": the
+    U1's toolhead n is loaded with that material and a close colour (best_spool's limit). A head two such spools fit,
+    an empty head, and a spool in `taken` (another printer's links) stay as they are: nothing is moved on a guess.
+    None while a loaded head with a spool waiting there doesn't say its material and colour yet (ask again later);
+    patient=False: such a head's spools stay too."""
+    out = {}
+    for t in range(u1.TOOLHEADS):
+        head = heads[t] if t < len(heads) else {}
+        slot = _location_key(LOCATION_FMT % (old, t + 1))
+        waiting = [sp for sp in spools if not sp.get("archived") and _location_key(sp.get("location")) == slot]
+        if not waiting or not head.get("loaded"):
+            continue
+        if not head.get("type") or not u1.norm_colour(head.get("colour")):
+            if patient:
+                return None
+            continue
+        fits = [sp["id"] for sp in waiting
+                if match_score(head, sp) is not None and match_score(head, sp) <= u1.DELTA_E_NEAR]
+        if len(fits) == 1 and fits[0] not in taken:
+            out[fits[0]] = t
+    return out
 
 
 def on_other_printer(location, others):
