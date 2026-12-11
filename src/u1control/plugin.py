@@ -827,7 +827,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 ip = str(data.get("ip") or "")
                 allow_found(ip)
                 ask_bridge(extra=1)   # a second saved U1 starts the print bridge: its permission asked here
-                self._add_found(data.get("id"), ip, data.get("use") is True, str(data.get("api_key") or ""))
+                use = data.get("use") is True   # a LAN U1 picked with Cloud on: the preset follows, as active_printer
+                follow = use and not browser and self._settings().effective()["snapmaker_cloud"]
+                self._add_found(data.get("id"), ip, use, str(data.get("api_key") or ""), follow)
             elif kind == "held":   # the banner's Accept / Ignore: a saved U1 with an API key found elsewhere
                 ip = str(data.get("ip") or "")
                 if data.get("accept") is not True:
@@ -1058,7 +1060,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "selection_changed"})   # the page says hello again: the new address
         threading.Thread(target=job, name="u1control-discover", daemon=True).start()
 
-    def _add_found(self, rid, ip, use, api_key=""):
+    def _add_found(self, rid, ip, use, api_key="", follow=False):
+        """`follow`: Snapmaker Cloud was on (add_found turns it off): the preset goes back too (_auto_pipeline)."""
         store = self._settings()
 
         def job():
@@ -1068,6 +1071,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
             sync_bridge()
+            if follow:
+                try:
+                    on_ui_thread(self._auto_pipeline)   # it reads the presets: OrcaSlicer's UI thread
+                except Exception as e:   # the preset follows at the tab's next sync
+                    log("auto-add U1 print setup after a found U1 failed: %r" % e)
             self._post({"type": "reply", "id": rid, "result": {"host": host}})
             self._post({"type": "selection_changed"})
         threading.Thread(target=job, name="u1control-add-found", daemon=True).start()
@@ -2620,6 +2628,8 @@ def cloud_state(account):
     try:
         state = client.state()
     except cloudlink.CloudOffline as e:   # off, or the broker can't be reached now: a state, said calmly
+        if client.link.presence() == "offline":   # a probe left unanswered: the same words as between probes
+            return {"state": "offline", "text": tr(cloudlink.OFFLINE_CHIP) % (client.name or client.link.sn)}
         return {"state": "offline", "text": str(e)}
     except Exception as e:
         return {"state": "no_answer", "text": str(e)}
@@ -3293,9 +3303,10 @@ class U1Agent(pa.PrinterAgentBase):
             self._cb = {}   # OrcaSlicer's callbacks end with the plugin: no thread calls them after this
         if queue_fn is not None and _queue_on_main is queue_fn:
             _queue_on_main = None
+        end = time.monotonic() + 2.0   # one deadline for them all: never 2 s each on the UI thread
         for t in polls:   # a status thread mid-round may be opening a cloud session: it ends first (_bridge_target)
             if t is not threading.current_thread():
-                t.join(2.0)
+                t.join(max(0.0, end - time.monotonic()))
         close_cloud()
 
     def _refresh_catalog(self):
