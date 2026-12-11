@@ -311,7 +311,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 result = handler(**args)
             self.publish({"type": "reply", "id": request_id, "result": result})
         except (PrinterError, sm.SpoolmanError, ValueError) as e:
-            self.publish({"type": "reply", "id": request_id, "error": str(e)})
+            extra = cloudlink.describe(e, client) if command == "connect" else {}   # the page's first answer: calm if cloud
+            self.publish({"type": "reply", "id": request_id, "error": str(e), **extra})
         except Exception as e:  # never kill the worker; keep details in the log only
             self.log("u1control: %s failed: %s\n%s" % (command, e, traceback.format_exc()))
             self.publish({"type": "reply", "id": request_id, "error": tr("%s failed: %s") % (command, e)})
@@ -383,9 +384,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                             self.log("u1control: status read failed: %s" % e)
                         failing = True
                         self._status_failed(gen)
-                        if self._current(gen):
-                            self.publish({"type": "offline", "error": str(e) if isinstance(e, PrinterError)
-                                          else tr(REACH_REASONS["failed"])})
+                        if self._current(gen):   # kind/seen: a cloud U1 that is off is shown calmly (cloudlink.describe)
+                            self.publish({"type": "offline", "error": str(e) if isinstance(e, (PrinterError, PermissionError))
+                                          else tr(REACH_REASONS["failed"]), **cloudlink.describe(e, client)})
                 if screen and now >= self.screen_at:
                     with self._bound(gen, client, target):
                         self._push_screen()
@@ -825,6 +826,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             firmware = dict(self.firmware)
         return {"address": client.address, "firmware": firmware, "hostname": info.get("hostname"),
                 "klipper_state": info.get("state"), "printer": target.name, "generation": gen,
+                # Snapmaker Cloud: known before the first status, so nothing asks the U1's web server meanwhile
+                "lan_only": tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else "",
                 "limits": {"hotend": HOTEND_MAX, "bed": BED_MAX}}
 
     def _gcode(self, script):

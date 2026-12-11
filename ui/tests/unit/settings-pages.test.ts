@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 const SRC = fileURLToPath(new URL('../../src/', import.meta.url));
 const files = (dir: string): string[] => readdirSync(dir).flatMap(n => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : [join(dir, n)]));
 const view = readFileSync(join(SRC, 'components/SettingsView.vue'), 'utf8');
-const pages = [...view.matchAll(/\{ id: '([a-z-]+)', label: t\('([^']+)'\)/g)].map(m => ({ id: m[1], label: m[2] }));
+// label: a page key, or (Snapmaker Cloud) a text the plugin sends already translated (no key here)
+const pages = [...view.matchAll(/\{ id: '([a-z-]+)', label: (?:t\('([^']+)'\)|config\.value)/g)].map(m => ({ id: m[1], label: m[2] }));
 const sectionIds = new Set([...files(SRC).filter(f => f.endsWith('.vue')).flatMap(f => [...readFileSync(f, 'utf8').matchAll(/<(?:Oui(?:FormSection|Panel)|div)[^>]*\sid="([a-z-]+)"/g)].map(m => m[1]))]);
 // HOME: a group's id -> the page holding it
 const home = Object.fromEntries([...(view.match(/const HOME[^{]*\{([^}]*)\}/)?.[1] ?? '').matchAll(/'?([a-z-]+)'?: '([a-z-]+)'/g)].map(m => [m[1], m[2]]));
@@ -37,7 +38,7 @@ test('every link into Settings opens a page that exists', () => {
 
 test('page names, Back and the error label are translated in every language', () => {
   assert.ok(locales.length >= 5, 'locale files: ' + locales.length);
-  const keys = [...new Set([...pages.map(p => p.label), 'settings.back', 'settings.hasError'])];
+  const keys = [...new Set([...pages.flatMap(p => (p.label ? [p.label] : [])), 'settings.back', 'settings.hasError'])];
   for (const f of locales) {
     const text = readFileSync(f, 'utf8');
     for (const k of keys) {

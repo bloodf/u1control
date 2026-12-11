@@ -76,8 +76,9 @@ class Account:
         self._open = (opener or _NO_PROXY).open
         self._clock = clock
         self._lock = threading.RLock()   # one refresh, save or sign-out at a time; a refresh's waiters use its tokens
-        self._stamp = self._file_stamp()
-        self._data = self._load()[0]
+        stamp = self._file_stamp()
+        self._data, read = self._load()
+        self._stamp = stamp if read else False   # a file that couldn't be read now is read again at the next _sync
         self._origins = set()   # scheme://host it reached (plugin.remember_origins: asked for at the next load)
 
     # ---------------------------------------------------------------- storage
@@ -130,12 +131,8 @@ class Account:
             self._write(data)
 
     def _forget(self):   # caller holds self._lock
-        self._data = {}
-        try:
-            os.remove(self.path)
-        except FileNotFoundError:
-            pass
-        self._stamp = None
+        locks.remove(self.path)   # refused for good (Windows, another window reading): signed in still, as the file says
+        self._data, self._stamp = {}, None
 
     def _write(self, data):
         folder = os.path.dirname(self.path)
@@ -164,6 +161,11 @@ class Account:
         return self._data.get("email", "")
 
     @property
+    def since(self):
+        """When this sign-in was made (kept through renewals): tells a new sign-in as the same user apart."""
+        return self._data.get("since")
+
+    @property
     def region(self):
         return self._data.get("region", "global")
 
@@ -180,9 +182,10 @@ class Account:
         return REGIONS[region or self.region][0].rsplit("/", 1)[0]
 
     def sign_out(self):
-        """Forget the tokens here and in every window (the file goes). Never waits on another window's refresh: that
-        one sees the file gone and keeps nothing."""
-        with self._lock, locks.exclusive(self.path + ".lock", wait=0):
+        """Forget the tokens here and in every window (the file goes). After another window's refresh that holds the
+        file's lock (else that refresh could write its tokens back just after); one that takes longer sees the file
+        gone after its answer and keeps nothing."""
+        with self._lock, locks.exclusive(self.path + ".lock"):
             self._forget()
 
     def _drop(self, token):
@@ -201,7 +204,7 @@ class Account:
         data = self._token(region, email, {"grant_type": "password", "username": email,
                                            "password": password_hash(email, password), "scope": "profile openid"})
         with self._lock:
-            self._save(data)
+            self._save({**data, "since": time.time()})
 
     def send_code(self, email, region="global"):
         email = (email or "").strip()
@@ -216,7 +219,7 @@ class Account:
         data = self._token(region, email, {"grant_type": "urn:ietf:params:oauth:grant-type:email", "email": email,
                                            "code": code, "scope": "profile openid"})
         with self._lock:
-            self._save(data)
+            self._save({**data, "since": time.time()})
 
     def _token(self, region, email, form):
         """The account data a token answer gives (not saved). Unreachable when Snapmaker didn't really answer (no
@@ -278,7 +281,7 @@ class Account:
                 if not self._data:
                     raise SignedOut(tr(SIGNED_OUT))
                 return
-            self._write(data)
+            self._write({**data, "since": self._data.get("since")})   # a renewal is the same sign-in
 
     # ---------------------------------------------------------------- account API
 
@@ -338,7 +341,7 @@ class Account:
         except (OSError, http.client.HTTPException) as e:   # HTTPException: a broken answer, not an OSError
             raise Unreachable(tr(NO_ANSWER) % (getattr(e, "reason", None) or repr(e))) from e
         if len(body) > MAX_ANSWER:
-            raise Unreachable(tr(NO_ANSWER) % "too large")
+            raise Unreachable(tr(NO_ANSWER) % tr("too large"))
         try:
             answer = json.loads(body.decode("utf-8") or "{}")
         except ValueError:
@@ -367,12 +370,12 @@ class Account:
         """The account's broker login: {"endpoint", "port", "cert", "key", "client_id"} (PEM strings)."""
         d = self.api("GET", "/user/device/getMqttCert")
         if not isinstance(d, dict):
-            raise CloudError(tr(REFUSED) % "no broker login")
+            raise CloudError(tr(REFUSED) % tr("no broker login"))
         pick = lambda *keys: next((d[k] for k in keys if isinstance(d.get(k), str) and d[k]), "")  # noqa: E731
         cert = {"endpoint": pick("endpoint", "ip"), "port": d.get("port") if type(d.get("port")) is int else 8883,
                 "cert": pick("cert", "secretId"), "key": pick("key", "secretKey"), "client_id": pick("clientId", "clientid")}
         if not (cert["endpoint"] and cert["cert"] and cert["key"] and cert["client_id"]):
-            raise CloudError(tr(REFUSED) % "incomplete broker login")
+            raise CloudError(tr(REFUSED) % tr("incomplete broker login"))
         return cert
 
     def upload(self, device_id, local_path, name, cancelled=None):
@@ -384,7 +387,7 @@ class Account:
         target = self.api("POST", "/user/device/upload/create", body)
         if not isinstance(target, dict) or not isinstance(target.get("url"), str) or \
                 not target["url"].startswith("https://"):
-            raise CloudError(tr(REFUSED) % "no upload address")
+            raise CloudError(tr(REFUSED) % tr("no upload address"))
         size = os.path.getsize(local_path)
         try:
             with open(local_path, "rb") as f:
@@ -410,7 +413,7 @@ class Account:
             raise
         url = (done or {}).get("url") or (done or {}).get("filePath") if isinstance(done, dict) else None
         if not isinstance(url, str) or not url:
-            raise CloudError(tr(REFUSED) % "no file address")
+            raise CloudError(tr(REFUSED) % tr("no file address"))
         return url
 
 

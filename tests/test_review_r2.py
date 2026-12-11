@@ -148,7 +148,7 @@ class CloudUploadTests(unittest.TestCase):
     def test_an_unknown_method_is_a_404(self):
         link = cloudlink.Link(FakeAccount({}), SN, "")
         client = types.SimpleNamespace(connected=True, publish=lambda topic, payload: link._on_message(
-            topic, ('{"id": %d, "error": {"code": -32601, "message": "Method not found"}}'
+            SN + "/response", ('{"id": %d, "error": {"code": -32601, "message": "Method not found"}}'
                     % next(iter(link._pending))).encode()))
         link._client = client
         with self.assertRaises(PrinterError) as e:

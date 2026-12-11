@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import Button from 'primevue/button';
 import { OuiBanner, OuiIcon } from '@orca-plugins/ui-foundation/src/components';
 import { refresh, settings } from '@orca-plugins/ui-foundation/src/icons';
-import { s, openSettings, tracker, hello, printerName, printing, statusAge, controlsOff, busy, STALE_STATUS_S } from '../app/store';
+import { s, openSettings, tracker, hello, printerName, printing, statusAge, controlsOff, busy, cloudOffline, cloudElsewhere, cloudAccount, STALE_STATUS_S } from '../app/store';
 import { t, fmt } from '../core/i18n';
 import { deviceTab, hostState } from '../core/host';
 import { post } from '../core/bridge';
@@ -21,13 +21,16 @@ import { post } from '../core/bridge';
 // foundation-gap: OuiBanner (5.0.7) still always sets role alert/status; it should take `live: false` (and use
 // role="note" for static banners itself). Until then the role is overridden here and on static banners (role="note").
 const offline = computed(() => s.phase === 'unreachable' || !!s.offline);
+// A Snapmaker Cloud U1 that is off is a state, not an error: the app bar says Offline (and when it was last seen), the
+// controls point at a reason only a screen reader hears; no banner, no toast. Its sign-in failing is said once (banner).
 const firstRun = computed(() => s.phase === 'noTarget' && s.tab === 'dash');   // the Dashboard says it itself, with the way out
 const neverAnswered = computed(() => s.phase === 'unreachable' && !s.status && s.tab === 'dash');   // and this one too
 const waiting = computed(() => [...tracker.pending.values()].filter(p => p.key !== 'spools'));
 const addr = computed(() => s.info?.address ?? '');
 // One reason at a time, in this order (offline, no printer, connecting, no status yet, stale); busy can join stale.
 const show = computed(() => ({
-  offline: offline.value,
+  offline: offline.value && !cloudOffline.value && !cloudAccount.value,
+  account: cloudAccount.value,
   none: s.phase === 'noTarget',
   connecting: !offline.value && s.phase === 'connecting',
   noStatus: !offline.value && s.phase === 'connected' && !s.status,
@@ -49,6 +52,12 @@ const close = computed(() => t('common.close'));
       </OuiBanner>
     </div>
     <div class="u1-live" aria-live="polite" :data-test="firstRun ? undefined : 'target-banner'">
+      <p v-if="cloudOffline && !neverAnswered" id="heads-why" class="oui-sr" data-test="cloud-offline-why">{{ cloudElsewhere ? t('cloud.elsewhere.title') : t('cloud.offline.why', { printer: printerName }) }}</p>
+      <OuiBanner :show="show.account" :id="neverAnswered ? undefined : 'heads-why'" :style="neverAnswered ? 'display: none' : undefined" role="none" tone="error"
+                 dismissible :dismiss-key="`cloud-account:${addr}`" :close-label="close" :title="t('cloud.account.title')" data-test="cloud-account">
+        {{ s.offline || s.error }}
+        <template #actions><Button v-if="s.tab !== 'settings'" size="small" severity="secondary" :label="t('common.openSettings')" @click="openSettings('cloud')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button></template>
+      </OuiBanner>
       <!-- On the Dashboard's first run the Dashboard says it itself: hidden there, kept mounted so a dismissal holds. -->
       <OuiBanner :show="show.none" :id="firstRun ? undefined : 'heads-why'" :style="firstRun ? 'display: none' : undefined" role="none" tone="warn" dismissible dismiss-key="no-target" :close-label="close" :title="t('target.none.title')">
         {{ t('target.none.body') }}

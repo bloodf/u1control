@@ -3,14 +3,14 @@ import { computed, ref } from 'vue';
 import Button from 'primevue/button';
 import { OuiEmpty, OuiIcon, OuiPanel, OuiWidgetMaximize } from '@orca-plugins/ui-foundation/src/components';
 import { hand, x } from '@orca-plugins/ui-foundation/src/icons';
-import { s, lease, openSettings, run, tracker } from '../app/store';
+import { s, lease, openSettings, run, tracker, remoteWhy } from '../app/store';
 import { watchInView } from '../core/in-view';
 import { t } from '../core/i18n';
 
 /** The remote screen is the Extended Firmware's: on other firmware the card stays, off, and says why. */
 const needsExt = computed(() => s.info?.firmware.kind === 'stock');
 // Snapmaker Cloud: the touchscreen needs the U1's own web server.
-const off = computed(() => s.status?.read_only || s.status?.lan_only
+const off = computed(() => remoteWhy.value
   || (s.info?.firmware.kind === 'extended' ? '' : needsExt.value ? t('scr.needsExt') : t('reason.waiting')));
 
 // A card scrolled out of view (or behind a maximised widget) is not streamed to: the lease says so.
@@ -77,7 +77,7 @@ function up(e: PointerEvent) {
          it needs, with the way to the requirements. -->
     <OuiEmpty v-if="!s.scrOn || off" class="u1-scr-off" :icon="hand" :title="t('scr.off')" :text="off || undefined" data-test="screen-card">
       <template #actions>
-        <Button v-if="needsExt" severity="secondary" :label="t('scr.requirements')" data-test="screen-req" @click="openSettings('requirements')" />
+        <Button v-if="needsExt && !remoteWhy" severity="secondary" :label="t('scr.requirements')" data-test="screen-req" @click="openSettings('requirements')" />
         <Button v-else severity="secondary" :label="t('scr.show')" :disabled="!!off" data-focus-key="screen" data-test="screen-show" @click="toggle">
           <template #icon><OuiIcon :icon="hand" :size="14" /></template></Button>
       </template>

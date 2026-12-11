@@ -4,13 +4,14 @@ The U1 bridges Moonraker's MQTT API to the account's AWS IoT broker (u1-moonrake
 on <SN>/request, answers on <SN>/response). Link is one broker session for one printer, logged in with the account's
 own certificate (GET /user/device/getMqttCert), the broker checked against Amazon Root CA 1 and the system's CAs. Cloud is a Moonraker-shaped client
 on it, so the tab, its controls and the print path work as on the LAN; what needs the U1's own web server (camera,
-screen, file bytes) stays LAN-only.
+screen, file bytes) stays LAN-only. A U1 that is off is a state (CloudOffline, describe), not an alarm.
 
 configure() sets the printer the tab uses; current() hands it to service.connect.
 """
 
 import itertools
 import json
+import logging
 import os
 import random
 import ssl
@@ -18,6 +19,7 @@ import threading
 import time
 import urllib.parse
 
+import locks
 import mqtt
 import snapid
 from i18n import tr
@@ -45,40 +47,93 @@ rqXRfboQnoZsG4q5WTP468SQvvG5
 -----END CERTIFICATE-----
 """
 ROOT_CA = AMAZON_ROOT_CA1   # what the broker's certificate must chain to
-RPC_TIMEOUT = 15        # s: one answer from the U1 through the cloud
-RETRY_AFTER = 10.0      # s: after a failed broker login, calls fail at once this long instead of trying again
+RPC_TIMEOUT = 15        # s: one answer from the U1 through the cloud; unanswered this long = offline (staleness)
+RETRY_AFTER = 5.0       # s: the first pause after a failed broker login; doubles after each failure in a row
+RETRY_MAX = 300.0       # s: the longest pause (each pause is jittered down to half, so windows never retry in step)
+PRESENCE_WAIT = 10.0   # s: only a request left unanswered at least this long marks the U1 offline
+PROBE_EVERY = 30.0     # s: Settings' chip asks an offline U1 again at most this often
 PULL_POLL = 2.0         # s: between download status reads while the U1 fetches an uploaded file
 PULL_TIMEOUT = 900.0    # s: the longest the U1 may take to fetch one
+# Sent even to a U1 known to be offline: the status read is how it is seen again; an emergency stop is always tried.
+ALWAYS_SENT = frozenset({"printer.info", "printer.objects.query", "printer.emergency_stop"})
 _clock = time.monotonic
+log = logging.getLogger(__name__)
 
 NOT_ANSWERING = "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online."
 NO_BROKER = "Snapmaker Cloud's connection failed (%s). U1 Control keeps trying."
+OFFLINE = "The U1 is offline in Snapmaker Cloud. It works again here once it is back online."
+OFFLINE_CHIP = "%s is offline"
+ELSEWHERE = "Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes."
+CERT_REFUSED = "Snapmaker Cloud refused this account's printer connection. Sign out and in again in Settings > Snapmaker Cloud."
 LAN_ONLY = "Not available through Snapmaker Cloud: connect to the U1 on your network for this."
 PULL_FAILED = "The U1 couldn't fetch the file from Snapmaker Cloud (%s)."
 PRINTER_SAID = "printer said: %s"
 
 
+class CloudOffline(PrinterError):
+    """The U1 or the broker can't be reached now. A state the page shows calmly, never an alarm."""
+
+
+class CloudElsewhere(CloudOffline):
+    """Another OrcaSlicer window holds the account's broker session: as calm, but the page says that, not "off"."""
+
+
+class AccountProblem(PrinterError):
+    """The broker refused the account's certificate twice (a fresh one too): no more logins until a new session."""
+
+
+def describe(error, client=None):
+    """What the page needs to tell an outage apart: {"kind": "account" | "cloud" | "elsewhere" | "", "seen": wall time the U1 was
+    last heard through the cloud, or None}. "" is any other error (the LAN printer's)."""
+    kind = "account" if isinstance(error, (snapid.SignedOut, AccountProblem)) else \
+        "elsewhere" if isinstance(error, CloudElsewhere) else "cloud" if isinstance(error, CloudOffline) else ""
+    link = getattr(client, "link", None)
+    return {"kind": kind, "seen": link.seen_at if isinstance(link, Link) else None}
+
+
 class Link:
-    """One broker session for one printer. Thread-safe: callers share it; answers are matched by JSON-RPC id."""
+    """One broker session for one printer. Thread-safe: callers share it; answers are matched by JSON-RPC id.
+
+    Presence comes from the printer itself: anything it publishes on its topics (answers, status, notifications) says
+    it is online; its own {"server": "offline"} notice, or a request left unanswered for its whole timeout with nothing
+    heard since, says it is offline. Retained copies the broker replays on subscribe say nothing either way, except
+    the printer's own online/offline notice (its will). Commands to an offline U1 are refused at once (ALWAYS_SENT
+    excepted). A failed broker login waits RETRY_AFTER, doubling to RETRY_MAX, jittered; a certificate refused twice
+    (a fresh one too) is an AccountProblem: reported, never retried by this session. Only one OrcaSlicer window holds
+    the account's broker session (the broker drops a session when another logs in with the same client id)."""
 
     def __init__(self, account, sn, folder, client_factory=mqtt.Client):
         self.account, self.sn, self.folder = account, sn, folder
         self.email = account.email   # the account this session is for: another sign-in gets a new Link
         self.region = account.region   # and its region: a sign-in to the other region's broker gets a new Link too
+        self.since = getattr(account, "since", None)   # and the sign-in itself: one made after a sign-out we missed
         self.session = next(_sessions)   # this Link's number: a new one after a close gives the target a new key
         _sweep(folder)
         self._factory = client_factory
         self._client = None
         self._cert = None
         self._lock = threading.Lock()       # one login at a time
-        self._pending = {}                  # id -> [Event, answer]
-        self._failed_at, self._failure = None, ""
+        self._state = threading.Lock()      # _pending and presence
+        self._pending = {}                  # id -> [Event, answer, client]
+        self._ids = itertools.count(random.randint(1, 0x3FFFFFFF))   # unique here, unlikely to match another app's
+        self._failures, self._retry_at, self._failure = 0, None, ""
         self._closed = False
         self._tls_refused = 0   # TLS logins refused in a row with the current certificate
+        self._certs_refused = 0   # certificates refused in a row
+        self._account_problem = ""
+        self._topics = {sn + "/response": "response", sn + "/status": "status", sn + "/notification": "notification"}
+        self._heard_at = None   # _clock() of the last message from the U1
+        self.seen_at = None     # its wall time, for the page ("last seen")
+        self._offline = False
+        self._probed_at = None
 
     @property
     def connected(self):
         return self._client is not None and self._client.connected
+
+    @property
+    def _claim_path(self):
+        return os.path.join(self.folder, "broker.lock")
 
     def close(self):
         """For good: a closed session (signed out, another printer or account) never logs in again, and its
@@ -87,10 +142,47 @@ class Link:
             client, self._client, self._closed, self._cert = self._client, None, True, None
         if client:
             client.close()
+        if self.folder:
+            _unclaim(self._claim_path, self)
+
+    def presence(self):
+        """"online", "offline" or "unknown" (nothing heard and nothing missed yet)."""
+        with self._state:
+            if self._offline:
+                return "offline"
+            return "unknown" if self._heard_at is None else "online"
+
+    def probe_due(self):
+        """Settings' chip asks an offline U1 again at most every PROBE_EVERY seconds (the tab's status reads ask it
+        anyway): without the tab open nothing else would ever see it back."""
+        with self._state:
+            now = _clock()
+            if self._probed_at is not None and now - self._probed_at < PROBE_EVERY:
+                return False
+            self._probed_at = now
+            return True
+
+    def _heard(self, online=True):
+        with self._state:
+            self._offline = not online
+            if online:
+                self._heard_at, self.seen_at = _clock(), time.time()
+
+    def _missed(self, sent):
+        """A request sent at `sent` got no answer in time: offline, unless the U1 was heard since."""
+        with self._state:
+            if self._heard_at is None or self._heard_at < sent:
+                self._offline = True
 
     def _check_account(self):
-        """A closed session, or one whose account signed out (or is someone else's now), never reaches the broker."""
-        if self._closed or not _same_account(self):
+        """A closed session, or one whose account signed out (a refused refresh, another window) or is someone else's
+        now, never reaches the broker: such a session is closed for good (its socket, thread and certificate), so a
+        sign-in again makes a new one (configure)."""
+        if self._closed:
+            raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
+        if not _same_account(self):
+            threading.Thread(target=self.close, name="u1control-cloud-close", daemon=True).start()   # may hold _lock
+            self._closed = True
             raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
 
     def _context(self, cert):
@@ -123,74 +215,129 @@ class Link:
             self._check_account()
             if self.connected:
                 return self._client
-            if self._failed_at is not None and _clock() - self._failed_at < RETRY_AFTER:
-                raise PrinterError(tr(NO_BROKER) % self._failure)
+            if self._account_problem:
+                raise AccountProblem(tr(CERT_REFUSED))
+            if self._retry_at is not None and _clock() < self._retry_at:
+                raise CloudOffline(tr(NO_BROKER) % self._failure)
+            if self.folder and not _claim(self._claim_path, self):
+                raise CloudElsewhere(tr(ELSEWHERE))
             try:
-                cert = self._cert or self.account.mqtt_cert()
-                context = self._context(cert)   # a certificate ssl can't load is never kept: a new one next time
-                self._cert = cert
-                self.account.used("https://" + cert["endpoint"])
-                ask_host_wide("https://" + cert["endpoint"])   # OrcaSlicer's grant for the broker's host
-                client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=context,
-                                       keepalive=60, timeout=10, on_message=self._on_message,
-                                       on_close=lambda reason: self._on_close(client))
-                client.connect()
-                try:
-                    client.subscribe(self.sn + "/response")
-                except BaseException:
-                    client.close()
-                    raise
+                client = self._login()
             except mqtt.MqttError as e:
-                # Refused (expired, revoked, rotated): a new certificate next time. A TLS login that fails could
-                # also be the network: only twice in a row with this certificate counts as a refusal.
-                self._tls_refused = self._tls_refused + 1 if e.code == mqtt.TLS_REFUSED else 0
-                if isinstance(e, mqtt.MqttAuthError) or self._tls_refused >= 2:
-                    self._cert, self._tls_refused = None, 0
-                return self._fail(e)
-            except (ssl.SSLError, OSError, ValueError, KeyError) as e:
+                return self._refused(e)
+            except snapid.SignedOut:
+                raise
+            except (snapid.CloudError, ssl.SSLError, OSError, ValueError, KeyError) as e:
                 if isinstance(e, PermissionError):
                     raise
                 return self._fail(e)
-            self._client, self._failed_at, self._tls_refused = client, None, 0
+            self._client, self._failures, self._retry_at = client, 0, None
+            self._tls_refused = self._certs_refused = 0
             return client
 
+    def _login(self):
+        """A new broker session with every printer topic subscribed (again, after a drop)."""
+        cert = self._cert or self.account.mqtt_cert()
+        context = self._context(cert)   # a certificate ssl can't load is never kept: a new one next time
+        self._cert = cert
+        self.account.used("https://" + cert["endpoint"])
+        ask_host_wide("https://" + cert["endpoint"])   # OrcaSlicer's grant for the broker's host
+        client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=context,
+                               keepalive=60, timeout=10, on_message=self._on_message,
+                               on_close=lambda reason: self._on_close(client))
+        client.connect()
+        try:
+            for topic in self._topics:   # QoS 0, as u1-moonraker's default_qos
+                client.subscribe(topic)
+        except BaseException:
+            client.close()
+            raise
+        return client
+
+    def _refused(self, e):
+        """A failed broker login. Refused (expired, revoked, rotated): a new certificate next time; a TLS login that
+        fails could also be the network, so only twice in a row with one certificate counts as a refusal. A fresh
+        certificate refused as well (by the broker itself) is the account's problem: said once, never tried again by this
+        session; a new sign-in makes a new one."""
+        self._tls_refused = self._tls_refused + 1 if e.code == mqtt.TLS_REFUSED else 0
+        if isinstance(e, mqtt.MqttAuthError) or self._tls_refused >= 2:
+            self._cert, self._tls_refused = None, 0
+            # Only the broker's own refusal (CONNACK) counts against the account: a TLS login that fails is also what a
+            # captive portal, a TLS-inspecting proxy or a flapping VPN looks like.
+            self._certs_refused += isinstance(e, mqtt.MqttAuthError)
+            if self._certs_refused >= 2:
+                self._account_problem = str(e) or type(e).__name__
+                log.warning("Snapmaker Cloud: the broker refused the account's certificate twice (%s)", self._account_problem)
+                raise AccountProblem(tr(CERT_REFUSED)) from e
+        return self._fail(e)
+
     def _fail(self, e):
-        self._failed_at, self._failure = _clock(), str(e) or type(e).__name__
-        raise PrinterError(tr(NO_BROKER) % self._failure) from e
+        self._failures += 1
+        pause = min(RETRY_MAX, RETRY_AFTER * 2 ** min(self._failures - 1, 16))
+        self._retry_at = _clock() + pause * random.uniform(0.5, 1.0)
+        self._failure = str(e) or type(e).__name__
+        raise CloudOffline(tr(NO_BROKER) % self._failure) from e
 
     def _on_close(self, client):
         """A broker session ended: every call waiting for an answer on it fails now, not at its timeout."""
-        for waiter in list(self._pending.values()):
-            if waiter[2] is client:
-                waiter[0].set()
-
-    def _on_message(self, topic, payload):
-        try:
-            answer = json.loads(payload.decode("utf-8"))
-        except ValueError:
-            return
-        waiter = self._pending.get(answer.get("id")) if isinstance(answer, dict) else None
-        if waiter:
-            waiter[1] = answer
+        with self._state:
+            waiting = [w for w in self._pending.values() if w[2] is client]
+        for waiter in waiting:
             waiter[0].set()
+
+    def _on_message(self, topic, payload, retained=False):
+        kind = self._topics.get(topic)
+        if kind is None:
+            return
+        try:
+            message = json.loads(payload.decode("utf-8"))
+        except ValueError:   # UnicodeDecodeError is a ValueError
+            log.debug("Snapmaker Cloud: a message on %s that isn't JSON was ignored", topic)
+            return
+        said = message.get("server") if kind == "notification" and isinstance(message, dict) else None
+        if said in ("online", "offline"):   # the printer's own state (its will says offline), retained or not
+            self._heard(said == "online")
+            return
+        if retained:   # an old copy the broker kept: says nothing about now
+            return
+        self._heard()
+        if kind != "response" or not isinstance(message, dict):
+            return
+        rid = message.get("id")
+        if type(rid) is not int:   # ours are ints; anything else (a list, another client's id) is not for us
+            return
+        with self._state:
+            waiter = self._pending.get(rid)
+            if waiter is None or waiter[1] is not None:   # late (gave up already) or a duplicate: ignored
+                return
+            waiter[1] = message
+        waiter[0].set()
 
     def call(self, method, params=None, timeout=RPC_TIMEOUT):
         """Moonraker's "result" for one JSON-RPC call to the U1."""
+        if method not in ALWAYS_SENT and self.presence() == "offline":
+            raise CloudOffline(tr(OFFLINE))
         client = self._ensure()
-        rid = random.randint(1, 0x7FFFFFFF)
-        waiter = self._pending[rid] = [threading.Event(), None, client]
+        rid = next(self._ids)
+        waiter = [threading.Event(), None, client]
+        with self._state:
+            self._pending[rid] = waiter
+        sent = _clock()
         try:
             client.publish(self.sn + "/request", json.dumps({"jsonrpc": "2.0", "method": method,
                                                              "params": params or {}, "id": rid}))
-            if not waiter[0].wait(timeout):
-                raise PrinterError(tr(NOT_ANSWERING))
+            if not waiter[0].wait(timeout) and waiter[1] is None:
+                if timeout >= PRESENCE_WAIT:   # a short wait (a cancel, a quick probe) says nothing about presence
+                    self._missed(sent)
+                raise CloudOffline(tr(NOT_ANSWERING))
         except mqtt.MqttError as e:
-            raise PrinterError(tr(NO_BROKER) % e) from e
+            raise CloudOffline(tr(NO_BROKER) % e) from e
         finally:
-            self._pending.pop(rid, None)
+            with self._state:
+                self._pending.pop(rid, None)
         answer = waiter[1]
         if answer is None:   # woken by the session's end (_on_close)
-            raise PrinterError(tr(NO_BROKER) % "connection lost")
+            raise CloudOffline(tr(NO_BROKER) % tr("connection lost"))
         if "error" in answer:
             err = answer["error"]
             e = PrinterError(tr(PRINTER_SAID) % (err.get("message", err) if isinstance(err, dict) else err))
@@ -218,7 +365,10 @@ class Cloud:
         return self.link.call(method, params, timeout or RPC_TIMEOUT)
 
     def state(self):
-        """For Settings' chip: {"state": "connected", "name", "sn"} once the U1 answers; raises otherwise."""
+        """For Settings' chip: {"state": "connected" | "offline", "name", "sn"}; raises when the U1 can't be asked.
+        Known offline: said without asking it again (and waiting for the timeout)."""
+        if self.link.presence() == "offline" and not self.link.probe_due():
+            return {"state": "offline", "name": self.name or self.link.sn, "sn": self.link.sn}
         info = self.info() or {}
         return {"state": "connected", "name": self.name or info.get("hostname") or self.link.sn, "sn": self.link.sn}
 
@@ -292,21 +442,24 @@ class Cloud:
         if not saved or "/" in saved or "\\" in saved or saved.startswith("."):
             saved = name   # never a path from the storage address
         kind = "3mf" if name.lower().endswith(".3mf") else "gcode"
+        before = self._file_facts(saved)   # a file of that name already there (sent before) is not this fetch's
         answer = self.ws_call("server.files.pull", {"url": url, "type": kind, "auto_start": False, "size": size})
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
             raise PrinterError(tr(PULL_FAILED) % (answer.get("message") or answer.get("state")))
         deadline = _clock() + (timeout or PULL_TIMEOUT)
-        reads = 0
+        reads, fetching = 0, False
         while True:
             status = self.ws_call("server.files.get_status") or {}
             state = str(status.get("state") or "").lower() if isinstance(status, dict) else ""
             # A failure is never taken for a finished fetch. The first read may still say how an earlier one ended:
-            # a failure counts from the second read on.
+            # a failure counts from the second read on; an end ("idle", "complete") counts once this fetch was seen
+            # running, or once the file is there at its size (a fetch that ended before the first read).
             failed = any(word in state for word in ("fail", "error", "cancel"))
             if failed and reads:
                 raise PrinterError(tr(PULL_FAILED) % (status.get("message") or state))
             reads += 1
-            if state != "downloading" and not failed:
+            fetching = fetching or state == "downloading"
+            if state != "downloading" and not failed and (fetching or self._fetched_whole(saved, size, before)):
                 break
             if cancelled and cancelled():
                 try:   # best effort: the cancel stands even when the U1 can't be told
@@ -315,7 +468,7 @@ class Cloud:
                     pass
                 raise UploadCancelled()
             if _clock() >= deadline:
-                raise PrinterError(tr(PULL_FAILED) % "timeout")
+                raise PrinterError(tr(PULL_FAILED) % tr("timeout"))
             time.sleep(PULL_POLL)
         if cancelled and cancelled():
             raise UploadCancelled()
@@ -325,6 +478,19 @@ class Cloud:
             raise PrinterError(tr(PULL_FAILED) % e) from e
         self._fetched[name] = saved
         return {"item": {"path": saved, "root": "gcodes"}, "action": "create_file"}
+
+    def _file_facts(self, saved):
+        """(size, modified) of the U1's file `saved`, None when it isn't there."""
+        try:
+            meta = self.metadata(saved)
+        except PrinterError:   # not there (yet)
+            return None
+        return (meta.get("size"), meta.get("modified")) if isinstance(meta, dict) and meta else None
+
+    def _fetched_whole(self, saved, size, before):
+        """The file is there at the uploaded size, written since the fetch was asked for."""
+        now = self._file_facts(saved)
+        return now is not None and now[0] == size and now != before
 
     def _lan_only(self, *args, **kwargs):
         raise PrinterError(tr(LAN_ONLY))
@@ -342,7 +508,8 @@ _sessions = itertools.count(1)
 def _same_account(link):
     """The link's account is still signed in as the same user, in the same region."""
     account = link.account
-    return account.signed_in and account.email == link.email and account.region == link.region
+    return (account.signed_in and account.email == link.email and account.region == link.region
+            and getattr(account, "since", None) == getattr(link, "since", None))   # a sign-in again (even as the same user): new session
 
 
 def configure(account, sn, folder, device_id="", name=""):
@@ -368,8 +535,30 @@ def current():
     """A Cloud client of the configured printer, or None (signed out, or signed in to another account since)."""
     with _current_lock:
         link = _current["link"]
-        ok = link is not None and _same_account(link)
+        ok = link is not None and not link._closed and _same_account(link)
         return Cloud(link, _current["device_id"], _current["name"]) if ok else None
+
+
+_claims = {}   # broker lock path -> the Link of this process that holds it
+_claims_lock = threading.Lock()
+
+
+def _claim(path, link):
+    """The account's broker session for `link`: True when this window holds it (locks.claim), False when another does."""
+    with _claims_lock:
+        if not locks.claim(path):
+            return False
+        _claims[path] = link
+        return True
+
+
+def _unclaim(path, link):
+    """Let another window take the session, unless a newer Link of this window holds it now."""
+    with _claims_lock:
+        if _claims.get(path) is not link:
+            return
+        del _claims[path]
+        locks.release(path)
 
 
 def _sweep(folder):

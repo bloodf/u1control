@@ -2,7 +2,24 @@
 
 ## [Unreleased]
 
+### Changed
+- **Snapmaker Cloud: a U1 that is off is a state, not an error.** The app bar says Offline and when it was last seen;
+  no red banner, no toasts, and coming back online is silent. Commands to an offline U1 are refused at once instead
+  of waiting 15 s (the emergency stop is still tried). A refused sign-in is said once, with the way to Settings.
+- **Snapmaker Cloud connection.** The U1's own status and online/offline notices tell when it is online; a lost broker
+  connection comes back on its own with growing, jittered pauses (5 s up to 5 min); a refused certificate is fetched
+  again once, then reported instead of retried; answers are matched by id and late or repeated ones are ignored; only
+  one OrcaSlicer window holds the account's broker session (a second one with the same client id would drop it).
+
 ### Fixed
+- Snapmaker Cloud (review round 6): an upload to a cloud U1 waits for this fetch, never a status left over from an
+  earlier one, and never takes an older file of the same name for it. Sign-out waits for another window's token
+  renewal, so that renewal can't bring the account back, and on Windows a file another window is reading is removed
+  once it is free. A printer list asked for an earlier account never replaces the list of the account signed in now.
+  A network permission still being asked is said as such instead of "the connection failed", and the details in
+  cloud errors are translated. A file of the same name and size already on the U1 (the same print sent again) is
+  never taken for the new fetch. A window whose Snapmaker Cloud connection is held by another OrcaSlicer window says
+  so, instead of saying the U1 is offline.
 - **Data-only multiACE preflight.** Experimental preparation uses multiACE's return-only API instead of
   downloading or executing printer-provided Python inside OrcaSlicer. Installations without that API stop
   before upload or start. Print prepares the job; Send continues to upload the file exactly as sliced.
@@ -23,6 +40,17 @@
 - A U1 known only from its printer preset gets its address back when Snapmaker Cloud is switched off. The address is
   kept for that preset alone, so another preset never takes it.
 - Background threads no longer read OrcaSlicer's printer presets when telling Spooler the printers' locations.
+- Snapmaker Cloud: a sign-out (a refused renewal, or another window) closes the broker session and drops its
+  certificate; signing in again starts a new one. The Settings chip finds the chosen U1 right after a sign-in, and
+  asks an offline U1 again every 30 s so it shows it back without the tab open.
+- **Use** on a saved or found LAN U1 leaves Snapmaker Cloud instead of staying on the cloud U1.
+- Another window's sign-in to the China mainland region asks OrcaSlicer for that region's address.
+- Check U1 connection and Sync U1 toolheads use the cloud U1 when Snapmaker Cloud is on, whatever the preset says.
+- Through Snapmaker Cloud, the Extended Firmware settings, file and time-lapse Save, and previews say they need the
+  LAN instead of failing; the touchscreen card no longer offers Requirements under that reason.
+- The Snapmaker Cloud switch and printer choice save only themselves, not what is typed elsewhere in Settings.
+- The printer agent never opens a cloud session after the plugin is unloaded, and drops OrcaSlicer's callbacks.
+- A Snapmaker sign-in file that couldn't be read at start is read once it can be.
 - Print through the print bridge reads the U1 again once the upload finishes. If a toolhead's filament, colour, brand
   or spool changed, the toolhead map changed, or the U1 got busy during a slow upload, the file stays on the U1 and
   nothing starts. OrcaSlicer says what changed, so you can check the toolheads and press Print again.

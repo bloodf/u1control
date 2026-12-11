@@ -59,6 +59,35 @@ CLOUD = {
         "Snapmaker Cloud 连接失败（%s）。U1 Control 会继续尝试。",
         "Połączenie ze Snapmaker Cloud nie powiodło się (%s). U1 Control próbuje dalej.",
         "Připojení ke Snapmaker Cloud selhalo (%s). U1 Control to zkouší dál."),
+    "The U1 is offline in Snapmaker Cloud. It works again here once it is back online.": _c(
+        "A U1 está off-line no Snapmaker Cloud. Ela volta a funcionar aqui assim que ficar on-line.",
+        "La U1 está desconectada en Snapmaker Cloud. Vuelve a funcionar aquí en cuanto esté en línea.",
+        "Der U1 ist in Snapmaker Cloud offline. Er funktioniert hier wieder, sobald er online ist.",
+        "U1 在 Snapmaker Cloud 中离线。它重新联网后即可在这里继续使用。",
+        "U1 jest offline w Snapmaker Cloud. Zadziała tu znowu, gdy wróci do sieci.",
+        "U1 je ve Snapmaker Cloud offline. Až bude zase online, bude tu znovu fungovat."),
+    "%s is offline": _c("%s está off-line", "%s está desconectada", "%s ist offline", "%s 离线",
+                        "%s jest offline", "%s je offline"),
+    "Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes.": _c(
+        "O Snapmaker Cloud está conectado em outra janela do OrcaSlicer. Esta conecta quando aquela janela fechar.",
+        "Snapmaker Cloud está conectado en otra ventana de OrcaSlicer. Esta se conecta cuando esa ventana se cierre.",
+        "Snapmaker Cloud ist in einem anderen OrcaSlicer-Fenster verbunden. Dieses verbindet sich, sobald jenes "
+        "Fenster geschlossen ist.",
+        "Snapmaker Cloud 已在另一个 OrcaSlicer 窗口中连接。那个窗口关闭后，此窗口会自动连接。",
+        "Snapmaker Cloud jest połączony w innym oknie OrcaSlicer. To okno połączy się, gdy tamto zostanie zamknięte.",
+        "Snapmaker Cloud je připojený v jiném okně OrcaSlicer. Toto okno se připojí, až se to druhé zavře."),
+    "Snapmaker Cloud refused this account's printer connection. Sign out and in again in Settings > Snapmaker Cloud.": _c(
+        "O Snapmaker Cloud recusou a conexão de impressora desta conta. Saia e entre de novo em Configurações > "
+        "Snapmaker Cloud.",
+        "Snapmaker Cloud rechazó la conexión de impresora de esta cuenta. Cierra sesión y vuelve a iniciarla en "
+        "Ajustes > Snapmaker Cloud.",
+        "Snapmaker Cloud hat die Druckerverbindung dieses Kontos abgelehnt. Melden Sie sich unter Einstellungen > "
+        "Snapmaker Cloud ab und wieder an.",
+        "Snapmaker Cloud 拒绝了此账户的打印机连接。请在 设置 > Snapmaker Cloud 中退出并重新登录。",
+        "Snapmaker Cloud odrzucił połączenie drukarki tego konta. Wyloguj się i zaloguj ponownie w Ustawienia > "
+        "Snapmaker Cloud.",
+        "Snapmaker Cloud odmítl připojení tiskárny tohoto účtu. Odhlas se a znovu přihlas v Nastavení > "
+        "Snapmaker Cloud."),
     "Not available through Snapmaker Cloud: connect to the U1 on your network for this.": _c(
         "Não disponível pelo Snapmaker Cloud: conecte-se à U1 na sua rede para isso.",
         "No disponible a través de Snapmaker Cloud: conéctate a la U1 en tu red para esto.",
@@ -159,5 +188,12 @@ CLOUD = {
         "它所发送到的 U1 现在不是 设置 > Snapmaker Cloud 中选定的那台",
         "U1, do której trafił, nie jest teraz tą wybraną w Ustawienia > Snapmaker Cloud",
         "U1, na kterou šel, teď není ta zvolená v Nastavení > Snapmaker Cloud"),
+    'too large': _c('grande demais', 'demasiado grande', 'zu groß', '过大', 'za duże', 'příliš velké'),
+    'no broker login': _c('sem login do broker', 'sin acceso al broker', 'keine Broker-Anmeldung', '没有代理服务器登录信息', 'brak logowania do brokera', 'chybí přihlášení k brokeru'),
+    'incomplete broker login': _c('login do broker incompleto', 'acceso al broker incompleto', 'unvollständige Broker-Anmeldung', '代理服务器登录信息不完整', 'niepełne logowanie do brokera', 'neúplné přihlášení k brokeru'),
+    'no upload address': _c('sem endereço de envio', 'sin dirección de subida', 'keine Upload-Adresse', '没有上传地址', 'brak adresu wysyłania', 'chybí adresa pro nahrání'),
+    'no file address': _c('sem endereço do arquivo', 'sin dirección del archivo', 'keine Dateiadresse', '没有文件地址', 'brak adresu pliku', 'chybí adresa souboru'),
+    'connection lost': _c('conexão perdida', 'conexión perdida', 'Verbindung verloren', '连接已断开', 'utracono połączenie', 'spojení ztraceno'),
+    'timeout': _c('tempo esgotado', 'tiempo agotado', 'Zeitüberschreitung', '超时', 'przekroczono czas', 'vypršel čas'),
 }
 

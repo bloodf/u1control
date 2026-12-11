@@ -60,6 +60,7 @@ const nestedScrolls = () => {
 };
 const toasts = () => qa('.oui-toast:not(.oui-toast-leave-active)').map(toastText).join(' | ');
 const alerts = () => [...qa('[role=alert] .oui-banner').map(text), toasts()].filter(Boolean).join(' | ');
+const visibleBanners = () => qa('.oui-banner').filter(b => b.offsetParent !== null).map(text).join(' | ');
 const ROWS = [{id: 7, filament_id: 70, name: 'Matte Black', vendor: 'Generic', material: 'PLA', colour: '#111111', colours: [], remaining: 500, low: false, use_first: false, location: 'Shelf A'},
   {id: 11, filament_id: 110, name: 'White', vendor: 'Acme', material: 'PETG', colour: '#FAFAFA', colours: [], remaining: 40, low: true, use_first: true, location: ''}];
 const SP = state => ({state, text: state === 'active' ? 'Spooler is running' : 'Spooler was unloaded or disabled.', detail: '', version: '0.21.0', origin: 'http://box:7912'});
@@ -3120,6 +3121,73 @@ test('power loss: the banner with Resume and Discard cannot be closed', `
   assert(!q('.oui-banner-close', b), 'no Close button');
 `);
 
+// Snapmaker Cloud: a U1 that is off is a state. No toast, no banner, nothing alarming; the app bar says Offline and when
+// it was last seen; commands are off with a reason for screen readers. Coming back is silent. Its sign-in failing is one
+// banner with the way to fix it, and stays closed once closed.
+test('cloud offline at start: a calm panel, no toast, no alert banner', `
+  await until(() => last('hello'), 'hello sent');
+  await fail(last('hello'), "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online.", {kind: 'cloud', seen: Date.now() / 1000 - 600});
+  await until(() => byTest('unreachable'), 'the panel');
+  eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(text(byTest('unreachable')).includes('is offline'), 'says offline: ' + text(byTest('unreachable')));
+  assert(!text(byTest('unreachable')).includes('didn'), 'no error text in the panel');
+  for (let i = 0; i < 4; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 600});
+  await settle();
+  eq(toasts(), '', 'no toast while offline');
+  eq(visibleBanners(), '', 'no banner while offline');
+  assert(text(byTest('conn-state')).includes('Offline'), 'app bar: ' + text(byTest('conn-state')));
+`);
+
+test('cloud session held by another window: calm, and says so instead of "offline"', `
+  await until(() => last('hello'), 'hello sent');
+  const why = 'Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes.';
+  await fail(last('hello'), why, {kind: 'elsewhere', seen: null});
+  await until(() => byTest('unreachable'), 'the panel');
+  eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(text(byTest('unreachable')).includes('another OrcaSlicer window'), 'says why: ' + text(byTest('unreachable')));
+  assert(!text(byTest('unreachable')).includes('is offline'), 'never says the U1 is off: ' + text(byTest('unreachable')));
+  await post({type: 'offline', error: why, kind: 'elsewhere', seen: null});
+  await settle();
+  eq(toasts(), '', 'no toast');
+  eq(visibleBanners(), '', 'no banner');
+`);
+
+test('cloud U1 goes offline mid-session and back: state only, no toast, no banner, controls off with a reason', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  for (let i = 0; i < 5; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 120});
+  await settle();
+  eq(toasts(), '', 'no toast, however often it is said');
+  eq(visibleBanners(), '', 'no banner');
+  assert(text(byTest('conn-state')).includes('Offline · seen'), 'app bar says offline and when it was seen: ' + text(byTest('conn-state')));
+  assert(byTest('cloud-offline-why') && text(byTest('cloud-offline-why')).includes('offline'), 'a reason for the controls (screen readers)');
+  eq(byTest('cloud-offline-why').id, 'heads-why', 'controls point at it');
+  eq(qa('#heads-why').length, 1, 'said once');
+  assert(q('[data-load="0"]').disabled, 'printer commands off');
+  eq(q('[data-load="0"]').getAttribute('aria-describedby'), 'heads-why', 'and point at the reason');
+  assert(!byTest('estop').disabled, 'E-stop still tried');
+  eq(byTest('target-alert').textContent.trim(), '', 'nothing announced assertively');
+  await post({type: 'status', data: VIEW()});
+  await settle();
+  eq(toasts(), '', 'back online: silent');
+  assert(!byTest('cloud-offline-why'), 'reason gone');
+  assert(!text(byTest('conn-state')).includes('Offline'), 'app bar live again: ' + text(byTest('conn-state')));
+`);
+
+test('cloud sign-in problem: one banner with the way to Settings, closed stays closed', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await post({type: 'offline', error: "Snapmaker Cloud refused this account's printer connection.", kind: 'account'});
+  await until(() => byTest('cloud-account'), 'account banner');
+  assert(text(byTest('cloud-account')).includes('sign in again'), 'title: ' + text(byTest('cloud-account')));
+  eq(toasts(), '', 'a banner, not a toast');
+  await click(q('.oui-banner-close', byTest('cloud-account')));
+  for (let i = 0; i < 3; i++) await post({type: 'offline', error: "Snapmaker Cloud refused this account's printer connection.", kind: 'account'});
+  await settle();
+  assert(!byTest('cloud-account'), 'stays closed while it lasts');
+  eq(toasts(), '', 'no toast');
+`);
+
 test('notices: dismissals are keyed on the condition, survive a remount and are forgotten when it clears', `
   await connect();
   await post({type: 'status', data: VIEW()});
@@ -3195,6 +3263,33 @@ test('Snapmaker Cloud: through the account the camera and touchscreen say they n
   assert(byTest('screen-show').disabled && text(byTest('screen-card')).includes(why), 'nor a touchscreen: ' + text(byTest('screen-card')));
   assert(!q('[data-load="0"]').disabled, 'the controls stay on');
 `);
+test('Snapmaker Cloud: through the account, Extended settings, file saves and previews say they need the LAN (r4 #11, #12, #25)', PAGES_JS + `
+  const why = 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.';
+  await until(() => last('hello'), 'hello sent');
+  await reply(last('hello'), {firmware: {kind: 'extended', version: '1'}, address: 'Snapmaker Cloud', printer: 'Shop', generation: 1, limits: {hotend: 320, bed: 110}, lan_only: why});
+  await tab('settings');
+  await click(link('printer'));
+  await until(() => byTest('fw-remote'), 'the firmware card says why');
+  assert(text(byTest('fw-remote')).includes('on your network'), text(byTest('fw-remote')));
+  await settle();
+  eq(cmds('ext_settings'), [], 'no Extended settings read that can only fail, even before the first status');
+  await post({type: 'status', data: VIEW({lan_only: why})});
+  await tab('files');
+  await trees();
+  await until(() => last('cmd', 'files'));
+  await reply(last('cmd', 'files'), {...${JSON.stringify(FILES)}, files: [{name: 'benchy.gcode', size: 10, modified: 5, time: 60, thumb: '.thumbs/benchy.png'}]});
+  await click(q('[data-file="gcodes/benchy.gcode"]'));
+  await until(() => byTest('file-save'), 'details');
+  assert(byTest('file-save').disabled, 'Save off');
+  await settle();
+  eq(cmds('thumbnail'), [], 'no preview asked for');
+`);
+test('Snapmaker Cloud: on official firmware the screen card says the cloud reason, not Requirements (r4 #25)', `
+  await connect('stock');
+  await post({type: 'status', data: VIEW({lan_only: 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.'})});
+  assert(text(byTest('screen-card')).includes('on your network'), text(byTest('screen-card')));
+  assert(!byTest('screen-req'), 'no Requirements button under the cloud reason');
+`);
 test('Snapmaker Cloud: read-only status turns controls and E-stop off with the reason', `
   await connect();
   const why = "Not available through Snapmaker Orca's connection";
@@ -3259,7 +3354,7 @@ test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Or
   assert(!byTest('cloud-chip'), 'off: no chip');
   await click(q('#c-cloud'));
   await until(() => last('save_settings'), 'saved at once');
-  eq(last('save_settings').settings.snapmaker_cloud, true, 'the switch is sent');
+  eq(last('save_settings').settings, {snapmaker_cloud: true}, 'the switch alone is sent, nothing typed elsewhere (r4 #15)');
   await reply(last('save_settings'), {saved: true});
   await cloudCfg(true);
   await until(() => last('cloud_state'), 'asks for the state');
@@ -3367,6 +3462,26 @@ test('Snapmaker Cloud: signed in, controls are on; signing out asks again', PAGE
   await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
   await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
   await until(() => byTest('cloud-login'), 'the sign-in form again');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: a printer list asked for an earlier account never replaces the list of the account now', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'a@example.com', region: 'global'});
+  await until(() => last('cloud_printers'), 'the printers of a@ asked');
+  const old = last('cloud_printers');
+  document.dispatchEvent(new Event('visibilitychange'));   // back to the page: another window signed in as b@ meanwhile
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'b@example.com', region: 'global'});
+  await until(() => sent().filter(m => m.type === 'cloud_printers').length === 2, 'the printers of b@ asked');
+  await reply(last('cloud_printers'), {printers: [{id: '2', sn: 'SNB', name: 'B', model: 'U1', online: true}]});
+  await reply(old, {printers: [{id: '1', sn: 'SNA', name: 'A', model: 'U1', online: true}]});   // a@'s answer, late
+  await settle();
+  await click(byTest('cloud-printer')); await until(() => q('.p-select-overlay'), 'options open');
+  eq(qa('.p-select-overlay [role=option]').map(text), ['B (SNB)'], 'only the U1s of the account signed in now');
 `, { lastPage: 'about' });
 test('Snapmaker Cloud: a failed state read says why and offers Try again', PAGES_JS + `
   await connect();

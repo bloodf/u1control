@@ -12,7 +12,7 @@ import InputText from 'primevue/inputtext';
 import { OuiIcon, OuiPanel, OuiWidgetMaximize } from '@orca-plugins/ui-foundation/src/components';
 import { terminal } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
-import { s, run, targetKnown, printerName } from '../app/store';
+import { s, run, targetKnown, printerName, readOnly } from '../app/store';
 import { ask } from '../core/dialog';
 import { t } from '../core/i18n';
 import { message } from '../core/tracker';
@@ -24,7 +24,7 @@ const cmd = ref('');
 const sending = ref(false);
 const box = ref<HTMLElement | null>(null);
 // Snapmaker Cloud (read-only): nothing can be sent, so the command line is off and says why.
-const ro = computed(() => s.status?.read_only || '');
+const ro = computed(() => readOnly.value);   // known from the setting before the first status too
 const keep = () => props.config.lines ?? 400;
 watch(keep, n => { lines.value = lines.value.slice(-n); });
 function out(text: string, kind: Line['kind'] = 'out') {

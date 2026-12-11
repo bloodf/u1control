@@ -10,7 +10,7 @@ import StockView from './components/StockView.vue';
 import FilesView from './components/FilesView.vue';
 import FleetView from './components/FleetView.vue';
 import SettingsView from './components/SettingsView.vue';
-import { s, start, lease, estop, estopReason, controlsOff, busy, statusAge, stockCount, STALE_STATUS_S } from './app/store';
+import { s, start, lease, estop, estopReason, controlsOff, busy, statusAge, stockCount, cloudOffline, cloudElsewhere, STALE_STATUS_S } from './app/store';
 import { config, installSettings } from './app/settings';
 import * as bridge from './core/bridge';
 import { t, tMaybe, fmt } from './core/i18n';
@@ -24,6 +24,7 @@ watch(() => s.tab, () => lease());
 // The page's one connection state. What the printer is doing is only said while the page still hears from it.
 const state = computed<{ state: OuiState; label: string }>(() => {
   if (s.phase === 'noTarget') return { state: 'idle', label: t('bar.none') };
+  if (cloudOffline.value && !cloudElsewhere.value && s.seenAt) return { state: 'offline', label: t('bar.offlineSeen', { age: fmt.ago(s.seenAt / 1000, s.now / 1000) }) };
   if (s.phase === 'unreachable' || s.offline) return { state: 'offline', label: t('status.state.offline') };
   if (s.phase === 'connecting' || !s.status) return { state: 'connecting', label: t('fw.connecting') };
   if (statusAge.value > STALE_STATUS_S) return { state: 'stale', label: t('bar.lastKnown', { age: fmt.ago(s.statusAt / 1000, s.now / 1000) }) };

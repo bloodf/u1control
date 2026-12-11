@@ -95,7 +95,7 @@ class LinkSessionTests(unittest.TestCase):
                 self.fail = mqtt.MqttError(mqtt.CLOSED_IN_LOGIN, mqtt.TLS_REFUSED)
                 with self.assertRaises(PrinterError):
                     self.link._ensure()
-                clock[0] += cloudlink.RETRY_AFTER
+                clock[0] += cloudlink.RETRY_MAX
             self.link._ensure()
         self.assertEqual(self.account.cert_calls, 2)
 
@@ -105,7 +105,7 @@ class LinkSessionTests(unittest.TestCase):
         with mock.patch.object(cloudlink, "_clock", lambda: clock[0]):
             with self.assertRaises(PrinterError):
                 self.link._ensure()
-            clock[0] += cloudlink.RETRY_AFTER
+            clock[0] += cloudlink.RETRY_MAX
             self.link._ensure()
         self.assertEqual(self.account.cert_calls, 1)
 
@@ -115,7 +115,7 @@ class LinkSessionTests(unittest.TestCase):
         with mock.patch.object(cloudlink, "_clock", lambda: clock[0]):
             with self.assertRaises(PrinterError):
                 self.link._ensure()
-            clock[0] += cloudlink.RETRY_AFTER
+            clock[0] += cloudlink.RETRY_MAX
             self.link._ensure()
         self.assertEqual(self.account.cert_calls, 1)
 
@@ -172,7 +172,8 @@ class CloudUploadTests(unittest.TestCase):
         with mock.patch.object(cloudlink, "PULL_POLL", 0.01), self.assertRaises(PrinterError) as e:
             cloud.upload(self.path, "part.gcode")
         self.assertIn("checksum mismatch", str(e.exception))
-        self.assertNotIn("server.files.metadata", link.calls)
+        after_pull = link.calls[link.calls.index("server.files.pull"):]
+        self.assertNotIn("server.files.metadata", after_pull, "a failed fetch's file is never looked at as done")
 
     def test_cancelled_once_the_u1_has_it(self):
         cloud, link = self.cloud([{"state": "idle"}])

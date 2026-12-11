@@ -2,7 +2,7 @@
 Snapmaker Cloud (cloudlink.py) talks to the U1 through it, over the account's AWS IoT broker.
 Copied from kobracontrol/mqtt.py (same author, GPL-3.0); its errors are for the log, cloudlink says them to the user.
 
-One daemon reader thread per connection delivers `on_message(topic, payload_bytes)` and, exactly once
+One daemon reader thread per connection delivers `on_message(topic, payload_bytes, retained)` and, exactly once
 when the connection ends, `on_close(reason)` ("closed" after `close()`). Callback exceptions are logged
 and swallowed. `publish` is thread-safe. No reconnection: the owner decides when to build a new Client;
 `connected` turns False as soon as a read, a write or the keepalive fails, and `last_rx` tells how long
@@ -238,7 +238,8 @@ class Client:
             if not waiter[0].wait(self.timeout if timeout is None else timeout):
                 raise MqttError(_say("no SUBACK for %s") % topic)
         finally:
-            self._acks.pop(pid, None)
+            with self._state:
+                self._acks.pop(pid, None)
         if waiter[1] is None or waiter[1] & 0x80:
             raise MqttError(_say("subscription to %s refused") % topic)
 
@@ -351,8 +352,8 @@ class Client:
             return None
 
     def _dispatch(self, ptype, flags, body):
-        if ptype == PUBLISH:
-            self._call(self.on_message, *parse_publish(flags, body))
+        if ptype == PUBLISH:   # retained (flags bit 0): the broker's stored copy, not news from the printer
+            self._call(self.on_message, *parse_publish(flags, body), bool(flags & 1))
         elif ptype == SUBACK and len(body) >= 3:
             waiter = self._acks.get(int.from_bytes(body[:2], "big"))
             if waiter:

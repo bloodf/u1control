@@ -82,6 +82,19 @@ def replace(src, dst, tries=20):
             time.sleep(0.025)
 
 
+def remove(path, tries=20):
+    """os.remove, retried briefly as replace() is; a file already gone is fine."""
+    for n in range(tries):
+        try:
+            return os.remove(path)
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.025)
+
+
 def claim(path):
     """Hold the lock on `path` for the rest of this process (or until release): True when this process holds it,
     False when another window does. Claiming again in the same process is True."""

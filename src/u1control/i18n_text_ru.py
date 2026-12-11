@@ -359,6 +359,14 @@ RU_CLOUD = {
         "U1 не ответил через Snapmaker Cloud. Проверьте, что он включён и в сети.",
     "Snapmaker Cloud's connection failed (%s). U1 Control keeps trying.":
         "Подключение к Snapmaker Cloud не удалось (%s). U1 Control продолжает попытки.",
+    "The U1 is offline in Snapmaker Cloud. It works again here once it is back online.":
+        "U1 не в сети в Snapmaker Cloud. Он снова заработает здесь, как только вернётся в сеть.",
+    "%s is offline": "%s не в сети",
+    "Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes.":
+        "Snapmaker Cloud подключён в другом окне OrcaSlicer. Это окно подключится, когда то окно закроется.",
+    "Snapmaker Cloud refused this account's printer connection. Sign out and in again in Settings > Snapmaker Cloud.":
+        "Snapmaker Cloud отклонил подключение принтера для этой учётной записи. Выйдите и войдите снова в "
+        "«Настройки > Snapmaker Cloud».",
     "Not available through Snapmaker Cloud: connect to the U1 on your network for this.":
         "Недоступно через Snapmaker Cloud: для этого подключитесь к U1 в своей сети.",
     "The U1 couldn't fetch the file from Snapmaker Cloud (%s).": "U1 не смог получить файл из Snapmaker Cloud (%s).",
@@ -387,5 +395,12 @@ RU_CLOUD = {
         "U1, выбранный в настройках печати, больше не выбран в «Настройки > Snapmaker Cloud»; отправьте ещё раз",
     "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now":
         "U1, на который он был отправлен, сейчас не выбран в «Настройки > Snapmaker Cloud»",
+    'too large': 'слишком большой ответ',
+    'no broker login': 'нет входа для брокера',
+    'incomplete broker login': 'неполные данные входа для брокера',
+    'no upload address': 'нет адреса для загрузки',
+    'no file address': 'нет адреса файла',
+    'connection lost': 'соединение потеряно',
+    'timeout': 'время ожидания истекло',
 }
 RU.update(RU_CLOUD)
