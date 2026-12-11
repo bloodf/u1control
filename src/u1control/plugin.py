@@ -1535,6 +1535,36 @@ def _cloud_stored(cloud, name, uploaded):
             log("print bridge: filament use of %s not tracked as %s (%r)" % (name, saved, e))
 
 
+HEAD_CHANGED = "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again."   # as agent's
+MAP_CHANGED = ("the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the "
+               "toolheads, then print again")
+
+
+def _recheck_after_upload(client, before, name, label):
+    """Right before a bridge print starts: the U1 read again. Busy now, a toolhead that changed (filament, colour,
+    brand, spool, loaded) or a toolhead map that changed since `before`: Refused (409), the file stays on the U1 and
+    nothing is started; OrcaSlicer shows what changed and the user prints again once it is right. Every toolhead is
+    compared, not only the file's: the bridge has no toolhead map for the file. Returns the U1 now."""
+    try:
+        after = u1.summarize(client.query(u1.STATUS_OBJECTS))
+    except PrinterError as e:   # the file is there; only the check (so the start) failed
+        log("print bridge: %s stored on %s, not started: the check after the upload failed (%s)" % (name, client.address, e))
+        raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % e) from None
+    busy = after if u1.machine_busy(after) else before if u1.machine_busy(before) else None
+    if busy:   # busy before (its part may still be on the bed) or now: stored, not started; OrcaSlicer shows why
+        log("print bridge: %s stored on busy %s, not started" % (name, client.address))
+        raise bridge.Refused(409, agent.busy_stored(label, busy))
+    for t in range(u1.TOOLHEADS):
+        if any(before["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
+            raise bridge.Refused(409, tr(HEAD_CHANGED) % (t + 1, u1.head_change(before["heads"][t], after["heads"][t])))
+    if before.get("extruder_map") != after.get("extruder_map") or \
+            (before.get("ace") or {}).get("heads") != (after.get("ace") or {}).get("heads"):
+        raise bridge.Refused(409, tr(MAP_CHANGED))
+    if u1.multiace(after) and u1.map_left_over(after):   # multiACE routes: U1 Control sent no map
+        raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
+    return after
+
+
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     cfg = get_store(None).effective()
@@ -1623,12 +1653,12 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         uploaded = client.upload(path, name, cancelled=hung_up, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if cloud is not None:
             _cloud_stored(cloud, name, uploaded)
-        if start and u1.machine_busy(view):   # Upload and Print: stored, not started; OrcaSlicer shows why
-            log("print bridge: %s stored on busy %s, not started" % (name, client.address))
-            raise bridge.Refused(409, agent.busy_stored(label, view))
-        if start and u1.multiace(view) and u1.map_left_over(view):   # multiACE routes: U1 Control sent no map
-            raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
-        if start and hung_up is not None and hung_up():   # OrcaSlicer cancelled (or hung up) meanwhile
+        gone = (lambda: hung_up is not None and hung_up())   # OrcaSlicer cancelled (or hung up) meanwhile
+        if start and gone():
+            raise UploadCancelled()
+        if start:   # the upload can take minutes: the U1 now, not as it was before it
+            view = _recheck_after_upload(client, view, name, label)
+        if start and gone():
             raise UploadCancelled()
         if start:
             client.print_start(name)

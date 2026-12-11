@@ -38,6 +38,7 @@ CS = {
     "the U1 is busy; wait for it to finish first": "U1 je zaneprázdněná; nejprve počkej, až skončí",
     "the U1 is printing %s now; send it under another name or wait": "U1 právě tiskne %s; odešli soubor pod jiným názvem, nebo počkej",
     "%s; the file is on the U1, nothing was started": "%s; soubor je na U1, nic nebylo spuštěno",
+    "the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the toolheads, then print again": "mapa tiskových hlav U1 se během nahrávání změnila; soubor je na U1, nic nebylo spuštěno. Zkontroluj hlavy a spusť tisk znovu",
     "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again.": "T%d se během nahrávání změnila (%s); soubor je na U1, nic nebylo spuštěno. Spusť tisk znovu.",
     "no U1 address set: set the printer preset's host to the U1's IP": "adresa U1 není nastavená: nastav v profilu tiskárny jako host IP adresu U1",
     "U1 print setup": "Příprava tisku U1",
