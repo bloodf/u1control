@@ -1552,7 +1552,6 @@ def _cloud_stored(cloud, name, uploaded):
             log("print bridge: filament use of %s not tracked as %s (%r)" % (name, saved, e))
 
 
-HEAD_CHANGED = "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again."   # as agent's
 MAP_CHANGED = ("the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the "
                "toolheads, then print again")
 
@@ -1571,9 +1570,9 @@ def _recheck_after_upload(client, before, name, label):
     if busy:   # busy before (its part may still be on the bed) or now: stored, not started; OrcaSlicer shows why
         log("print bridge: %s stored on busy %s, not started" % (name, client.address))
         raise bridge.Refused(409, agent.busy_stored(label, busy))
-    for t in range(u1.TOOLHEADS):
-        if any(before["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
-            raise bridge.Refused(409, tr(HEAD_CHANGED) % (t + 1, u1.head_change(before["heads"][t], after["heads"][t])))
+    t = agent.changed_head(before["heads"], after["heads"], range(u1.TOOLHEADS))
+    if t is not None:
+        raise bridge.Refused(409, tr(agent.HEAD_CHANGED) % (t + 1, u1.head_change(before["heads"][t], after["heads"][t])))
     if before.get("extruder_map") != after.get("extruder_map") or \
             (before.get("ace") or {}).get("heads") != (after.get("ace") or {}).get("heads"):
         raise bridge.Refused(409, tr(MAP_CHANGED))
@@ -2425,7 +2424,6 @@ def _post_top_view(window, later, page_ready, stop):
         log("print setup: top view not shown: %r" % e)
 
 
-HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")
 CHANGED_HEAD = "T%d changed after you chose the toolheads (%s); nothing was sent. Send again."
 
 
@@ -2435,9 +2433,9 @@ def _still_valid(ctx, host, client, heads, mapping):
     if clean(ctx.config_value("print_host")) != host:
         raise PrinterError(tr("the printer address changed while the print setup was open; nothing was sent"))
     view = u1.summarize(run_off_thread(lambda: client.query(u1.STATUS_OBJECTS)))
-    for t in sorted(set(mapping.values())):
-        if any(heads[t].get(k) != view["heads"][t].get(k) for k in HEAD_FACTS):
-            raise PrinterError(tr(CHANGED_HEAD) % (t + 1, u1.head_change(heads[t], view["heads"][t])))
+    t = agent.changed_head(heads, view["heads"], sorted(set(mapping.values())))
+    if t is not None:
+        raise PrinterError(tr(CHANGED_HEAD) % (t + 1, u1.head_change(heads[t], view["heads"][t])))
     return view
 
 

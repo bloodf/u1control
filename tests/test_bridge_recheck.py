@@ -103,6 +103,22 @@ class BridgeRecheckTests(unittest.TestCase):
         with mock.patch.object(self.ns["u1"], "ace_view", side_effect=[ace, {**ace, "heads": {"0": [0, 2]}}]):
             self.assertIn("toolhead map", self.refused(None))
 
+    def test_a_left_over_map_under_multiace_stops_the_start(self):
+        ace = {"mode": "multi", "units": [], "heads": {"0": [0, 1]}}
+        self.fake.task["extruder_map_table"] = [1, 0, 2, 3]   # sent for a print that never started; unchanged since
+        with mock.patch.object(self.ns["u1"], "ace_view", side_effect=[ace, ace]):
+            self.assertIn("toolhead map from a print that didn't start", self.refused(None))
+
+    def test_multiace_switched_on_during_the_upload_stops_the_start(self):
+        ace = {"mode": "multi", "units": [], "heads": {"0": [0, 1]}}
+        with mock.patch.object(self.ns["u1"], "ace_view", side_effect=[None, ace]):
+            self.assertIn("toolhead map changed", self.refused(None))
+
+    def test_multiace_switched_off_during_the_upload_stops_the_start(self):
+        ace = {"mode": "multi", "units": [], "heads": {"0": [0, 1]}}
+        with mock.patch.object(self.ns["u1"], "ace_view", side_effect=[ace, None]):
+            self.assertIn("toolhead map changed", self.refused(None))
+
     def test_no_answer_after_the_upload_says_the_file_is_there(self):
         def gone():
             self.fake.close()
@@ -121,6 +137,33 @@ class BridgeRecheckTests(unittest.TestCase):
             self.ns["_bridge_upload"](self.path, "part.gcode", 1, False)
         self.assertIn("part.gcode", self.fake.uploads)
         self.assertEqual(self.fake.started, [])
+
+
+class BridgeRecheckCloudTests(BridgeRecheckTests):
+    """The same check through Snapmaker Cloud (the account's U1 chosen): a toolhead changed meanwhile starts nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.ns["get_store"](None).update({"snapmaker_cloud": True, "cloud_printer": {"sn": "SN1", "id": "42", "name": "Shop"}})
+        self.client = self.ns["Moonraker"](self.fake.host, "", timeout=10)
+        self.client.hostname = "Shop"
+        patch = mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.client, "_cloud_stored": lambda *a: None})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_through_the_cloud_a_toolhead_changed_meanwhile_starts_nothing(self):
+        def swap():
+            self.fake.task["filament_type"][1] = "TPU"
+        message = self.refused(swap)
+        self.assertIn("T2", message)
+
+    def test_through_the_cloud_nothing_changed_the_print_starts(self):
+        self.send()
+        self.assertEqual(self.fake.started, ["part.gcode"])
+
+
+for _name in [n for n in dir(BridgeRecheckTests) if n.startswith("test_")]:   # the LAN class runs those
+    setattr(BridgeRecheckCloudTests, _name, None)
 
 
 if __name__ == "__main__":
