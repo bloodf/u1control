@@ -17,6 +17,9 @@
 - A U1 known only from its printer preset gets its address back when Snapmaker Cloud is switched off. The address is
   kept for that preset alone, so another preset never takes it.
 - Background threads no longer read OrcaSlicer's printer presets when telling Spooler the printers' locations.
+- Print through the print bridge reads the U1 again once the upload finishes. If a toolhead's filament, colour, brand
+  or spool changed, the toolhead map changed, or the U1 got busy during a slow upload, the file stays on the U1 and
+  nothing starts. OrcaSlicer says what changed, so you can check the toolheads and press Print again.
 
 ## [0.38.0] - 2026-12-10
 

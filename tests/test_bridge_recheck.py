@@ -1,0 +1,96 @@
+"""Review round 5 #7: after the upload (it can take minutes) the print bridge reads the U1 again before it starts the
+print. A toolhead that changed (filament, colour, brand, spool, loaded or not), a toolhead map that changed, or a U1
+that got busy meanwhile: the file stays on the U1, nothing is started, and OrcaSlicer is told what changed, so the user
+checks and presses Print again. Nothing changed: the print starts as before. Fake U1 only."""
+
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
+
+import fakes  # noqa: E402
+from test_u1control import SAMPLE  # noqa: E402
+
+
+class BridgeRecheckTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+        import build
+        cls.artifact = str(build.build(out_dir=pathlib.Path(tempfile.mkdtemp())))
+
+    def setUp(self):
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        self.fake = fakes.FakePrinter()
+        self.addCleanup(self.fake.close)
+        fakes.install_orca(storage=storage.name)
+        self.ns = fakes.load_wheel(self.artifact)
+        self.ns["log"] = lambda *a: None
+        self.ns["U1Control"]().register_capabilities()
+        self.addCleanup(self.ns["stop_bridge"])
+        self.path = os.path.join(storage.name, "job.gcode")
+        with open(self.path, "w", newline="") as f:
+            f.write(SAMPLE)
+        self.ns["get_store"](None).update({"host": self.fake.host})
+
+    def send(self, during_upload=None):
+        """Print through the bridge to the fake U1; `during_upload` changes the U1 while the file goes up."""
+        real = self.ns["Moonraker"].upload
+
+        def upload(client, *a, **kw):
+            answer = real(client, *a, **kw)
+            if during_upload:
+                during_upload()
+            return answer
+        with mock.patch.object(self.ns["Moonraker"], "upload", upload):
+            return self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
+
+    def refused(self, during_upload):
+        with self.assertRaises(self.ns["bridge"].Refused) as e:
+            self.send(during_upload)
+        self.assertEqual(e.exception.status, 409)
+        self.assertEqual(self.fake.started, [], "nothing started")
+        self.assertIn("part.gcode", self.fake.uploads, "the file stays on the U1")
+        return str(e.exception)
+
+    def test_nothing_changed_the_print_starts(self):
+        self.send()
+        self.assertEqual(self.fake.started, ["part.gcode"])
+
+    def test_another_filament_on_a_toolhead_stops_the_start_and_says_what_changed(self):
+        def swap():
+            self.fake.task["filament_type"][1] = "TPU"
+        message = self.refused(swap)
+        self.assertIn("T2", message)
+        self.assertIn("PETG → TPU", message)
+        self.assertIn("Print again", message)
+
+    def test_another_colour_stops_the_start(self):
+        def recolour():
+            self.fake.task["filament_color_rgba"][0] = "00FF00FF"
+        self.assertIn("T1", self.refused(recolour))
+
+    def test_a_toolhead_emptied_stops_the_start(self):
+        def unload():
+            self.fake.task["filament_exist"][3] = False
+            self.fake.task["filament_type"][3] = "NONE"
+        self.assertIn("T4", self.refused(unload))
+
+    def test_a_toolhead_map_set_meanwhile_stops_the_start(self):
+        def remap():
+            self.fake.task["extruder_map_table"] = [1, 0, 2, 3]
+        self.assertIn("toolhead map", self.refused(remap))
+
+    def test_a_u1_that_got_busy_meanwhile_stores_the_file_and_starts_nothing(self):
+        def busy():
+            self.fake.state = "printing"
+        self.refused(busy)
+
+
+if __name__ == "__main__":
+    unittest.main()

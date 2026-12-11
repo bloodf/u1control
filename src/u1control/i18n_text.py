@@ -78,6 +78,14 @@ MESSAGES = {
     "%s; the file is on the U1, nothing was started": _m(
         "%s; o arquivo está na U1, nada foi iniciado", "%s; el archivo está en la U1, no se inició nada",
         "%s; die Datei liegt auf dem U1, es wurde nichts gestartet", "%s；文件已在 U1 上，未开始任何打印"),
+    "the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the toolheads, then print again": _m(
+        "o mapa de cabeças da U1 mudou durante o envio; o arquivo está na U1, nada foi iniciado. Confira os cabeçotes "
+        "e imprima de novo",
+        "el mapa de cabezales de la U1 cambió durante la subida; el archivo está en la U1, no se inició nada. Revise los "
+        "cabezales y vuelva a imprimir",
+        "die Druckkopf-Zuordnung des U1 hat sich während des Hochladens geändert; die Datei liegt auf dem U1, es wurde "
+        "nichts gestartet. Prüfen Sie die Druckköpfe und drucken Sie erneut",
+        "U1 的打印头映射在上传期间发生了变化；文件已在 U1 上，未开始任何打印。请检查打印头后重新打印"),
     "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again.": _m(
         "T%d mudou durante o envio (%s); o arquivo está na U1, nada foi iniciado. Imprima de novo.",
         "T%d cambió durante la subida (%s); el archivo está en la U1, no se inició nada. Imprima de nuevo.",

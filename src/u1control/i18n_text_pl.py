@@ -37,6 +37,7 @@ PL = {
     "the U1 is busy; wait for it to finish first": "U1 jest zajęta; najpierw poczekaj, aż skończy",
     "the U1 is printing %s now; send it under another name or wait": "U1 drukuje teraz %s; wyślij plik pod inną nazwą albo poczekaj",
     "%s; the file is on the U1, nothing was started": "%s; plik jest na U1, niczego nie uruchomiono",
+    "the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the toolheads, then print again": "mapa głowic U1 zmieniła się podczas wysyłania; plik jest na U1, niczego nie uruchomiono. Sprawdź głowice i wydrukuj ponownie",
     "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again.": "T%d zmieniła się podczas wysyłania (%s); plik jest na U1, niczego nie uruchomiono. Wydrukuj ponownie.",
     "no U1 address set: set the printer preset's host to the U1's IP": "nie ustawiono adresu U1: ustaw host w profilu drukarki na IP U1",
     "U1 print setup": "Ustawienia druku U1",

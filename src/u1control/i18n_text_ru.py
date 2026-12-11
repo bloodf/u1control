@@ -26,6 +26,7 @@ RU = {
     'the U1 is busy; wait for it to finish first': 'U1 занят; сначала дождитесь завершения',
     'the U1 is printing %s now; send it under another name or wait': 'U1 сейчас печатает %s; отправьте файл под другим именем или подождите',
     '%s; the file is on the U1, nothing was started': '%s; файл на U1, ничего не запущено',
+    "the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the toolheads, then print again": "карта головок U1 изменилась во время загрузки; файл на U1, ничего не запущено. Проверьте головки и запустите печать снова",
     'T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again.': 'T%d изменилась во время загрузки (%s); файл на U1, ничего не запущено. Запустите печать снова.',
     "no U1 address set: set the printer preset's host to the U1's IP": 'адрес U1 не задан: укажите в профиле принтера IP-адрес U1 в качестве хоста',
     'U1 print setup': 'настройка печати U1',
