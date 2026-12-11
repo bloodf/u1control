@@ -136,5 +136,20 @@ class DropBackoffTests(Broker):
         self.assertEqual(len(self.broker.connects), 2)
 
 
+class ServiceReplyTests(unittest.TestCase):
+    def test_a_command_failing_on_a_cloud_outage_says_so(self):
+        import service
+        from test_cloud_offline import OffCloud, FakeAccount
+        link = cloudlink.Link(FakeAccount({}), SN, "")
+        published = []
+        svc = service.Service(published.append, log=lambda m: None, client_factory=lambda host, key: OffCloud(link))
+        self.addCleanup(svc.close)
+        svc.set_target(service.Target("http://snapmaker-cloud", "k"))
+        svc.submit(8, "pause", {})
+        self.assertTrue(wait(lambda: any(m.get("id") == 8 for m in published)))
+        reply = next(m for m in published if m.get("id") == 8)
+        self.assertEqual(reply["kind"], "cloud")   # the page keeps it calm: no error toast
+
+
 if __name__ == "__main__":
     unittest.main()
