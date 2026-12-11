@@ -864,6 +864,7 @@ export const zhCN: Record<MessageKey, string> = {
   'setup.menu': '更多设置',
   'setup.busyTitle': '打印机正忙',
   'setup.busyText': '文件会保存但不会开始打印；空闲后可在“文件”中打印。',
+  'setup.busyOptions': '调平、流量校准、延时摄影和打印偏好在打印开始时设置，因此打印机忙碌时不可更改。顶盖模式和已保存的压力提前值会写入文件。',
   'setup.mappingTitle': '耗材映射',
   'setup.cardLabel': '耗材 {f}（{type}）：工具头 {n}，{loaded}。选择其他工具头',
   'setup.cardTitle': '耗材 {f} · {type}',

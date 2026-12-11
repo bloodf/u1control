@@ -854,6 +854,7 @@ export const cs: Record<CzechKey, string> = {
   'setup.menu': 'Další nastavení',
   'setup.busyTitle': 'Tiskárna je zaneprázdněná',
   'setup.busyText': 'Odeslaný soubor se uloží a nespustí; vytiskni ho ze Souborů, až bude volná.',
+  'setup.busyOptions': 'Vyrovnání podložky, kalibrace průtoku, časosběr a předvolby tisku se nastavují při spuštění tisku, proto zůstávají vypnuté, dokud je tiskárna zaneprázdněná. Horní kryt a uložený pressure advance se zapíšou do souboru.',
   'setup.mappingTitle': 'Mapování filamentů',
   'setup.cardLabel': 'Filament {f}, {type}: hlava {n}, {loaded}. Vyber jinou hlavu',
   'setup.cardTitle': 'Filament {f} · {type}',

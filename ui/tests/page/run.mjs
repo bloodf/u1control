@@ -768,7 +768,11 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, doing: ['PRINTING', 'printing']});
   await until(() => text(byTest('busy')).includes('Printing'), 'a print: its state in words');
   assert(!byTest('send').disabled && !q('.su-card').disabled, 'Send and the toolheads stay on: the file is stored for later');
-  assert(q('#su-p-bed_level').disabled, 'pre-print options locked: nothing runs on a busy printer');
+  assert(q('#su-p-bed_level').disabled && q('#su-p-time_lapse_camera').disabled, 'pre-print options locked: nothing runs on a busy printer');
+  // GitHub #244: what goes into the stored file stays editable for a send to a busy U1
+  assert(!byTest('cover-more').disabled, 'the top cover mode is written into the file: still editable');
+  assert(q('#su-pa') && !q('#su-pa').disabled, 'stored pressure advance is written into the file: still editable');
+  assert(text(byTest('busy-options')).includes('when a print starts'), 'why the pre-print options are off: ' + text(byTest('busy-options')));
   assert(!q('#su-why'), 'busy is not said again above the buttons');
   eq(document.body.textContent.split('stored and not started').length - 1, 1, 'busy said once');
   eq(byTest('send').getAttribute('aria-describedby'), 'su-busy', 'Apply points at the banner for why');
@@ -777,8 +781,11 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   assert(q('.oui-menu [data-menu="prefs"]').disabled && !q('.oui-menu [data-menu="plugin-settings"]').disabled, 'preferences locked, plugin settings still open');
   await press('Escape'); await until(() => !q('.oui-menu'), 'menu closed');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
-  assert(!byTest('busy') && !byTest('send').disabled && !q('.su-card').disabled, 'unlocked when ready');
-`, { mode: 'setup', data: SETUP_BUSY });
+  assert(!byTest('busy') && !byTest('busy-options') && !byTest('send').disabled && !q('.su-card').disabled, 'unlocked when ready');
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, multiace: true, map: {}});
+  await until(() => byTest('busy'), 'busy again, now with multiACE');
+  assert(byTest('cover-more').disabled && q('#su-pa').disabled && !byTest('busy-options'), 'multiACE leaves the file as sliced: nothing to change on a busy U1');
+`, { mode: 'setup', data: { ...SETUP_BUSY, pa: { 0: 0.04 } } });
 
 test('setup: auto mapping, plugin settings, print preferences and the top-cover fans', `
   await until(() => sent().some(m => m.ready), 'ready posted');

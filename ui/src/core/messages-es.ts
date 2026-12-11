@@ -864,6 +864,7 @@ export const es: Record<MessageKey, string> = {
   'setup.menu': 'Más ajustes',
   'setup.busyTitle': 'La impresora está ocupada',
   'setup.busyText': 'El archivo se guarda sin iniciarse; imprímalo desde Archivos cuando esté libre.',
+  'setup.busyOptions': 'La nivelación, la calibración de flujo, el time-lapse y las preferencias de impresión se aplican cuando empieza una impresión, así que quedan desactivados mientras la impresora está ocupada. La cubierta superior y el pressure advance guardado van en el archivo.',
   'setup.mappingTitle': 'Asignación de filamentos',
   'setup.cardLabel': 'Filamento {f}, {type}: cabezal {n}, {loaded}. Elegir otro cabezal',
   'setup.cardTitle': 'Filamento {f} · {type}',
