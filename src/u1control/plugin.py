@@ -1490,12 +1490,16 @@ def bridge_target(cfg, routed=""):
 
 def bridge_default(cfg, routed="", preset_name=None):
     """bridge_target, else (none known) a preset-only U1 the bridge sends to: the address a printer preset had before
-    Snapmaker Cloud put it on the bridge (kept_host): the one `routed` names, else `preset_name`'s (else any)."""
+    Snapmaker Cloud put it on the bridge (kept_host): the one `routed` names, else `preset_name`'s, else (None: no
+    preset known on this thread) the only one kept. Never a guess between several (entries are never pruned)."""
     picked = bridge_target(cfg, routed)
     if picked is not None or kept_host(cfg) is None:
         return picked
-    kept = [k for k in (cfg.get("preset_hosts") or {}).values() if settings.same_printer(k["host"], routed)] \
-        if routed else [kept_host(cfg, preset_name)]
+    every = list(reversed((cfg.get("preset_hosts") or {}).values()))   # latest first
+    if routed:
+        kept = [k for k in every if settings.same_printer(k["host"], routed)]
+    else:
+        kept = [kept_host(cfg, preset_name)] if preset_name is not None else every[:1] if len(every) == 1 else []
     return next(({"name": "", "host": k["host"], "api_key": k.get("api_key", "")} for k in kept if k), None)
 
 
@@ -1781,7 +1785,7 @@ class U1PrintSetup(orca.slicing.SlicingPipelineCapabilityBase):
         if cloud is not None:
             host, key = snapcloud.HOST, ""
         elif bridged:
-            default = bridge_default(options, preset_name=clean(ctx.config_value("printer_settings_id")) or None)
+            default = bridge_default(options, preset_name=clean(ctx.config_value("printer_settings_id")))
             host, key = (default["host"], default["api_key"]) if default else ("", "")
         printers = settings.printer_choices(options, host, key) if host and cloud is None else []
         index = printers.index(settings.chosen_printer(options, printers)) if printers else 0
@@ -2967,7 +2971,7 @@ class U1Agent(pa.PrinterAgentBase):
         self.client = None
         self.view = None
         self.firmware = ""
-        self._bridged_preset = None          # a bridged connection's printer preset (UI thread, connect_printer)
+        self._bridged_preset = ""            # a bridged connection's printer preset (UI thread, connect_printer)
         self._catalog = ([], "")             # (Spooler presets, printer label) for tray ids: written on the UI thread only
         self._profiles = None                # Spooler's profiles.json: written by the poll thread only
         self._catalog_at = float("-inf")
@@ -3119,14 +3123,14 @@ class U1Agent(pa.PrinterAgentBase):
         given, key, port = clean(getattr(params, "host", "")), clean(getattr(params, "password", "")), getattr(params, "port", "")
         cloud = None
         bridged = on_bridge(given) or host_of(given) == snapcloud.HOST
+        preset = (self._preset_name() or "") if bridged else ""   # its kept U1 (direct_address), for _bridge_target too
         if bridged:   # through the print bridge: the U1 it sends to by default (followed by _poll: _bridge_target)
             cfg = self._settings().effective()
-            self._bridged_preset = self._preset_name()   # its kept U1 (direct_address), for _poll too (_bridge_target)
             cloud = cloud_client(cfg)   # Snapmaker Cloud with the account's U1 chosen: that one, through the account
             signed_out = cloud is None and (cloud_chosen(cfg) or host_of(given) == snapcloud.HOST)
             # signed out: no client until a sign-in (never the LAN U1 instead)
             (given, key), port = ((snapcloud.HOST, ""), "") if cloud is not None or signed_out \
-                else (direct_address(given, key, self._bridged_preset), "")
+                else (direct_address(given, key, preset), "")
         host = host_of(given)
         if not host or not getattr(params, "dev_id", ""):
             return ERR_INVALID_HANDLE
@@ -3143,6 +3147,7 @@ class U1Agent(pa.PrinterAgentBase):
         self._catalog_at = float("-inf")   # the first push re-reads Spooler's profiles.json
         with self._lock:   # one step: a reader under the lock never sees the new printer with the old one's id
             self.dev_id, self.host, self.api_key, self.base = params.dev_id, host, key, base
+            self._bridged_preset = preset
             self.firmware = ""   # another printer, or the same one updated meanwhile
             self.client = client
             self._stop = threading.Event()

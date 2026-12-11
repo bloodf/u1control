@@ -91,6 +91,22 @@ class PresetOnlyBridgeTests(PresetAddressTests):
         self.assertEqual(made, [("10.0.0.5", "ka")])
 
 
+    def test_an_unrouted_upload_never_guesses_between_kept_u1s(self):
+        ns, store = self.on_bridge()
+        store.update({"preset_hosts": {"Shop B": {"host": "10.0.0.6", "api_key": "kb"}}})   # merged: two kept now
+        cfg = store.effective()
+        self.assertEqual(len(cfg["preset_hosts"]), 2)
+        self.assertIsNone(ns["bridge_default"](cfg))   # no preset known: two candidates, none taken
+        self.assertIsNone(ns["bridge_default"](cfg, preset_name=""))
+        self.assertEqual(ns["bridge_default"](cfg, preset_name="Shop B")["host"], "10.0.0.6")
+        fd, path = tempfile.mkstemp(suffix=".gcode")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        with mock.patch.dict(ns, {"Moonraker": mock.Mock(side_effect=Stop)}):
+            with self.assertRaises(ns["bridge"].Refused):
+                ns["_bridge_upload"](path, "part.gcode", 1, False)
+
+
 del PresetAddressTests   # run once, in test_review_r4
 
 if __name__ == "__main__":
