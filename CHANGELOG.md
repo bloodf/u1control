@@ -2,7 +2,20 @@
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-11
+
+**Please test**
+- Save a time-lapse or a printer file from Files: after one OrcaSlicer prompt at load for `Downloads/u1control/*`,
+  no prompt per file, no "audit permission required" and no "Plugin operation denied" notice.
+- Send to a U1 that is printing: the print setup lets you change the top cover mode and the stored pressure advance,
+  and says why leveling, flow calibration and time-lapse are off. The file is stored and not started.
+- Snapmaker Cloud with the U1 switched off: the app bar says Offline, with no error banner or toasts, and it comes
+  back on its own.
+- Print through the print bridge with a slow upload: change a spool on the touchscreen during the upload; nothing
+  starts and OrcaSlicer says what changed.
+
 ### Changed
+- Shared UI (ui-foundation) 5.26.1.
 - **Snapmaker Cloud: a U1 that is off is a state, not an error.** The app bar says Offline and when it was last seen;
   no red banner, no toasts, and coming back online is silent. Commands to an offline U1 are refused at once instead
   of waiting 15 s (the emergency stop is still tried). A refused sign-in is said once, with the way to Settings.
@@ -15,12 +28,12 @@
 - Saved files and time-lapses: the download folder is asked for as `~/Downloads/u1control/*`, so the permission
   covers every file saved in it. Background downloads no longer fail with "audit permission required" for the
   `.part` file or its final name. Nothing outside that folder is asked for. OrcaSlicer asks once, at the next
-  load (GitHub #248).
+  load (GitHub #248, thanks @DDragicevic).
 - Print setup on a busy U1 (Send stores the file for later): the top cover mode and the stored pressure advance,
   which go into the file, can be changed again. Leveling, flow calibration, time-lapse and the print preferences
-  stay off, since the printer applies them only when a print starts, and a note now says so (GitHub #244).
+  stay off, since the printer applies them only when a print starts, and a note now says so (GitHub #244, thanks @meowmix0315).
 - Saving a printer file or camera picture no longer asks to create ~/Downloads/u1control when the folder is
-  already there, so OrcaSlicer stops showing a "Plugin operation denied" notice on every download (GitHub #248).
+  already there, so OrcaSlicer stops showing a "Plugin operation denied" notice on every download (GitHub #248, thanks @DDragicevic).
 - Snapmaker Cloud (review round 6): an upload to a cloud U1 waits for this fetch, never a status left over from an
   earlier one, and never takes an older file of the same name for it. Sign-out waits for another window's token
   renewal, so that renewal can't bring the account back, and on Windows a file another window is reading is removed
