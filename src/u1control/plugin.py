@@ -1219,7 +1219,6 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         except TypeError as e:   # a host base class without weak references: no "Plugin settings" switch
             log("Plugin settings link off: %r" % e)
         _storage()  # a plugin callback: the one place storage() is sure to answer
-        cloudlink.reopen()   # loaded again in the same process (an unload shut the cloud): sessions allowed again
         use_language()
         try:
             start_link()
@@ -2541,7 +2540,7 @@ def lan_locations(cfg):
 def close_cloud():
     """End the Snapmaker Cloud session (its broker socket and reader thread) with the plugin."""
     try:
-        cloudlink.shutdown()   # and never a new one: a status thread still finishing can't open it again
+        cloudlink.configure(None, None, "")   # a Link a late status thread makes is never connected: nothing calls it
     except Exception as e:
         log("Snapmaker Cloud session not closed: %r" % e)
 
@@ -3223,7 +3222,6 @@ class U1Agent(pa.PrinterAgentBase):
         return OK
 
     def on_load(self):
-        cloudlink.reopen()
         u1_model_id()   # a plugin callback: OrcaSlicer's version can be read here (app_info, UI thread only)
         try:
             removed = agent.sweep_jobs(self._work_dir())

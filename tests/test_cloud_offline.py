@@ -291,15 +291,14 @@ class SignedOutTests(Broker):
         self.assertIsNone(cloudlink.current())
         self.assertIsNot(cloudlink.configure(self.account, SN, self.folder), first)
 
-    def test_no_session_after_shutdown_until_reopened(self):
-        self.addCleanup(cloudlink.reopen)
+    def test_a_session_made_after_close_never_connects_by_itself(self):
         self.addCleanup(cloudlink.configure, None, None, "")
-        link = cloudlink.configure(self.account, SN, self.folder)
-        cloudlink.shutdown()
-        self.assertTrue(link._closed)
-        self.assertIsNone(cloudlink.configure(self.account, SN, self.folder))
-        cloudlink.reopen()
-        self.assertIsNotNone(cloudlink.configure(self.account, SN, self.folder))
+        cloudlink.configure(self.account, SN, self.folder)
+        cloudlink.configure(None, None, "")   # unload
+        late = cloudlink.configure(self.account, SN, self.folder)   # a status thread finishing its round
+        time.sleep(0.2)
+        self.assertFalse(late.connected)
+        self.assertEqual(len(self.broker.connects), 0, "connected only on a call, which nothing makes after unload")
 
     def test_current_never_hands_out_a_closed_session(self):
         self.addCleanup(cloudlink.configure, None, None, "")
