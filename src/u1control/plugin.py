@@ -1533,6 +1533,7 @@ def _recheck_after_upload(client, before, name, label):
     try:
         after = u1.summarize(client.query(u1.STATUS_OBJECTS))
     except PrinterError as e:   # the file is there; only the check (so the start) failed
+        log("print bridge: %s stored on %s, not started: the check after the upload failed (%s)" % (name, client.address, e))
         raise bridge.Refused(409, tr("%s; the file is on the U1, nothing was started") % e) from None
     busy = after if u1.machine_busy(after) else before if u1.machine_busy(before) else None
     if busy:   # busy before (its part may still be on the bed) or now: stored, not started; OrcaSlicer shows why
@@ -1637,9 +1638,12 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         uploaded = client.upload(path, name, cancelled=hung_up, timeout=UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if cloud is not None:
             _cloud_stored(cloud, name, uploaded)
+        gone = (lambda: hung_up is not None and hung_up())   # OrcaSlicer cancelled (or hung up) meanwhile
+        if start and gone():
+            raise UploadCancelled()
         if start:   # the upload can take minutes: the U1 now, not as it was before it
             view = _recheck_after_upload(client, view, name, label)
-        if start and hung_up is not None and hung_up():   # OrcaSlicer cancelled (or hung up) meanwhile
+        if start and gone():
             raise UploadCancelled()
         if start:
             client.print_start(name)
