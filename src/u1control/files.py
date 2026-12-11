@@ -252,7 +252,8 @@ def timelapse_videos(listing):
 def download_folder():
     """~/Downloads/u1control, created when missing: where saved printer files and camera pictures go."""
     folder = os.path.join(os.path.expanduser("~"), "Downloads", "u1control")
-    os.makedirs(folder, exist_ok=True)
+    if not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
     return folder
 
 
