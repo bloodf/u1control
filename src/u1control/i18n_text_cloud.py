@@ -188,5 +188,12 @@ CLOUD = {
         "它所发送到的 U1 现在不是 设置 > Snapmaker Cloud 中选定的那台",
         "U1, do której trafił, nie jest teraz tą wybraną w Ustawienia > Snapmaker Cloud",
         "U1, na kterou šel, teď není ta zvolená v Nastavení > Snapmaker Cloud"),
+    'too large': _c('grande demais', 'demasiado grande', 'zu groß', '过大', 'za duże', 'příliš velké'),
+    'no broker login': _c('sem login do broker', 'sin acceso al broker', 'keine Broker-Anmeldung', '没有代理服务器登录信息', 'brak logowania do brokera', 'chybí přihlášení k brokeru'),
+    'incomplete broker login': _c('login do broker incompleto', 'acceso al broker incompleto', 'unvollständige Broker-Anmeldung', '代理服务器登录信息不完整', 'niepełne logowanie do brokera', 'neúplné přihlášení k brokeru'),
+    'no upload address': _c('sem endereço de envio', 'sin dirección de subida', 'keine Upload-Adresse', '没有上传地址', 'brak adresu wysyłania', 'chybí adresa pro nahrání'),
+    'no file address': _c('sem endereço do arquivo', 'sin dirección del archivo', 'keine Dateiadresse', '没有文件地址', 'brak adresu pliku', 'chybí adresa souboru'),
+    'connection lost': _c('conexão perdida', 'conexión perdida', 'Verbindung verloren', '连接已断开', 'utracono połączenie', 'spojení ztraceno'),
+    'timeout': _c('tempo esgotado', 'tiempo agotado', 'Zeitüberschreitung', '超时', 'przekroczono czas', 'vypršel čas'),
 }
 

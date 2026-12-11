@@ -47,11 +47,15 @@ const printerOptions = computed(() => {
 });
 const canSignIn = computed(() => !busy.value && !!login.email.trim() && !!(login.byCode ? login.code.trim() : login.password));
 
+let listed = 0;   // the account the printer list is for: a list asked for an earlier one is dropped
+const signedAs = (s: CloudState | null): string => (s?.signed_in ? `${s.email}|${s.region}` : '');
+
 async function check(): Promise<void> {
   const mine = ++asked;
   try {
     const answer = await bridge.request({ type: 'cloud_state' }) as CloudState;
     if (mine === asked && saved.value) {
+      if (signedAs(answer) !== signedAs(state.value)) { listed++; printers.value = null; }   // signed in or out here or elsewhere
       state.value = answer;
       if (!busy.value) problem.value = '';   // read again fine: an earlier failure is over (a running action says its own)
       if (answer.signed_in && printers.value === null) void loadPrinters();
@@ -111,9 +115,10 @@ function signOut(): Promise<void> {
 }
 
 function loadPrinters(): Promise<void> {
+  const mine = listed;
   return run(async () => {
     const r = await bridge.request({ type: 'cloud_printers' }) as { printers: CloudPrinter[] };
-    printers.value = r.printers;
+    if (mine === listed) printers.value = r.printers;
   });
 }
 

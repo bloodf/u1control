@@ -12,6 +12,12 @@
   one OrcaSlicer window holds the account's broker session (a second one with the same client id would drop it).
 
 ### Fixed
+- Snapmaker Cloud (review round 6): an upload to a cloud U1 waits for this fetch, never a status left over from an
+  earlier one, and never takes an older file of the same name for it. Sign-out waits for another window's token
+  renewal, so that renewal can't bring the account back, and on Windows a file another window is reading is removed
+  once it is free. A printer list asked for an earlier account never replaces the list of the account signed in now.
+  A network permission still being asked is said as such instead of "the connection failed", and the details in
+  cloud errors are translated.
 - **Data-only multiACE preflight.** Experimental preparation uses multiACE's return-only API instead of
   downloading or executing printer-provided Python inside OrcaSlicer. Installations without that API stop
   before upload or start. Print prepares the job; Send continues to upload the file exactly as sliced.

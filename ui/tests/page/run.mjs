@@ -3449,6 +3449,26 @@ test('Snapmaker Cloud: signed in, controls are on; signing out asks again', PAGE
   await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
   await until(() => byTest('cloud-login'), 'the sign-in form again');
 `, { lastPage: 'about' });
+test('Snapmaker Cloud: a printer list asked for an earlier account never replaces the list of the account now', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'a@example.com', region: 'global'});
+  await until(() => last('cloud_printers'), 'the printers of a@ asked');
+  const old = last('cloud_printers');
+  document.dispatchEvent(new Event('visibilitychange'));   // back to the page: another window signed in as b@ meanwhile
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'b@example.com', region: 'global'});
+  await until(() => sent().filter(m => m.type === 'cloud_printers').length === 2, 'the printers of b@ asked');
+  await reply(last('cloud_printers'), {printers: [{id: '2', sn: 'SNB', name: 'B', model: 'U1', online: true}]});
+  await reply(old, {printers: [{id: '1', sn: 'SNA', name: 'A', model: 'U1', online: true}]});   // a@'s answer, late
+  await settle();
+  await click(byTest('cloud-printer')); await until(() => q('.p-select-overlay'), 'options open');
+  eq(qa('.p-select-overlay [role=option]').map(text), ['B (SNB)'], 'only the U1s of the account signed in now');
+`, { lastPage: 'about' });
 test('Snapmaker Cloud: a failed state read says why and offers Try again', PAGES_JS + `
   await connect();
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',

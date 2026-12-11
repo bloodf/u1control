@@ -333,7 +333,7 @@ class Link:
                 self._pending.pop(rid, None)
         answer = waiter[1]
         if answer is None:   # woken by the session's end (_on_close)
-            raise CloudOffline(tr(NO_BROKER) % "connection lost")
+            raise CloudOffline(tr(NO_BROKER) % tr("connection lost"))
         if "error" in answer:
             err = answer["error"]
             e = PrinterError(tr(PRINTER_SAID) % (err.get("message", err) if isinstance(err, dict) else err))
@@ -442,17 +442,19 @@ class Cloud:
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
             raise PrinterError(tr(PULL_FAILED) % (answer.get("message") or answer.get("state")))
         deadline = _clock() + (timeout or PULL_TIMEOUT)
-        reads = 0
+        reads, fetching = 0, False
         while True:
             status = self.ws_call("server.files.get_status") or {}
             state = str(status.get("state") or "").lower() if isinstance(status, dict) else ""
             # A failure is never taken for a finished fetch. The first read may still say how an earlier one ended:
-            # a failure counts from the second read on.
+            # a failure counts from the second read on; an end ("idle", "complete") counts once this fetch was seen
+            # running, or once the file is there at its size (a fetch that ended before the first read).
             failed = any(word in state for word in ("fail", "error", "cancel"))
             if failed and reads:
                 raise PrinterError(tr(PULL_FAILED) % (status.get("message") or state))
             reads += 1
-            if state != "downloading" and not failed:
+            fetching = fetching or state == "downloading"
+            if state != "downloading" and not failed and (fetching or self._fetched_whole(saved, size)):
                 break
             if cancelled and cancelled():
                 try:   # best effort: the cancel stands even when the U1 can't be told
@@ -461,7 +463,7 @@ class Cloud:
                     pass
                 raise UploadCancelled()
             if _clock() >= deadline:
-                raise PrinterError(tr(PULL_FAILED) % "timeout")
+                raise PrinterError(tr(PULL_FAILED) % tr("timeout"))
             time.sleep(PULL_POLL)
         if cancelled and cancelled():
             raise UploadCancelled()
@@ -471,6 +473,13 @@ class Cloud:
             raise PrinterError(tr(PULL_FAILED) % e) from e
         self._fetched[name] = saved
         return {"item": {"path": saved, "root": "gcodes"}, "action": "create_file"}
+
+    def _fetched_whole(self, saved, size):
+        try:
+            meta = self.metadata(saved)
+        except PrinterError:   # not there (yet)
+            return False
+        return isinstance(meta, dict) and meta.get("size") == size
 
     def _lan_only(self, *args, **kwargs):
         raise PrinterError(tr(LAN_ONLY))

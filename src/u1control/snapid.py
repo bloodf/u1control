@@ -131,12 +131,8 @@ class Account:
             self._write(data)
 
     def _forget(self):   # caller holds self._lock
-        self._data = {}
-        try:
-            os.remove(self.path)
-        except FileNotFoundError:
-            pass
-        self._stamp = None
+        locks.remove(self.path)   # refused for good (Windows, another window reading): signed in still, as the file says
+        self._data, self._stamp = {}, None
 
     def _write(self, data):
         folder = os.path.dirname(self.path)
@@ -186,9 +182,10 @@ class Account:
         return REGIONS[region or self.region][0].rsplit("/", 1)[0]
 
     def sign_out(self):
-        """Forget the tokens here and in every window (the file goes). Never waits on another window's refresh: that
-        one sees the file gone and keeps nothing."""
-        with self._lock, locks.exclusive(self.path + ".lock", wait=0):
+        """Forget the tokens here and in every window (the file goes). After another window's refresh that holds the
+        file's lock (else that refresh could write its tokens back just after); one that takes longer sees the file
+        gone after its answer and keeps nothing."""
+        with self._lock, locks.exclusive(self.path + ".lock"):
             self._forget()
 
     def _drop(self, token):
@@ -344,7 +341,7 @@ class Account:
         except (OSError, http.client.HTTPException) as e:   # HTTPException: a broken answer, not an OSError
             raise Unreachable(tr(NO_ANSWER) % (getattr(e, "reason", None) or repr(e))) from e
         if len(body) > MAX_ANSWER:
-            raise Unreachable(tr(NO_ANSWER) % "too large")
+            raise Unreachable(tr(NO_ANSWER) % tr("too large"))
         try:
             answer = json.loads(body.decode("utf-8") or "{}")
         except ValueError:
@@ -373,12 +370,12 @@ class Account:
         """The account's broker login: {"endpoint", "port", "cert", "key", "client_id"} (PEM strings)."""
         d = self.api("GET", "/user/device/getMqttCert")
         if not isinstance(d, dict):
-            raise CloudError(tr(REFUSED) % "no broker login")
+            raise CloudError(tr(REFUSED) % tr("no broker login"))
         pick = lambda *keys: next((d[k] for k in keys if isinstance(d.get(k), str) and d[k]), "")  # noqa: E731
         cert = {"endpoint": pick("endpoint", "ip"), "port": d.get("port") if type(d.get("port")) is int else 8883,
                 "cert": pick("cert", "secretId"), "key": pick("key", "secretKey"), "client_id": pick("clientId", "clientid")}
         if not (cert["endpoint"] and cert["cert"] and cert["key"] and cert["client_id"]):
-            raise CloudError(tr(REFUSED) % "incomplete broker login")
+            raise CloudError(tr(REFUSED) % tr("incomplete broker login"))
         return cert
 
     def upload(self, device_id, local_path, name, cancelled=None):
@@ -390,7 +387,7 @@ class Account:
         target = self.api("POST", "/user/device/upload/create", body)
         if not isinstance(target, dict) or not isinstance(target.get("url"), str) or \
                 not target["url"].startswith("https://"):
-            raise CloudError(tr(REFUSED) % "no upload address")
+            raise CloudError(tr(REFUSED) % tr("no upload address"))
         size = os.path.getsize(local_path)
         try:
             with open(local_path, "rb") as f:
@@ -416,7 +413,7 @@ class Account:
             raise
         url = (done or {}).get("url") or (done or {}).get("filePath") if isinstance(done, dict) else None
         if not isinstance(url, str) or not url:
-            raise CloudError(tr(REFUSED) % "no file address")
+            raise CloudError(tr(REFUSED) % tr("no file address"))
         return url
 
 

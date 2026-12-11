@@ -394,5 +394,12 @@ RU_CLOUD = {
         "U1, выбранный в настройках печати, больше не выбран в «Настройки > Snapmaker Cloud»; отправьте ещё раз",
     "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now":
         "U1, на который он был отправлен, сейчас не выбран в «Настройки > Snapmaker Cloud»",
+    'too large': 'слишком большой ответ',
+    'no broker login': 'нет входа для брокера',
+    'incomplete broker login': 'неполные данные входа для брокера',
+    'no upload address': 'нет адреса для загрузки',
+    'no file address': 'нет адреса файла',
+    'connection lost': 'соединение потеряно',
+    'timeout': 'время ожидания истекло',
 }
 RU.update(RU_CLOUD)

@@ -385,7 +385,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                         failing = True
                         self._status_failed(gen)
                         if self._current(gen):   # kind/seen: a cloud U1 that is off is shown calmly (cloudlink.describe)
-                            self.publish({"type": "offline", "error": str(e) if isinstance(e, PrinterError)
+                            self.publish({"type": "offline", "error": str(e) if isinstance(e, (PrinterError, PermissionError))
                                           else tr(REACH_REASONS["failed"]), **cloudlink.describe(e, client)})
                 if screen and now >= self.screen_at:
                     with self._bound(gen, client, target):
