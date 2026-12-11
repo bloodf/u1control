@@ -861,6 +861,7 @@ export const pl: Record<PolishKey, string> = {
   'setup.menu': 'Więcej ustawień',
   'setup.busyTitle': 'Drukarka jest zajęta',
   'setup.busyText': 'Plik zostanie zapisany, ale nie uruchomiony; wydrukuj go z Plików, gdy będzie wolna.',
+  'setup.busyOptions': 'Poziomowanie, kalibracja przepływu, timelapse i preferencje druku są ustawiane przy starcie wydruku, więc pozostają wyłączone, gdy drukarka jest zajęta. Górna pokrywa i zapisany pressure advance trafiają do pliku.',
   'setup.mappingTitle': 'Przypisanie filamentów',
   'setup.cardLabel': 'Filament {f}, {type}: głowica {n}, {loaded}. Wybierz inną głowicę',
   'setup.cardTitle': 'Filament {f} · {type}',

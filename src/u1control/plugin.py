@@ -4636,13 +4636,14 @@ class ApplyForkTuning(orca.script.ScriptPluginCapabilityBase):
 class U1Control(orca.base):
     def register_capabilities(self):
         # Network I/O runs on the plugin's own worker threads; downloads are saved under ~/Downloads/u1control.
-        # (Declarations match exact target strings, so the folder is informational for the user.)
+        # "<folder>/*" covers the folder and every file in it (a bare folder only itself: each new .part and final
+        # name was its own audited open, refused off the UI thread, GitHub #248). Nothing outside that folder.
         # The printer agent reads the sliced job from OrcaSlicer's temp folder (job_read_grants).
         # The printer and Spoolman are asked for once each, as scheme://host (every port and path on it): a runtime
         # approval only covers the exact URL it saw (GitHub #48).
         grants = {"threading": True, "fs_read": job_read_grants() + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()]
                   + cloud_reads(self),
-                  "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control")]}
+                  "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control") + "/*"]}
         folder = _storage() or _package_storage()   # 2.5.3 answers storage() only once the callbacks run
         try:   # the guide's language: Settings', else OrcaSlicer's (read only: no store is kept before permissions)
             i18n.use(i18n.resolve(load_settings(self)["ui_language"], _host_language()))

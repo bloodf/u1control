@@ -12,6 +12,13 @@
   one OrcaSlicer window holds the account's broker session (a second one with the same client id would drop it).
 
 ### Fixed
+- Saved files and time-lapses: the download folder is asked for as `~/Downloads/u1control/*`, so the permission
+  covers every file saved in it. Background downloads no longer fail with "audit permission required" for the
+  `.part` file or its final name. Nothing outside that folder is asked for. OrcaSlicer asks once, at the next
+  load (GitHub #248).
+- Print setup on a busy U1 (Send stores the file for later): the top cover mode and the stored pressure advance,
+  which go into the file, can be changed again. Leveling, flow calibration, time-lapse and the print preferences
+  stay off, since the printer applies them only when a print starts, and a note now says so (GitHub #244).
 - Snapmaker Cloud (review round 6): an upload to a cloud U1 waits for this fetch, never a status left over from an
   earlier one, and never takes an older file of the same name for it. Sign-out waits for another window's token
   renewal, so that renewal can't bring the account back, and on Windows a file another window is reading is removed

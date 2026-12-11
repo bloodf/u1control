@@ -865,6 +865,7 @@ export const de: Record<MessageKey, string> = {
   'setup.menu': 'Weitere Einstellungen',
   'setup.busyTitle': 'Der Drucker ist beschäftigt',
   'setup.busyText': 'Die Datei wird gespeichert, aber nicht gestartet; drucken Sie sie unter Dateien, sobald er frei ist.',
+  'setup.busyOptions': 'Nivellierung, Flusskalibrierung, Zeitraffer und die Druckeinstellungen werden beim Start eines Drucks gesetzt und bleiben daher aus, solange der Drucker beschäftigt ist. Die obere Abdeckung und der gespeicherte Pressure Advance kommen in die Datei.',
   'setup.mappingTitle': 'Filamentzuordnung',
   'setup.cardLabel': 'Filament {f}, {type}: Kopf {n}, {loaded}. Anderen Kopf wählen',
   'setup.cardTitle': 'Filament {f} · {type}',

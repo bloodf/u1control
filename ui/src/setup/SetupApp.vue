@@ -308,12 +308,14 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
                 :disabled="busy || sent || !prefs.flow_calibrate" aria-haspopup="dialog" @click="flowPop?.toggle($event)">{{ t('setup.flowHeads') }}<OuiIcon :icon="chevronDown" :size="14" /></Button>
       </span>
       <label v-if="has('time_lapse_camera')" class="su-check" for="su-p-time_lapse_camera"><Checkbox v-model="prefs.time_lapse_camera" input-id="su-p-time_lapse_camera" binary :disabled="busy || sent" />{{ prefLabel('time_lapse_camera') }}</label>
-      <label v-if="paText" class="su-check" for="su-pa"><Checkbox v-model="storedPa" input-id="su-pa" binary :disabled="busy || sent" data-test="stored-pa" />{{ t('setup.storedPa', { list: paText }) }}</label>
+      <label v-if="paText" class="su-check" for="su-pa"><Checkbox v-model="storedPa" input-id="su-pa" binary :disabled="sent" data-test="stored-pa" />{{ t('setup.storedPa', { list: paText }) }}</label>
       <span class="oui-spacer" />
       <span class="su-check">{{ t('setup.cover') }}
         <Button size="small" text severity="secondary" :aria-label="t('setup.coverMore', { mode: t(`purifier.${purifier}` as any) })" class="su-value"
-                data-test="cover-more" :disabled="busy || sent" aria-haspopup="dialog" @click="coverPop?.toggle($event)">{{ t(`purifier.${purifier}` as any) }}<OuiIcon :icon="chevronDown" :size="14" /></Button></span>
+                data-test="cover-more" :disabled="sent" aria-haspopup="dialog" @click="coverPop?.toggle($event)">{{ t(`purifier.${purifier}` as any) }}<OuiIcon :icon="chevronDown" :size="14" /></Button></span>
     </section>
+    <!-- GitHub #244: these run on the U1 when a print starts; the top cover and stored PA go into the file, so they stay on -->
+    <p v-if="busy && !sent" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
 
     <div class="su-send">
       <label class="su-check su-remember" for="su-remember"><Checkbox v-model="remember" input-id="su-remember" binary data-test="remember" aria-describedby="su-remember-hint" />
