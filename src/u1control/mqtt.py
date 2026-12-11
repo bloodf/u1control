@@ -39,9 +39,20 @@ TLS_REFUSED = "tls"   # MqttError.code: the TLS login failed or the broker hung 
 
 
 class MqttError(Exception):
-    def __init__(self, message, code=None):
+    def __init__(self, message, code=None, by_peer=False):
         super().__init__(message)
         self.code = code
+        self.by_peer = by_peer   # TLS_REFUSED by the verified peer itself (not a proxy or captive portal): see _by_peer
+
+
+def _by_peer(error, handshook):
+    """A TLS login the real peer refused: it hung up after a handshake that verified it, or sent a certificate alert
+    (TLS 1.2 refuses a client certificate in the handshake). A captive portal or TLS-inspecting proxy fails the
+    verification of the peer instead (CERTIFICATE_VERIFY_FAILED): never counted."""
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return False
+    reason = str(getattr(error, "reason", "") or "").upper()
+    return handshook or ("ALERT" in reason and "CERTIFICATE" in reason)
 
 
 class MqttAuthError(MqttError):
@@ -171,6 +182,7 @@ class Client:
             self._await_connack(sock)
             self.peer_cert = sock.getpeercert(binary_form=True) if self.ssl_context else None
         except BaseException as e:
+            handshook = self._sock is not None
             for s in {raw, self._sock} - {None}:
                 s.close()
             self._sock = None
@@ -181,9 +193,10 @@ class Client:
                                 "within %g s") % (self.host, self.port, self.timeout)) from None
             if isinstance(e, (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError, ConnectionAbortedError,
                               BrokenPipeError)):   # ConnectionAbortedError: Windows (WinError 10053)
-                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED) from None
+                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED, _by_peer(e, handshook)) from None
             if isinstance(e, ssl.SSLError):
-                raise MqttError(_say("TLS handshake with %s:%s failed (%s)") % (self.host, self.port, e), TLS_REFUSED) from None
+                raise MqttError(_say("TLS handshake with %s:%s failed (%s)") % (self.host, self.port, e), TLS_REFUSED,
+                                _by_peer(e, handshook)) from None
             if isinstance(e, OSError):
                 raise MqttError(_say("MQTT handshake with %s:%s failed (%s)") % (self.host, self.port, e)) from None
             raise
@@ -214,8 +227,8 @@ class Client:
                 raise MqttError(_say("the printer did not answer the MQTT login on %s:%s within %g s")
                                 % (self.host, self.port, self.timeout))
             data = sock.recv(65536)
-            if not data:
-                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED)
+            if not data:   # after a handshake that verified the peer: the peer itself hung up
+                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED, self.ssl_context is not None)
             self._buf += data
         ptype, _, body = packets[0]
         if ptype != CONNACK or len(body) < 2:

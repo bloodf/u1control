@@ -119,6 +119,7 @@ class PresenceTests(Broker):
 
     def test_resubscribes_after_a_broker_drop(self):
         self.link.call("printer.info")
+        self.link._connected_at -= cloudlink.STABLE_AFTER   # a session that lived: no backoff (test_release_lows_cloud)
         self.broker.drop()
         self.assertTrue(wait(lambda: not self.link.connected))
         self.link.call("printer.info")
