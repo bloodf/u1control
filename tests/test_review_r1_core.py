@@ -5,7 +5,6 @@ Run: python3 -m unittest tests/test_review_r1_core.py -v"""
 
 import contextlib
 import json
-import copy
 import io
 import os
 import shutil
@@ -168,26 +167,6 @@ class PreflightGuardTests(unittest.TestCase):
             preflight._snapshot_unchecked(None, time.monotonic() + 5, None)
         self.assertEqual(str(e.exception), preflight.INVALID)
 
-    def test_printer_engine_gets_a_copy_of_the_live_snapshot(self):
-        live = {"mode": "head", "live_slots": [{"ace": 1, "slot": 2}], "head_ctx": {"mode": "head"},
-                "cost_params": {"a": 1}}
-        before = copy.deepcopy(live)
-
-        def build_report(pp, **kw):
-            kw["live_slots"].append({"ace": 9})
-            kw["head_ctx"]["mode"] = "multi"
-            kw["cost_params"].clear()
-            raise RuntimeError("engine")
-        core = types.SimpleNamespace(parse_meta=lambda pp, fh, with_header: ([], [], 1, [], None, {}, ""),
-                                     build_report=build_report)
-        path = os.path.join(tmpdir(self), "job.gcode")
-        with open(path, "w") as f:
-            f.write("G1\n")
-        with mock.patch.object(preflight, "_load_local_engine", return_value=(core, None)), \
-                self.assertRaises(preflight._LocalUnavailable):
-            preflight._rewrite_local(None, path, live, time.monotonic() + 5, None, {})
-        self.assertEqual(live, before)
-
     def test_remote_staging_error_is_a_printer_error(self):
         path = os.path.join(tmpdir(self), "job.gcode")
         with open(path, "wb") as f:
@@ -201,7 +180,7 @@ class PreflightGuardTests(unittest.TestCase):
                          "size": len(data)}])
         with mock.patch.object(preflight, "_compat", return_value=False), \
                 mock.patch.object(preflight, "_json", side_effect=lambda *a, **k: next(answers)), \
-                mock.patch.object(preflight, "_resolve_assignment", return_value=({}, "loadout", False)), \
+                mock.patch.object(preflight, "_resolve_assignment", return_value=({}, "loadout")), \
                 mock.patch.object(preflight, "_snapshot", return_value={"mode": "multi"}), \
                 mock.patch.object(preflight.locks, "replace", side_effect=PermissionError(13, "in use")), \
                 self.assertRaises(PrinterError):

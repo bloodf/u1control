@@ -1286,11 +1286,11 @@ MESSAGES = {
         'Desactivado por defecto. Funciona en los modos head y multi. Requiere multiACE 1.94+ con la API de solo devolución.',
         'Standardmäßig aus. Unterstützt die Modi head und multi. Erfordert multiACE 1.94+ mit der Return-only-API.',
         '默认关闭。支持 head 和 multi 模式。需要带有仅返回 API 的 multiACE 1.94+。'),
-    "Print prepares then starts; Send only stores the prepared file. Runs multiACE's own engine in U1 Control when the printer offers it, else multiACE prepares it. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
-        'Imprimir prepara e depois inicia; Enviar só guarda o arquivo preparado. Usa o próprio mecanismo do multiACE no U1 Control quando a impressora o oferece; senão, o multiACE prepara. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
-        'Imprimir prepara y luego inicia; Enviar solo guarda el archivo preparado. Usa el propio motor de multiACE en U1 Control cuando la impresora lo ofrece; si no, lo prepara multiACE. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
-        'Drucken bereitet vor und startet dann; Senden speichert nur die vorbereitete Datei. Nutzt die multiACE-Engine in U1 Control, wenn der Drucker sie anbietet, sonst bereitet multiACE vor. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
-        '打印会先准备再开始；发送只保存准备好的文件。打印机提供时在 U1 Control 中运行 multiACE 自己的引擎，否则由 multiACE 准备。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
+        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API somente de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
+        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
+        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
+        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

@@ -325,7 +325,7 @@ CS = {
     'multiACE preflight': 'Příprava multiACE',
     'Prepare multiACE jobs automatically (experimental)': 'Připravuj úlohy multiACE automaticky (experimentální)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Ve výchozím stavu vypnuto. Funguje v režimech head a multi. Vyžaduje multiACE 1.94+ s API, které jen vrací soubor.',
-    "Print prepares then starts; Send only stores the prepared file. Runs multiACE's own engine in U1 Control when the printer offers it, else multiACE prepares it. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Tisk připraví a pak spustí; Odeslat jen uloží připravený soubor. Když ho tiskárna nabízí, U1 Control spustí engine multiACE u sebe, jinak soubor připraví multiACE. Žádné úpravy G-code z U1 Control se nepoužijí. Výběr cívek a tolerance barvy jsou v režimu Expert.',
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Tisk připraví a pak spustí; Odeslat nahraje soubor beze změn po slicování. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí. Výběr cívek a tolerance barvy jsou v režimu Expert.',
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these
