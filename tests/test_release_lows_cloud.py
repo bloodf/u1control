@@ -60,7 +60,7 @@ class TlsRefusalTests(Broker):
     def test_a_network_failure_in_between_restarts_the_count(self):
         clock = [100.0]
         refused = mqtt.MqttError(mqtt.CLOSED_IN_LOGIN, mqtt.TLS_REFUSED, by_peer=True)
-        errors = [refused, refused, OSError("no route"), refused, refused, refused]
+        errors = [refused, refused, mqtt.MqttError("no answer to the MQTT login"), refused, refused, refused]
         with mock.patch.object(cloudlink, "_clock", lambda: clock[0]), \
                 mock.patch.object(self.link, "_login", side_effect=errors):
             for _ in errors:
@@ -68,6 +68,20 @@ class TlsRefusalTests(Broker):
                     self.link.call("printer.info")
                 clock[0] = self.link._retry_at
         self.assertEqual(self.link._account_problem, "")
+
+    def test_a_hang_up_by_a_proxy_the_system_trusts_never_counts(self):
+        clock = [100.0]
+        proxy = {"issuer": ((("countryName", "US"),), (("organizationName", "Zscaler Inc."),))}
+        hung_up = mqtt.MqttError(mqtt.CLOSED_IN_LOGIN, mqtt.TLS_REFUSED, by_peer=True, peer=proxy)
+        with mock.patch.object(cloudlink, "_clock", lambda: clock[0]), \
+                mock.patch.object(self.link, "_login", side_effect=hung_up):
+            for _ in range(8):
+                with self.assertRaises(cloudlink.CloudOffline):
+                    self.link.call("printer.info")
+                clock[0] = self.link._retry_at
+        self.assertEqual(self.link._account_problem, "")
+        amazon = {"issuer": ((("organizationName", "Amazon"),), (("commonName", "Amazon RSA 2048 M02"),))}
+        self.assertTrue(cloudlink._amazon_issued(amazon))
 
 
 class RetainedWillTests(Broker):
@@ -98,6 +112,16 @@ class SignedInAgainTests(Broker):
             self.assertEqual(cloudlink.describe(e.exception)["kind"], "cloud")
         self.assertTrue(wait(lambda: not self.link.connected))
 
+    def test_calm_too_when_configure_closed_the_old_session_first(self):
+        self.addCleanup(cloudlink.configure, None, None, "")
+        self.account.since = 1.0
+        old = cloudlink.configure(self.account, SN, self.folder)
+        self.account.since = 2.0
+        self.assertIsNot(cloudlink.configure(self.account, SN, self.folder), old)   # a status poll got there first
+        with self.assertRaises(cloudlink.CloudOffline) as e:
+            old.call("printer.info")   # a call still holding the old session
+        self.assertNotIsInstance(e.exception, snapid.SignedOut)
+
     def test_another_user_is_still_signed_out(self):
         self.link.call("printer.info")
         self.account.email = "other@example.com"
@@ -111,12 +135,17 @@ class DropBackoffTests(Broker):
         with mock.patch.object(cloudlink, "_clock", lambda: clock[0]), \
                 mock.patch.object(cloudlink.random, "uniform", lambda a, b: b):
             self.link.call("printer.info")
-            self.broker.drop()   # the same client id logged in elsewhere
+            self.broker.drop()   # a single blip: reconnects at once
+            self.assertTrue(wait(lambda: not self.link.connected))
+            time.sleep(0.1)
+            self.assertIsNone(self.link._retry_at)
+            self.link.call("printer.info")
+            self.broker.drop()   # dropped again right after: the same client id logged in elsewhere
             self.assertTrue(wait(lambda: self.link._retry_at is not None))
             self.assertEqual(self.link._retry_at - clock[0], cloudlink.RETRY_AFTER)
             with self.assertRaises(cloudlink.CloudOffline):
                 self.link.call("printer.info")   # within the pause: no new login
-            self.assertEqual(len(self.broker.connects), 1)
+            self.assertEqual(len(self.broker.connects), 2)
             clock[0] = self.link._retry_at
             self.link.call("printer.info")
             self.broker.drop()   # again: a longer pause
@@ -141,6 +170,7 @@ class ServiceReplyTests(unittest.TestCase):
         import service
         from test_cloud_offline import OffCloud, FakeAccount
         link = cloudlink.Link(FakeAccount({}), SN, "")
+        link._offline = True   # known offline: the page shows it
         published = []
         svc = service.Service(published.append, log=lambda m: None, client_factory=lambda host, key: OffCloud(link))
         self.addCleanup(svc.close)
@@ -149,6 +179,10 @@ class ServiceReplyTests(unittest.TestCase):
         self.assertTrue(wait(lambda: any(m.get("id") == 8 for m in published)))
         reply = next(m for m in published if m.get("id") == 8)
         self.assertEqual(reply["kind"], "cloud")   # the page keeps it calm: no error toast
+        link._offline = False   # not known offline (an emergency stop's short wait): said as an error
+        svc.submit(9, "emergency_stop", {})
+        self.assertTrue(wait(lambda: any(m.get("id") == 9 for m in published)))
+        self.assertNotIn("kind", next(m for m in published if m.get("id") == 9))
 
 
 if __name__ == "__main__":

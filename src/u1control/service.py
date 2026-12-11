@@ -311,8 +311,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 result = handler(**args)
             self.publish({"type": "reply", "id": request_id, "result": result})
         except (PrinterError, sm.SpoolmanError, ValueError) as e:
-            extra = cloudlink.describe(e, client)   # the page's first answer (connect) always; any other: a calm outage
-            if command != "connect" and extra["kind"] not in ("cloud", "elsewhere"):   # no toast while it goes offline
+            extra = cloudlink.describe(e, client)   # the page's first answer (connect) always; any other: only an outage
+            if command != "connect" and not cloudlink.shown_outage(e, client):   # the page shows (no toast on top)
                 extra = {}
             self.publish({"type": "reply", "id": request_id, "error": str(e), **extra})
         except Exception as e:  # never kill the worker; keep details in the log only

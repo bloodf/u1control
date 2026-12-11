@@ -39,9 +39,9 @@ TLS_REFUSED = "tls"   # MqttError.code: the TLS login failed or the broker hung 
 
 
 class MqttError(Exception):
-    def __init__(self, message, code=None, by_peer=False):
+    def __init__(self, message, code=None, by_peer=False, peer=None):
         super().__init__(message)
-        self.code = code
+        self.code, self.peer = code, peer   # peer: the verified peer's certificate (getpeercert()), when there was one
         self.by_peer = by_peer   # TLS_REFUSED by the verified peer itself (not a proxy or captive portal): see _by_peer
 
 
@@ -183,20 +183,26 @@ class Client:
             self.peer_cert = sock.getpeercert(binary_form=True) if self.ssl_context else None
         except BaseException as e:
             handshook = self._sock is not None
+            try:
+                peer = self._sock.getpeercert() if handshook and self.ssl_context else None
+            except (ValueError, OSError):
+                peer = None
             for s in {raw, self._sock} - {None}:
                 s.close()
             self._sock = None
             if isinstance(e, MqttError):
+                if e.by_peer and e.peer is None:
+                    e.peer = peer
                 raise
             if isinstance(e, TimeoutError):
                 raise MqttError(_say("the printer accepted the connection on %s:%s but did not answer the TLS/MQTT login "
                                 "within %g s") % (self.host, self.port, self.timeout)) from None
             if isinstance(e, (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError, ConnectionAbortedError,
                               BrokenPipeError)):   # ConnectionAbortedError: Windows (WinError 10053)
-                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED, _by_peer(e, handshook)) from None
+                raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED, _by_peer(e, handshook), peer) from None
             if isinstance(e, ssl.SSLError):
                 raise MqttError(_say("TLS handshake with %s:%s failed (%s)") % (self.host, self.port, e), TLS_REFUSED,
-                                _by_peer(e, handshook)) from None
+                                _by_peer(e, handshook), peer) from None
             if isinstance(e, OSError):
                 raise MqttError(_say("MQTT handshake with %s:%s failed (%s)") % (self.host, self.port, e)) from None
             raise

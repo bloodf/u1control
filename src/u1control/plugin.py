@@ -1071,13 +1071,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
             sync_bridge()
+            self._post({"type": "reply", "id": rid, "result": {"host": host}})   # never held for the UI thread
+            self._post({"type": "selection_changed"})
             if follow:
                 try:
                     on_ui_thread(self._auto_pipeline)   # it reads the presets: OrcaSlicer's UI thread
                 except Exception as e:   # the preset follows at the tab's next sync
                     log("auto-add U1 print setup after a found U1 failed: %r" % e)
-            self._post({"type": "reply", "id": rid, "result": {"host": host}})
-            self._post({"type": "selection_changed"})
         threading.Thread(target=job, name="u1control-add-found", daemon=True).start()
 
     def _post_held(self):
@@ -2626,7 +2626,8 @@ def cloud_state(account):
     try:
         state = client.state()
     except cloudlink.CloudOffline as e:   # off, or the broker can't be reached now: a state, said calmly
-        if client.link.presence() == "offline":   # a probe left unanswered: the same words as between probes
+        if client.link.presence() == "offline" and str(e) in (tr(cloudlink.OFFLINE), tr(cloudlink.NOT_ANSWERING)):
+            # the U1 itself left unanswered (not the broker): the same words as between probes
             return {"state": "offline", "text": tr(cloudlink.OFFLINE_CHIP) % (client.name or client.link.sn)}
         return {"state": "offline", "text": str(e)}
     except Exception as e:
