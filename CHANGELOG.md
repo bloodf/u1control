@@ -51,6 +51,9 @@
 - The Snapmaker Cloud switch and printer choice save only themselves, not what is typed elsewhere in Settings.
 - The printer agent never opens a cloud session after the plugin is unloaded, and drops OrcaSlicer's callbacks.
 - A Snapmaker sign-in file that couldn't be read at start is read once it can be.
+- Print through the print bridge reads the U1 again once the upload finishes. If a toolhead's filament, colour, brand
+  or spool changed, the toolhead map changed, or the U1 got busy during a slow upload, the file stays on the U1 and
+  nothing starts. OrcaSlicer says what changed, so you can check the toolheads and press Print again.
 
 ## [0.38.0] - 2026-12-10
 
