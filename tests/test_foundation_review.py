@@ -158,7 +158,7 @@ class Wizard(unittest.TestCase):
         page = wizard.PAGE
         self.assertIn('if(!r.ok){ok[s.id]={load:r.text||""};return show()}', page)
         self.assertIn('if(s.kind==="form")return !("load" in o);', page)
-        self.assertIn('if(k!==sel[s.id]){sel[s.id]=k;', page)
+        self.assertIn('if(k===sel[s.id])return;sel[s.id]=k;', page)   # 5.26.1: same check, an early return
 
 
 if __name__ == "__main__":

@@ -2060,7 +2060,8 @@ test('files: a tree of the printer\'s folders, several files selected, moved by 
 
 test('files: dragging a selected file takes the whole selection; an unselected one goes alone', `
   ${FILES_OPEN}
-  await click(row('a'));
+  // ui-foundation 5.26.1: a file only looked at (plain click) is not ticked, so both are ticked here
+  row('a').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   row('c').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   await mdown(row('c')); await mmove(folderEl('gcodes/sub'));
   eq([text(q('.oui-files-ghost .oui-truncate')), text(q('.oui-files-ghostcount'))], ['c.gcode', '2'], 'the file taken, and how many: ' + text(q('.oui-files-ghost')));
@@ -2085,7 +2086,8 @@ test('files: dragging a selected file takes the whole selection; an unselected o
 
 test('files: the context menu of a file of the selection acts for the selection', `
   ${FILES_OPEN}
-  await click(row('a'));
+  // ui-foundation 5.26.1: a file only looked at (plain click) is not ticked, so both are ticked here
+  row('a').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   row('c').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   row('c').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: centre(row('c'))[0], clientY: centre(row('c'))[1]}));
   await until(() => q('.oui-menu'));
