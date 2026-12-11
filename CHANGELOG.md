@@ -19,6 +19,8 @@
 - Print setup on a busy U1 (Send stores the file for later): the top cover mode and the stored pressure advance,
   which go into the file, can be changed again. Leveling, flow calibration, time-lapse and the print preferences
   stay off, since the printer applies them only when a print starts, and a note now says so (GitHub #244).
+- Saving a printer file or camera picture no longer asks to create ~/Downloads/u1control when the folder is
+  already there, so OrcaSlicer stops showing a "Plugin operation denied" notice on every download (GitHub #248).
 - Snapmaker Cloud (review round 6): an upload to a cloud U1 waits for this fetch, never a status left over from an
   earlier one, and never takes an older file of the same name for it. Sign-out waits for another window's token
   renewal, so that renewal can't bring the account back, and on Windows a file another window is reading is removed
