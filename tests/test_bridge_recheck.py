@@ -91,6 +91,37 @@ class BridgeRecheckTests(unittest.TestCase):
             self.fake.state = "printing"
         self.refused(busy)
 
+    def test_a_u1_busy_before_the_upload_and_done_after_still_starts_nothing(self):
+        self.fake.state = "printing"   # its part may still be on the bed
+
+        def finished():
+            self.fake.state = "complete"
+        self.refused(finished)
+
+    def test_another_multiace_route_stops_the_start(self):
+        ace = {"mode": "multi", "units": [], "heads": {"0": [0, 1]}}
+        with mock.patch.object(self.ns["u1"], "ace_view", side_effect=[ace, {**ace, "heads": {"0": [0, 2]}}]):
+            self.assertIn("toolhead map", self.refused(None))
+
+    def test_no_answer_after_the_upload_says_the_file_is_there(self):
+        def gone():
+            self.fake.close()
+        self.assertIn("the file is on the U1", self.refused(gone))
+
+    def test_send_only_never_reads_the_u1_again(self):
+        def swap():
+            self.fake.task["filament_type"][1] = "TPU"
+        real = self.ns["Moonraker"].upload
+
+        def upload(client, *a, **kw):
+            answer = real(client, *a, **kw)
+            swap()
+            return answer
+        with mock.patch.object(self.ns["Moonraker"], "upload", upload):
+            self.ns["_bridge_upload"](self.path, "part.gcode", 1, False)
+        self.assertIn("part.gcode", self.fake.uploads)
+        self.assertEqual(self.fake.started, [])
+
 
 if __name__ == "__main__":
     unittest.main()
