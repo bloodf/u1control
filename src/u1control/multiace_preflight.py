@@ -1,18 +1,17 @@
-"""Opt-in multiACE return-only preflight (head & multi mode); local engine first with remote API fallback.
+"""Opt-in multiACE return-only preflight (head & multi mode); data-only remote API.
 
 Supports configurable slot selection (auto / on_mismatch / manual modal picker with plan switcher,
 colour swatches, loaded-head indicator, and non-blocking warnings) and colour matching tolerance
 (exact / near / material).
 """
-import copy
 import json
+import math
 import os
 import queue
 import re
 import sys
 import threading
 import time
-import types
 import urllib.parse
 
 import filmatch
@@ -30,11 +29,6 @@ PICKER_SHOW_WAIT = 60.0   # the picker window must show by then (OrcaSlicer's UI
 NEAR_DELTA_E = 25.0
 API = "/multiace/api"
 PROCESSED_MARKER = b"; multiACE processed:"
-ENGINE_MODULES = (
-    ("swap_cost", "swap_cost"),
-    ("post_process_virtual_toolheads", "postprocess"),
-    ("preflight_core", "core"),
-)
 PLAN_LABELS = {
     "loadout": "As loaded",
     "optimize": "Optimize",
@@ -56,13 +50,9 @@ PICK_TIMEOUT = "the spools weren't picked in time; nothing was started"
 PICK_NOT_SHOWN = "the multiACE spool picker didn't open (OrcaSlicer was busy); nothing was started"
 TEXT = {"title": "multiACE preflight", "enable": "Prepare multiACE jobs automatically (experimental)",
         "help": "Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.",
-        "note": "Print prepares then starts; Send only stores the prepared file. Runs multiACE's own engine in U1 Control "
-                "when the printer offers it, else multiACE prepares it. No U1 Control G-code edits are applied. Spool "
+        "note": "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. "
+                "No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool "
                 "selection and colour tolerance are in Expert mode."}
-
-
-class _LocalUnavailable(Exception):
-    """Local preflight engine is not offered or could not run; fall back to remote API."""
 
 
 class _MismatchError(PrinterError):
@@ -220,7 +210,12 @@ def _snapshot_unchecked(client, end, cancelled):
                        for k, v in ctx["head_ace"].items()):
             raise PrinterError(tr(INVALID))
     else:
-        connected = (ctx.get("connected_aces") if isinstance(ctx, dict) else None) or [0, 1, 2, 3]
+        connected = ctx.get("connected_aces") if isinstance(ctx, dict) else None
+        if connected is None:   # multiACE: None = Klipper gave no unit list; [] = no unit connected
+            connected = [0, 1, 2, 3]
+        elif not isinstance(connected, list) or not all(type(i) is int and 0 <= i < 4 for i in connected) \
+                or len(connected) != len(set(connected)):
+            raise PrinterError(tr(INVALID))
     seen = set()
     for s in slots:
         if not isinstance(s, dict) or type(s.get("ace")) is not int or type(s.get("slot")) is not int \
@@ -287,7 +282,8 @@ def _nozzle_problem(t_idx, head, report, live, nozzle_kinds):
         return tr("%s: nozzle type %s ≠ %s on T%d") % ("T%d" % (t_idx + 1), sliced, actual, head + 1)
     nozzle = (report.get("nozzles") or {}).get(str(t_idx))
     fitted = (ctx.get("head_nozzles") or {}).get(str(head))
-    if type(nozzle) not in (int, float) or type(fitted) not in (int, float) or abs(nozzle - fitted) > 1e-6:
+    if type(nozzle) not in (int, float) or type(fitted) not in (int, float) \
+            or not math.isfinite(nozzle) or not math.isfinite(fitted) or abs(nozzle - fitted) > 1e-6:
         return tr(NOZZLE) % (t_idx + 1, head + 1, _mm(nozzle), _mm(fitted))
     return ""
 
@@ -317,9 +313,8 @@ def _head_index(report, live):
     return by_id, by_t
 
 
-def _plan_head(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
-    if report.get("head_mode") is not True or report.get("topology") != "head" \
-            or (require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or "")):
+def _plan_head(report, live, nozzle_kinds=(), tolerance="exact"):
+    if report.get("head_mode") is not True or report.get("topology") != "head":
         raise PrinterError(tr(INVALID))
     by_id, by_t = _head_index(report, live)
     plan = (report.get("plans") or {}).get("loadout") or {}
@@ -402,9 +397,7 @@ def _check_picked(assignment, report, live, nozzle_kinds):
             raise PrinterError(tr(FAILED) % problem)
 
 
-def _plan_multi(report, live, nozzle_kinds=(), require_token=True, tolerance="exact"):
-    if require_token and not re.fullmatch(r"[0-9a-f]{32}", report.get("token") or ""):
-        raise PrinterError(tr(INVALID))
+def _plan_multi(report, live, nozzle_kinds=(), tolerance="exact"):
     filaments = report.get("slicer_colors")
     if not isinstance(filaments, list) or not filaments:
         raise PrinterError(tr(INVALID))
@@ -645,8 +638,9 @@ def _picker_data(report, live):
             idx = s["ace"] * 4 + s["slot"]
             targets.append({
                 "id": str(idx), "kind": "ace", "ace": s["ace"], "slot": s["slot"],
-                "head": 0, "material": s.get("material") or "", "color": _hex(s.get("color")),
-                "name": s.get("name") or "", "loaded": (s["ace"], s["slot"]) in loaded, "nozzle": None,
+                "head": s["slot"], "material": s.get("material") or "", "color": _hex(s.get("color")),   # slot n feeds head n
+                "name": s.get("name") or "", "loaded": (s["ace"], s["slot"]) in loaded,
+                "nozzle": head_nozzles.get(str(s["slot"])),
             })
 
     target_ids = {str(t["id"]) for t in targets}
@@ -750,10 +744,10 @@ def _pick_assignment(report, live, reason="", cancelled=None):
             pass
 
 
-def _resolve_assignment(path, report, live, require_token, options, cancelled):
-    """(assignment, plan, picked) from the automatic match, or from the picker as multiace_select says.
+def _resolve_assignment(path, report, live, options, cancelled):
+    """(assignment, plan) from the automatic match, or from the picker as multiace_select says.
     Unknown setting values mean the safe defaults: auto, exact."""
-    if require_token and not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
+    if not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
         raise PrinterError(tr(INVALID))
     select_mode = (options or {}).get("multiace_select")
     select_mode = select_mode if select_mode in SELECT_MODES else "auto"
@@ -765,133 +759,15 @@ def _resolve_assignment(path, report, live, require_token, options, cancelled):
     if select_mode != "manual":
         try:
             if live["mode"] == "head":
-                return _plan_head(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
-            return _plan_multi(report, live, nozzle_kinds, require_token=require_token, tolerance=tolerance) + (False,)
+                return _plan_head(report, live, nozzle_kinds, tolerance=tolerance)
+            return _plan_multi(report, live, nozzle_kinds, tolerance=tolerance)
         except _MismatchError as e:
             if select_mode != "on_mismatch":
                 raise
             reason = str(e)
     assignment, plan = _pick_assignment(report, live, reason, cancelled)
     _check_picked(assignment, report, live, nozzle_kinds)
-    return assignment, plan, True
-
-
-def _load_local_engine(client, end, cancelled):
-    try:
-        sources = _json(client, "GET", API + "/preflight/pysrc", end, cancelled)
-    except PrinterError as e:
-        raise _LocalUnavailable(str(e)) from e
-    mods = {}
-    try:
-        for mod_name, key in ENGINE_MODULES:
-            src = sources.get(key)
-            if not src:
-                if key == "swap_cost":
-                    continue
-                raise _LocalUnavailable("missing %s" % key)
-            mod = types.ModuleType(mod_name)
-            mod.__file__ = "<printer>/%s.py" % mod_name
-            exec(compile(src, mod.__file__, "exec"), mod.__dict__)
-            mods[mod_name] = mod
-        core = mods["preflight_core"]
-        pp = mods["post_process_virtual_toolheads"]
-        if "swap_cost" in mods and getattr(core, "_swap_cost", None) is None:
-            core._swap_cost = mods["swap_cost"]
-        return core, pp
-    except _LocalUnavailable:
-        raise
-    except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
-        raise _LocalUnavailable(repr(e)) from e
-
-
-def _rewrite_local(client, path, live, end, cancelled, options):
-    core, pp = _load_local_engine(client, end, cancelled)
-    _check(cancelled, end)
-    mode = live.get("mode") or "head"
-    engine = copy.deepcopy(live)   # printer code gets its own copy: `live` is what revalidation compares against
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            colors, types_, naces, _used, plan_proxy, meta, header = core.parse_meta(pp, fh, with_header=True)
-        report = core.build_report(
-            pp, slicer_colors=colors, slicer_types=types_, num_aces=naces,
-            plan_proxy=plan_proxy, live_slots=engine["live_slots"], head_ctx=engine["head_ctx"],
-            token="", filename=os.path.basename(path), size=os.path.getsize(path),
-            meta=meta, header_text=header, cost_params=engine["cost_params"], estimate_capture={},
-        )
-        report = json.loads(json.dumps(report))   # plain data, as the remote API sends it
-        if not isinstance(report, dict):
-            raise TypeError("report")
-    except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
-        raise _LocalUnavailable(repr(e)) from e
-    picking = time.monotonic()
-    try:
-        assignment, plan_name, picked = _resolve_assignment(path, report, live, False, options, cancelled)
-    except (PrinterError, UploadCancelled):
-        raise
-    except (TypeError, AttributeError, KeyError, ValueError) as e:
-        raise PrinterError(tr(INVALID)) from e
-    end += time.monotonic() - picking   # time spent in the spool picker isn't the printer's
-    if _snapshot(client, end, cancelled) != live:
-        raise PrinterError(tr(CHANGED))
-    before = _stamp(path)
-
-    def set_stage(st, pc):
-        _check(cancelled, end)
-
-    tag = os.urandom(6).hex()
-    tmp_a = path + ".ma_a-" + tag
-    tmp_b = path + ".ma_b-" + tag
-    try:
-        journal = core.restore_journal(pp) if hasattr(core, "restore_journal") else None
-        run = getattr(core, "run_journaled", None) or (lambda jj, fn, *a, **k: fn(*a, **k))
-        final = run(
-            journal, core.rewrite_pipeline,
-            pp, src_path=path, tmp_a=tmp_a, tmp_b=tmp_b,
-            slicer_colors=colors, slicer_types=types_, num_aces=naces,
-            live_slots=engine["live_slots"], head_ctx=engine["head_ctx"],
-            mode=mode,
-            remap_override=assignment if mode == "multi" else None,
-            head_assignment=assignment if mode == "head" else None,
-            head_plan=plan_name if mode == "head" else "loadout",
-            meta=meta, set_stage=set_stage, head_scope="all",
-        )
-        if journal is not None:
-            other = tmp_b if final == tmp_a else tmp_a
-            final = core.finish_restore(journal, path, final, other)
-        if final not in (tmp_a, tmp_b, path):   # never move some other file over the job
-            raise _LocalUnavailable("result %r" % (final,))
-        with open(final, "rb") as fh:
-            if PROCESSED_MARKER not in fh.read(512 * 1024):
-                raise PrinterError(tr(INVALID))
-        _check(cancelled, end)
-        if _snapshot(client, end, cancelled) != live:
-            raise PrinterError(tr(CHANGED))
-        locks.replace(final, path)
-    except (PrinterError, UploadCancelled):
-        raise
-    except BaseException as e:   # printer code: even SystemExit or KeyboardInterrupt must not reach OrcaSlicer
-        # After a pick (a second picker, a stale deadline) or once the engine touched the job file, stop here.
-        if picked or _stamp(path) != before:
-            raise PrinterError(tr(FAILED) % type(e).__name__) from e
-        if isinstance(e, _LocalUnavailable):
-            raise
-        raise _LocalUnavailable(repr(e)) from e
-    finally:
-        for tmp in (tmp_a, tmp_b):
-            try:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
-            except OSError:
-                pass
-    return {"origin": _origin(client), "live": live, "assignment": assignment}
-
-
-def _stamp(path):
-    try:
-        st = os.stat(path)
-        return st.st_size, st.st_mtime_ns
-    except OSError:
-        return None
+    return assignment, plan
 
 
 def _rewrite_remote(client, path, live, size, end, cancelled, options):
@@ -915,7 +791,7 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
                     "Content-Length": str(len(head) + size + len(tail))})
     picking = time.monotonic()
     try:
-        assignment, plan_name, _ = _resolve_assignment(path, report, live, True, options, cancelled)
+        assignment, plan_name = _resolve_assignment(path, report, live, options, cancelled)
     except (PrinterError, UploadCancelled):
         raise
     except (TypeError, AttributeError, KeyError, ValueError) as e:
@@ -996,7 +872,7 @@ def revalidate(client, receipt, cancelled=None):
 
 
 def rewrite(client, path, cancelled=None, options=None, mode=None):
-    """Prepare a private copy atomically (local engine first, remote API fallback); return its start guard.
+    """Prepare a private copy atomically through the return-only API; return its start guard.
     mode: the ace mode the U1 reports ("head" | "multi"); multiACE's own answer must agree."""
     end = time.monotonic() + DEADLINE
     _check(cancelled, end)
@@ -1006,7 +882,4 @@ def rewrite(client, path, cancelled=None, options=None, mode=None):
     size = os.path.getsize(path)
     if not 0 < size <= MAX_FILE:
         raise PrinterError(tr(INVALID))
-    try:
-        return _rewrite_local(client, path, live, end, cancelled, options)
-    except _LocalUnavailable:
-        return _rewrite_remote(client, path, live, size, end, cancelled, options)
+    return _rewrite_remote(client, path, live, size, end, cancelled, options)
