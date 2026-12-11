@@ -170,21 +170,13 @@ guessing a head or sending `ACE_LOAD_HEAD` / `ACE_SWAP_HEAD` commands. It works 
 **multi** modes. Thanks to @Veisen for the original contribution and for the engine, picker and multi-mode work
 in #225.
 
-- **Two ways to prepare.** U1 Control first asks the printer for multiACE's own preflight engine
-  (`/multiace/api/preflight/pysrc`) and, when it is offered, runs that Python source inside OrcaSlicer on a
-  private copy of the exported file. Running printer-supplied code in OrcaSlicer is the owner's accepted
-  trade-off for this experimental option. U1 Control catches every exception the engine raises (`SystemExit`
-  and `KeyboardInterrupt` included), but it cannot stop an engine that hangs or crashes the Python process.
-  - The engine is skipped and multiACE's HTTP preflight used instead when the printer doesn't offer it, its source
-    doesn't compile, or it fails while loading, building its report or rewriting, as long as no spools were
-    picked by hand and the job copy is unchanged.
-  - After a hand pick, or once the engine changed the job copy, an engine failure stops the job instead
-    ("multiACE preflight failed: ...; nothing was started"): no second picker, no half-edited file.
-  - The engine's result is accepted only when it is one of the two temporary files U1 Control named for it (or
-    the job copy itself after multiACE's own restore step), carries multiACE's `; multiACE processed:` marker in
-    its first 512 KiB, and the live loadout hasn't changed since. It then replaces the job copy in one step.
-  - The HTTP preflight's result is accepted only when it has exactly the size multiACE's job status declared
-    (at most 128 MiB), carries the same marker, and the live loadout hasn't changed.
+- **Data-only preparation.** U1 Control uses multiACE's return-only HTTP preflight API on the printer. It
+  never downloads or runs multiACE's Python engine inside OrcaSlicer. An installation that does not support
+  this API is refused with a compatibility message; there is no local-engine fallback. The original exported
+  file remains unchanged when preparation is refused.
+- The result is accepted only when it has exactly the size multiACE's job status declared (at most 128 MiB),
+  carries multiACE's `; multiACE processed:` marker in its first 512 KiB, and the live loadout hasn't changed.
+  It replaces the private job copy in one step.
 - The HTTP preflight requires the web service's version 1.94 or newer **and** its OpenAPI schema proving support
   for return-only delivery, job status and result retrieval, the requested mode and, in head mode,
   `head_plan`/`head_assignment`, in multi mode `remap`. An old API cannot silently fall back to its default
@@ -241,9 +233,9 @@ in #225.
   upload; the U1's ace mode differs from multiACE's or changed since the print setup; the U1 is busy; stored
   pressure advance or a purifier/fan override is set; the file is empty or larger than 110 MiB; multiACE's live
   data or report is malformed or disagrees with the export or with itself; the HTTP preflight is too old or
-  doesn't declare what is needed (when the engine isn't used); no spool matches under the tolerance (Auto) or
+  doesn't declare what is needed; no spool matches under the tolerance (Auto) or
   the picked answer fails a check above; the picker is cancelled, closed, never shows, times out, or is asked
-  for on OrcaSlicer's window thread; the engine fails after a pick or after changing the job copy; multiACE's
+  for on OrcaSlicer's window thread; preparation fails after a pick; multiACE's
   job reports an error, or its result is the wrong size or lacks the marker; the slots, wiring or nozzles
   change at any check; the 240-second preparation deadline (picking time not counted, except through the
   bridge's 4-minute limit) runs out, or OrcaSlicer cancels the job; the upload isn't stored under the expected

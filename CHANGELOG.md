@@ -12,6 +12,12 @@
   one OrcaSlicer window holds the account's broker session (a second one with the same client id would drop it).
 
 ### Fixed
+- **Data-only multiACE preflight.** Experimental preparation uses multiACE's return-only API instead of
+  downloading or executing printer-provided Python inside OrcaSlicer. Installations without that API stop
+  before upload or start. Print prepares the job; Send continues to upload the file exactly as sliced.
+- **multiACE multi mode checks.** When multiACE reports that no unit is connected, the job stops instead of
+  treating every unit as connected. The spool picker shows each slot's own toolhead and nozzle, so a nozzle
+  mismatch is visible before Apply. A nozzle size that isn't a real number never counts as a match.
 - A Snapmaker Cloud U1 never takes the spools at another cloud U1's own Spoolman location, and a LAN U1 never takes
   them either. A cloud print sent before its tab was opened books by the U1's own location when a LAN U1 uses the
   shared printer name, and a booking prefers the exact location over a name that only ends in "U1".
