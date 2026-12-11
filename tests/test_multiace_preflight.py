@@ -573,6 +573,12 @@ class MultiModeTests(PreflightBase):
         self.assertTrue(preflight._nozzle_problem(0, 1, {"nozzles": {"0": float("nan")}}, live, ()))
         self.assertEqual(preflight._nozzle_problem(0, 1, {"nozzles": {"0": 0.4}}, live, ()), "")
 
+    def test_zero_or_negative_nozzle_never_fits(self):
+        for bad in (0, 0.0, -0.4):
+            live = {"mode": "multi", "live_slots": self.client.live["live_slots"],
+                    "head_ctx": {"head_nozzles": {"0": bad}}}
+            self.assertTrue(preflight._nozzle_problem(0, 0, {"nozzles": {"0": bad}}, live, ()), bad)
+
     def test_multi_api_must_declare_remap(self):
         del self.props()["remap"]
         with self.assertRaisesRegex(PrinterError, "1.94 or newer"):
