@@ -230,6 +230,7 @@ class LinkTests(Broker):
 
     def test_a_dropped_broker_connection_is_made_again(self):
         self.link.call("printer.info")
+        self.link._connected_at -= cloudlink.STABLE_AFTER   # a session that lived: no backoff (test_release_lows_cloud)
         self.broker.drop()
         deadline = time.monotonic() + 5
         while self.link.connected and time.monotonic() < deadline:

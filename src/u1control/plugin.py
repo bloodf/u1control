@@ -827,7 +827,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 ip = str(data.get("ip") or "")
                 allow_found(ip)
                 ask_bridge(extra=1)   # a second saved U1 starts the print bridge: its permission asked here
-                self._add_found(data.get("id"), ip, data.get("use") is True, str(data.get("api_key") or ""))
+                use = data.get("use") is True   # a LAN U1 picked with Cloud on: the preset follows, as active_printer
+                follow = use and not browser and self._settings().effective()["snapmaker_cloud"]
+                self._add_found(data.get("id"), ip, use, str(data.get("api_key") or ""), follow)
             elif kind == "held":   # the banner's Accept / Ignore: a saved U1 with an API key found elsewhere
                 ip = str(data.get("ip") or "")
                 if data.get("accept") is not True:
@@ -1058,7 +1060,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "selection_changed"})   # the page says hello again: the new address
         threading.Thread(target=job, name="u1control-discover", daemon=True).start()
 
-    def _add_found(self, rid, ip, use, api_key=""):
+    def _add_found(self, rid, ip, use, api_key="", follow=False):
+        """`follow`: Snapmaker Cloud was on (add_found turns it off): the preset goes back too (_auto_pipeline)."""
         store = self._settings()
 
         def job():
@@ -1068,8 +1071,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
             sync_bridge()
-            self._post({"type": "reply", "id": rid, "result": {"host": host}})
+            self._post({"type": "reply", "id": rid, "result": {"host": host}})   # never held for the UI thread
             self._post({"type": "selection_changed"})
+            if follow:
+                try:
+                    on_ui_thread(self._auto_pipeline)   # it reads the presets: OrcaSlicer's UI thread
+                except Exception as e:   # the preset follows at the tab's next sync
+                    log("auto-add U1 print setup after a found U1 failed: %r" % e)
         threading.Thread(target=job, name="u1control-add-found", daemon=True).start()
 
     def _post_held(self):
@@ -1544,7 +1552,6 @@ def _cloud_stored(cloud, name, uploaded):
             log("print bridge: filament use of %s not tracked as %s (%r)" % (name, saved, e))
 
 
-HEAD_CHANGED = "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again."   # as agent's
 MAP_CHANGED = ("the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the "
                "toolheads, then print again")
 
@@ -1563,9 +1570,9 @@ def _recheck_after_upload(client, before, name, label):
     if busy:   # busy before (its part may still be on the bed) or now: stored, not started; OrcaSlicer shows why
         log("print bridge: %s stored on busy %s, not started" % (name, client.address))
         raise bridge.Refused(409, agent.busy_stored(label, busy))
-    for t in range(u1.TOOLHEADS):
-        if any(before["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
-            raise bridge.Refused(409, tr(HEAD_CHANGED) % (t + 1, u1.head_change(before["heads"][t], after["heads"][t])))
+    t = agent.changed_head(before["heads"], after["heads"], range(u1.TOOLHEADS))
+    if t is not None:
+        raise bridge.Refused(409, tr(agent.HEAD_CHANGED) % (t + 1, u1.head_change(before["heads"][t], after["heads"][t])))
     if before.get("extruder_map") != after.get("extruder_map") or \
             (before.get("ace") or {}).get("heads") != (after.get("ace") or {}).get("heads"):
         raise bridge.Refused(409, tr(MAP_CHANGED))
@@ -2417,7 +2424,6 @@ def _post_top_view(window, later, page_ready, stop):
         log("print setup: top view not shown: %r" % e)
 
 
-HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")
 CHANGED_HEAD = "T%d changed after you chose the toolheads (%s); nothing was sent. Send again."
 
 
@@ -2427,9 +2433,9 @@ def _still_valid(ctx, host, client, heads, mapping):
     if clean(ctx.config_value("print_host")) != host:
         raise PrinterError(tr("the printer address changed while the print setup was open; nothing was sent"))
     view = u1.summarize(run_off_thread(lambda: client.query(u1.STATUS_OBJECTS)))
-    for t in sorted(set(mapping.values())):
-        if any(heads[t].get(k) != view["heads"][t].get(k) for k in HEAD_FACTS):
-            raise PrinterError(tr(CHANGED_HEAD) % (t + 1, u1.head_change(heads[t], view["heads"][t])))
+    t = agent.changed_head(heads, view["heads"], sorted(set(mapping.values())))
+    if t is not None:
+        raise PrinterError(tr(CHANGED_HEAD) % (t + 1, u1.head_change(heads[t], view["heads"][t])))
     return view
 
 
@@ -2620,6 +2626,9 @@ def cloud_state(account):
     try:
         state = client.state()
     except cloudlink.CloudOffline as e:   # off, or the broker can't be reached now: a state, said calmly
+        if client.link.presence() == "offline" and str(e) in (tr(cloudlink.OFFLINE), tr(cloudlink.NOT_ANSWERING)):
+            # the U1 itself left unanswered (not the broker): the same words as between probes
+            return {"state": "offline", "text": tr(cloudlink.OFFLINE_CHIP) % (client.name or client.link.sn)}
         return {"state": "offline", "text": str(e)}
     except Exception as e:
         return {"state": "no_answer", "text": str(e)}
@@ -3293,9 +3302,10 @@ class U1Agent(pa.PrinterAgentBase):
             self._cb = {}   # OrcaSlicer's callbacks end with the plugin: no thread calls them after this
         if queue_fn is not None and _queue_on_main is queue_fn:
             _queue_on_main = None
+        end = time.monotonic() + 2.0   # one deadline for them all: never 2 s each on the UI thread
         for t in polls:   # a status thread mid-round may be opening a cloud session: it ends first (_bridge_target)
             if t is not threading.current_thread():
-                t.join(2.0)
+                t.join(max(0.0, end - time.monotonic()))
         close_cloud()
 
     def _refresh_catalog(self):

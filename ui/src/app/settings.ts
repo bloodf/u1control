@@ -49,12 +49,22 @@ export async function save(): Promise<void> {
   if (await send(settings)) form.draft = {};
 }
 
-/** Save just `changes` (a switch that applies at once), leaving what is typed elsewhere in Settings as it is. */
+/** Save just `changes` (a switch that applies at once), leaving what is typed elsewhere in Settings as it is. A save
+ *  still running is waited for first: the switch is never dropped (nor snaps back) for it. */
 export async function saveOnly(changes: Record<string, unknown>): Promise<boolean> {
-  return !saving.value && send(changes);
+  while (running) await running;
+  return send(changes);
 }
 
-async function send(settings: Record<string, unknown>): Promise<boolean> {
+let running: Promise<boolean> | null = null;   // the save in progress, for saveOnly to wait on
+
+function send(settings: Record<string, unknown>): Promise<boolean> {
+  const p = sendNow(settings).finally(() => { if (running === p) running = null; });
+  running = p;
+  return p;
+}
+
+async function sendNow(settings: Record<string, unknown>): Promise<boolean> {
   saving.value = true;
   try {
     const r = await bridge.request({ type: 'save_settings', settings });

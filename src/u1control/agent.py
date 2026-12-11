@@ -690,7 +690,14 @@ def held_map(view, filaments):
     return out if all(type(t) is int and 0 <= t < u1.TOOLHEADS for t in out.values()) else None
 
 
-HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")   # as plugin._still_valid
+HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")   # what a toolhead holds (plugin uses these too)
+HEAD_CHANGED = "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again."
+
+
+def changed_head(before, after, heads):
+    """The first of `heads` (0-based) whose HEAD_FACTS differ between two toolhead lists (u1.summarize's "heads"), or
+    None."""
+    return next((t for t in heads if any(before[t].get(k) != after[t].get(k) for k in HEAD_FACTS)), None)
 SETUP_DONE = gcode.MARK + " print setup done"   # last line of G-code that went through print setup
 
 
@@ -795,10 +802,9 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(after))
         if not mapping and not receipt and u1.map_left_over(after):   # multiACE routes: no map of ours replaces a stale one
             raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
-        for t in sorted(set(mapping.values())):
-            if any(view["heads"][t].get(k) != after["heads"][t].get(k) for k in HEAD_FACTS):
-                raise JobError(tr("T%d changed during the upload (%s); the file is on the U1, nothing was started. "
-                               "Print again.") % (t + 1, u1.head_change(view["heads"][t], after["heads"][t])))
+        t = changed_head(view["heads"], after["heads"], sorted(set(mapping.values())))
+        if t is not None:
+            raise JobError(tr(HEAD_CHANGED) % (t + 1, u1.head_change(view["heads"][t], after["heads"][t])))
         if receipt:
             multiace_preflight.revalidate(client, receipt, cancelled)
         if stage:

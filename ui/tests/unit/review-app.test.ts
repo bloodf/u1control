@@ -848,6 +848,24 @@ test('settings: save twice at once sends once; discard while saving does nothing
   await a;
 });
 
+test('settings: a switch saved while another save runs waits for it, never dropped', async () => {
+  deliver(config());
+  const replies: Fake[] = [];
+  answers.save_settings = (x: Fake) => { replies.push(x); return 'hang'; };
+  answers.hello = 'hang';
+  const a = settings.save();
+  const b = settings.saveOnly({ snapmaker_cloud: true });
+  await flush();
+  assert.equal(sent('save_settings').length, 1, 'the switch waits for the save in progress');
+  deliver({ type: 'reply', id: replies[0].id, result: {} });
+  await a;
+  await flush();
+  assert.equal(sent('save_settings').length, 2);
+  assert.deepEqual(sent('save_settings')[1].settings, { snapmaker_cloud: true });
+  deliver({ type: 'reply', id: replies[1].id, result: {} });
+  assert.equal(await b, true);
+});
+
 test('settings: language, theme and clock choices are saved through the plugin', () => {
   posted.length = 0;
   setLangPref('de'); setThemePref('dark'); setClockPref('24');
