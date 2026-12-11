@@ -32,6 +32,7 @@ class FetchingU1:
     def __init__(self, statuses, there):
         self.statuses, self.there, self.reads, self.sn = list(statuses), there, 0, SN
         self.account = FakeAccount({})
+        self.modified = lambda u: float(u.reads)
 
     def call(self, method, params=None, timeout=None):
         if method == "server.files.pull":
@@ -43,7 +44,7 @@ class FetchingU1:
             size = self.there(self)
             if size is None:
                 raise PrinterError("404: no such file")
-            return {"size": size}
+            return {"size": size, "modified": self.modified(self)}
         return {}
 
 
@@ -72,6 +73,12 @@ class PullTests(unittest.TestCase):
         u1 = FetchingU1([{"state": "idle"}], lambda u: 4 if u.reads >= 3 else 99)
         self.upload(u1)
         self.assertGreaterEqual(u1.reads, 3, "the old file's size is not this upload's")
+
+    def test_the_same_file_already_there_is_not_taken_for_this_fetch(self):   # sent again: same name, same size
+        u1 = FetchingU1([{"state": "idle"}], lambda u: 4)
+        u1.modified = lambda u: 100.0 if u.reads < 3 else 200.0   # the U1 wrote it again on the third read
+        self.upload(u1)
+        self.assertGreaterEqual(u1.reads, 3, "waited until the file was written again")
 
     def test_a_fetch_that_never_shows_up_times_out(self):
         u1 = FetchingU1([{"state": "idle"}], lambda u: None)
@@ -147,6 +154,14 @@ class MonitorTests(unittest.TestCase):
             time.sleep(0.02)
         offline = next(m for m in published if m.get("type") == "offline")
         self.assertIn("network permission", offline["error"])
+
+
+class ElsewhereTests(unittest.TestCase):
+    def test_a_session_held_by_another_window_is_told_apart_from_an_offline_u1(self):
+        link = cloudlink.Link(FakeAccount({}), SN, "")
+        self.assertEqual(cloudlink.describe(cloudlink.CloudElsewhere("x"), cloudlink.Cloud(link))["kind"], "elsewhere")
+        self.assertEqual(cloudlink.describe(cloudlink.CloudOffline("x"), cloudlink.Cloud(link))["kind"], "cloud")
+        self.assertTrue(issubclass(cloudlink.CloudElsewhere, cloudlink.CloudOffline), "still a calm state")
 
 
 class DetailTextTests(unittest.TestCase):

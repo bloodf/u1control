@@ -313,7 +313,8 @@ class CloudTests(Broker):
         self.assertIn("printer is busy", str(e.exception))
 
     def test_a_storage_name_with_a_path_is_never_used(self):
-        self.answers({"server.files.pull": {"state": "success"}, "server.files.get_status": {"state": "idle"},
+        states = iter([{"state": "downloading"}, {"state": "idle"}])
+        self.answers({"server.files.pull": {"state": "success"}, "server.files.get_status": lambda p: next(states),
                       "server.files.metadata": {"size": 4}})
         self.account.upload = lambda *a: "https://files.example.com/u/..%2F..%2Fconfig%2Fprinter.cfg"
         cloud = cloudlink.Cloud(self.link)

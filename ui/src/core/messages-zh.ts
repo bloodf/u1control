@@ -30,6 +30,7 @@ export const zhCN: Record<MessageKey, string> = {
   'cloud.offline.body': '它已关机或未联网。重新联网后会自动显示在这里。',
   'cloud.offline.why': '{printer} 在 Snapmaker Cloud 中离线。重新联网前打印机命令不可用。',
   'cloud.account.title': 'Snapmaker Cloud 需要重新登录',
+  'cloud.elsewhere.title': 'Snapmaker Cloud 已在另一个 OrcaSlicer 窗口中打开',
   'reason.waiting': '正在等待打印机的首次状态',
   'reason.busy': '打印机正忙（正在打印、进料或校准）',
   'reason.pending': '正在等待上一条命令',

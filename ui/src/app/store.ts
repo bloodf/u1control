@@ -24,8 +24,8 @@ export const HISTORY_MAX = 120;
 /** Open Settings at one page (conn-h, print-h, ...): a "Settings" link elsewhere on the page. */
 export function openSettings(page: string): void { s.settingsPage = page; s.tab = 'settings'; }
 
-export type OfflineKind = '' | 'cloud' | 'account';
-const offlineKind = (k: unknown): OfflineKind => (k === 'cloud' || k === 'account' ? k : '');
+export type OfflineKind = '' | 'cloud' | 'account' | 'elsewhere';
+const offlineKind = (k: unknown): OfflineKind => (k === 'cloud' || k === 'account' || k === 'elsewhere' ? k : '');
 
 export const s = reactive({
   phase: 'connecting' as Phase,
@@ -119,7 +119,9 @@ export const statusAge = computed(() => (s.statusAt ? (s.now - s.statusAt) / 100
 /** Last known values of a printer the page no longer hears from: drawn grey, never as live. */
 export const stale = computed(() => !!s.status && (s.phase === 'unreachable' || !!s.offline || statusAge.value > STALE_STATUS_S));
 /** A Snapmaker Cloud U1 that is off or out of reach: a state (app bar, Dashboard), never a banner or a toast. */
-export const cloudOffline = computed(() => (s.phase === 'unreachable' || !!s.offline) && s.offlineKind === 'cloud');
+export const cloudOffline = computed(() => (s.phase === 'unreachable' || !!s.offline) && (s.offlineKind === 'cloud' || s.offlineKind === 'elsewhere'));
+/** As calm, but the U1 isn't off: another OrcaSlicer window holds the account's Snapmaker Cloud connection. */
+export const cloudElsewhere = computed(() => cloudOffline.value && s.offlineKind === 'elsewhere');
 /** The Snapmaker sign-in or the account's printer connection needs the user: one banner with the way to fix it. */
 export const cloudAccount = computed(() => (s.phase === 'unreachable' || !!s.offline) && s.offlineKind === 'account');
 export const printing = computed(() => s.status?.state === 'printing' || s.status?.state === 'paused');
@@ -141,7 +143,7 @@ export const controlsOff = computed(() => {
   if (s.phase === 'noTarget') return t('reason.noTarget');
   if (readOnly.value) return readOnly.value;   // Snapmaker Cloud through Snapmaker Orca: never a command
   if (cloudAccount.value) return t('cloud.account.title');
-  if (cloudOffline.value) return t('reason.cloudOffline');
+  if (cloudOffline.value) return t(cloudElsewhere.value ? 'cloud.elsewhere.title' : 'reason.cloudOffline');
   if (s.phase === 'unreachable' || s.offline) return t('reason.offline');
   if (s.phase === 'connecting' || !s.status) return t('reason.waiting');
   return '';

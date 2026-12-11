@@ -3138,6 +3138,20 @@ test('cloud offline at start: a calm panel, no toast, no alert banner', `
   assert(text(byTest('conn-state')).includes('Offline'), 'app bar: ' + text(byTest('conn-state')));
 `);
 
+test('cloud session held by another window: calm, and says so instead of "offline"', `
+  await until(() => last('hello'), 'hello sent');
+  const why = 'Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes.';
+  await fail(last('hello'), why, {kind: 'elsewhere', seen: null});
+  await until(() => byTest('unreachable'), 'the panel');
+  eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(text(byTest('unreachable')).includes('another OrcaSlicer window'), 'says why: ' + text(byTest('unreachable')));
+  assert(!text(byTest('unreachable')).includes('is offline'), 'never says the U1 is off: ' + text(byTest('unreachable')));
+  await post({type: 'offline', error: why, kind: 'elsewhere', seen: null});
+  await settle();
+  eq(toasts(), '', 'no toast');
+  eq(visibleBanners(), '', 'no banner');
+`);
+
 test('cloud U1 goes offline mid-session and back: state only, no toast, no banner, controls off with a reason', `
   await connect();
   await post({type: 'status', data: VIEW()});

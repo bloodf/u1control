@@ -74,15 +74,19 @@ class CloudOffline(PrinterError):
     """The U1 or the broker can't be reached now. A state the page shows calmly, never an alarm."""
 
 
+class CloudElsewhere(CloudOffline):
+    """Another OrcaSlicer window holds the account's broker session: as calm, but the page says that, not "off"."""
+
+
 class AccountProblem(PrinterError):
     """The broker refused the account's certificate twice (a fresh one too): no more logins until a new session."""
 
 
 def describe(error, client=None):
-    """What the page needs to tell an outage apart: {"kind": "account" | "cloud" | "", "seen": wall time the U1 was
+    """What the page needs to tell an outage apart: {"kind": "account" | "cloud" | "elsewhere" | "", "seen": wall time the U1 was
     last heard through the cloud, or None}. "" is any other error (the LAN printer's)."""
     kind = "account" if isinstance(error, (snapid.SignedOut, AccountProblem)) else \
-        "cloud" if isinstance(error, CloudOffline) else ""
+        "elsewhere" if isinstance(error, CloudElsewhere) else "cloud" if isinstance(error, CloudOffline) else ""
     link = getattr(client, "link", None)
     return {"kind": kind, "seen": link.seen_at if isinstance(link, Link) else None}
 
@@ -216,7 +220,7 @@ class Link:
             if self._retry_at is not None and _clock() < self._retry_at:
                 raise CloudOffline(tr(NO_BROKER) % self._failure)
             if self.folder and not _claim(self._claim_path, self):
-                raise CloudOffline(tr(ELSEWHERE))
+                raise CloudElsewhere(tr(ELSEWHERE))
             try:
                 client = self._login()
             except mqtt.MqttError as e:
@@ -438,6 +442,7 @@ class Cloud:
         if not saved or "/" in saved or "\\" in saved or saved.startswith("."):
             saved = name   # never a path from the storage address
         kind = "3mf" if name.lower().endswith(".3mf") else "gcode"
+        before = self._file_facts(saved)   # a file of that name already there (sent before) is not this fetch's
         answer = self.ws_call("server.files.pull", {"url": url, "type": kind, "auto_start": False, "size": size})
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
             raise PrinterError(tr(PULL_FAILED) % (answer.get("message") or answer.get("state")))
@@ -454,7 +459,7 @@ class Cloud:
                 raise PrinterError(tr(PULL_FAILED) % (status.get("message") or state))
             reads += 1
             fetching = fetching or state == "downloading"
-            if state != "downloading" and not failed and (fetching or self._fetched_whole(saved, size)):
+            if state != "downloading" and not failed and (fetching or self._fetched_whole(saved, size, before)):
                 break
             if cancelled and cancelled():
                 try:   # best effort: the cancel stands even when the U1 can't be told
@@ -474,12 +479,18 @@ class Cloud:
         self._fetched[name] = saved
         return {"item": {"path": saved, "root": "gcodes"}, "action": "create_file"}
 
-    def _fetched_whole(self, saved, size):
+    def _file_facts(self, saved):
+        """(size, modified) of the U1's file `saved`, None when it isn't there."""
         try:
             meta = self.metadata(saved)
         except PrinterError:   # not there (yet)
-            return False
-        return isinstance(meta, dict) and meta.get("size") == size
+            return None
+        return (meta.get("size"), meta.get("modified")) if isinstance(meta, dict) and meta else None
+
+    def _fetched_whole(self, saved, size, before):
+        """The file is there at the uploaded size, written since the fetch was asked for."""
+        now = self._file_facts(saved)
+        return now is not None and now[0] == size and now != before
 
     def _lan_only(self, *args, **kwargs):
         raise PrinterError(tr(LAN_ONLY))

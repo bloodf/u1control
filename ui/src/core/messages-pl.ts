@@ -32,6 +32,7 @@ export const pl: Record<PolishKey, string> = {
   'cloud.offline.body': 'Jest wyłączona albo bez internetu. Pojawi się tu sama, gdy wróci do sieci.',
   'cloud.offline.why': '{printer} jest offline w Snapmaker Cloud. Polecenia drukarki są wyłączone, dopóki nie wróci do sieci.',
   'cloud.account.title': 'Snapmaker Cloud wymaga ponownego zalogowania',
+  'cloud.elsewhere.title': 'Snapmaker Cloud jest otwarty w innym oknie OrcaSlicer',
   'reason.waiting': 'Oczekiwanie na pierwszy stan drukarki',
   'reason.busy': 'Drukarka jest zajęta (drukuje, ładuje filament lub kalibruje)',
   'reason.pending': 'Oczekiwanie na poprzednie polecenie',

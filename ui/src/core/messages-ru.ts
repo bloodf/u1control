@@ -34,6 +34,7 @@ export const ru: Record<RussianKey, string> = {
   'cloud.offline.body': 'Он выключен или не подключён к интернету. Он сам снова появится здесь, как только вернётся в сеть.',
   'cloud.offline.why': '{printer} не в сети в Snapmaker Cloud. Команды принтера выключены, пока он не вернётся в сеть.',
   'cloud.account.title': 'Snapmaker Cloud просит войти снова',
+  'cloud.elsewhere.title': 'Snapmaker Cloud открыт в другом окне OrcaSlicer',
   'reason.waiting': 'Ожидание первого статуса принтера',
   'reason.busy': 'Принтер занят (печать, загрузка или калибровка)',
   'reason.pending': 'Ожидание предыдущей команды',

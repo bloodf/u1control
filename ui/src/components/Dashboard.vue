@@ -19,7 +19,7 @@ import AceCard from './AceCard.vue';
 import UsageCard from './UsageCard.vue';
 import SpoolerHint from './SpoolerHint.vue';
 import FoundPrinters from './FoundPrinters.vue';
-import { s, openSettings, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease, cloudOffline, cloudAccount } from '../app/store';
+import { s, openSettings, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease, cloudOffline, cloudElsewhere, cloudAccount } from '../app/store';
 import { deviceTab } from '../core/host';
 import { exceptionParts, reprintParts } from '../core/logic';
 import { config } from '../app/settings';
@@ -158,7 +158,8 @@ async function powerDiscard() {
   <!-- A printer that never answered: the same single panel, with what to do. The reason the controls point at. -->
   <!-- A Snapmaker Cloud U1 that is off: a calm state (status role, no error text); its sign-in failing: what to do. -->
   <OuiPanel v-else-if="unreachable" :id="s.tab === 'dash' ? 'heads-why' : undefined" class="u1-first" flush :role="cloudOffline ? 'status' : 'alert'" data-test="unreachable">
-    <OuiEmpty v-if="cloudOffline" state="offline" :title="t('cloud.offline.title', { printer: printerName })" :text="t('cloud.offline.body')">
+    <OuiEmpty v-if="cloudOffline" state="offline" :title="cloudElsewhere ? t('cloud.elsewhere.title') : t('cloud.offline.title', { printer: printerName })"
+      :text="cloudElsewhere ? (s.offline || s.error) : t('cloud.offline.body')">
       <template #actions>
         <Button severity="secondary" :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
       </template>

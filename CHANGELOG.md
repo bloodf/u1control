@@ -17,7 +17,9 @@
   renewal, so that renewal can't bring the account back, and on Windows a file another window is reading is removed
   once it is free. A printer list asked for an earlier account never replaces the list of the account signed in now.
   A network permission still being asked is said as such instead of "the connection failed", and the details in
-  cloud errors are translated.
+  cloud errors are translated. A file of the same name and size already on the U1 (the same print sent again) is
+  never taken for the new fetch. A window whose Snapmaker Cloud connection is held by another OrcaSlicer window says
+  so, instead of saying the U1 is offline.
 - **Data-only multiACE preflight.** Experimental preparation uses multiACE's return-only API instead of
   downloading or executing printer-provided Python inside OrcaSlicer. Installations without that API stop
   before upload or start. Print prepares the job; Send continues to upload the file exactly as sliced.

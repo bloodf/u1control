@@ -32,6 +32,7 @@ export const cs: Record<CzechKey, string> = {
   'cloud.offline.body': 'Je vypnutá nebo bez internetu. Až bude zase online, objeví se tu sama.',
   'cloud.offline.why': '{printer} je ve Snapmaker Cloud offline. Příkazy tiskárny jsou vypnuté, dokud nebude zase online.',
   'cloud.account.title': 'Snapmaker Cloud chce, aby ses znovu přihlásil',
+  'cloud.elsewhere.title': 'Snapmaker Cloud je otevřený v jiném okně OrcaSlicer',
   'reason.waiting': 'Čekání na první stav tiskárny',
   'reason.busy': 'Tiskárna je zaneprázdněná (tisk, zavádění nebo kalibrace)',
   'reason.pending': 'Čekání na předchozí příkaz',

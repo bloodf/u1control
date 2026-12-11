@@ -30,6 +30,7 @@ export const es: Record<MessageKey, string> = {
   'cloud.offline.body': 'Está apagada o sin internet. Volverá a aparecer aquí sola en cuanto esté en línea.',
   'cloud.offline.why': '{printer} está desconectada en Snapmaker Cloud. Los comandos de la impresora están desactivados hasta que vuelva.',
   'cloud.account.title': 'Snapmaker Cloud necesita que vuelvas a iniciar sesión',
+  'cloud.elsewhere.title': 'Snapmaker Cloud está abierto en otra ventana de OrcaSlicer',
   'reason.waiting': 'Esperando el primer estado de la impresora',
   'reason.busy': 'La impresora está ocupada (imprimiendo, cargando o calibrando)',
   'reason.pending': 'Esperando el comando anterior',

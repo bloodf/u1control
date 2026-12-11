@@ -172,7 +172,8 @@ class CloudUploadTests(unittest.TestCase):
         with mock.patch.object(cloudlink, "PULL_POLL", 0.01), self.assertRaises(PrinterError) as e:
             cloud.upload(self.path, "part.gcode")
         self.assertIn("checksum mismatch", str(e.exception))
-        self.assertNotIn("server.files.metadata", link.calls)
+        after_pull = link.calls[link.calls.index("server.files.pull"):]
+        self.assertNotIn("server.files.metadata", after_pull, "a failed fetch's file is never looked at as done")
 
     def test_cancelled_once_the_u1_has_it(self):
         cloud, link = self.cloud([{"state": "idle"}])
