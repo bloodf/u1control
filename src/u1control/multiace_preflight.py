@@ -274,7 +274,7 @@ def _live_source(target, live):
 def _nozzle_problem(t_idx, head, report, live, nozzle_kinds):
     """Why filament t_idx can't print on head (0-based): the nozzle fitted there (multiACE's head_nozzles, read from
     the U1) isn't the diameter it was sliced for (report "nozzles" as _resolve_assignment puts it), or a known
-    standard/high-flow type differs. Unknown diameter on either side refuses too. "" when it fits."""
+    standard/high-flow type differs. Unknown or non-positive diameter on either side refuses too. "" when it fits."""
     ctx = live["head_ctx"]
     sliced = nozzle_kinds[t_idx] if t_idx < len(nozzle_kinds) else ""
     actual = (ctx.get("head_nozzle_types") or {}).get(str(head), "")
@@ -283,7 +283,7 @@ def _nozzle_problem(t_idx, head, report, live, nozzle_kinds):
     nozzle = (report.get("nozzles") or {}).get(str(t_idx))
     fitted = (ctx.get("head_nozzles") or {}).get(str(head))
     if type(nozzle) not in (int, float) or type(fitted) not in (int, float) \
-            or not math.isfinite(nozzle) or not math.isfinite(fitted) or abs(nozzle - fitted) > 1e-6:
+            or not math.isfinite(nozzle) or not math.isfinite(fitted) or nozzle <= 0 or abs(nozzle - fitted) > 1e-6:
         return tr(NOZZLE) % (t_idx + 1, head + 1, _mm(nozzle), _mm(fitted))
     return ""
 
