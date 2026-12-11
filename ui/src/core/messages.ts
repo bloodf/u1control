@@ -1830,7 +1830,7 @@ export const ptBR: Record<MessageKey, string> = {
   'setup.menu': 'Mais configurações',
   'setup.busyTitle': 'A impressora está ocupada',
   'setup.busyText': 'O arquivo fica guardado e não é iniciado; imprima-o em Arquivos quando ela estiver livre.',
-  'setup.busyOptions': 'Nivelamento, calibração de fluxo, time-lapse e as preferências de impressão são definidos quando uma impressão começa, por isso ficam desligados enquanto a impressora está ocupada. A tampa superior e o avanço de pressão salvo vão no arquivo.',
+  'setup.busyOptions': 'Nivelamento, calibração de fluxo, time-lapse e as preferências de impressão são definidos quando uma impressão começa, por isso ficam desligados enquanto a impressora está ocupada. A tampa superior e o pressure advance salvo vão no arquivo.',
   'setup.mappingTitle': 'Mapeamento de filamentos',
   'setup.cardLabel': 'Filamento {f}, {type}: cabeça {n}, {loaded}. Escolher outra cabeça',
   'setup.cardTitle': 'Filamento {f} · {type}',
