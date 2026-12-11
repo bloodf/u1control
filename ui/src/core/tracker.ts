@@ -86,10 +86,17 @@ export class Tracker {
       if (timedOut) return { ok: false, reason: 'timeout' };
       done();
       const error = message(e);
-      if (!o.quiet) this.notify('error', this.text('msg.failed', { action: o.label, error }));
+      if (!o.quiet && !calmOutage(e)) this.notify('error', this.text('msg.failed', { action: o.label, error }));
       return { ok: false, reason: 'error', error };
     }
   }
+}
+
+/** A Snapmaker Cloud U1 going offline (or another window holding the account's connection) while a command waited:
+ *  the page already shows that calmly (store.cloudOffline), never an error toast on top. */
+function calmOutage(e: unknown): boolean {
+  const kind = (e as { kind?: unknown } | null)?.kind;
+  return kind === 'cloud' || kind === 'elsewhere';
 }
 
 export function message(e: unknown): string {

@@ -401,6 +401,7 @@ RU_CLOUD = {
     'no upload address': 'нет адреса для загрузки',
     'no file address': 'нет адреса файла',
     'connection lost': 'соединение потеряно',
+    'signed in again': 'выполнен повторный вход',
     'timeout': 'время ожидания истекло',
 }
 RU.update(RU_CLOUD)

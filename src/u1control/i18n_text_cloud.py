@@ -194,6 +194,7 @@ CLOUD = {
     'no upload address': _c('sem endereço de envio', 'sin dirección de subida', 'keine Upload-Adresse', '没有上传地址', 'brak adresu wysyłania', 'chybí adresa pro nahrání'),
     'no file address': _c('sem endereço do arquivo', 'sin dirección del archivo', 'keine Dateiadresse', '没有文件地址', 'brak adresu pliku', 'chybí adresa souboru'),
     'connection lost': _c('conexão perdida', 'conexión perdida', 'Verbindung verloren', '连接已断开', 'utracono połączenie', 'spojení ztraceno'),
+    'signed in again': _c('nova sessão iniciada', 'sesión iniciada de nuevo', 'erneut angemeldet', '已重新登录', 'zalogowano ponownie', 'znovu přihlášeno'),
     'timeout': _c('tempo esgotado', 'tiempo agotado', 'Zeitüberschreitung', '超时', 'przekroczono czas', 'vypršel čas'),
 }
 

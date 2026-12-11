@@ -50,6 +50,7 @@ ROOT_CA = AMAZON_ROOT_CA1   # what the broker's certificate must chain to
 RPC_TIMEOUT = 15        # s: one answer from the U1 through the cloud; unanswered this long = offline (staleness)
 RETRY_AFTER = 5.0       # s: the first pause after a failed broker login; doubles after each failure in a row
 RETRY_MAX = 300.0       # s: the longest pause (each pause is jittered down to half, so windows never retry in step)
+STABLE_AFTER = 30.0     # s: a broker session dropped sooner than this counts as a failed login (backoff)
 PRESENCE_WAIT = 10.0   # s: only a request left unanswered at least this long marks the U1 offline
 PROBE_EVERY = 30.0     # s: Settings' chip asks an offline U1 again at most this often
 PULL_POLL = 2.0         # s: between download status reads while the U1 fetches an uploaded file
@@ -91,6 +92,20 @@ def describe(error, client=None):
     return {"kind": kind, "seen": link.seen_at if isinstance(link, Link) else None}
 
 
+def shown_outage(error, client):
+    """A command's failure the page already shows as a calm state: another window holds the session, or the U1 is
+    known offline. Anything else (an emergency stop left unanswered, a lost connection) is said as an error."""
+    link = getattr(client, "link", None)
+    return isinstance(error, CloudElsewhere) or (isinstance(error, CloudOffline) and isinstance(link, Link)
+                                                 and link.presence() == "offline")
+
+
+def _amazon_issued(peer):
+    """The broker's certificate (ssl's getpeercert() dict) is Amazon's: a hang-up after the handshake is AWS IoT's own
+    refusal, never a TLS-inspecting proxy trusted by the system's CAs."""
+    return any(k == "organizationName" and "Amazon" in v for rdn in (peer or {}).get("issuer", ()) for k, v in rdn)
+
+
 class Link:
     """One broker session for one printer. Thread-safe: callers share it; answers are matched by JSON-RPC id.
 
@@ -117,6 +132,7 @@ class Link:
         self._pending = {}                  # id -> [Event, answer, client]
         self._ids = itertools.count(random.randint(1, 0x3FFFFFFF))   # unique here, unlikely to match another app's
         self._failures, self._retry_at, self._failure = 0, None, ""
+        self._connected_at, self._dropped_after = None, 0   # the session's login time; failures before it
         self._closed = False
         self._tls_refused = 0   # TLS logins refused in a row with the current certificate
         self._certs_refused = 0   # certificates refused in a row
@@ -178,11 +194,14 @@ class Link:
         """A closed session, or one whose account signed out (a refused refresh, another window) or is someone else's
         now, never reaches the broker: such a session is closed for good (its socket, thread and certificate), so a
         sign-in again makes a new one (configure)."""
-        if self._closed:
-            raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
-        if not _same_account(self):
+        if not self._closed and not _same_account(self):
             threading.Thread(target=self.close, name="u1control-cloud-close", daemon=True).start()   # may hold _lock
             self._closed = True
+        if self._closed:
+            account = self.account   # closed here or by configure: the same user signed in again is no sign-out
+            if account.signed_in and account.email == self.email and account.region == self.region \
+                    and getattr(account, "since", None) != self.since:   # a new session follows (configure)
+                raise CloudOffline(tr(NO_BROKER) % tr("signed in again"))
             raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
 
     def _context(self, cert):
@@ -230,8 +249,11 @@ class Link:
             except (snapid.CloudError, ssl.SSLError, OSError, ValueError, KeyError) as e:
                 if isinstance(e, PermissionError):
                     raise
+                self._certs_refused = 0   # "in a row": a network failure in between
                 return self._fail(e)
-            self._client, self._failures, self._retry_at = client, 0, None
+            # the failures so far are kept aside: a session dropped soon after (_on_close) backs off from them
+            self._connected_at = _clock()   # before _client: a drop right away reads this session's login time
+            self._client, self._dropped_after, self._failures, self._retry_at = client, self._failures, 0, None
             self._tls_refused = self._certs_refused = 0
             return client
 
@@ -259,12 +281,15 @@ class Link:
         fails could also be the network, so only twice in a row with one certificate counts as a refusal. A fresh
         certificate refused as well (by the broker itself) is the account's problem: said once, never tried again by this
         session; a new sign-in makes a new one."""
+        if e.code != mqtt.TLS_REFUSED and not isinstance(e, mqtt.MqttAuthError):   # the network: "in a row" restarts
+            self._certs_refused = 0
         self._tls_refused = self._tls_refused + 1 if e.code == mqtt.TLS_REFUSED else 0
         if isinstance(e, mqtt.MqttAuthError) or self._tls_refused >= 2:
             self._cert, self._tls_refused = None, 0
-            # Only the broker's own refusal (CONNACK) counts against the account: a TLS login that fails is also what a
-            # captive portal, a TLS-inspecting proxy or a flapping VPN looks like.
-            self._certs_refused += isinstance(e, mqtt.MqttAuthError)
+            # Only the broker's own refusal counts against the account: CONNACK, or a TLS login the verified broker
+            # refused (by_peer). One that fails verifying the broker is what a captive portal or a proxy looks like.
+            refused = isinstance(e, mqtt.MqttAuthError) or (e.by_peer and (e.peer is None or _amazon_issued(e.peer)))
+            self._certs_refused = self._certs_refused + 1 if refused else 0
             if self._certs_refused >= 2:
                 self._account_problem = str(e) or type(e).__name__
                 log.warning("Snapmaker Cloud: the broker refused the account's certificate twice (%s)", self._account_problem)
@@ -279,7 +304,17 @@ class Link:
         raise CloudOffline(tr(NO_BROKER) % self._failure) from e
 
     def _on_close(self, client):
-        """A broker session ended: every call waiting for an answer on it fails now, not at its timeout."""
+        """A broker session ended: every call waiting for an answer on it fails now, not at its timeout. One that ended
+        within STABLE_AFTER of its login (the broker dropping it: the same client id logged in elsewhere) counts as
+        a failed login: the next one backs off, never a reconnect loop."""
+        # ponytail: plain attribute writes on the reader thread (no _lock: a login holds it while waiting on this thread)
+        # ponytail: a login racing this write may slip one attempt past the pause; harmless, it backs off after
+        if client is self._client and self._connected_at is not None and _clock() - self._connected_at < STABLE_AFTER:
+            self._failures = self._dropped_after + 1
+            if self._failures >= 2:   # a single blip reconnects at once; a second quick drop in a row waits
+                pause = min(RETRY_MAX, RETRY_AFTER * 2 ** min(self._failures - 2, 16))
+                self._retry_at = _clock() + pause * random.uniform(0.5, 1.0)
+                self._failure = tr("connection lost")
         with self._state:
             waiting = [w for w in self._pending.values() if w[2] is client]
         for waiter in waiting:
@@ -295,8 +330,11 @@ class Link:
             log.debug("Snapmaker Cloud: a message on %s that isn't JSON was ignored", topic)
             return
         said = message.get("server") if kind == "notification" and isinstance(message, dict) else None
-        if said in ("online", "offline"):   # the printer's own state (its will says offline), retained or not
-            self._heard(said == "online")
+        if said in ("online", "offline"):   # the printer's own state (its will says offline)
+            # retained: the broker's copy, replayed on every subscribe; an old will says offline only while nothing
+            # was heard (never over a U1 heard since), and an old "online" says nothing
+            if not retained or (said == "offline" and self._heard_at is None):
+                self._heard(said == "online")
             return
         if retained:   # an old copy the broker kept: says nothing about now
             return
