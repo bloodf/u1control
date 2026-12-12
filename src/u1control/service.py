@@ -171,7 +171,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         # "" (not tried). Requirements read it; no probe of its own.
         self.spoolman_link = ""
         self.follow_wait, self.follow_retry_at = 0.0, 0.0   # spool follow back-off after a failed Spoolman read
-        self.mirrored = None   # spoolman_mirror_location: {head: spool id} last copied to Spoolman (None: not yet)
+        self.mirrored = None   # last complete printer snapshot observed by the optional location mirror
+        self.mirror_assign, self.mirror_clear = {}, {}   # independent retry intents
+        self.mirror_settled = {}   # unique spool/head already synchronized or deliberately preserved
         self.mirror_wait, self.mirror_retry_at = 0.0, 0.0   # its back-off after a failed Spoolman call
         self.spools, self.bindings, self.written = [], {}, {}
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
@@ -680,39 +682,71 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self._notice(str(e), gen)
 
     def _mirror_locations(self, ids, gen):
-        """spoolman_mirror_location (Extended Firmware): each head's filament_spool_id, whoever set it (this page, an
-        RFID scan, the touchscreen), becomes the spool's Spoolman location "<printer name> T<n>". The printer's id stays
-        the source of truth; this only lets Spoolman show where a spool is. Runs when the ids change. A spool still at
-        "<printer name> T<n>" leaves it when another spool is on head n, or when it was the one mirrored there and the
-        head lost it; an empty head keeps what someone else wrote (Spooler may link one there), and other locations
-        (another printer's, a shelf) are never touched. Best effort: a failure is logged once and tried again after
-        a back-off, never the status loop's error."""
+        """Mirror unique confirmed transitions; only clear a previously observed vacated id.
+        Missing data is not an unload. No inferred orphan cleanup, and no assignment rights
+        survive a read outage, back-off, or a newer printer snapshot. A known-baseline failed
+        write may retry while that exact snapshot and captured location still match.
+        """
         with self.lock:
             target = self.target if gen == self.generation else None
             if target is None:
                 return
             if not target.spoolman_mirror_location:
-                self.mirrored = None   # turned on again later: every head is copied once
+                self.mirrored = None
+                self.mirror_assign, self.mirror_clear, self.mirror_settled = {}, {}, {}
+                self.mirror_wait, self.mirror_retry_at = 0.0, 0.0
                 return
-            if self.firmware["kind"] != "extended" or not isinstance(ids, list) or time.monotonic() < self.mirror_retry_at:
+            if self.firmware["kind"] != "extended" or not isinstance(ids, list) or len(ids) != u1.TOOLHEADS                     or any(type(sid) is not int or sid < 0 for sid in ids):
                 return
-            want = {t: sid for t, sid in enumerate(ids[:u1.TOOLHEADS]) if type(sid) is int and sid > 0}
-            done = self.mirrored
-            if want == done:
+            now, old = tuple(ids), self.mirrored
+            counts = {sid: now.count(sid) for sid in now if sid}
+            unique = {sid: t for t, sid in enumerate(now) if sid and counts[sid] == 1}
+            changed = now != old
+            fresh = {}
+            if changed:
+                self.mirror_assign = {}   # a newer authoritative snapshot supersedes all assignment retries
+                self.mirror_settled = {sid: t for sid, t in self.mirror_settled.items() if sid in now}
+                for sid, t in unique.items():
+                    if old is None or old[t] != sid or (old.count(sid) > 1 and self.mirror_settled.get(sid) != t):
+                        fresh[sid] = t
+                if old is not None:
+                    for t, sid in enumerate(old):
+                        if sid and old.count(sid) == 1 and sid not in now:
+                            self.mirror_clear[sid] = t
+                self.mirrored = now
+            self.mirror_clear = {sid: t for sid, t in self.mirror_clear.items()
+                                 if sid not in now and (not now[t] or counts[now[t]] == 1)}
+            if time.monotonic() < self.mirror_retry_at:
+                return   # no captured baseline: fresh assignments are deliberately not queued
+            if not fresh and not self.mirror_assign and not self.mirror_clear:
                 return
         slots = [(sm.LOCATION_FMT % (target.name, t + 1))[:64] for t in range(u1.TOOLHEADS)]
-        head_of = {sm._location_key(x): t for t, x in enumerate(slots)}
+        keys = [sm._location_key(slot) for slot in slots]
         try:
             smc = self._spoolman()
             listed = {s["id"]: sm._location_key(s.get("location")) for s in smc.spools()
                       if isinstance(s, dict) and type(s.get("id")) is int}
-            for sid, key in listed.items():
-                t = head_of.get(key)
-                if t is not None and sid not in want.values() and (t in want or (done or {}).get(t) == sid):
+            with self.lock:
+                if gen != self.generation or self.target is not target or self.mirrored != now:
+                    return
+                for sid, t in fresh.items():
+                    if sid in listed:
+                        self.mirror_assign[sid] = (t, listed[sid])
+            for sid, t in list(self.mirror_clear.items()):
+                with self.lock:
+                    if gen != self.generation or self.target is not target or self.mirrored != now:
+                        return
+                if listed.get(sid) == keys[t]:
                     smc.set_location(sid, "")
-            for t, sid in want.items():
-                if sid in listed and listed[sid] != sm._location_key(slots[t]):
+                self.mirror_clear.pop(sid, None)
+            for sid, (t, expected) in list(self.mirror_assign.items()):
+                with self.lock:
+                    if gen != self.generation or self.target is not target or self.mirrored != now:
+                        return
+                if listed.get(sid) == expected and expected != keys[t]:
                     smc.set_location(sid, slots[t])
+                self.mirror_assign.pop(sid, None)
+                self.mirror_settled[sid] = t
         except (PrinterError, sm.SpoolmanError) as e:
             with self.lock:
                 if gen != self.generation:
@@ -725,7 +759,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             return
         with self.lock:
             if gen == self.generation:
-                self.mirrored, self.mirror_wait = want, 0.0
+                self.mirror_wait, self.mirror_retry_at = 0.0, 0.0
 
     def _move_cloud_links(self, heads, gen):
         """Once per Snapmaker Cloud U1 (target.moved_to): the spools it holds that still sit at the printer name all
