@@ -369,6 +369,46 @@ class ExtendedLocationMirror(unittest.TestCase):
         self.status([7, 9, 0, 0])
         self.assertEqual(self.loc(9), "Shelf")
 
+    def test_failed_clear_retries_on_same_complete_snapshot(self):
+        fake, svc = self._setup()
+        self.status([7, 0, 0, 0])
+        with mock.patch.object(sm.Spoolman, "set_location", side_effect=sm.SpoolmanError("down")):
+            self.status([0, 0, 0, 0])
+        self.assertEqual(svc.mirror_clear, {7: 0})
+        fake.patches.clear()
+        svc.mirror_retry_at = 0.0
+        self.status([0, 0, 0, 0])
+        self.assertEqual(fake.patches, [(7, {"location": ""})])
+        self.assertEqual(svc.mirror_clear, {})
+
+    def test_failed_clear_is_abandoned_on_newer_complete_snapshot(self):
+        fake, svc = self._setup()
+        self.status([7, 0, 0, 0])
+        with mock.patch.object(sm.Spoolman, "set_location", side_effect=sm.SpoolmanError("down")):
+            self.status([0, 0, 0, 0])
+        self.assertEqual(svc.mirror_clear, {7: 0})
+        fake.patches.clear()
+        self.status([0, 9, 0, 0])
+        self.assertEqual(svc.mirror_clear, {})
+        svc.mirror_retry_at = 0.0
+        self.status([0, 9, 0, 0])
+        self.assertFalse(any(sid == 7 for sid, _ in fake.patches))
+        self.assertEqual(self.loc(7), self.slot(1))
+
+    def test_clear_retries_stay_bounded_during_long_outage(self):
+        fake, svc = self._setup()
+        with mock.patch.object(sm.Spoolman, "spools", side_effect=sm.SpoolmanError("down")):
+            for start in range(100, 500, 4):
+                self.status(list(range(start, start + 4)))
+                self.assertLessEqual(len(svc.mirror_clear), 4)
+                self.assertLessEqual(len(svc.mirror_assign), 4)
+            self.status([0, 0, 0, 0])
+            self.assertEqual(set(svc.mirror_clear), set(range(496, 500)))
+        fake.patches.clear()
+        svc.mirror_retry_at = 0.0
+        self.status([0, 0, 0, 0])
+        self.assertEqual(fake.patches, [])
+
     def test_failed_clear_then_manual_move_is_preserved(self):
         self._setup()
         self.status([7, 0, 0, 0])

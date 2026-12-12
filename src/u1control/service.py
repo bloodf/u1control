@@ -704,7 +704,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             changed = now != old
             fresh = {}
             if changed:
-                self.mirror_assign = {}   # a newer authoritative snapshot supersedes all assignment retries
+                self.mirror_assign, self.mirror_clear = {}, {}   # retries belong only to this latest snapshot
                 self.mirror_settled = {sid: t for sid, t in self.mirror_settled.items() if sid in now}
                 for sid, t in unique.items():
                     if old is None or old[t] != sid or (old.count(sid) > 1 and self.mirror_settled.get(sid) != t):
