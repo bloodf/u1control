@@ -664,7 +664,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             host_known = host
         return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
-                      settings.other_labels(known, host_known), serial, moved_to)
+                      settings.other_labels(known, host_known), serial, moved_to,
+                      spoolman_mirror_location=bool(cfg["spoolman_mirror_location"]))
 
     def _post(self, message):
         to_pages(message, self.post_message)

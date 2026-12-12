@@ -79,7 +79,7 @@ class Target:
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
                  spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial="",
-                 moved_to=""):
+                 moved_to="", spoolman_mirror_location=False):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
         self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
         # Snapmaker Cloud U1 whose spools still sit at the printer name all cloud U1s shared (name): its own location
@@ -90,6 +90,7 @@ class Target:
         self.spoolman_auto = spoolman_auto
         self.spoolman_report_usage = spoolman_report_usage
         self.spoolman_write_printer = spoolman_write_printer
+        self.spoolman_mirror_location = spoolman_mirror_location
 
     def key(self):
         return (self.host, self.api_key, self.spoolman_url)
@@ -762,6 +763,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if extended:
             self._client().gcode(sm.filament_command_for(head, spool, True, force))
             self._set_binding(gen, head, spool["id"])
+            if target.spoolman_mirror_location:
+                self._mirror_location(smc, target, head, spool["id"], previous)
             return
         wrote = False
         if target.spoolman_write_printer:
@@ -799,6 +802,17 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self.bindings[head] = spool_id
         self.links_changed()
         self.save_spool_cache()
+
+    def _mirror_location(self, smc, target, head, spool_id, previous):
+        """Best-effort mirror of an Extended Firmware binding to Spoolman's location field.
+        filament_spool_id stays the source of truth, so failures only log."""
+        try:
+            self._ctx()
+            smc.set_location(spool_id, sm.LOCATION_FMT % (target.name, head + 1))
+            if previous and previous != spool_id and _on_head(smc, previous, head, target):
+                smc.set_location(previous, "")
+        except (PrinterError, sm.SpoolmanError) as e:
+            self.log("u1control: mirroring Spoolman location for T%d failed: %s" % (head + 1, e))
 
     def _reconcile(self):
         try:
@@ -1161,14 +1175,21 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
     def cmd_unbind_spool(self, head):
         """The link goes away only after the printer (Extended) or Spoolman (stock) accepted the change."""
         head = _head(head)
-        gen = self._ctx()[0]
+        gen, _, target = self._ctx()
         with self.lock:
             sid, extended = self.bindings.get(head), self.firmware["kind"] == "extended"
         if extended:
             self._client().gcode("SET_SPOOL_ID CHANNEL=%d SPOOL_ID=0" % head)
+            if sid and target.spoolman_mirror_location:
+                try:
+                    smc = self._spoolman()
+                    if _on_head(smc, sid, head, target):
+                        smc.set_location(sid, "")
+                except (PrinterError, sm.SpoolmanError) as e:
+                    self.log("u1control: clearing Spoolman location for T%d failed: %s" % (head + 1, e))
         elif sid:
             smc = self._spoolman()
-            if _on_head(smc, sid, head, self._ctx()[2]):
+            if _on_head(smc, sid, head, target):
                 smc.set_location(sid, "")
         self.links_changed()
         with self.lock:
