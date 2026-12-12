@@ -116,56 +116,158 @@ class ServiceSync(unittest.TestCase):
 
 
 class ExtendedLocationMirror(unittest.TestCase):
-    """Opt-in mirroring of Extended Firmware filament_spool_id bindings to Spoolman location."""
+    """spoolman_mirror_location: Extended Firmware's filament_spool_id copied to Spoolman's location on each status,
+    whoever changed it (this page, an RFID/NFC scan, the touchscreen). Best effort: never breaks the status loop."""
 
-    def _setup(self, mirror):
-        fake = fakes.FakePrinter()
+    NAME = "Workshop #1 (A/B) U1"
+
+    def _setup(self, mirror=True, name=NAME):
+        fake = fakes.FakePrinter(extended=True, version="2.0.0.205-paxx12")
         self.addCleanup(fake.close)
-        logs = []
-        svc = Service(lambda m: None, log=logs.append)
+        self.logs = []
+        svc = Service(lambda m: None, log=self.logs.append)
         self.addCleanup(svc.close)
-        svc.set_target(Target(fake.host, name="Workshop U1", spoolman_url="http://" + fake.host,
+        svc.set_target(Target(fake.host, name=name, spoolman_url="http://" + fake.host,
                               spoolman_mirror_location=mirror))
         svc.cmd_connect()
-        svc.firmware = {"kind": "extended"}
-        return fake, svc, logs
+        self.assertEqual(svc.firmware["kind"], "extended")
+        self.fake, self.svc = fake, svc
+        return fake, svc
 
-    def test_off_by_default_does_not_write_location(self):
-        fake, svc, _ = self._setup(mirror=False)
-        sid = fake.spools[0]["id"]
-        fake.spools[0]["location"] = "Drawer"
-        svc.cmd_bind_spool(2, sid)
-        self.assertEqual(next(s for s in fake.spools if s["id"] == sid)["location"], "Drawer")
+    def status(self, ids):
+        self.fake.task["filament_spool_id"] = list(ids)
+        self.svc._push_status()
 
-    def test_mirror_bind_replace_and_unbind(self):
-        fake, svc, _ = self._setup(mirror=True)
-        s1, s2 = fake.spools[0]["id"], fake.spools[1]["id"]
-        fake.spools[0]["location"] = "Drawer"
-        fake.spools[1]["location"] = "Drawer"
+    def loc(self, sid):
+        return next(s for s in self.fake.spools if s["id"] == sid)["location"]
 
-        svc.cmd_bind_spool(2, s1)
-        self.assertEqual(next(s for s in fake.spools if s["id"] == s1)["location"], "Workshop U1 T3")
+    def set_loc(self, sid, location):
+        next(s for s in self.fake.spools if s["id"] == sid)["location"] = location
 
-        # Replacing s1 with s2 on T3 clears s1's location and sets s2's
-        svc.cmd_bind_spool(2, s2)
-        self.assertEqual(next(s for s in fake.spools if s["id"] == s1)["location"], "")
-        self.assertEqual(next(s for s in fake.spools if s["id"] == s2)["location"], "Workshop U1 T3")
+    def slot(self, head):
+        return "%s T%d" % (self.NAME, head)
 
-        # Unbinding T3 clears s2's location
+    def test_off_by_default_writes_nothing(self):
+        self.assertFalse(Target("h").spoolman_mirror_location)
+        fake, svc = self._setup(mirror=False)
+        self.set_loc(7, "Drawer")
+        self.status([0, 0, 7, 0])
+        svc.cmd_bind_spool(1, 9)
+        self.assertEqual(fake.patches, [])
+
+    def test_rfid_scan_on_the_printer_is_mirrored(self):
+        # nothing from this page: the head's id changed on the U1 itself (NFC scan, touchscreen)
+        fake, svc = self._setup()
+        self.set_loc(7, "Drawer")
+        self.status([0, 0, 7, 0])
+        self.assertEqual(self.loc(7), self.slot(3))
+        self.assertEqual(svc.bindings, {2: 7})
+
+    def test_replace_moves_the_location_and_clears_the_old_spool(self):
+        fake, svc = self._setup()
+        self.status([0, 0, 7, 0])
+        self.status([0, 0, 9, 0])
+        self.assertEqual(self.loc(7), "")
+        self.assertEqual(self.loc(9), self.slot(3))
+
+    def test_unbind_clears_only_while_the_location_still_names_that_head(self):
+        fake, svc = self._setup()
+        self.status([7, 0, 9, 0])
+        self.set_loc(7, "Drybox")   # moved by hand in Spoolman meanwhile
+        self.status([0, 0, 0, 0])
+        self.assertEqual(self.loc(7), "Drybox")
+        self.assertEqual(self.loc(9), "")
+
+    def test_spool_moved_to_another_head_keeps_its_new_location(self):
+        fake, svc = self._setup()
+        self.status([0, 0, 7, 0])
+        self.status([0, 0, 0, 7])
+        self.assertEqual(self.loc(7), self.slot(4))
+
+    def test_other_spool_listed_on_a_loaded_head_is_cleared_but_never_another_printers(self):
+        fake, svc = self._setup()
+        self.set_loc(9, self.slot(1))          # stale: this U1's T1, which now reports spool 7
+        self.set_loc(11, "Garage U1 T1")       # another U1's T1: not ours
+        self.status([7, 0, 0, 0])
+        self.assertEqual((self.loc(7), self.loc(9), self.loc(11)), (self.slot(1), "", "Garage U1 T1"))
+
+    def test_empty_head_keeps_a_location_written_elsewhere(self):
+        # Spooler may assign a spool to an empty head by location; with no id on the head there is nothing to mirror
+        fake, svc = self._setup()
+        self.set_loc(9, self.slot(2))
+        self.status([7, 0, 0, 0])
+        self.assertEqual(self.loc(9), self.slot(2))
+
+    def test_unchanged_ids_write_nothing_again(self):
+        fake, svc = self._setup()
+        self.set_loc(7, self.slot(1))
+        self.status([7, 0, 0, 0])
+        self.status([7, 0, 0, 0])
+        self.assertEqual(fake.patches, [])   # already right: no PATCH, and no read loop on every status
+
+    def test_page_bind_and_unbind_still_go_through_the_printer(self):
+        fake, svc = self._setup()
+        svc.cmd_bind_spool(2, 7)
+        self.assertEqual(fake.scripts[-1], "SET_SPOOL_ID CHANNEL=2 SPOOL_ID=7")
+        self.status([0, 0, 7, 0])   # what the firmware then reports
+        self.assertEqual(self.loc(7), self.slot(3))
         svc.cmd_unbind_spool(2)
-        self.assertEqual(next(s for s in fake.spools if s["id"] == s2)["location"], "")
+        self.assertEqual(fake.scripts[-1], "SET_SPOOL_ID CHANNEL=2 SPOOL_ID=0")
+        self.status([0, 0, 0, 0])
+        self.assertEqual(self.loc(7), "")
 
-    def test_mirror_does_not_clear_manual_location_on_replace_or_unbind(self):
-        fake, svc, _ = self._setup(mirror=True)
-        s1, s2 = fake.spools[0]["id"], fake.spools[1]["id"]
-        svc.cmd_bind_spool(2, s1)
-        # User manually moved s1 elsewhere in Spoolman before unbinding
-        next(s for s in fake.spools if s["id"] == s1)["location"] = "Drybox"
-        svc.cmd_bind_spool(2, s2)
-        self.assertEqual(next(s for s in fake.spools if s["id"] == s1)["location"], "Drybox")
-        next(s for s in fake.spools if s["id"] == s2)["location"] = "Drawer"
-        svc.cmd_unbind_spool(2)
-        self.assertEqual(next(s for s in fake.spools if s["id"] == s2)["location"], "Drawer")
+    def test_spoolman_down_never_breaks_status_or_binding_and_retries_later(self):
+        fake, svc = self._setup()
+        published = []
+        svc.publish = published.append
+        with mock.patch.object(sm.Spoolman, "spools", side_effect=sm.SpoolmanError("down")):
+            self.status([0, 0, 7, 0])
+            self.status([0, 0, 7, 0])
+        self.assertEqual(svc.bindings, {2: 7})
+        self.assertTrue(published and published[-1]["type"] == "status")
+        self.assertEqual(self.loc(7), "")
+        self.assertEqual(sum("mirror" in m for m in self.logs), 1)   # said once per outage
+        self.status([0, 0, 7, 0])
+        self.assertEqual(self.loc(7), "", "waits out the back-off")
+        svc.mirror_retry_at = 0.0
+        self.status([0, 0, 7, 0])
+        self.assertEqual(self.loc(7), self.slot(3))
+
+    def test_cmd_bind_spool_itself_survives_spoolman_down(self):
+        fake, svc = self._setup()
+        svc.cmd_spools()
+        with mock.patch.object(sm.Spoolman, "set_location", side_effect=sm.SpoolmanError("down")):
+            svc.cmd_bind_spool(2, 7)
+            self.status([0, 0, 7, 0])
+        self.assertEqual(fake.scripts[-1], "SET_SPOOL_ID CHANNEL=2 SPOOL_ID=7")
+        self.assertEqual(svc.bindings, {2: 7})
+
+    def test_spool_spoolman_does_not_list_is_skipped(self):
+        fake, svc = self._setup()
+        self.status([0, 0, 404, 7])   # archived or deleted in Spoolman: no PATCH that would only fail
+        self.assertEqual(self.loc(7), self.slot(4))
+        self.assertFalse(any(sid == 404 for sid, _ in fake.patches))
+
+    def test_turned_off_and_on_again_mirrors_what_changed_meanwhile(self):
+        fake, svc = self._setup()
+        self.status([7, 0, 0, 0])
+        svc.set_target(Target(fake.host, name=self.NAME, spoolman_url="http://" + fake.host))   # setting off
+        self.status([7, 0, 0, 0])
+        self.set_loc(7, "Drawer")
+        svc.set_target(Target(fake.host, name=self.NAME, spoolman_url="http://" + fake.host,
+                              spoolman_mirror_location=True))
+        self.status([7, 0, 0, 0])
+        self.assertEqual(self.loc(7), self.slot(1))
+
+    def test_target_change_mirrors_the_new_printer_from_scratch(self):
+        fake, svc = self._setup()
+        self.status([7, 0, 0, 0])
+        svc.set_target(Target(fake.host, api_key="other", name=self.NAME, spoolman_url="http://" + fake.host,
+                              spoolman_mirror_location=True))
+        svc.cmd_connect()
+        self.set_loc(7, "Drawer")
+        self.status([7, 0, 0, 0])
+        self.assertEqual(self.loc(7), self.slot(1))
 
 
 if __name__ == "__main__":
