@@ -10,6 +10,14 @@ bindings, but the Stock tab shows no Spooler stock.
 
 1. **Extended Firmware:** the printer's `print_task_config.filament_spool_id[n]`. u1control sets it
    with `SET_SPOOL_ID`; Spooler reads it first.
+   With **Mirror loaded spools to Spoolman location** on (`spoolman_mirror_location`, off by default),
+   u1control also copies each head's id to that spool's Spoolman location, `"<printer name> T<n>"`, whenever
+   the ids the printer reports change (a bind here, an RFID scan, the touchscreen). The id still decides; the
+   location is only so Spoolman shows where the spool is. A spool still at `"<printer name> T<n>"` loses it
+   when another spool is on head n, or when it was the spool mirrored there and the head lost it. An empty
+   head keeps a location someone else wrote (Spooler's Assign), and other locations (another printer's, a
+   shelf) are never changed. A failed Spoolman call is logged and tried again later; it never affects the
+   printer's link.
 2. **Stock firmware:** the spool's Spoolman location, `"<printer name> T<n>"` with n = 1–4, for
    example `Snapmaker U1 T1`. u1control writes it, and Spooler reads it. The printer name always ends
    in "U1". Spooler accepts its own printer label, the printer model, or any name ending in "U1".

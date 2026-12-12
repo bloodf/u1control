@@ -79,7 +79,7 @@ class Target:
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
                  spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial="",
-                 moved_to=""):
+                 moved_to="", spoolman_mirror_location=False):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
         self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
         # Snapmaker Cloud U1 whose spools still sit at the printer name all cloud U1s shared (name): its own location
@@ -90,6 +90,7 @@ class Target:
         self.spoolman_auto = spoolman_auto
         self.spoolman_report_usage = spoolman_report_usage
         self.spoolman_write_printer = spoolman_write_printer
+        self.spoolman_mirror_location = spoolman_mirror_location
 
     def key(self):
         return (self.host, self.api_key, self.spoolman_url)
@@ -170,6 +171,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         # "" (not tried). Requirements read it; no probe of its own.
         self.spoolman_link = ""
         self.follow_wait, self.follow_retry_at = 0.0, 0.0   # spool follow back-off after a failed Spoolman read
+        self.mirrored = None   # spoolman_mirror_location: {head: spool id} last copied to Spoolman (None: not yet)
+        self.mirror_wait, self.mirror_retry_at = 0.0, 0.0   # its back-off after a failed Spoolman call
         self.spools, self.bindings, self.written = [], {}, {}
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
         self.links_cached = False   # self.bindings came from the saved list (load_spool_cache), not a Spoolman read
@@ -438,6 +441,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view["left"] = u1.time_left(view)
             self._move_cloud_links(view["heads"], gen)
             self._spoolman_follow(view, gen)
+            self._mirror_locations(view.get("spool_ids"), gen)
             for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
                 self._settle(job, outcome)
             with self.lock:
@@ -675,6 +679,54 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if first:   # said once; later failures of the same outage stay quiet until it works again
                 self._notice(str(e), gen)
 
+    def _mirror_locations(self, ids, gen):
+        """spoolman_mirror_location (Extended Firmware): each head's filament_spool_id, whoever set it (this page, an
+        RFID scan, the touchscreen), becomes the spool's Spoolman location "<printer name> T<n>". The printer's id stays
+        the source of truth; this only lets Spoolman show where a spool is. Runs when the ids change. A spool still at
+        "<printer name> T<n>" leaves it when another spool is on head n, or when it was the one mirrored there and the
+        head lost it; an empty head keeps what someone else wrote (Spooler may link one there), and other locations
+        (another printer's, a shelf) are never touched. Best effort: a failure is logged once and tried again after
+        a back-off, never the status loop's error."""
+        with self.lock:
+            target = self.target if gen == self.generation else None
+            if target is None:
+                return
+            if not target.spoolman_mirror_location:
+                self.mirrored = None   # turned on again later: every head is copied once
+                return
+            if self.firmware["kind"] != "extended" or not isinstance(ids, list) or time.monotonic() < self.mirror_retry_at:
+                return
+            want = {t: sid for t, sid in enumerate(ids[:u1.TOOLHEADS]) if type(sid) is int and sid > 0}
+            done = self.mirrored
+            if want == done:
+                return
+        slots = [(sm.LOCATION_FMT % (target.name, t + 1))[:64] for t in range(u1.TOOLHEADS)]
+        head_of = {sm._location_key(x): t for t, x in enumerate(slots)}
+        try:
+            smc = self._spoolman()
+            listed = {s["id"]: sm._location_key(s.get("location")) for s in smc.spools()
+                      if isinstance(s, dict) and type(s.get("id")) is int}
+            for sid, key in listed.items():
+                t = head_of.get(key)
+                if t is not None and sid not in want.values() and (t in want or (done or {}).get(t) == sid):
+                    smc.set_location(sid, "")
+            for t, sid in want.items():
+                if sid in listed and listed[sid] != sm._location_key(slots[t]):
+                    smc.set_location(sid, slots[t])
+        except (PrinterError, sm.SpoolmanError) as e:
+            with self.lock:
+                if gen != self.generation:
+                    return
+                first = not self.mirror_wait
+                self.mirror_wait = min(FOLLOW_RETRY_MAX, self.mirror_wait * 2 or FOLLOW_RETRY)
+                self.mirror_retry_at = time.monotonic() + self.mirror_wait
+            if first:
+                self.log("u1control: Spoolman locations not mirrored yet (tried again later): %s" % e)
+            return
+        with self.lock:
+            if gen == self.generation:
+                self.mirrored, self.mirror_wait = want, 0.0
+
     def _move_cloud_links(self, heads, gen):
         """Once per Snapmaker Cloud U1 (target.moved_to): the spools it holds that still sit at the printer name all
         cloud U1s shared ("<target.name> T<n>") move to its own location, then the U1 uses that one. Only a spool its
@@ -762,7 +814,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if extended:
             self._client().gcode(sm.filament_command_for(head, spool, True, force))
             self._set_binding(gen, head, spool["id"])
-            return
+            return   # spoolman_mirror_location: _mirror_locations copies it once the printer reports it
         wrote = False
         if target.spoolman_write_printer:
             self._client().gcode(sm.filament_command_for(head, spool, False, force))
@@ -1161,14 +1213,14 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
     def cmd_unbind_spool(self, head):
         """The link goes away only after the printer (Extended) or Spoolman (stock) accepted the change."""
         head = _head(head)
-        gen = self._ctx()[0]
+        gen, _, target = self._ctx()
         with self.lock:
             sid, extended = self.bindings.get(head), self.firmware["kind"] == "extended"
         if extended:
             self._client().gcode("SET_SPOOL_ID CHANNEL=%d SPOOL_ID=0" % head)
         elif sid:
             smc = self._spoolman()
-            if _on_head(smc, sid, head, self._ctx()[2]):
+            if _on_head(smc, sid, head, target):
                 smc.set_location(sid, "")
         self.links_changed()
         with self.lock:

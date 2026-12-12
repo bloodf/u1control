@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **Extended Firmware: mirror loaded spools to Spoolman's location** (Settings > Automations, off by default). Each
+  toolhead's spool, as the printer reports it, also becomes the spool's Spoolman location `"<printer name> T<n>"`,
+  so Spoolman shows where a spool is. It follows every change, including RFID/NFC scans and the touchscreen, and
+  clears a location only while it still names that head. The printer's own link stays the one u1control uses;
+  if Spoolman is down it is tried again later (GitHub #253, #254, thanks @Trentan).
+
 ## [0.39.0] - 2026-12-11
 
 **Please test**

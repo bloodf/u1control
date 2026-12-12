@@ -26,6 +26,7 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | Bind a spool when a toolhead changes | `spoolman_auto` | on | on / off | Picks the closest Spoolman spool. |
 | Report filament use to Spoolman | `spoolman_report_usage` | on | on / off | Deducts each head's grams when a print finishes. |
 | Write the bound spool to the toolhead | `spoolman_write_printer` | on | on / off | Sends the spool's vendor, material and colour to the head. |
+| Mirror loaded spools to Spoolman location (Extended Firmware) | `spoolman_mirror_location` | off | on / off | Copies each head's `filament_spool_id` to the spool's Spoolman location, `"<printer name> T<n>"`, whenever the printer reports a change (this page, an RFID scan, the touchscreen). See [Spooler contract](spooler-contract.md). |
 | Print option: auto bed leveling | `bed_level` | on | on / off | Default for the print setup. |
 | Print option: flow calibration | `flow_calibrate` | on | on / off | Default for the print setup. |
 | Print option: time-lapse | `time_lapse_camera` | off | on / off | Default for the print setup. |

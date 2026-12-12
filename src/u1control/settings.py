@@ -45,6 +45,9 @@ AUTOMATIONS = [
     ("spoolman_report_usage", "Report filament use to Spoolman", "Deducts each head's grams when a print finishes.", True, "bool"),
     ("spoolman_write_printer", "Write the bound spool to the toolhead",
      "Sends the spool's vendor, material and colour to the head.", True, "bool"),
+    ("spoolman_mirror_location", "Mirror loaded spools to Spoolman location (Extended Firmware)",
+     "Sets each loaded spool's Spoolman location to \"<printer name> T<n>\" when the printer reports a change, and "
+     "clears it when the spool leaves the head. The printer's own link stays the one used.", False, "bool"),
     ("bed_level", "Print option: auto bed leveling", "Default for the print setup.", True, "bool"),
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
