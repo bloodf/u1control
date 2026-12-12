@@ -62,3 +62,17 @@ test('split: title up to the first colon, the rest as the body (Chinese colon to
   assert.deepEqual(split('暂停失败：timeout'), ['暂停失败：', 'timeout']);
   assert.deepEqual(split('Settings saved'), ['Settings saved', '']);
 });
+
+test('a command failing because the cloud U1 went offline is no error toast: the page shows that calmly', async () => {
+  const { tr, sends } = setup();
+  for (const kind of ['cloud', 'elsewhere']) {
+    const a = tr.run({ key: 'pause' + kind, label: 'Pause', cmd: 'pause' });
+    sends[sends.length - 1].reject(Object.assign(new Error('The U1 is offline'), { kind }));
+    assert.deepEqual(await a, { ok: false, reason: 'error', error: 'The U1 is offline' });
+  }
+  assert.equal(toasts().length, 0);
+  const b = tr.run({ key: 'resume', label: 'Resume', cmd: 'resume' });
+  sends[sends.length - 1].reject(Object.assign(new Error('signed out'), { kind: 'account' }));
+  await b;
+  assert.equal(toasts().length, 1, 'an account problem still says so');
+});

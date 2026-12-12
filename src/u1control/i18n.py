@@ -11,13 +11,13 @@ from i18n_text_cs import FIRMWARE as FIRMWARE_CS
 
 FIRMWARE = {"cs": FIRMWARE_CS}   # Extended Firmware texts (English from the printer); other languages keep the English
 
-LANGUAGES = ("en", "pt-BR", "es", "de", "zh-CN", "pl", "cs")
-_PREFIXES = (("pt", "pt-BR"), ("en", "en"), ("es", "es"), ("de", "de"), ("zh", "zh-CN"), ("pl", "pl"), ("cs", "cs"))   # zh_TW reads zh-CN too
+LANGUAGES = ("en", "pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru")
+_PREFIXES = (("pt", "pt-BR"), ("en", "en"), ("es", "es"), ("de", "de"), ("zh", "zh-CN"), ("pl", "pl"), ("cs", "cs"), ("ru", "ru"))   # zh_TW reads zh-CN too
 _language = "en"
 
 
 def normalize(code):
-    """OrcaSlicer's or a browser's language code ("pt_BR", "de", "zh_CN", "pl_PL", "cs_CZ", "es-MX") -> one of LANGUAGES, or None."""
+    """OrcaSlicer's or a browser's language code ("pt_BR", "de", "zh_CN", "pl_PL", "cs_CZ", "ru_RU", "es-MX") -> one of LANGUAGES, or None."""
     if not isinstance(code, str):
         return None
     tag = code.strip().replace("_", "-").lower()

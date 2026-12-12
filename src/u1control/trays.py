@@ -59,8 +59,10 @@ def preset_filament(name, index):
     """(filament_id, filament_type) the sync needs to load preset `name`, ("", "") when unknown. index: {name:
     {"file", "inherits", "user"}} of the presets compatible with the selected printer (plugin.preset_index)."""
     entry = index.get(name) if name else None
-    if entry and entry.get("user") and entry.get("inherits"):
-        entry = index.get(entry["inherits"])   # the sync loads the parent of a user preset that inherits
+    for _ in range(16):   # the sync loads the system preset a chain of user presets inherits from (a loop ends here)
+        if not (entry and entry.get("user") and entry.get("inherits")):
+            break
+        entry = index.get(entry["inherits"])
     if not entry or not entry.get("file"):
         return "", ""
     return _from_file(entry["file"])

@@ -1042,6 +1042,7 @@ class ServiceCommandTests(unittest.TestCase):
     def test_unbind_finishing_after_a_printer_switch_keeps_the_links(self):
         self.svc.bindings = {2: 9}
         smc = mock.Mock()
+        smc.spool.return_value = {"location": sm.LOCATION_FMT % (self.svc.target.name, 3)}   # still on T3
         smc.set_location.side_effect = self.bump()
         with mock.patch.object(self.svc, "_spoolman", return_value=smc):
             self.run_cmd("unbind_spool", head=2)

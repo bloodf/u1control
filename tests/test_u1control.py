@@ -371,6 +371,18 @@ class PrinterTests(unittest.TestCase):
         self._call(svc, pub, "print_file", path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
 
+    def test_files_print_never_runs_a_multiace_job_on_a_left_over_toolhead_map(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="multi")
+        self.fake.task["extruder_map_table"] = [0, 0, 2, 3] + [0] * 28
+        svc, pub = self._service()
+        with self.assertRaisesRegex(RuntimeError, "toolhead map"):
+            self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        self.assertEqual(self.fake.started, [])
+        self.fake.task["extruder_map_table"] = [0, 1, 2, 3] + [0] * 28
+        self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        self.assertEqual(self.fake.started, ["b.gcode"])
+
     def test_extended_config(self):
         self.fake.extended, self.fake.version = True, "2.0.0-paxx12-24"
         svc, pub = self._service()

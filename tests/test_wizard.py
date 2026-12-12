@@ -27,6 +27,7 @@ def storage():
     data = tempfile.mkdtemp()
     folder = os.path.join(data, "orca_plugins", "u1control")
     os.makedirs(folder)
+    os.makedirs(os.path.join(data, "system"))   # OrcaSlicer makes it at startup: what marks this as its data folder
     return data, folder
 
 
@@ -98,7 +99,7 @@ class Mesh(Base):
     def test_joined_as_u1control_with_the_u1s_it_knows(self):
         self.register()
         entry = self.entry()
-        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.22.3"))
+        self.assertEqual((entry["name"], entry["version"], entry["foundation"]), ("U1 Control", self.ns["VERSION"], "5.25.0"))
         self.assertEqual(entry["caps"]["printers"], {"v": 1, "family": "u1"})
         self.store().update({"host": "192.0.2.10"})
         page = self.page()
@@ -175,6 +176,7 @@ class FirstInstall(unittest.TestCase):
         root = os.path.join(data, "orca_plugins", "_subscribed", "user", "key")
         package = os.path.join(root, "__whl_extracted__")
         os.makedirs(package)
+        os.makedirs(os.path.join(data, "system"))
         with open(os.path.join(root, ".install_state.json"), "w") as f:
             f.write("{}")
         with zipfile.ZipFile(build.build(out_dir=pathlib.Path(tempfile.mkdtemp()))) as z:

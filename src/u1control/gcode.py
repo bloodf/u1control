@@ -97,12 +97,23 @@ def sliced_nozzles(cfg):
     extruder (filament_map, 1-based; the filament's own index when absent) and that extruder's nozzle_volume_type."""
     kinds = [u1.norm_nozzle(v) for v in split_list(cfg.get("nozzle_volume_type"), numeric=True)]
     fmap = split_list(cfg.get("filament_map"), numeric=True)
-    out = []
-    for i in range(u1.MAX_FILAMENTS):
-        e = u1._at(fmap, i)
-        e = int(e) - 1 if str(e or "").isdigit() and 1 <= int(e) <= u1.TOOLHEADS else i
-        out.append(u1._at(kinds, e, ""))
-    return out
+    return [u1._at(kinds, _extruder(fmap, i), "") for i in range(u1.MAX_FILAMENTS)]
+
+
+def _extruder(fmap, i):
+    """Filament i's extruder (0-based) as sliced: filament_map (1-based), else the filament's own index."""
+    e = u1._at(fmap, i)
+    return int(e) - 1 if str(e or "").isdigit() and 1 <= int(e) <= u1.TOOLHEADS else i
+
+
+def sliced_diameters(cfg):
+    """[nozzle mm per filament] the slice was made for, None unknown. OrcaSlicer lists nozzle_diameter per extruder
+    (a filament's: filament_map); a list longer than the U1's extruders is one per filament (FOrcaSlicer)."""
+    dia = [_num(v) or None for v in split_list(cfg.get("nozzle_diameter"), numeric=True)]
+    # ponytail: a per-filament list of 4 or fewer entries with a filament_map is read per extruder
+    fmap = [] if len(dia) > u1.TOOLHEADS else split_list(cfg.get("filament_map"), numeric=True)
+    uniform = dia[0] if dia and len(set(dia)) == 1 else None
+    return [u1._at(dia, _extruder(fmap, i)) or uniform for i in range(u1.MAX_FILAMENTS)]
 
 
 def filaments(lines, cfg):

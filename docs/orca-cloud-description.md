@@ -39,7 +39,7 @@ Needs OrcaSlicer 2.5.0 or newer. Spoolman is optional.
 
 Talks only to your printer and your Spoolman server, on your local network. No cloud, no telemetry. Deleting, filament moves, calibration and emergency stop ask first.
 
-Independent project, not made or supported by Snapmaker. English, Português, Español, Deutsch, 简体中文, Polski, Čeština.
+Independent project, not made or supported by Snapmaker. English, Português, Español, Deutsch, 简体中文, Polski, Čeština, Русский.
 
 ## More plugins by bloodf
 

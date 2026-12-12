@@ -46,15 +46,35 @@ export async function save(): Promise<void> {
     ...Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => form.mode === 'expert' || v !== savedExpert(k))),
   };
   if (form.apiKey !== '••••') settings.api_key = form.apiKey.trim();
+  if (await send(settings)) form.draft = {};
+}
+
+/** Save just `changes` (a switch that applies at once), leaving what is typed elsewhere in Settings as it is. A save
+ *  still running is waited for first: the switch is never dropped (nor snaps back) for it. */
+export async function saveOnly(changes: Record<string, unknown>): Promise<boolean> {
+  while (running) await running;
+  return send(changes);
+}
+
+let running: Promise<boolean> | null = null;   // the save in progress, for saveOnly to wait on
+
+function send(settings: Record<string, unknown>): Promise<boolean> {
+  const p = sendNow(settings).finally(() => { if (running === p) running = null; });
+  running = p;
+  return p;
+}
+
+async function sendNow(settings: Record<string, unknown>): Promise<boolean> {
   saving.value = true;
   try {
     const r = await bridge.request({ type: 'save_settings', settings });
-    form.draft = {};
     if (r?.connect_error) tracker.notify('unknown', t('settings.savedBut', { error: r.connect_error }));   // saved: never an error tone
     else tracker.notify('success', t('ok.settings'));
     void hello();
+    return true;
   } catch (e) {
     tracker.notify('error', t('settings.notSaved', { error: message(e) }));
+    return false;
   } finally {
     saving.value = false;
   }

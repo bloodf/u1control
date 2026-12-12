@@ -82,6 +82,12 @@ class LazyPermissions(unittest.TestCase):
 
     # ---- at load
 
+    def test_download_folder_grant_covers_the_files_in_it(self):
+        """GitHub #248: the bare folder covered only the folder, so each new file (.part, then its final name) was its
+        own audited open, refused off the UI thread. "<folder>/*" grants the folder and what is under it, nothing else."""
+        folder = os.path.join(os.path.expanduser("~"), "Downloads", "u1control")
+        self.assertEqual(self.register()["fs_readwrite"], [folder + "/*"])
+
     def test_one_u1_asks_for_neither_tools_nor_the_bridge_nor_the_search(self):
         self.store.update({"printers": TWO[:1]})
         self.load()

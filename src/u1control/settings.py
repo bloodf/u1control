@@ -13,11 +13,14 @@ import sys
 import threading
 
 import locks
+import snapcloud
 from i18n import tr
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
 PIPELINE_NAME = "U1 print setup"
 PURIFIER_CHOICES = ("auto", "keep-warm", "weak", "strong", "off")
+MULTIACE_SELECT_CHOICES = ("auto", "on_mismatch", "manual")
+MULTIACE_TOLERANCE_CHOICES = ("exact", "near", "material")
 
 # (key, label, help, automagic value, "bool" | tuple of choices)
 AUTOMATIONS = [
@@ -42,9 +45,18 @@ AUTOMATIONS = [
     ("spoolman_report_usage", "Report filament use to Spoolman", "Deducts each head's grams when a print finishes.", True, "bool"),
     ("spoolman_write_printer", "Write the bound spool to the toolhead",
      "Sends the spool's vendor, material and colour to the head.", True, "bool"),
+    ("spoolman_mirror_location", "Mirror loaded spools to Spoolman location (Extended Firmware)",
+     "Sets each loaded spool's Spoolman location to \"<printer name> T<n>\" when the printer reports a change, and "
+     "clears it when the spool leaves the head. The printer's own link stays the one used.", False, "bool"),
     ("bed_level", "Print option: auto bed leveling", "Default for the print setup.", True, "bool"),
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
+    ("multiace_select", "multiACE preflight: spool selection",
+     "Auto uses multiACE's match without asking; On mismatch opens a spool picker only when no match is found; "
+     "Manual always opens it.", "auto", MULTIACE_SELECT_CHOICES),
+    ("multiace_tolerance", "multiACE preflight: colour tolerance",
+     "Exact needs the same colour; Near accepts close shades (ΔE up to 25); Material only checks the material.",
+     "exact", MULTIACE_TOLERANCE_CHOICES),
 ]
 CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {},
               "printers": []}   # saved U1s [{"name", "host", "api_key"}] offered in the print setup; [] = as before
@@ -57,12 +69,15 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "show_tab_after_print": False,   # a print U1 Control started brings its tab forward (OrcaSlicer with show_page)
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "multiace_preflight": False,   # opt-in return-only remote head preflight; never enabled by Automagic
-         "snapmaker_cloud": False,   # experimental: the tab shows the U1 selected in Snapmaker Orca, read-only (snapcloud)
+         "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
+         "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
+         "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)
+         "preset_hosts": {},   # printer preset name -> {"host", "api_key"}: the U1 it sent to before Snapmaker Cloud put it on the bridge
          "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
-UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs")   # "auto": OrcaSlicer's language, then the system's
+UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru")   # "auto": OrcaSlicer's language, then the system's
 UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then the system's light/dark mode
 UI_CLOCKS = ("auto", "24", "12")   # times of day: "auto" = the page language's usual clock
 CAMERA_FPS = (2, 5, 10, 15)   # live camera: most pictures a second U1 Control asks the printer for
@@ -209,9 +224,40 @@ def printer_choices(cfg, default_host="", default_key=""):
 
 def printer_locations(cfg, default_host=""):
     """[{"host", "name"}]: every printer U1 Control knows (printer_choices; without saved printers the default one,
-    none when its address is unknown) with the Spoolman location prefix its links use (printer_label)."""
+    none when its address is unknown) with the Spoolman location prefix its links use (printer_label), and the
+    Snapmaker Cloud U1s: the one chosen and every one whose spools moved to their own prefix (cloud_links_moved),
+    each by its host snapcloud.host_for and its prefix cloud_label."""
     choices = printer_choices(cfg, default_host) or ([{"name": "", "host": default_host}] if default_host else [])
-    return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices]
+    sn = (cfg.get("cloud_printer") or {}).get("sn")
+    serials = dict.fromkeys(([sn] if sn else []) + list(cfg.get("cloud_links_moved") or []))
+    return [{"host": p["host"], "name": printer_label(p["name"] or cfg.get("printer_name"))} for p in choices] \
+        + [{"host": snapcloud.host_for(s), "name": cloud_label(s)} for s in serials]
+
+
+def cloud_label(sn):
+    """The Spoolman location prefix of the account's U1 with serial `sn`: its own, never the printer name setting
+    another U1 shares, and stable (a rename in Snapmaker's app keeps it). Ends in "U1", as Spooler needs; with " T<n>"
+    it fits Spoolman's 64 characters."""
+    return "Snapmaker %s U1" % sn[-48:]
+
+
+def cloud_names(cfg, sn, lan):
+    """(the Spoolman location prefix the account's U1 `sn` uses now, the one its spools move to once or ""). Until
+    they moved (cloud_links_moved) it keeps the printer name setting all cloud U1s shared, unless a LAN U1 (`lan`:
+    their prefixes) has that name: then the spools there are that U1's, none moves, and it starts on its own."""
+    own, old = cloud_label(sn), printer_label(cfg.get("printer_name"))
+    key = lambda text: " ".join(str(text).split()).lower()  # noqa: E731
+    if sn in (cfg.get("cloud_links_moved") or []) or key(old) in {key(n) for n in lan}:
+        return own, ""
+    return old, own
+
+
+def clean_moved(value):
+    """cloud_links_moved as stored: serials (clean_cloud_printer's), at most PRINTERS_MAX; None when not a list."""
+    if not isinstance(value, list):
+        return None
+    out = [sn for sn in value if isinstance(sn, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sn)]
+    return list(dict.fromkeys(out))[-PRINTERS_MAX:]
 
 
 def other_labels(locations, host):
@@ -231,6 +277,36 @@ def setup_purifier(options):
     return last if options.get("remember_print_options") and last in PURIFIER_CHOICES else options["purifier"]
 
 
+def preset_key(name):
+    """A printer preset's name as preset_hosts keys it ("" for none)."""
+    return " ".join(name.split())[:200] if isinstance(name, str) else ""
+
+
+def clean_preset_hosts(value):
+    """{printer preset name: {"host", "api_key"}} with valid addresses, the PRINTERS_MAX latest; None when not a dict."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for name, entry in value.items():
+        name = preset_key(name)
+        if not name or not isinstance(entry, dict) or not valid_address(entry.get("host")):
+            continue
+        key = entry.get("api_key") if isinstance(entry.get("api_key"), str) else ""
+        out.pop(name, None)   # written again: the latest
+        out[name] = {"host": str(entry["host"]).strip().strip('"')[:200], "api_key": key.strip()[:200]}
+    return dict(list(out.items())[-PRINTERS_MAX:])
+
+
+def clean_cloud_printer(value):
+    """{"sn", "id", "name"} (short strings, sn required) or {}; None when it can't be used."""
+    if value == {}:
+        return {}
+    if not isinstance(value, dict) or not isinstance(value.get("sn"), str) \
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value["sn"]):   # an MQTT topic part: no / + # or spaces
+        return None
+    return {k: " ".join(value[k].split())[:64] if isinstance(value.get(k), str) else "" for k in ("sn", "id", "name")}
+
+
 def automagic_values():
     return {k: v for k, _, _, v, _ in AUTOMATIONS if k != "mode"}
 
@@ -240,8 +316,16 @@ def _valid(kind, value):
 
 
 def private(path, flags):
-    """open()'s opener for files holding API keys: readable by this user only (0600)."""
-    return os.open(path, flags, 0o600)
+    """open()'s opener for files holding API keys: readable by this user only (0600), also when the file was there
+    already with a wider mode; never through a symlink."""
+    fd = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    if hasattr(os, "fchmod"):
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            os.close(fd)
+            raise
+    return fd
 
 
 class Busy(OSError):
@@ -299,8 +383,10 @@ class Store:
             with open(bak, "w", encoding="utf-8", opener=private) as f:
                 f.write(text)
             self.log("u1control: the damaged %s was kept as %s" % (self.path, bak))
-        except OSError as e:
-            self.log("u1control: the damaged %s was not kept (%s)" % (self.path, e))
+        except OSError as e:   # no copy: the save must not replace the only one (saved printers and API keys)
+            self._bad = text
+            self.log("u1control: the damaged %s was not kept (%s); not saved" % (self.path, e))
+            raise
 
     def _write(self, data):
         text = json.dumps(data, indent=1, sort_keys=True)
@@ -350,6 +436,9 @@ class Store:
                 out["spoolman_refresh_s"] = EXTRA["spoolman_refresh_s"]
             out["printers"] = clean_printers(out["printers"]) or []
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
+            out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
+            out["cloud_links_moved"] = clean_moved(out["cloud_links_moved"]) or []
+            out["preset_hosts"] = clean_preset_hosts(out["preset_hosts"]) or {}
             return {k: dict(v) if isinstance(v, dict) else v for k, v in out.items()}
 
     def raw(self):
@@ -366,8 +455,8 @@ class Store:
             # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
             # a file that can't be used now keeps what this one has
             stored = self._read()
-            if stored is not None:
-                self.data, self._known = stored, True
+            if stored is not None:   # readable again (another window repaired it): no damaged copy to keep
+                self.data, self._known, self._bad = stored, True, None
             elif self.path and self._bad is None and not self._known:   # there but unreadable (not damaged): never replaced by a save
                 raise Busy(tr("Settings not saved: %s can't be read. Check its permissions and try again.") % self.path)
             data = dict(self.data)
@@ -411,6 +500,18 @@ class Store:
                     clean = clean_ai_control(value)
                     if clean is not None:
                         data[key] = clean
+                elif key == "cloud_printer":
+                    clean = clean_cloud_printer(value)
+                    if clean is not None:
+                        data[key] = clean
+                elif key == "cloud_links_moved":   # only grows: another window's serial is never dropped
+                    clean = clean_moved(value)
+                    if clean is not None:
+                        data[key] = clean_moved((clean_moved(data.get(key)) or []) + clean)
+                elif key == "preset_hosts":   # merged: another window's presets are never dropped
+                    clean = clean_preset_hosts(value)
+                    if clean is not None:
+                        data[key] = clean_preset_hosts({**(clean_preset_hosts(data.get(key)) or {}), **clean})
                 elif key == "dashboard":
                     clean = clean_dashboard(value)
                     if clean is not None:

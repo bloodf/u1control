@@ -41,6 +41,15 @@ class NozzleCheck(unittest.TestCase):
         self.assertEqual(gcode.sliced_nozzles(cfg)[:6], ["high_flow", "standard", "standard", "standard", "standard", ""])
         self.assertEqual(gcode.sliced_nozzles({})[:2], ["", ""])   # an older OrcaSlicer: unknown, no warning
 
+    def test_sliced_diameter_follows_filament_map(self):
+        cfg = {"nozzle_diameter": "0.4,0.6,0.4,0.2", "filament_map": "2,1,4,4,3"}
+        self.assertEqual(gcode.sliced_diameters(cfg)[:6], [0.6, 0.4, 0.2, 0.2, 0.4, None])
+        self.assertEqual(gcode.sliced_diameters({"nozzle_diameter": "0.4"})[:5], [0.4] * 5)   # one extruder
+        self.assertEqual(gcode.sliced_diameters({"nozzle_diameter": "0.4,0.4,0.4,0.4"})[4:6], [0.4, 0.4])   # uniform
+        per_filament = {"nozzle_diameter": "0.2,0.8,0.4,0.6,0.4", "filament_map": "1,1,1,1,1"}   # FOrcaSlicer
+        self.assertEqual(gcode.sliced_diameters(per_filament)[:5], [0.2, 0.8, 0.4, 0.6, 0.4])
+        self.assertEqual(gcode.sliced_diameters({})[:2], [None, None])
+
     def test_warning_only_when_both_sides_know(self):
         heads = [{"index": i, "loaded": True, "type": "PLA", "nozzle": n} for i, n in enumerate(("high_flow", "", "standard", "standard"))]
         fils = [{"index": 0, "type": "PLA", "nozzle": "standard"}, {"index": 1, "type": "PLA", "nozzle": "standard"},

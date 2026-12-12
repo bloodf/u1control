@@ -1,12 +1,13 @@
 """Translations of the texts Python writes (see i18n.py). Key: the English text, exactly as in the source.
 
-Every entry has all five languages and the same placeholders in the same order as its key (Polish and Czech are kept apart, in
-i18n_text_pl.py and i18n_text_cs.py, and joined in below). Words for shared terms are OrcaSlicer's own (toolhead, nozzle, bed, preset,
-time-lapse). German is formal ("Sie"), Spanish neutral, Chinese uses its own punctuation, Polish and Czech informal ("ty"). Text from the printer, Spoolman or the system fills the placeholders as it came.
+Every entry has every language and the same placeholders in the same order as its key (Polish, Czech and Russian are kept
+apart, in i18n_text_pl.py, i18n_text_cs.py and i18n_text_ru.py, and joined in below). Words for shared terms are OrcaSlicer's own (toolhead, nozzle, bed, preset,
+time-lapse). German is formal ("Sie"), Spanish neutral, Chinese uses its own punctuation, Polish and Czech informal ("ty"), Russian formal ("вы"). Text from the printer, Spoolman or the system fills the placeholders as it came.
 """
 
 from i18n_text_cs import CS
 from i18n_text_pl import PL
+from i18n_text_ru import RU
 
 
 def _m(pt, es, de, zh):
@@ -77,6 +78,14 @@ MESSAGES = {
     "%s; the file is on the U1, nothing was started": _m(
         "%s; o arquivo está na U1, nada foi iniciado", "%s; el archivo está en la U1, no se inició nada",
         "%s; die Datei liegt auf dem U1, es wurde nichts gestartet", "%s；文件已在 U1 上，未开始任何打印"),
+    "the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the toolheads, then print again": _m(
+        "o mapa de cabeças da U1 mudou durante o envio; o arquivo está na U1, nada foi iniciado. Confira as cabeças e "
+        "imprima de novo",
+        "el mapa de cabezales de la U1 cambió durante la subida; el archivo está en la U1, no se inició nada. Revise los "
+        "cabezales y vuelva a imprimir",
+        "die Druckkopf-Zuordnung des U1 hat sich während des Hochladens geändert; die Datei liegt auf dem U1, es wurde "
+        "nichts gestartet. Prüfen Sie die Druckköpfe und drucken Sie erneut",
+        "U1 的打印头映射在上传期间发生了变化；文件已在 U1 上，未开始任何打印。请检查打印头后重新打印"),
     "T%d changed during the upload (%s); the file is on the U1, nothing was started. Print again.": _m(
         "T%d mudou durante o envio (%s); o arquivo está na U1, nada foi iniciado. Imprima de novo.",
         "T%d cambió durante la subida (%s); el archivo está en la U1, no se inició nada. Imprima de nuevo.",
@@ -794,6 +803,19 @@ MESSAGES = {
         "%s se canceló o falló; su uso de filamento no se registró.",
         "%s wurde abgebrochen oder ist fehlgeschlagen; der Filamentverbrauch wurde nicht eingetragen.",
         "%s 已取消或失败；未记录它的耗材丝用量。"),
+    "This U1's spools now have their own Spoolman location: %s": _m(
+        "As bobinas desta U1 agora têm a própria localização no Spoolman: %s",
+        "Las bobinas de esta U1 ahora tienen su propia ubicación en Spoolman: %s",
+        "Die Spulen dieses U1 haben jetzt einen eigenen Spoolman-Ort: %s",
+        "这台 U1 的料盘现在有自己的 Spoolman 位置：%s"),
+    "Spoolman usage for %s was not recorded: it waited three days for Spoolman or for that U1 to be chosen again. Check Spoolman.": _m(
+        "O consumo de %s não foi lançado no Spoolman: esperou três dias pelo Spoolman ou que essa U1 fosse escolhida "
+        "de novo. Confira o Spoolman.",
+        "El uso de %s no se registró en Spoolman: esperó tres días a Spoolman o a que se volviera a elegir esa U1. "
+        "Revisa Spoolman.",
+        "Der Verbrauch für %s wurde nicht in Spoolman eingetragen: Er wartete drei Tage auf Spoolman oder darauf, dass "
+        "dieser U1 wieder gewählt wird. Prüfe Spoolman.",
+        "%s 的用量未记入 Spoolman：已等待 Spoolman 或重新选择该 U1 三天。请检查 Spoolman。"),
     "u1control stopped waiting for %s to finish; its filament use was not recorded.": _m(
         "o u1control parou de esperar %s terminar; o consumo de filamento não foi lançado.",
         "u1control dejó de esperar a que %s terminara; su uso de filamento no se registró.",
@@ -828,6 +850,10 @@ MESSAGES = {
         "ainda não dá para saber se a impressora usa o Extended Firmware",
         "aún no se puede saber si la impresora usa el Extended Firmware",
         "noch ist unklar, ob auf dem Drucker die Extended Firmware läuft", "尚无法判断打印机是否运行 Extended Firmware"),
+    "can't tell yet whether the printer books Spoolman use itself": _m(
+        "ainda não dá para saber se a própria impressora registra o consumo no Spoolman",
+        "aún no se puede saber si la propia impresora registra el consumo en Spoolman",
+        "noch ist unklar, ob der Drucker den Verbrauch selbst in Spoolman einträgt", "尚无法判断打印机是否会自行向 Spoolman 记录用量"),
     # ------------------------------------------------------------ print bridge (several U1s without printer agents)
     "OrcaSlicer's upload was not understood; send it again": _m(
         'o envio do OrcaSlicer não foi entendido; envie de novo',
@@ -1097,11 +1123,182 @@ MESSAGES = {
         "La guía de configuración está abierta.",
         "Der Einrichtungsassistent ist offen.",
         "设置向导已打开。"),
+    "the U1 still holds a toolhead map from a print that didn't start; restart the U1 (or start and cancel any print on it), then print again": _m(
+        'a U1 ainda tem um mapa de cabeças de uma impressão que não começou; reinicie a U1 (ou inicie e cancele qualquer impressão nela) e imprima de novo',
+        'la U1 aún tiene un mapa de cabezales de una impresión que no empezó; reinicie la U1 (o inicie y cancele cualquier impresión en ella) y vuelva a imprimir',
+        'die U1 hat noch eine Druckkopf-Zuordnung von einem Druck, der nicht gestartet wurde; starten Sie die U1 neu (oder starten Sie einen beliebigen Druck darauf und brechen Sie ihn ab) und drucken Sie dann erneut',
+        'U1 仍保留着一个未开始的打印的打印头映射；请重启 U1（或在其上启动并取消任意一次打印），然后再次打印'),
     "The setup guide is already open.": _m(
         "O guia de configuração já está aberto.",
         "La guía de configuración ya está abierta.",
         "Der Einrichtungsassistent ist schon offen.",
         "设置向导已经打开。"),
+    # ------------------------------------------------------------ multiACE preflight (#225)
+    'multiACE could not build a feasible loadout plan for all filaments': _m(
+        'o multiACE não conseguiu montar um plano de carga viável para todos os filamentos',
+        'multiACE no pudo armar un plan de carga viable para todos los filamentos',
+        'multiACE konnte keinen machbaren Ladeplan für alle Filamente erstellen',
+        'multiACE 无法为所有耗材丝生成可行的装载方案'),
+    '%s: no unique spool available': _m(
+        '%s: não há um carretel exclusivo disponível',
+        '%s: no hay una bobina única disponible',
+        '%s: keine eindeutige Spule verfügbar',
+        '%s：没有可用的唯一料卷'),
+    '%s (%s %s): %s match': _m(
+        '%s (%s %s): correspondência %s',
+        '%s (%s %s): coincidencia %s',
+        '%s (%s %s): Übereinstimmung %s',
+        '%s（%s %s）：%s 匹配'),
+    '%s (%s): material mismatch with %s': _m(
+        '%s (%s): material diferente de %s',
+        '%s (%s): el material no coincide con %s',
+        '%s (%s): Material passt nicht zu %s',
+        '%s（%s）：材料与 %s 不符'),
+    '%s (%s %s): colour mismatch with %s (ΔE %.1f)': _m(
+        '%s (%s %s): cor diferente de %s (ΔE %.1f)',
+        '%s (%s %s): el color no coincide con %s (ΔE %.1f)',
+        '%s (%s %s): Farbe passt nicht zu %s (ΔE %.1f)',
+        '%s（%s %s）：颜色与 %s 不符（ΔE %.1f）'),
+    '%s: nozzle type %s ≠ %s on T%d': _m(
+        '%s: tipo de bico %s ≠ %s no T%d',
+        '%s: tipo de boquilla %s ≠ %s en el T%d',
+        '%s: Düsentyp %s ≠ %s an T%d',
+        '%s：喷嘴类型 %s ≠ %s（T%d）'),
+    'Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted': _m(
+        'Filamento %d → T%d: fatiado para um bico de %s mm, instalado um de %s mm',
+        'Filamento %d → T%d: laminado para una boquilla de %s mm, montada una de %s mm',
+        'Filament %d → T%d: für eine %s-mm-Düse geslict, eingebaut ist eine %s-mm-Düse',
+        '耗材 %d → T%d：按 %s mm 喷嘴切片，实际安装的是 %s mm 喷嘴'),
+    'not all filaments could be assigned to loaded spools': _m(
+        'nem todos os filamentos puderam ser atribuídos a carretéis carregados',
+        'no se pudieron asignar todos los filamentos a bobinas cargadas',
+        'nicht alle Filamente konnten geladenen Spulen zugeordnet werden',
+        '并非所有耗材丝都能分配到已装载的料卷'),
+    'no filament assigned to an ACE slot': _m(
+        'nenhum filamento atribuído a um slot do ACE',
+        'ningún filamento asignado a una ranura del ACE',
+        'kein Filament einem ACE-Steckplatz zugeordnet',
+        '没有耗材丝分配到 ACE 槽位'),
+    '%s (%s): ACE slot %d is empty': _m(
+        '%s (%s): o slot %d do ACE está vazio',
+        '%s (%s): la ranura %d del ACE está vacía',
+        '%s (%s): ACE-Steckplatz %d ist leer',
+        '%s（%s）：ACE 槽位 %d 为空'),
+    '%s (%s): material mismatch with slot %d (%s)': _m(
+        '%s (%s): material diferente do slot %d (%s)',
+        '%s (%s): el material no coincide con la ranura %d (%s)',
+        '%s (%s): Material passt nicht zu Steckplatz %d (%s)',
+        '%s（%s）：材料与槽位 %d（%s）不符'),
+    '%s (%s %s): colour mismatch with slot %d (%s, ΔE %.1f)': _m(
+        '%s (%s %s): cor diferente do slot %d (%s, ΔE %.1f)',
+        '%s (%s %s): el color no coincide con la ranura %d (%s, ΔE %.1f)',
+        '%s (%s %s): Farbe passt nicht zu Steckplatz %d (%s, ΔE %.1f)',
+        '%s（%s %s）：颜色与槽位 %d（%s，ΔE %.1f）不符'),
+    'multiACE preflight: pick the spools': _m(
+        'Preparo do multiACE: escolha os carretéis',
+        'Preparación de multiACE: elija las bobinas',
+        'multiACE-Vorbereitung: Spulen wählen',
+        'multiACE 预检：选择料卷'),
+    'spool picking was cancelled; nothing was started': _m(
+        'a escolha dos carretéis foi cancelada; nada foi iniciado',
+        'se canceló la elección de bobinas; no se inició nada',
+        'die Spulenauswahl wurde abgebrochen; es wurde nichts gestartet',
+        '已取消选择料卷；未启动任何操作'),
+    'Cancel': _m(
+        'Cancelar',
+        'Cancelar',
+        'Abbrechen',
+        '取消'),
+    'Apply': _m(
+        'Aplicar',
+        'Aplicar',
+        'Übernehmen',
+        '应用'),
+    '-- pick a spool --': _m(
+        '-- escolha um carretel --',
+        '-- elija una bobina --',
+        '-- Spule wählen --',
+        '-- 选择料卷 --'),
+    'Feeder': _m(
+        'Alimentador',
+        'Alimentador',
+        'Zuführung',
+        '送料器'),
+    'material': _m(
+        'material',
+        'material',
+        'Material',
+        '材料'),
+    'nozzle': _m(
+        'bico',
+        'boquilla',
+        'Düse',
+        '喷嘴'),
+    'As loaded': _m(
+        'Como carregado',
+        'Como está cargado',
+        'Wie geladen',
+        '按当前装载'),
+    'Optimize': _m(
+        'Otimizar',
+        'Optimizar',
+        'Optimieren',
+        '优化'),
+    'Layer': _m(
+        'Camada',
+        'Capa',
+        'Schicht',
+        '按层'),
+    'Color': _m(
+        'Cor',
+        'Color',
+        'Farbe',
+        '按颜色'),
+    'Slicer': _m(
+        'Fatiador',
+        'Laminador',
+        'Slicer',
+        '切片设置'),
+    "the spools weren't picked in time; nothing was started": _m(
+        'os carretéis não foram escolhidos a tempo; nada foi iniciado',
+        'las bobinas no se eligieron a tiempo; no se inició nada',
+        'die Spulen wurden nicht rechtzeitig gewählt; es wurde nichts gestartet',
+        '未及时选择料卷；未启动任何操作'),
+    "the multiACE spool picker didn't open (OrcaSlicer was busy); nothing was started": _m(
+        'o seletor de carretéis do multiACE não abriu (o OrcaSlicer estava ocupado); nada foi iniciado',
+        'el selector de bobinas de multiACE no se abrió (OrcaSlicer estaba ocupado); no se inició nada',
+        'die multiACE-Spulenauswahl hat sich nicht geöffnet (OrcaSlicer war beschäftigt); es wurde nichts gestartet',
+        'multiACE 料卷选择窗口未打开（OrcaSlicer 正忙）；未启动任何操作'),
+    'timeout (an upload from OrcaSlicer waits at most 4 minutes, spool picking included)': _m(
+        'tempo esgotado (um envio do OrcaSlicer espera no máximo 4 minutos, incluindo a escolha dos carretéis)',
+        'tiempo agotado (una subida desde OrcaSlicer espera como máximo 4 minutos, incluida la elección de bobinas)',
+        'Zeitüberschreitung (ein Upload aus OrcaSlicer wartet höchstens 4 Minuten, die Spulenauswahl eingeschlossen)',
+        '超时（OrcaSlicer 的上传最多等待 4 分钟，包括选择料卷的时间）'),
+    'multiACE has no matching spool for every filament under the current tolerance; use manual selection or multiACE Preflight': _m(
+        'o multiACE não tem um carretel correspondente para cada filamento com a tolerância atual; use a seleção manual ou o Preflight do multiACE',
+        'multiACE no tiene una bobina que coincida con cada filamento con la tolerancia actual; use la selección manual o multiACE Preflight',
+        'multiACE hat bei der aktuellen Toleranz nicht für jedes Filament eine passende Spule; nutzen Sie die manuelle Auswahl oder multiACE Preflight',
+        '在当前容差下，multiACE 没有与每种耗材丝匹配的料卷；请使用手动选择或 multiACE Preflight'),
+    'multiACE preflight': _m(
+        'Preparo do multiACE',
+        'Preparación de multiACE',
+        'multiACE-Vorbereitung',
+        'multiACE 预检'),
+    'Prepare multiACE jobs automatically (experimental)': _m(
+        'Preparar trabalhos do multiACE automaticamente (experimental)',
+        'Preparar trabajos de multiACE automáticamente (experimental)',
+        'multiACE-Aufträge automatisch vorbereiten (experimentell)',
+        '自动准备 multiACE 任务（实验性）'),
+    'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': _m(
+        'Desativado por padrão. Funciona nos modos head e multi. Exige multiACE 1.94+ com a API de preparo sem início.',
+        'Desactivado por defecto. Funciona en los modos head y multi. Requiere multiACE 1.94+ con la API de solo devolución.',
+        'Standardmäßig aus. Unterstützt die Modi head und multi. Erfordert multiACE 1.94+ mit der Return-only-API.',
+        '默认关闭。支持 head 和 multi 模式。需要带有仅返回 API 的 multiACE 1.94+。'),
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
+        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API somente de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
+        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
+        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
+        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}
@@ -1763,4 +1960,11 @@ MESSAGES.update({'multiACE 1.94 or newer with the return-only preflight API is r
                                                                                                     'nebylo '
                                                                                                     'spuštěno'}})
 
-MESSAGES["invalid multiACE preparation metadata"] = {'pt-BR': 'metadados de preparo multiACE invalidos', 'es': 'metadatos de preparacion multiACE no validos', 'de': 'ungueltige multiACE-Vorbereitungsmetadaten', 'zh-CN': 'multiACE preflight 元数据无效', 'pl': 'nieprawidlowe metadane przygotowania multiACE', 'cs': 'neplatna metadata pripravy multiACE'}
+MESSAGES["invalid multiACE preparation metadata"] = {'pt-BR': 'metadados de preparo multiACE inválidos', 'es': 'metadatos de preparación multiACE no válidos', 'de': 'ungültige multiACE-Vorbereitungsmetadaten', 'zh-CN': 'multiACE preflight 元数据无效', 'pl': 'nieprawidłowe metadane przygotowania multiACE', 'cs': 'neplatná metadata přípravy multiACE'}
+
+from i18n_text_cloud import CLOUD  # noqa: E402  (Snapmaker Cloud's own texts, kept apart)
+
+MESSAGES.update({k: v for k, v in CLOUD.items() if k not in MESSAGES})
+
+# Russian joins last, over every text above.
+MESSAGES = {key: {**langs, **({"ru": RU[key]} if key in RU else {})} for key, langs in MESSAGES.items()}

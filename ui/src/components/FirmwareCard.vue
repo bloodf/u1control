@@ -5,10 +5,13 @@ import Select from 'primevue/select';
 import { OuiBanner, OuiEmpty, OuiFormRow, OuiIcon, OuiKeyValue, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { external, refresh, wrench } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
-import { s, run, tracker, targetKnown, printing } from '../app/store';
+import { s, run, tracker, targetKnown, printing, remoteWhy } from '../app/store';
 import { ask, prompt } from '../core/dialog';
 import { t } from '../core/i18n';
+import { openUrl } from '../app/links';
 import { message } from '../core/tracker';
+
+const EXT_URL = 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware';
 
 interface Opt { value: string; label: string; confirm?: string; hidden?: boolean; inputs?: { name: string; label: string; placeholder?: string; regex?: string }[] }
 interface Item { id: string; label: string; description?: string; current?: string; hidden?: boolean; print_safe?: boolean; options: Opt[] }
@@ -22,7 +25,7 @@ const chosen = reactive<Record<string, string | null>>({});
 const log = ref('');
 
 async function load() {
-  if (s.info?.firmware.kind !== 'extended') return;
+  if (s.info?.firmware.kind !== 'extended' || remoteWhy.value) return;   // Snapmaker Cloud: the U1's web server only
   const epoch = s.epoch;
   state.value = 'loading';
   try {
@@ -38,7 +41,7 @@ async function load() {
     state.value = 'error';
   }
 }
-watch(() => [s.epoch, s.info?.firmware.kind], () => { groups.value = []; log.value = ''; void load(); }, { immediate: true });
+watch(() => [s.epoch, s.info?.firmware.kind, remoteWhy.value], () => { groups.value = []; log.value = ''; void load(); }, { immediate: true });
 
 const visibleItems = (g: Group) => g.items.filter(x => !x.hidden);
 // Settings that restart Klipper or reboot (print_safe false, see extended.PRINT_SAFE) would end a running print.
@@ -97,8 +100,10 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
   <OuiPanel id="firmware" class="oui-formsection" :icon="wrench" flush tabindex="-1" aria-labelledby="fw-h">
     <template #title><span id="fw-h">{{ t('ext.title') }}</span></template>
     <OuiEmpty v-if="!targetKnown || !s.info" compact :state="s.phase === 'connecting' ? 'loading' : 'offline'" :title="s.phase === 'connecting' ? t('ext.detecting') : t('ext.noTarget')" />
+    <!-- Snapmaker Cloud: the Extended settings need the U1's own web server; said instead of a failing read. -->
+    <OuiEmpty v-else-if="remoteWhy" compact tone="sky" :icon="wrench" :title="remoteWhy" data-test="fw-remote" />
     <OuiEmpty v-else-if="s.info.firmware.kind !== 'extended'" compact :icon="wrench" :title="t('ext.stock')">
-      <template #actions><a class="u1-inline" href="https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware"><OuiIcon :icon="external" :size="14" />{{ t('ext.link') }}</a></template>
+      <template #actions><a class="u1-inline" :href="EXT_URL" @click.prevent="openUrl(EXT_URL)"><OuiIcon :icon="external" :size="14" />{{ t('ext.link') }}</a></template>
     </OuiEmpty>
     <OuiEmpty v-else-if="state === 'loading'" compact state="loading" :title="t('ext.detecting')" role="status" />
     <OuiEmpty v-else-if="state === 'error'" state="error" :title="t('ext.error', { error })" :text="t('ext.errorHelp')">

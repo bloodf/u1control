@@ -26,6 +26,7 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | Bind a spool when a toolhead changes | `spoolman_auto` | on | on / off | Picks the closest Spoolman spool. |
 | Report filament use to Spoolman | `spoolman_report_usage` | on | on / off | Deducts each head's grams when a print finishes. |
 | Write the bound spool to the toolhead | `spoolman_write_printer` | on | on / off | Sends the spool's vendor, material and colour to the head. |
+| Mirror loaded spools to Spoolman location (Extended Firmware) | `spoolman_mirror_location` | off | on / off | Copies each head's `filament_spool_id` to the spool's Spoolman location, `"<printer name> T<n>"`, whenever the printer reports a change (this page, an RFID scan, the touchscreen). See [Spooler contract](spooler-contract.md). |
 | Print option: auto bed leveling | `bed_level` | on | on / off | Default for the print setup. |
 | Print option: flow calibration | `flow_calibrate` | on | on / off | Default for the print setup. |
 | Print option: time-lapse | `time_lapse_camera` | off | on / off | Default for the print setup. |
@@ -100,21 +101,36 @@ and nothing changes. It's under **Settings > Printing**.
 
 ## Snapmaker Cloud (experimental)
 
-Off by default. **Use Snapmaker Orca's connection** switches the U1 Control tab to the U1 selected in Snapmaker Orca's
-Device tab, read through Snapmaker Cloud, so it also works away from your network. It's read-only: status,
-temperatures, progress, time left and toolheads. Every command is refused with "Not available through Snapmaker
-Orca's connection", including the emergency stop, files, camera and the AI assistant. There's no fallback to your
-LAN printer while it's on; turn it off to control the printer again.
+Off by default. **Use Snapmaker Cloud** switches the U1 Control tab to your U1 through Snapmaker Cloud, so it also
+works away from your network.
 
-The status chip says what's missing: Snapmaker Orca isn't running, you aren't signed in, or no U1 is selected.
+**Your Snapmaker account.** Sign in with your email and password, or ask for a code by email and enter it. Pick
+*China mainland* if your account is on Snapmaker's Chinese server. Then choose your U1 from the printers on the
+account. The tab shows and controls that U1: status, temperatures, toolheads, pause, resume, stop, the emergency
+stop, G-code, fans and lights, the Files tab's list, folders, renames and deletes, and printing a file on the U1.
+OrcaSlicer's Print and Send go to it as well: U1 Control points the printer preset at its print bridge, uploads the
+file to Snapmaker's file storage, and the U1 downloads it from there. The camera, the touchscreen view, file
+previews and file downloads need the U1's own web server, so they stay on your network.
 
-How it works: Snapmaker Orca runs a helper that serves the selected printer on 127.0.0.1 and writes its port to
-`snapmaker_control/data/snapmaker_control.lock` in Snapmaker Orca's data folder. U1 Control reads that lock file
-and the helper's `/api/health`, `/api/account` (only whether you're signed in) and `/api/cache/all`, as described
-by [Snapmaker Orca's open source](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0). The printer objects in that
-answer are the ones [u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0) publishes. Your Snapmaker
-sign-in token is in that answer but is never kept or shown. When the setting is on, OrcaSlicer asks for permission to
-reach 127.0.0.1 and to read the lock file.
+- The password is sent to Snapmaker only as the one-way code Snapmaker's own sign-in uses, and never kept.
+- The sign-in (access and refresh tokens) is kept in `snapmaker_account.json` in U1 Control's data folder, readable
+  only by you. It is renewed on its own; when Snapmaker refuses it, U1 Control signs out and asks you to sign in again.
+  **Sign out** deletes it.
+- Tokens are never shown on the page or written to the log.
+- Connections use TLS with certificate checks: Snapmaker's servers by the system's certificates, the cloud
+  connection (AWS IoT, MQTT on port 8883) by Amazon's root certificate and the account's own client certificate.
+- OrcaSlicer asks for permission to reach Snapmaker's servers the first time.
+
+The status chip says whether the U1 answers through the cloud, or what's missing.
+
+**Not signed in.** The tab falls back to the U1 selected in Snapmaker Orca's Device tab, read-only, while Snapmaker
+Orca is open and signed in on this computer: status, temperatures, progress, time left and toolheads. Every command
+is refused with "Not available through Snapmaker Orca's connection". U1 Control reads Snapmaker Orca's local helper
+on 127.0.0.1 (its lock file `snapmaker_control/data/snapmaker_control.lock`, `/api/health`, `/api/account`,
+`/api/cache/all`), as described by [Snapmaker Orca's open source](https://github.com/Snapmaker/OrcaSlicer)
+(AGPL-3.0). Snapmaker Orca's sign-in token is in that answer but is never kept or shown.
+
+There's no fallback to your LAN printer while Snapmaker Cloud is on; turn it off to use the printer on your network.
 
 ## Profile overrides
 

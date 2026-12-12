@@ -156,6 +156,18 @@ class Ops(unittest.TestCase):
         self.run_op("print_start", {"file": "gcodes/sub/a.gcode"})
         self.assertEqual(self.fake.started, ["sub/a.gcode"])
 
+    def test_print_start_never_runs_a_multiace_job_on_a_left_over_toolhead_map(self):
+        from test_multiace_nozzle import ace_status
+        self.set_level("full")
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.fake.task["extruder_map_table"] = [1, 0, 2, 3] + [0] * 28
+        with self.assertRaisesRegex(mcp_ops.Refused, "toolhead map"):
+            self.run_op("print_start", {"file": "a.gcode"})
+        self.assertEqual(self.fake.started, [])
+        self.fake.extra.pop("ace")   # without multiACE the map is the one the slicer sent for this file
+        self.run_op("print_start", {"file": "a.gcode"})
+        self.assertEqual(self.fake.started, ["a.gcode"])
+
     def test_camera_snapshot_is_saved_and_optionally_inline(self):
         reply = self.run_op("camera_snapshot", {"inline": True})
         with open(reply["path"], "rb") as f:

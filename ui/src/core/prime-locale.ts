@@ -47,6 +47,14 @@ const OWN: Partial<Record<Locale, Partial<PrimeLocale>>> = {
     aria: { close: 'Zavřít', previous: 'Předchozí', next: 'Další', firstPageLabel: 'První stránka', lastPageLabel: 'Poslední stránka',
       nextPageLabel: 'Další stránka', prevPageLabel: 'Předchozí stránka', selectRow: 'Vybrat řádek', unselectRow: 'Zrušit výběr řádku' },
   },
+  ru: {
+    accept: 'Подтвердить', reject: 'Назад', choose: 'Выбрать', upload: 'Загрузить', cancel: 'Отмена',
+    emptyMessage: 'Нет элементов', emptyFilterMessage: 'Ничего не найдено по этим фильтрам',
+    emptySearchMessage: 'Ничего не найдено', searchMessage: 'Найдено результатов: {0}',
+    selectionMessage: 'Выбрано элементов: {0}', emptySelectionMessage: 'Ничего не выбрано',
+    aria: { close: 'Закрыть', previous: 'Предыдущий', next: 'Следующий', firstPageLabel: 'Первая страница', lastPageLabel: 'Последняя страница',
+      nextPageLabel: 'Следующая страница', prevPageLabel: 'Предыдущая страница', selectRow: 'Выбрать строку', unselectRow: 'Снять выбор строки' },
+  },
 };
 
 /** The labels PrimeVue should use for a page language; undefined keeps its built-in English. */

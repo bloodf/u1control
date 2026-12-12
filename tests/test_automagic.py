@@ -381,6 +381,7 @@ class SpoolerTests(PluginBase):
         root = tempfile.mkdtemp()
         store = os.path.join(root, "OrcaSlicer", "orca_plugins", "plugin_data", "u1")
         os.makedirs(store)
+        os.makedirs(os.path.join(root, "OrcaSlicer", "system"))
         folder = sb.data_dir(store)
         self.assertEqual(folder, os.path.join(root, "OrcaSlicer", "spooler"))
         self.assertEqual(sb.data_dir("/nowhere/else"), "")
@@ -425,6 +426,7 @@ class SpoolerTests(PluginBase):
         root = tempfile.mkdtemp()
         store = os.path.join(root, "orca_plugins", "plugin_data", "u1")
         os.makedirs(store)
+        os.makedirs(os.path.join(root, "system"))
         folder = os.path.join(root, "spooler")
         os.makedirs(folder)
         orca, ns = self.load(storage=store)
@@ -469,6 +471,7 @@ class StorageOutsideCallbackTests(PluginBase):
         root = tempfile.mkdtemp()
         store = os.path.join(root, "orca_plugins", "plugin_data", "u1")
         os.makedirs(store)
+        os.makedirs(os.path.join(root, "system"))
         os.makedirs(os.path.join(root, "spooler"))
         orca, ns = self.load(storage=store)
         inside = {"callback": False}

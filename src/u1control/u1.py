@@ -448,6 +448,7 @@ def summarize(status):
         "reprint": task.get("reprint_info") if sd.get("pl_env_valid") else None,
         "exceptions": (status.get("exception_manager") or {}).get("exceptions") or [],
         "ace": ace_view(status.get("ace")),
+        "extruder_map": task.get("extruder_map_table"),   # filament -> toolhead the next print follows
     }
 
 
@@ -899,6 +900,19 @@ def multiace(view):
     return bool((view or {}).get("ace"))
 
 
+MAP_LEFT_OVER = ("the U1 still holds a toolhead map from a print that didn't start; restart the U1 (or start and "
+                 "cancel any print on it), then print again")
+
+
+def map_left_over(view):
+    """True when the U1 still holds a filament -> toolhead map for T1-T4 other than its own (each filament on its own
+    toolhead). The firmware resets the map when a print ends, is cancelled and at boot, so this is a map sent for a
+    print that never started. With multiACE routing U1 Control sends no map, so the job would follow that one and
+    print on the wrong toolheads. Unknown (older firmware) = False."""
+    table = (view or {}).get("extruder_map")
+    return isinstance(table, list) and len(table) >= 4 and list(table[:4]) != [0, 1, 2, 3]
+
+
 def ace_dry_command(unit, start):
     """Start (with multiACE's own temperature and time for that unit) or stop one unit's dryer."""
     return ("ACE_DRY ACE=%d" if start else "ACE_STOP_DRYING ACE=%d") % int(unit)
@@ -915,7 +929,7 @@ _ace_labels_lock = threading.Lock()
 def multiace_labels(client, now=None):
     """multiACE's page state, or None. Asked at the printer's configured address (its scheme and port: https when set
     up so), never with the Moonraker API key; cached ACE_LABELS_TTL, ACE_LABELS_BACKOFF after a failed answer."""
-    base = (getattr(client, "candidates", None) or [""])[0]
+    base = re.sub(r":7125(?=/|$)", "", (getattr(client, "candidates", None) or [""])[0], count=1)   # multiACE is on :80
     now = time.monotonic() if now is None else now
     with _ace_labels_lock:
         until, state = _ace_labels.get(base, (None, None))

@@ -28,7 +28,7 @@ import json
 import os
 import re
 import secrets
-import select
+import selectors
 import socket
 import socketserver
 import sys
@@ -36,6 +36,7 @@ import tempfile
 import threading
 import time
 
+import locks
 import pagehost
 from i18n import tr
 
@@ -204,7 +205,7 @@ def write_key(folder, key):
             os.write(fd, key.encode("ascii"))
         finally:
             os.close(fd)
-        os.replace(tmp, os.path.join(folder, KEY_FILE))   # a reader sees the old key or the new one, never an empty file
+        locks.replace(tmp, os.path.join(folder, KEY_FILE))   # a reader sees the old key or the new one, never an empty file
     except BaseException:
         os.remove(tmp)
         raise
@@ -626,16 +627,24 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             owner.log("u1control: print bridge received %r (%d bytes, print %s)" % (filename, os.path.getsize(path),
                                                                                       "asked" if start else "no"))
             deadline = time.monotonic() + 240
-            def cancelled():
-                if time.monotonic() >= deadline:
-                    return True
-                try:
-                    readable, _, errors = select.select([self.connection], [], [self.connection], 0)
-                    return bool(errors) or bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
+
+            def hung_up():   # OrcaSlicer cancelled the upload or went away
+                try:   # not select.select: it fails for a descriptor above 1023 (a long OrcaSlicer session)
+                    with selectors.DefaultSelector() as sel:
+                        sel.register(self.connection, selectors.EVENT_READ)
+                        readable = sel.select(0)
+                    return bool(readable and not self.connection.recv(1, socket.MSG_PEEK))
                 except (OSError, ValueError):
                     return True
+
+            def cancelled():   # the multiACE preparation (spool picker included) also has a clock
+                return time.monotonic() >= deadline or hung_up()
+            cancelled.hung_up = hung_up   # a plain upload runs as long as it takes (UPLOAD_TIMEOUT), unless hung up
             args = (path, os.path.basename(filename.replace("\\", "/")), int(plate) if plate else 1, start)
             result = owner.on_upload(*args, cancelled=cancelled) if owner.guarded_upload else owner.on_upload(*args)
         finally:
-            os.remove(path)
+            try:
+                os.remove(path)
+            except OSError as e:   # a scanner holding it (Windows): _sweep takes it later; the answer stands
+                owner.log("u1control: print bridge: %s not removed (%s)" % (path, e))
         return {"done": True, "files": {"local": {"name": result["name"], "origin": "local"}}, **result}

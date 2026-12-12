@@ -24,6 +24,7 @@ import traceback
 
 import extended as ext
 import settings
+import cloudlink
 import snapcloud
 import spoolman as sm
 import u1
@@ -68,6 +69,8 @@ STALE = "the selected printer changed; nothing was sent to it"
 HOTEND_MAX, BED_MAX = u1.HOTEND_MAX, u1.BED_MAX   # °C: what cmd_temperature clamps to (the page shows and validates the same)
 NO_U1 = "no U1 selected: choose a Snapmaker U1 printer with an address"
 FOLLOW_RETRY, FOLLOW_RETRY_MAX = 30.0, 300.0   # s: spool follow back-off after a failed Spoolman read (doubling)
+SAME_SPOOL = u1.DELTA_E_NEAR / 2   # a loaded head this close to its bound spool still holds it (was 60 of redmean 120)
+MOVE_PATIENCE = 10   # Spoolman location move: tries a loaded head may not say what it holds before it is left out
 FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware Config API gave no clear answer
 
 
@@ -75,13 +78,19 @@ class Target:
     """Where to connect, resolved by the plugin on the UI thread."""
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
-                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=()):
+                 spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial="",
+                 moved_to="", spoolman_mirror_location=False):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
+        self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
+        # Snapmaker Cloud U1 whose spools still sit at the printer name all cloud U1s shared (name): its own location
+        # prefix (settings.cloud_names), moved to once (Service._move_cloud_links); "" = nothing to move
+        self.moved_to = moved_to
         self.others = tuple(others)   # the other known printers' Spoolman location prefixes (settings.other_labels)
         self.spoolman_url = spoolman_url
         self.spoolman_auto = spoolman_auto
         self.spoolman_report_usage = spoolman_report_usage
         self.spoolman_write_printer = spoolman_write_printer
+        self.spoolman_mirror_location = spoolman_mirror_location
 
     def key(self):
         return (self.host, self.api_key, self.spoolman_url)
@@ -90,10 +99,24 @@ class Target:
     def ident(self):
         return printer_ident(self.host)
 
+    @property
+    def job_ident(self):
+        """The ledger's and spool cache's name for this printer: one per Snapmaker Cloud U1, else ident."""
+        return printer_ident(snapcloud.host_for(self.serial)) if self.serial else self.ident
+
 
 def connect(host, api_key=""):
-    """The client for a target: Snapmaker Orca's read-only connection for snapcloud.HOST, else the U1's Moonraker."""
-    return snapcloud.Gateway() if host == snapcloud.HOST else Moonraker(host, api_key)
+    """The client for a target. snapcloud.HOST: the U1 through the user's Snapmaker account (cloudlink) when signed in
+    and one is chosen, else Snapmaker Orca's read-only connection. Any other host: the U1's Moonraker."""
+    if printer_ident(host) == printer_ident(snapcloud.HOST):   # a job kept in the ledger has it as http://snapmaker-cloud
+        return cloudlink.current() or snapcloud.Gateway()
+    sn = snapcloud.serial_of(host)
+    if sn:   # a job of one of the account's U1s: only through the account, and only while that U1 is the chosen one
+        cloud = cloudlink.current()
+        if cloud is None or cloud.link.sn != sn:
+            raise snapcloud.OtherU1(tr(snapcloud.OTHER_U1))
+        return cloud
+    return Moonraker(host, api_key)
 
 
 class Service(FilesMixin, usage.UsageMixin, StockMixin):
@@ -121,6 +144,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if self.ledger.restore_notice:
             self.log("u1control: " + self.ledger.restore_notice)
         self.last_state = None
+        self.on_moved = None   # plugin: on_moved(serial) keeps that a cloud U1's spools moved (cloud_links_moved)
+        self._moved = {}   # serial -> None (done in this process) or time.monotonic() of the next try
+        self._move_waits = {}   # serial -> tries a head didn't say what it holds (MOVE_PATIENCE, then it is skipped)
         self._reset_printer_state()
         self.jobs = queue.Queue()
         self.thumbs = queue.Queue(THUMB_QUEUE)
@@ -145,8 +171,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         # "" (not tried). Requirements read it; no probe of its own.
         self.spoolman_link = ""
         self.follow_wait, self.follow_retry_at = 0.0, 0.0   # spool follow back-off after a failed Spoolman read
+        self.mirrored = None   # spoolman_mirror_location: {head: spool id} last copied to Spoolman (None: not yet)
+        self.mirror_wait, self.mirror_retry_at = 0.0, 0.0   # its back-off after a failed Spoolman call
         self.spools, self.bindings, self.written = [], {}, {}
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
+        self.links_cached = False   # self.bindings came from the saved list (load_spool_cache), not a Spoolman read
         self.last_heads, self.last_view, self.last_rfid = None, None, None
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
         self.last_frame_at = 0.0
@@ -163,7 +192,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def set_target(self, target):
         client = None
+        if target.moved_to and target.serial and self._moved.get(target.serial, 0.0) is None:
+            self._use_own(target)   # moved in this process; the setting saying so isn't read back yet
         with self.lock:
+            prev = self.target
             changed = self.target is None or self.target.key() != target.key()
         if changed:
             try:
@@ -180,8 +212,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if changed:
             self.load_spool_cache(target)
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
-        if not target.spoolman_report_usage or not self._spoolman_url(target):
-            self.ledger.forget_pending()   # reporting off or no Spoolman: stop waiting (and retrying) silently
+        # Reporting off, or the user cleared this printer's Spoolman URL: stop waiting (and retrying) silently. A URL
+        # that is only missing now (Spooler not started yet) drops nothing: each job keeps the Spoolman it was sent with.
+        cleared = prev is not None and prev.job_ident == target.job_ident and prev.spoolman_url \
+            and not self._spoolman_url(target)
+        if not target.spoolman_report_usage or cleared:
+            self.ledger.forget_pending(None if not target.spoolman_report_usage else target.job_ident)
 
     def clear_target(self):
         """The selection is not a usable U1: stop controlling the previous printer."""
@@ -278,7 +314,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 result = handler(**args)
             self.publish({"type": "reply", "id": request_id, "result": result})
         except (PrinterError, sm.SpoolmanError, ValueError) as e:
-            self.publish({"type": "reply", "id": request_id, "error": str(e)})
+            extra = cloudlink.describe(e, client)   # the page's first answer (connect) always; any other: only an outage
+            if command != "connect" and not cloudlink.shown_outage(e, client):   # the page shows (no toast on top)
+                extra = {}
+            self.publish({"type": "reply", "id": request_id, "error": str(e), **extra})
         except Exception as e:  # never kill the worker; keep details in the log only
             self.log("u1control: %s failed: %s\n%s" % (command, e, traceback.format_exc()))
             self.publish({"type": "reply", "id": request_id, "error": tr("%s failed: %s") % (command, e)})
@@ -330,7 +369,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 now = time.monotonic()
                 with self.lock:
                     active = now < self.lease_until and self.client is not None
-                    sees = active and getattr(self.client, "read_only", False) is not True   # Snapmaker Cloud: no camera/screen
+                    sees = active and getattr(self.client, "remote", False) is not True   # Snapmaker Cloud: no camera/screen
                     camera = sees and self.camera_on
                     screen = sees and self.screen_on
                     gen, client, target = self.generation, self.client, self.target
@@ -350,9 +389,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                             self.log("u1control: status read failed: %s" % e)
                         failing = True
                         self._status_failed(gen)
-                        if self._current(gen):
-                            self.publish({"type": "offline", "error": str(e) if isinstance(e, PrinterError)
-                                          else tr(REACH_REASONS["failed"])})
+                        if self._current(gen):   # kind/seen: a cloud U1 that is off is shown calmly (cloudlink.describe)
+                            self.publish({"type": "offline", "error": str(e) if isinstance(e, (PrinterError, PermissionError))
+                                          else tr(REACH_REASONS["failed"]), **cloudlink.describe(e, client)})
                 if screen and now >= self.screen_at:
                     with self._bound(gen, client, target):
                         self._push_screen()
@@ -385,7 +424,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             raise PrinterError(tr(NO_U1))
         with self._bound(gen, client, target):
             with self.lock:
-                check = self.firmware["kind"] == "unknown" or (
+                check = (self.firmware["kind"] == "unknown" and not self.firmware_sure) or (
                     not self.firmware_sure and time.monotonic() >= self.firmware_retry_at)
             if check:
                 self.cmd_connect()
@@ -395,11 +434,15 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view = u1.with_ace_labels(u1.summarize(status), client)
             view["busy"] = u1.machine_busy(view)
             view["read_only"] = tr(snapcloud.READ_ONLY) if getattr(client, "read_only", False) else ""   # why controls are off
+            # Snapmaker Cloud: no camera or touchscreen (the U1's own web server); the cards say so instead of waiting
+            view["lan_only"] = tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else ""
             view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)
+            self._move_cloud_links(view["heads"], gen)
             self._spoolman_follow(view, gen)
-            for job, outcome in self.ledger.observe(target.ident, view["state"], view["filename"]):
+            self._mirror_locations(view.get("spool_ids"), gen)
+            for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
                 self._settle(job, outcome)
             with self.lock:
                 if gen != self.generation:
@@ -616,7 +659,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     spools = list(self.spools)
                 if not heads[t]["loaded"]:
                     continue  # removed: keep the binding until a new spool shows up
-                if bound and sm.match_score(heads[t], bound) is not None and sm.match_score(heads[t], bound) < 60:
+                if bound and sm.match_score(heads[t], bound) is not None and sm.match_score(heads[t], bound) < SAME_SPOOL:
                     continue  # still the same spool
                 pick = sm.best_spool(heads[t], spools, exclude=taken, others=target.others)
                 if pick:
@@ -635,6 +678,117 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self.follow_retry_at = time.monotonic() + self.follow_wait
             if first:   # said once; later failures of the same outage stay quiet until it works again
                 self._notice(str(e), gen)
+
+    def _mirror_locations(self, ids, gen):
+        """spoolman_mirror_location (Extended Firmware): each head's filament_spool_id, whoever set it (this page, an
+        RFID scan, the touchscreen), becomes the spool's Spoolman location "<printer name> T<n>". The printer's id stays
+        the source of truth; this only lets Spoolman show where a spool is. Runs when the ids change. A spool still at
+        "<printer name> T<n>" leaves it when another spool is on head n, or when it was the one mirrored there and the
+        head lost it; an empty head keeps what someone else wrote (Spooler may link one there), and other locations
+        (another printer's, a shelf) are never touched. Best effort: a failure is logged once and tried again after
+        a back-off, never the status loop's error."""
+        with self.lock:
+            target = self.target if gen == self.generation else None
+            if target is None:
+                return
+            if not target.spoolman_mirror_location:
+                self.mirrored = None   # turned on again later: every head is copied once
+                return
+            if self.firmware["kind"] != "extended" or not isinstance(ids, list) or time.monotonic() < self.mirror_retry_at:
+                return
+            want = {t: sid for t, sid in enumerate(ids[:u1.TOOLHEADS]) if type(sid) is int and sid > 0}
+            done = self.mirrored
+            if want == done:
+                return
+        slots = [(sm.LOCATION_FMT % (target.name, t + 1))[:64] for t in range(u1.TOOLHEADS)]
+        head_of = {sm._location_key(x): t for t, x in enumerate(slots)}
+        try:
+            smc = self._spoolman()
+            listed = {s["id"]: sm._location_key(s.get("location")) for s in smc.spools()
+                      if isinstance(s, dict) and type(s.get("id")) is int}
+            for sid, key in listed.items():
+                t = head_of.get(key)
+                if t is not None and sid not in want.values() and (t in want or (done or {}).get(t) == sid):
+                    smc.set_location(sid, "")
+            for t, sid in want.items():
+                if sid in listed and listed[sid] != sm._location_key(slots[t]):
+                    smc.set_location(sid, slots[t])
+        except (PrinterError, sm.SpoolmanError) as e:
+            with self.lock:
+                if gen != self.generation:
+                    return
+                first = not self.mirror_wait
+                self.mirror_wait = min(FOLLOW_RETRY_MAX, self.mirror_wait * 2 or FOLLOW_RETRY)
+                self.mirror_retry_at = time.monotonic() + self.mirror_wait
+            if first:
+                self.log("u1control: Spoolman locations not mirrored yet (tried again later): %s" % e)
+            return
+        with self.lock:
+            if gen == self.generation:
+                self.mirrored, self.mirror_wait = want, 0.0
+
+    def _move_cloud_links(self, heads, gen):
+        """Once per Snapmaker Cloud U1 (target.moved_to): the spools it holds that still sit at the printer name all
+        cloud U1s shared ("<target.name> T<n>") move to its own location, then the U1 uses that one. Only a spool its
+        toolhead n is loaded with (sm.cloud_moves) and no LAN printer links; each one is read again right before it
+        moves, so a spool someone moved meanwhile stays put. Safe to run again (and from two windows): a moved spool
+        no longer sits there. Spools it can't tell stay, and still show as links (a name ending in U1)."""
+        with self.lock:
+            target = self.target if gen == self.generation else None
+        sn = target.serial if target is not None and target.moved_to else ""
+        if not sn:
+            return
+        if self._moved.get(sn, 0.0) is None:   # done in this process: a target made before the setting was saved
+            self._use_own(target)
+            return
+        if time.monotonic() < self._moved.get(sn, 0.0) or not self._spoolman_url(target) \
+                or not any(h.get("loaded") for h in heads):   # no reading of the heads yet
+            return
+        self._moved[sn] = time.monotonic() + FOLLOW_RETRY
+        old, new = target.name, target.moved_to
+        try:   # on _push_status's thread: _spoolman() is this printer's
+            mine = {printer_ident(snapcloud.host_for(sn)), printer_ident(snapcloud.HOST)}
+            taken = {sid for ident, links in self._read_spool_cache()["bindings"].items()   # other printers' links
+                     if isinstance(links, dict) and ident not in mine for sid in links.values()}
+            smc = self._spoolman()
+            waits = self._move_waits.get(sn, 0)
+            moves = sm.cloud_moves([sm.spool_view(x) for x in smc.spools()], heads, old, taken,
+                                   patient=waits < MOVE_PATIENCE)
+            if moves is None:
+                self._move_waits[sn] = waits + 1
+                return   # a head doesn't say what it holds yet
+            moved = 0
+            for sid, head in sorted(moves.items()):
+                now = smc.spool(sid)
+                if isinstance(now, dict) and sm._location_key(now.get("location")) == \
+                        sm._location_key(sm.LOCATION_FMT % (old, head + 1)):
+                    smc.set_location(sid, sm.LOCATION_FMT % (new, head + 1))
+                    moved += 1
+        except Exception as e:   # never the status loop's failure: tried again after FOLLOW_RETRY
+            self.log("u1control: Spoolman locations of %s not moved yet: %s" % (new, e))
+            return
+        self._moved[sn] = None
+        self.log("u1control: %d spool(s) moved from %s to %s" % (moved, old, new))
+        if self.on_moved is not None:
+            try:
+                self.on_moved(sn)
+            except Exception as e:   # moved again (nothing left to move) at the next start
+                self.log("u1control: Spoolman location move not remembered: %s" % e)
+        self._use_own(target)
+        try:
+            self.cmd_spools()   # the links by the new location
+        except Exception as e:
+            self.log("u1control: Spoolman links not read again: %s" % e)
+        if moved:
+            self.links_changed()
+            self._notice(tr("This U1's spools now have their own Spoolman location: %s") % new, gen)
+
+    def _use_own(self, target):
+        """The cloud U1's spools moved: `target` (and the one the plugin made since, for the same U1) use its own name."""
+        with self.lock:
+            for t in {id(x): x for x in (target, self.target) if x is not None}.values():
+                if t.serial == target.serial and t.moved_to:
+                    t.name, t.moved_to = t.moved_to, ""
 
     def _is_own_write(self, head, state):   # caller holds self.lock
         """True once (and clears the mark) when the head now shows what _bind just wrote to it."""
@@ -660,7 +814,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if extended:
             self._client().gcode(sm.filament_command_for(head, spool, True, force))
             self._set_binding(gen, head, spool["id"])
-            return
+            return   # spoolman_mirror_location: _mirror_locations copies it once the printer reports it
         wrote = False
         if target.spoolman_write_printer:
             self._client().gcode(sm.filament_command_for(head, spool, False, force))
@@ -682,7 +836,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if previous and previous != spool["id"]:
             try:
                 self._ctx()
-                smc.set_location(previous, "")
+                if _on_head(smc, previous, head, target):
+                    smc.set_location(previous, "")
             except (PrinterError, sm.SpoolmanError) as e:
                 self._reconcile()
                 raise sm.SpoolmanError(tr("spool %s is linked to T%d, but spool %s still lists T%d in Spoolman (%s); "
@@ -710,6 +865,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         info = client.info() or {}
         status, conclusive = ext.Extended(client).probe()
         firmware = u1.detect_firmware(info, status)
+        if getattr(client, "read_only", False) is True and not firmware["version"]:   # Snapmaker Orca's: no version
+            firmware = {"kind": "unknown", "version": ""}
         commands = self._commands(client)
         sure = conclusive or firmware["kind"] == "extended"
         with self.lock:
@@ -723,6 +880,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             firmware = dict(self.firmware)
         return {"address": client.address, "firmware": firmware, "hostname": info.get("hostname"),
                 "klipper_state": info.get("state"), "printer": target.name, "generation": gen,
+                # Snapmaker Cloud: known before the first status, so nothing asks the U1's web server meanwhile
+                "lan_only": tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else "",
                 "limits": {"hotend": HOTEND_MAX, "bed": BED_MAX}}
 
     def _gcode(self, script):
@@ -751,7 +910,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     @staticmethod
     def _gcode_store(client, count):
-        result = client.request("GET", "/server/gcode_store", {"count": count}) or {}
+        if getattr(client, "remote", False) is True and hasattr(client, "ws_call"):   # Snapmaker Cloud: JSON-RPC, no HTTP
+            result = client.ws_call("server.gcode_store", {"count": count}) or {}
+        else:
+            result = client.request("GET", "/server/gcode_store", {"count": count}) or {}
         entries = result.get("gcode_store") if isinstance(result, dict) else None
         if not isinstance(entries, list):
             raise ValueError(tr("unexpected gcode store answer"))
@@ -935,7 +1097,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         path = _safe_path(path, (GCODE_ROOT,))
         if "/" not in path:   # the gcodes folder itself, not a file
             raise ValueError(tr("bad path %r") % path)
-        self._require_idle()
+        view = self._require_idle()
+        if u1.multiace(view) and u1.map_left_over(view):
+            raise PrinterError(tr(u1.MAP_LEFT_OVER))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
     def cmd_save_pa(self, head):
@@ -1008,7 +1172,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             if gen != self.generation:
                 raise PrinterError(tr(STALE))
-            self.spools, self.spools_fresh = spools, True
+            self.spools, self.spools_fresh, self.links_cached = spools, True, False
             if self.firmware["kind"] != "extended":
                 self.bindings = sm.bindings_from_locations(spools, target.name, target.others)
             bindings = {str(k): v for k, v in self.bindings.items()}
@@ -1049,13 +1213,15 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
     def cmd_unbind_spool(self, head):
         """The link goes away only after the printer (Extended) or Spoolman (stock) accepted the change."""
         head = _head(head)
-        gen = self._ctx()[0]
+        gen, _, target = self._ctx()
         with self.lock:
             sid, extended = self.bindings.get(head), self.firmware["kind"] == "extended"
         if extended:
             self._client().gcode("SET_SPOOL_ID CHANNEL=%d SPOOL_ID=0" % head)
         elif sid:
-            self._spoolman().set_location(sid, "")
+            smc = self._spoolman()
+            if _on_head(smc, sid, head, target):
+                smc.set_location(sid, "")
         self.links_changed()
         with self.lock:
             if gen == self.generation and self.bindings.get(head) == sid:
@@ -1096,6 +1262,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             raise PrinterError(message % (state, what))
 
 
+
+
+def _on_head(smc, sid, head, target):
+    """The spool still sits on this printer's toolhead `head` in Spoolman right now (re-read): only then is its
+    location ours to clear; another printer or window may have moved it since the list we hold was read."""
+    return sm.location_score(smc.spool(sid).get("location"), target.name, head, target.others) > 0
 
 
 def _check_tag(view, head, force):

@@ -82,9 +82,23 @@ def replace(src, dst, tries=20):
             time.sleep(0.025)
 
 
+def remove(path, tries=20):
+    """os.remove, retried briefly as replace() is; a file already gone is fine."""
+    for n in range(tries):
+        try:
+            return os.remove(path)
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.025)
+
+
 def claim(path):
     """Hold the lock on `path` for the rest of this process (or until release): True when this process holds it,
     False when another window does. Claiming again in the same process is True."""
+    path = _key(path)
     with _held_lock:
         if path in _held:
             return True
@@ -99,7 +113,13 @@ def claim(path):
         return True
 
 
+def _key(path):
+    """One spelling per file: Windows takes / and \\ and any letter case for the same lock."""
+    return os.path.normcase(os.path.abspath(path))
+
+
 def release(path):
+    path = _key(path)
     with _held_lock:
         f = _held.pop(path, None)
     if f is not None:

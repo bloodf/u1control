@@ -6,7 +6,7 @@
 <title>U1 Control</title>
 <script type="application/json" id="u1-boot">__BOOT__</script>
   <script>(function () {
-  var ASSETS = {"app.js":["1599fda49abfe86cd994008f7190c917906b3d6d5ed9c0d7699e1755280190e7",1299347],"app.css":["a8b92c62de6411f79a966fb339ea8376ee64ce01f6254489b6d0f9c7c83efdd6",133002]};
+  var ASSETS = {"app.js":["c8c46f067f39136c910ec61621f8ae3491dc775d3a1917e5fa40622b0ccb354b",1383180],"app.css":["09b48f2e4698c67a9ac4f65653f7eb212f20c3ba9ebad22440b1588d56c53739",133913]};
   var WAIT = window.__u1AssetWait || 15000;   // ms a part may take; asked once more, then the error shows
   var TEXTS = {
     en: ['Loading U1 Control…', 'U1 Control couldn’t load', 'Close this window or tab and open it again. If it keeps happening, reinstall U1 Control.',
@@ -23,6 +23,8 @@
       'Ta strona działa tylko w OrcaSlicer', 'Otwórz ją z karty Urządzenie w OrcaSlicer albo użyj karty U1 Control. W karcie Urządzenie wybierz ponownie profil drukarki, aby OrcaSlicer ją przeładował.'],
     cs: ['Načítání U1 Control…', 'U1 Control se nepodařilo načíst', 'Zavři toto okno nebo kartu a otevři je znovu. Pokud se to opakuje, přeinstaluj U1 Control.',
       'Tato stránka funguje jen v OrcaSliceru', 'Otevři ji z karty Zařízení v OrcaSliceru, nebo použij kartu U1 Control. Na kartě Zařízení znovu vyber profil tiskárny, ať ji OrcaSlicer načte znovu.'],
+    ru: ['Загрузка U1 Control…', 'Не удалось загрузить U1 Control', 'Закройте это окно или вкладку и откройте снова. Если это повторяется, переустановите U1 Control.',
+      'Эта страница работает только в OrcaSlicer', 'Откройте её на вкладке «Устройство» в OrcaSlicer или используйте вкладку U1 Control. На вкладке «Устройство» заново выберите профиль принтера, чтобы OrcaSlicer перезагрузил её.'],
   };
   var nonce = (document.currentScript && document.currentScript.nonce) || '';
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', main); else main();

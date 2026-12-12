@@ -252,7 +252,8 @@ def timelapse_videos(listing):
 def download_folder():
     """~/Downloads/u1control, created when missing: where saved printer files and camera pictures go."""
     folder = os.path.join(os.path.expanduser("~"), "Downloads", "u1control")
-    os.makedirs(folder, exist_ok=True)
+    if not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
     return folder
 
 
@@ -270,9 +271,10 @@ def _number(value):
 def _local_name(path):
     """The printer file's name as saved here. The printer names its files (Linux allows '\\' and ':'); on
     Windows those would point into another folder or drive, so they become '_'."""
-    name = _fit(UNSAFE_NAME_RE.sub("_", path.rsplit("/", 1)[-1]).strip(), NAME_BYTES)
+    name = UNSAFE_NAME_RE.sub("_", path.rsplit("/", 1)[-1]).strip().rstrip(". ")   # Windows drops a trailing dot
     if RESERVED_NAME_RE.match(name):   # CON, NUL, COM1... are devices on Windows, whatever the extension
         name = "_" + name
+    name = _fit(name, NAME_BYTES).rstrip(". ")   # cut after the "_": it fits with what _candidates adds
     return name if name.strip(".") else "download"   # checked after the cut: it can leave only dots
 
 

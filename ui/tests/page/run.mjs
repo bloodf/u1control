@@ -60,6 +60,7 @@ const nestedScrolls = () => {
 };
 const toasts = () => qa('.oui-toast:not(.oui-toast-leave-active)').map(toastText).join(' | ');
 const alerts = () => [...qa('[role=alert] .oui-banner').map(text), toasts()].filter(Boolean).join(' | ');
+const visibleBanners = () => qa('.oui-banner').filter(b => b.offsetParent !== null).map(text).join(' | ');
 const ROWS = [{id: 7, filament_id: 70, name: 'Matte Black', vendor: 'Generic', material: 'PLA', colour: '#111111', colours: [], remaining: 500, low: false, use_first: false, location: 'Shelf A'},
   {id: 11, filament_id: 110, name: 'White', vendor: 'Acme', material: 'PETG', colour: '#FAFAFA', colours: [], remaining: 40, low: true, use_first: true, location: ''}];
 const SP = state => ({state, text: state === 'active' ? 'Spooler is running' : 'Spooler was unloaded or disabled.', detail: '', version: '0.21.0', origin: 'http://box:7912'});
@@ -767,7 +768,11 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, doing: ['PRINTING', 'printing']});
   await until(() => text(byTest('busy')).includes('Printing'), 'a print: its state in words');
   assert(!byTest('send').disabled && !q('.su-card').disabled, 'Send and the toolheads stay on: the file is stored for later');
-  assert(q('#su-p-bed_level').disabled, 'pre-print options locked: nothing runs on a busy printer');
+  assert(q('#su-p-bed_level').disabled && q('#su-p-time_lapse_camera').disabled, 'pre-print options locked: nothing runs on a busy printer');
+  // GitHub #244: what goes into the stored file stays editable for a send to a busy U1
+  assert(!byTest('cover-more').disabled, 'the top cover mode is written into the file: still editable');
+  assert(q('#su-pa') && !q('#su-pa').disabled, 'stored pressure advance is written into the file: still editable');
+  assert(text(byTest('busy-options')).includes('when a print starts'), 'why the pre-print options are off: ' + text(byTest('busy-options')));
   assert(!q('#su-why'), 'busy is not said again above the buttons');
   eq(document.body.textContent.split('stored and not started').length - 1, 1, 'busy said once');
   eq(byTest('send').getAttribute('aria-describedby'), 'su-busy', 'Apply points at the banner for why');
@@ -776,8 +781,11 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   assert(q('.oui-menu [data-menu="prefs"]').disabled && !q('.oui-menu [data-menu="plugin-settings"]').disabled, 'preferences locked, plugin settings still open');
   await press('Escape'); await until(() => !q('.oui-menu'), 'menu closed');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
-  assert(!byTest('busy') && !byTest('send').disabled && !q('.su-card').disabled, 'unlocked when ready');
-`, { mode: 'setup', data: SETUP_BUSY });
+  assert(!byTest('busy') && !byTest('busy-options') && !byTest('send').disabled && !q('.su-card').disabled, 'unlocked when ready');
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, multiace: true, map: {}});
+  await until(() => byTest('busy'), 'busy again, now with multiACE');
+  assert(byTest('cover-more').disabled && q('#su-pa').disabled && !byTest('busy-options'), 'multiACE leaves the file as sliced: nothing to change on a busy U1');
+`, { mode: 'setup', data: { ...SETUP_BUSY, pa: { 0: 0.04 } } });
 
 test('setup: auto mapping, plugin settings, print preferences and the top-cover fans', `
   await until(() => sent().some(m => m.ready), 'ready posted');
@@ -1749,6 +1757,25 @@ test('i18n: host language cs_CZ gives cs, including safety dialogs and errors', 
   assert(alerts().includes('Pozastavit selhalo') && alerts().includes('timeout'), 'errors in cs, printer text as given: ' + alerts());
 `, { lang: 'cs_CZ' });
 
+test('i18n: host language ru_RU gives ru, including safety dialogs and errors', `
+  await until(() => last('hello'));
+  eq(document.documentElement.lang, 'ru', 'lang attribute');
+  assert(text(q('[data-tab="dash"]')).includes('Панель') && text(q('[data-tab="settings"]')).includes('Настройки'), 'nav in ru');
+  await connect();
+  await post({type: 'status', data: VIEW({state: 'printing', busy: true})});
+  assert(text(byTest('state')).startsWith('Печать'), 'state translated: ' + text(byTest('state')));
+  await click(byTest('cancel'));
+  assert(btn('Отменить печать', dialogEl()) && btn('Продолжить печать', dialogEl()), 'cancel dialog in ru');
+  await no();
+  await click(byTest('estop'));
+  assert(btn('Остановить сейчас', dialogEl()) && btn('Назад', dialogEl()), 'E-stop dialog in ru');
+  await no();
+  await fail(last('cmd', 'spools') || {id: -1}, 'x');
+  await click(byTest('pause'));
+  await fail(last('cmd', 'pause'), 'timeout');
+  assert(alerts().includes('Пауза: ошибка') && alerts().includes('timeout'), 'errors in ru, printer text as given: ' + alerts());
+`, { lang: 'ru_RU' });
+
 test('i18n: Traditional Chinese OrcaSlicer reads Simplified Chinese', `
   await until(() => last('hello'));
   eq(document.documentElement.lang, 'zh-CN', 'zh_TW -> zh-CN');
@@ -1761,7 +1788,7 @@ test('i18n: unknown host language falls back to English', `
   assert(text(q('[data-tab="settings"]')).includes('Settings'), 'nav in English');
 `, { lang: 'fr_FR' });
 
-test('i18n: Deutsch, Español, 简体中文, Polski and Čeština can be chosen by hand and are kept', `
+test('i18n: Deutsch, Español, 简体中文, Polski, Čeština and Русский can be chosen by hand and are kept', `
   await connect();
   await tab('settings');
   await pick(byTest('lang'), 'Deutsch');
@@ -1779,6 +1806,11 @@ test('i18n: Deutsch, Español, 简体中文, Polski and Čeština can be chosen 
   await pick(byTest('lang'), 'Čeština');
   assert(text(q('[data-tab="settings"]')).includes('Nastavení'), 'switched to Czech');
   eq(last('ui_language').value, 'cs', 'Czech kept');
+  await pick(byTest('lang'), 'Русский');
+  assert(text(q('[data-tab="settings"]')).includes('Настройки'), 'switched to Russian');
+  eq(last('ui_language').value, 'ru', 'Russian kept');
+  await pick(byTest('lang'), 'Автоматически (English)');
+  eq(last('ui_language').value, 'auto', 'automatic from Russian');
   await pick(byTest('lang'), 'Polski');
   await pick(byTest('lang'), 'Automatycznie (English)');
   eq(last('ui_language').value, 'auto', 'automatic from Polish');
@@ -2028,7 +2060,8 @@ test('files: a tree of the printer\'s folders, several files selected, moved by 
 
 test('files: dragging a selected file takes the whole selection; an unselected one goes alone', `
   ${FILES_OPEN}
-  await click(row('a'));
+  // ui-foundation 5.26.1: a file only looked at (plain click) is not ticked, so both are ticked here
+  row('a').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   row('c').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   await mdown(row('c')); await mmove(folderEl('gcodes/sub'));
   eq([text(q('.oui-files-ghost .oui-truncate')), text(q('.oui-files-ghostcount'))], ['c.gcode', '2'], 'the file taken, and how many: ' + text(q('.oui-files-ghost')));
@@ -2053,7 +2086,8 @@ test('files: dragging a selected file takes the whole selection; an unselected o
 
 test('files: the context menu of a file of the selection acts for the selection', `
   ${FILES_OPEN}
-  await click(row('a'));
+  // ui-foundation 5.26.1: a file only looked at (plain click) is not ticked, so both are ticked here
+  row('a').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   row('c').dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true})); await settle();
   row('c').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: centre(row('c'))[0], clientY: centre(row('c'))[1]}));
   await until(() => q('.oui-menu'));
@@ -2694,7 +2728,7 @@ test('settings: says whether the process preset runs the toolhead choice and whe
 `);
 
 // PrimeVue's InputNumber reads only the locale's decimal sign; '.' typed or pasted must not turn 2.5 into 25.
-for (const [lang, shown] of [['de_DE', '2,5'], ['es_ES', '2,5'], ['pt_BR', '2,5'], ['pl_PL', '2,5'], ['cs_CZ', '2,5'], ['en', '2.5']]) {
+for (const [lang, shown] of [['de_DE', '2,5'], ['es_ES', '2,5'], ['pt_BR', '2,5'], ['pl_PL', '2,5'], ['cs_CZ', '2,5'], ['ru_RU', '2,5'], ['en', '2.5']]) {
   test(`decimal input: "2.5" typed or pasted is 2.5 in ${lang}`, `
     await connect();
     await post({type: 'status', data: VIEW()});
@@ -2732,13 +2766,19 @@ test('requirements: one section; each row says status, why and how; Check again 
   eq(reqStatus('ext'), 'Missing', 'stock firmware');
   assert(text(reqRow('ext')).includes('Official firmware'), 'the detail says it is the official firmware');
   assert(reqSteps('ext').some(x => x.includes('firmware_config: true')), 'how to install the Extended Firmware');
-  assert(q('a[href*="SnapmakerU1-Extended-Firmware"]', reqRow('ext')), 'links the project');
+  assert(text(q('.oui-req-link', reqRow('ext'))).length && !q('a[target]', reqRow('ext')), 'links the project, never as a link OrcaSlicer would load in the tab');
+  await click(q('.oui-req-link', reqRow('ext')));
+  await until(() => last('open_url'), 'opened by the plugin, in the system browser');
+  eq(last('open_url').url, 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware', 'the project page');
   eq(reqStatus('spoolman'), 'Missing', 'no Spoolman');
   assert(text(reqRow('spoolman')).includes('Not set'), 'the detail says none is set');
   assert(reqSteps('spoolman').some(x => x.startsWith('macOS')) && reqSteps('spoolman').some(x => x.startsWith('Linux')), 'one line per OS: ' + reqSteps('spoolman'));
-  assert(q('a[href="https://github.com/Donkie/Spoolman"]', reqRow('spoolman')), 'official Spoolman link');
+  await click(q('.oui-req-link', reqRow('spoolman')));
+  await until(() => last('open_url').url === 'https://github.com/Donkie/Spoolman', 'official Spoolman link');
   eq(reqRow('spooler').dataset.status, 'missing', 'Spooler from the plugin check');
-  eq(q('.oui-req-link', reqRow('spooler')).getAttribute('href'), 'https://example.invalid/spooler', 'Spooler install link');
+  await click(q('.oui-req-link', reqRow('spooler')));
+  await until(() => last('open_url').url === 'https://example.invalid/spooler', 'Spooler install link');
+  assert(q('.oui-req-link', reqRow('agents')), 'agents off: its documentation is linked (the steps are there)');
   await post({type: 'requirements', items: REQS('ok', 'ok', 'ok')});
   eq(reqStatus('agents'), 'Ready', 'agents on');
   eq(reqStatus('spoolman'), 'Ready', 'Spoolman set');
@@ -3090,6 +3130,73 @@ test('power loss: the banner with Resume and Discard cannot be closed', `
   assert(!q('.oui-banner-close', b), 'no Close button');
 `);
 
+// Snapmaker Cloud: a U1 that is off is a state. No toast, no banner, nothing alarming; the app bar says Offline and when
+// it was last seen; commands are off with a reason for screen readers. Coming back is silent. Its sign-in failing is one
+// banner with the way to fix it, and stays closed once closed.
+test('cloud offline at start: a calm panel, no toast, no alert banner', `
+  await until(() => last('hello'), 'hello sent');
+  await fail(last('hello'), "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online.", {kind: 'cloud', seen: Date.now() / 1000 - 600});
+  await until(() => byTest('unreachable'), 'the panel');
+  eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(text(byTest('unreachable')).includes('is offline'), 'says offline: ' + text(byTest('unreachable')));
+  assert(!text(byTest('unreachable')).includes('didn'), 'no error text in the panel');
+  for (let i = 0; i < 4; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 600});
+  await settle();
+  eq(toasts(), '', 'no toast while offline');
+  eq(visibleBanners(), '', 'no banner while offline');
+  assert(text(byTest('conn-state')).includes('Offline'), 'app bar: ' + text(byTest('conn-state')));
+`);
+
+test('cloud session held by another window: calm, and says so instead of "offline"', `
+  await until(() => last('hello'), 'hello sent');
+  const why = 'Snapmaker Cloud is connected in another OrcaSlicer window. This one connects once that window closes.';
+  await fail(last('hello'), why, {kind: 'elsewhere', seen: null});
+  await until(() => byTest('unreachable'), 'the panel');
+  eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(text(byTest('unreachable')).includes('another OrcaSlicer window'), 'says why: ' + text(byTest('unreachable')));
+  assert(!text(byTest('unreachable')).includes('is offline'), 'never says the U1 is off: ' + text(byTest('unreachable')));
+  await post({type: 'offline', error: why, kind: 'elsewhere', seen: null});
+  await settle();
+  eq(toasts(), '', 'no toast');
+  eq(visibleBanners(), '', 'no banner');
+`);
+
+test('cloud U1 goes offline mid-session and back: state only, no toast, no banner, controls off with a reason', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  for (let i = 0; i < 5; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 120});
+  await settle();
+  eq(toasts(), '', 'no toast, however often it is said');
+  eq(visibleBanners(), '', 'no banner');
+  assert(text(byTest('conn-state')).includes('Offline · seen'), 'app bar says offline and when it was seen: ' + text(byTest('conn-state')));
+  assert(byTest('cloud-offline-why') && text(byTest('cloud-offline-why')).includes('offline'), 'a reason for the controls (screen readers)');
+  eq(byTest('cloud-offline-why').id, 'heads-why', 'controls point at it');
+  eq(qa('#heads-why').length, 1, 'said once');
+  assert(q('[data-load="0"]').disabled, 'printer commands off');
+  eq(q('[data-load="0"]').getAttribute('aria-describedby'), 'heads-why', 'and point at the reason');
+  assert(!byTest('estop').disabled, 'E-stop still tried');
+  eq(byTest('target-alert').textContent.trim(), '', 'nothing announced assertively');
+  await post({type: 'status', data: VIEW()});
+  await settle();
+  eq(toasts(), '', 'back online: silent');
+  assert(!byTest('cloud-offline-why'), 'reason gone');
+  assert(!text(byTest('conn-state')).includes('Offline'), 'app bar live again: ' + text(byTest('conn-state')));
+`);
+
+test('cloud sign-in problem: one banner with the way to Settings, closed stays closed', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await post({type: 'offline', error: "Snapmaker Cloud refused this account's printer connection.", kind: 'account'});
+  await until(() => byTest('cloud-account'), 'account banner');
+  assert(text(byTest('cloud-account')).includes('sign in again'), 'title: ' + text(byTest('cloud-account')));
+  eq(toasts(), '', 'a banner, not a toast');
+  await click(q('.oui-banner-close', byTest('cloud-account')));
+  for (let i = 0; i < 3; i++) await post({type: 'offline', error: "Snapmaker Cloud refused this account's printer connection.", kind: 'account'});
+  await settle();
+  assert(!byTest('cloud-account'), 'stays closed while it lasts');
+  eq(toasts(), '', 'no toast');
+`);
+
 test('notices: dismissals are keyed on the condition, survive a remount and are forgotten when it clears', `
   await connect();
   await post({type: 'status', data: VIEW()});
@@ -3157,6 +3264,41 @@ test('AI assistants: each printer\'s AI control is sent on its own; the warning 
   assert(text(rows[0]).includes('pause') && !q('[data-state="error"]', rows[0]), 'a refusal is a warning, never an error: ' + text(rows[0]));
   assert(q('[data-state="ok"]', rows[1]), 'a call that was done is ok');
 `);
+test('Snapmaker Cloud: through the account the camera and touchscreen say they need the LAN', `
+  await connect('extended');
+  const why = 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.';
+  await post({type: 'status', data: VIEW({lan_only: why})});
+  assert(byTest('camera').disabled && text(q('.oui-camera')).includes(why), 'no camera start that never answers: ' + text(q('.oui-camera')));
+  assert(byTest('screen-show').disabled && text(byTest('screen-card')).includes(why), 'nor a touchscreen: ' + text(byTest('screen-card')));
+  assert(!q('[data-load="0"]').disabled, 'the controls stay on');
+`);
+test('Snapmaker Cloud: through the account, Extended settings, file saves and previews say they need the LAN (r4 #11, #12, #25)', PAGES_JS + `
+  const why = 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.';
+  await until(() => last('hello'), 'hello sent');
+  await reply(last('hello'), {firmware: {kind: 'extended', version: '1'}, address: 'Snapmaker Cloud', printer: 'Shop', generation: 1, limits: {hotend: 320, bed: 110}, lan_only: why});
+  await tab('settings');
+  await click(link('printer'));
+  await until(() => byTest('fw-remote'), 'the firmware card says why');
+  assert(text(byTest('fw-remote')).includes('on your network'), text(byTest('fw-remote')));
+  await settle();
+  eq(cmds('ext_settings'), [], 'no Extended settings read that can only fail, even before the first status');
+  await post({type: 'status', data: VIEW({lan_only: why})});
+  await tab('files');
+  await trees();
+  await until(() => last('cmd', 'files'));
+  await reply(last('cmd', 'files'), {...${JSON.stringify(FILES)}, files: [{name: 'benchy.gcode', size: 10, modified: 5, time: 60, thumb: '.thumbs/benchy.png'}]});
+  await click(q('[data-file="gcodes/benchy.gcode"]'));
+  await until(() => byTest('file-save'), 'details');
+  assert(byTest('file-save').disabled, 'Save off');
+  await settle();
+  eq(cmds('thumbnail'), [], 'no preview asked for');
+`);
+test('Snapmaker Cloud: on official firmware the screen card says the cloud reason, not Requirements (r4 #25)', `
+  await connect('stock');
+  await post({type: 'status', data: VIEW({lan_only: 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.'})});
+  assert(text(byTest('screen-card')).includes('on your network'), text(byTest('screen-card')));
+  assert(!byTest('screen-req'), 'no Requirements button under the cloud reason');
+`);
 test('Snapmaker Cloud: read-only status turns controls and E-stop off with the reason', `
   await connect();
   const why = "Not available through Snapmaker Orca's connection";
@@ -3165,6 +3307,7 @@ test('Snapmaker Cloud: read-only status turns controls and E-stop off with the r
   assert(text(byTest('heads-why')).includes(why), 'the reason is shown: ' + text(byTest('heads-why')));
   assert(q('[data-test="estop"]').disabled, 'E-stop off too: nothing can be sent');
   assert(byTest('camera').disabled && text(q('.oui-camera')).includes(why), 'no camera that way, and it says why: ' + text(q('.oui-camera')));
+
   await EXPERT();
   await until(() => q('#console-cmd'), 'the console is on the expert dashboard');
   assert(q('#console-cmd').disabled && text(byTest('console')).includes(why), 'the console is off and says why: ' + text(byTest('console')));
@@ -3212,7 +3355,7 @@ test('switch to the U1 Control tab after a print: offered only when OrcaSlicer c
 test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Orca shows', PAGES_JS + `
   await connect();
   const cloudCfg = on => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
-    snapmaker_cloud: on, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Read-only.', enable: "Use Snapmaker Orca's connection", note: 'Note.'}}});
+    snapmaker_cloud: on, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Help.', enable: 'Use Snapmaker Cloud', note: 'Note.', read_only: 'Read-only.'}}});
   await cloudCfg(false);
   await tab('settings');
   await click(link('cloud'));
@@ -3220,7 +3363,7 @@ test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Or
   assert(!byTest('cloud-chip'), 'off: no chip');
   await click(q('#c-cloud'));
   await until(() => last('save_settings'), 'saved at once');
-  eq(last('save_settings').settings.snapmaker_cloud, true, 'the switch is sent');
+  eq(last('save_settings').settings, {snapmaker_cloud: true}, 'the switch alone is sent, nothing typed elsewhere (r4 #15)');
   await reply(last('save_settings'), {saved: true});
   await cloudCfg(true);
   await until(() => last('cloud_state'), 'asks for the state');
@@ -3228,6 +3371,154 @@ test('Snapmaker Cloud: the switch saves at once; the chip says what Snapmaker Or
   await until(() => byTest('cloud-chip'), 'chip shown');
   assert(text(byTest('cloud-chip')).includes('Sign in'), 'the state in words: ' + text(byTest('cloud-chip')));
 `, { lastPage: 'about' });
+test('Snapmaker Cloud: the chip is read again each time its page opens, and a late answer never replaces a newer one', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: {title: 'Snapmaker Cloud (experimental)', help: 'Help.', enable: 'Use Snapmaker Cloud', note: 'Note.', read_only: 'Read-only.'}}});
+  await tab('settings');
+  const asks = () => sent().filter(m => m.type === 'cloud_state');
+  await click(link('cloud'));
+  await until(() => asks().length === 1, 'asks when the page opens');
+  const first = asks()[0];
+  await click(link('general'));
+  await click(link('cloud'));
+  await until(() => asks().length === 2, 'asks again when the page opens again');
+  await reply(asks()[1], {state: 'connected', text: 'Connected to Workshop U1'});
+  await until(() => byTest('cloud-chip'), 'chip shown');
+  await reply(first, {state: 'not_running', text: "Snapmaker Orca isn't running."});
+  await settle();
+  assert(text(byTest('cloud-chip')).includes('Connected'), 'the older answer is dropped: ' + text(byTest('cloud-chip')));
+`, { lastPage: 'about' });
+const CLOUD_TEXT = "{title: 'Snapmaker Cloud (experimental)', help: 'Help.', enable: 'Use Snapmaker Cloud', note: 'Note.', account: 'Snapmaker account', " +
+  "account_help: 'Never kept.', email: 'Email', password: 'Password', code: 'Code from the email', region: 'Region', region_global: 'Global', " +
+  "region_cn: 'China mainland', sign_in: 'Sign in', send_code: 'Email me a code', code_sent: 'Code sent.', use_password: 'Use my password', " +
+  "signed_in_as: 'Signed in as %s', sign_out: 'Sign out', printer: 'Printer', choose_printer: 'Choose your U1', no_printers: 'No printer.', reload: 'Reload'}";
+test('Snapmaker Cloud: sign in with email and password, choose the U1; the password is never kept in the page', PAGES_JS + `
+  await connect();
+  const cfg = (printer, ro) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_printer: printer, cloud_text: {...${CLOUD_TEXT}, read_only: ro}}});
+  await cfg({}, 'Read-only.');
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'not_running', text: "Snapmaker Orca isn't running.", signed_in: false, email: '', region: 'global'});
+  await until(() => byTest('cloud-login'), 'the sign-in form');
+  assert(byTest('cloud-sign-in').disabled, 'nothing to send yet');
+  await type(byTest('cloud-email'), 'me@example.com');
+  await type(byTest('cloud-password'), 'hunter2');
+  await settle();
+  assert(!byTest('cloud-sign-in').disabled, 'filled: can sign in');
+  await click(byTest('cloud-sign-in'));
+  await until(() => last('cloud_sign_in'), 'sign-in sent');
+  const asked = last('cloud_sign_in');
+  eq([asked.email, asked.password, asked.region], ['me@example.com', 'hunter2', 'global'], 'what the plugin gets');
+  await fail(asked, "Snapmaker didn't accept the sign-in: Incorrect account or password");
+  await until(() => byTest('cloud-problem'), 'the reason is shown');
+  assert(text(byTest('cloud-problem')).includes('Incorrect'), text(byTest('cloud-problem')));
+  await click(byTest('cloud-sign-in'));
+  await until(() => sent().filter(m => m.type === 'cloud_sign_in').length === 2, 'tried again');
+  await reply(last('cloud_sign_in'), {signed_in: true, email: 'me@example.com', region: 'global'});
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  assert(!byTest('cloud-password') || byTest('cloud-password').value === '', 'the password field is emptied');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'me@example.com', region: 'global'});
+  await until(() => byTest('cloud-account'), 'signed in');
+  assert(text(byTest('cloud-account')).includes('me@example.com'), text(byTest('cloud-account')));
+  await until(() => last('cloud_printers'), 'asks for the printers');
+  await reply(last('cloud_printers'), {printers: [{id: '42', sn: 'U1SN0001', name: 'Shop', model: 'U1', online: true}]});
+  await pick(byTest('cloud-printer'), 'Shop (U1SN0001)');
+  await until(() => last('save_settings'), 'the choice is saved at once');
+  eq(last('save_settings').settings.cloud_printer, {sn: 'U1SN0001', id: '42', name: 'Shop'}, 'the U1 chosen');
+  assert(!JSON.stringify(sent().filter(m => m.type !== 'cloud_sign_in')).includes('hunter2'), 'the password went only with the sign-in');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: sign in with an emailed code instead of the password', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
+  await until(() => byTest('cloud-email'), 'form');
+  await type(byTest('cloud-email'), 'me@example.com');
+  await pick(byTest('cloud-region'), 'China mainland');
+  await click(byTest('cloud-send-code'));
+  await until(() => last('cloud_send_code'), 'code asked for');
+  eq([last('cloud_send_code').email, last('cloud_send_code').region], ['me@example.com', 'cn'], 'email and region');
+  await reply(last('cloud_send_code'), {sent: true});
+  await until(() => byTest('cloud-code'), 'the code field');
+  assert(!byTest('cloud-password'), 'no password field meanwhile');
+  await type(byTest('cloud-code'), '123456');
+  await click(byTest('cloud-sign-in'));
+  await until(() => last('cloud_sign_in'), 'sign-in sent');
+  eq([last('cloud_sign_in').code, last('cloud_sign_in').password, last('cloud_sign_in').region], ['123456', undefined, 'cn'], 'the code, no password');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: signed in, controls are on; signing out asks again', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_printer: {sn: 'U1SN0001', id: '42', name: 'Shop'}, cloud_text: {...${CLOUD_TEXT}, read_only: ''}}});
+  await settle();
+  assert(byTest('estop') && !byTest('estop').disabled, 'E-stop usable through the account');
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'connected', text: 'Connected to Shop', signed_in: true, email: 'me@example.com', region: 'global'});
+  await until(() => last('cloud_printers'), 'printers');
+  await reply(last('cloud_printers'), {printers: []});
+  await until(() => byTest('cloud-printer'), 'select');
+  await click(byTest('cloud-sign-out'));
+  await until(() => last('cloud_sign_out'), 'sign-out sent');
+  await reply(last('cloud_sign_out'), {signed_in: false});
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
+  await until(() => byTest('cloud-login'), 'the sign-in form again');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: a printer list asked for an earlier account never replaces the list of the account now', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'a@example.com', region: 'global'});
+  await until(() => last('cloud_printers'), 'the printers of a@ asked');
+  const old = last('cloud_printers');
+  document.dispatchEvent(new Event('visibilitychange'));   // back to the page: another window signed in as b@ meanwhile
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'b@example.com', region: 'global'});
+  await until(() => sent().filter(m => m.type === 'cloud_printers').length === 2, 'the printers of b@ asked');
+  await reply(last('cloud_printers'), {printers: [{id: '2', sn: 'SNB', name: 'B', model: 'U1', online: true}]});
+  await reply(old, {printers: [{id: '1', sn: 'SNA', name: 'A', model: 'U1', online: true}]});   // a@'s answer, late
+  await settle();
+  await click(byTest('cloud-printer')); await until(() => q('.p-select-overlay'), 'options open');
+  eq(qa('.p-select-overlay [role=option]').map(text), ['B (SNB)'], 'only the U1s of the account signed in now');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: a failed state read says why and offers Try again', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(() => last('cloud_state'), 'asks for the state');
+  await fail(last('cloud_state'), 'no storage folder');
+  await until(() => byTest('cloud-problem'), 'the reason');
+  assert(text(byTest('cloud-problem')).includes('no storage folder'), 'says it: ' + text(byTest('cloud-problem')));
+  await click(byTest('cloud-retry'));
+  await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'asked again');
+  await reply(last('cloud_state'), {state: 'signed_out', text: 'Signed out.', signed_in: false});
+  await until(() => byTest('cloud-login'), 'the sign-in form');
+  assert(!byTest('cloud-problem'), 'the earlier failure is gone');
+`, { lastPage: 'about' });
+test('Snapmaker Cloud: E-stop and controls are off from the saved setting before any status arrives', `
+  await connect();
+  const why = "Not available through Snapmaker Orca's connection";
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    snapmaker_cloud: true, cloud_text: {read_only: why}}});
+  await settle();
+  assert(byTest('estop') && byTest('estop').disabled, 'E-stop off while the status is still missing');
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', snapmaker_cloud: false}});
+  await settle();
+  assert(!byTest('estop').disabled, 'a LAN printer keeps its E-stop with no status yet');
+`);
 test('settings pages: narrow shows the list, then one page with Back', PAGES_JS + `
   await connect(); await CFG();
   await tab('settings');
@@ -3350,7 +3641,13 @@ test('settings: About links the changes, the documentation, issues and licences;
   await tab('settings');
   const links = qa('a', byTest('about-links'));
   eq(links.map(a => text(a)), ['What’s new', 'Documentation', 'Report a problem', 'Licences'], 'four links');
-  assert(links.every(a => a.href.startsWith('https://github.com/bloodf/u1control') && a.target === '_blank'), 'the project pages');
+  assert(links.every(a => a.href.startsWith('https://github.com/bloodf/u1control') && !a.target), 'the project pages');
+  await click(links[3]);
+  await until(() => last('open_url'), 'opened by the plugin, in the system browser: OrcaSlicer would load a link in the tab');
+  eq(last('open_url').url, 'https://github.com/bloodf/u1control/blob/main/docs/credits.md', 'the licences page');
+  assert(location.protocol !== 'https:', 'the page stayed');
+  await reply(last('open_url'), {opened: false});
+  await until(() => toasts().includes('docs/credits.md'), 'not opened: the address to copy');
   const cal = ['bed_mesh', 'input_shaper', 'flow'].map(k => q('[data-cal="' + k + '"]'));
   eq(new Set(cal.map(b => q('svg', b).innerHTML)).size, 3, 'a different icon each');
   assert(cal.every(b => text(q('.oui-formrow-label .oui-meta', b.closest('.oui-formrow'))).length > 20), 'one line each on what it does');
@@ -4110,6 +4407,14 @@ test('found: list in every language', `
   eq(text(q('[data-found-add="10.0.0.8"]')), 'Zezwól i użyj', 'Polish');
   eq(text(byTest('found-search')), 'Przeszukaj sieć', 'Polish search');
 `, {lang: 'pl'});
+test('found: list in Russian', `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'x', {no_target: true});
+  await until(() => last('discover'));
+  await reply(last('discover'), {printers: [{ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: true}], moved: []});
+  eq(text(q('[data-found-add="10.0.0.8"]')), 'Разрешить и использовать', 'Russian');
+  eq(text(byTest('found-search')), 'Искать в сети', 'Russian search');
+`, {lang: 'ru'});
 
 test('found: a saved U1 with an API key at a new address waits for Accept or Ignore (review H2)', `
   await connect();

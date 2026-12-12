@@ -15,12 +15,13 @@ export interface Status {
   light?: boolean | null; speed_factor?: number; power_loss?: boolean; reprint?: unknown; exceptions?: unknown[];
   firmware?: { kind: string; version?: string }; ace?: Ace | null;
   read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
+  lan_only?: string;    // why the camera and touchscreen are off: Snapmaker Cloud (they need the U1's own web server)
 }
 /** multiACE (u1.ace_view): null without it. heads: which unit and slot feeds each toolhead. */
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;
   units: { index: number; name: string; connected: boolean; temp: number | null; humidity: number | null; dryer: boolean;
     drying: { temp: number | null; left: number | null } | null; slots: { material: string; status: string; brand: string; colour: string | null }[] }[] }
-export interface Info { address: string; firmware: { kind: string; version?: string }; printer: string; generation: number;
+export interface Info { lan_only?: string; address: string; firmware: { kind: string; version?: string }; printer: string; generation: number;
   limits?: { hotend: number; bed: number } }
 export interface Spool { id: number; name: string; vendor: string; material: string; colour?: string; colours?: string[];
   remaining?: number | null; initial?: number | null; location?: string; filament_id?: number; low?: boolean; use_first?: boolean;

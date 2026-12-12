@@ -110,12 +110,14 @@ Most of it works on the stock firmware:
 | Firmware settings | no | yes |
 | Power-loss resume | yes | yes |
 
-**Snapmaker Cloud (experimental, off by default).** With Snapmaker Orca open and signed in on the same computer,
-Settings > Snapmaker Cloud shows the U1 selected in Snapmaker Orca's Device tab, also when it isn't on your network.
-It's read-only: status, temperatures, progress, time left and toolheads. Every printer control, the AI assistant
-included, stays off with the reason. U1 Control reads what Snapmaker Orca's local connection on 127.0.0.1 already
-serves (`/api/health`, `/api/account`, `/api/cache/all`). It never sees or keeps your Snapmaker sign-in, and it talks
-to no Snapmaker server itself.
+**Snapmaker Cloud (experimental, off by default).** Sign in to your Snapmaker account in Settings > Snapmaker Cloud,
+with your email and password or a code sent to your email, and choose your U1. The tab then shows and controls that
+U1 through Snapmaker Cloud, also away from your network: status, temperatures, toolheads, pause, resume, stop, the
+emergency stop, G-code, files, and OrcaSlicer's Print and Send. Snapmaker Orca isn't needed. The camera, the
+touchscreen view and file previews stay on your network. U1 Control sends your password to Snapmaker only as the
+one-way code Snapmaker's own sign-in uses and never keeps it; it keeps the sign-in (tokens) in its data folder,
+readable only by you. Not signed in, it falls back to the read-only view of the U1 selected in Snapmaker Orca, while
+Snapmaker Orca is open and signed in.
 
 Every detail is in [docs/features.md](docs/features.md), and every setting in [docs/settings.md](docs/settings.md).
 
@@ -141,7 +143,7 @@ Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's 
 
 ## 🔒 Privacy and safety
 
-U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network. It has no cloud service and sends nothing to the internet. With Snapmaker Cloud turned on, it also reads Snapmaker Orca's local connection on this computer (127.0.0.1) and its lock file, and sends nothing there.
+U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network. It has no cloud service and sends nothing to the internet. With Snapmaker Cloud turned on and your Snapmaker account signed in, it talks to Snapmaker's sign-in and account servers and the Snapmaker Cloud connection of your U1, and uploads the files you print that way to Snapmaker's file storage. Not signed in, it only reads Snapmaker Orca's local connection on this computer (127.0.0.1) and its lock file, and sends nothing there.
 
 | Action | Detail |
 |---|---|
@@ -232,7 +234,7 @@ No. It is an independent project, not made or supported by Snapmaker, built from
 
 ## 🌍 Languages
 
-English, Brazilian Portuguese, Spanish, German, Simplified Chinese, Polish and Czech. The page follows OrcaSlicer's language (Traditional Chinese shows Simplified Chinese, any other language English), or the one you pick under **Settings > Language**. Polish was asked for in [issue #20](https://github.com/bloodf/u1control/issues/20).
+English, Brazilian Portuguese, Spanish, German, Simplified Chinese, Polish, Czech and Russian. The page follows OrcaSlicer's language (Traditional Chinese shows Simplified Chinese, any other language English), or the one you pick under **Settings > Language**. Polish was asked for in [issue #20](https://github.com/bloodf/u1control/issues/20).
 
 ## 🧩 More plugins by bloodf
 
@@ -255,10 +257,11 @@ Bug reports, printer logs and pull requests are welcome: start with [CONTRIBUTIN
 
 GPL-3.0-only. See [LICENSE](LICENSE).
 
-Snapmaker Cloud mode reads the interface documented by the open source of
-[Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0: its local connection's lock file, health, account
-and device answers) and the printer objects published by
-[u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0). Thanks to Snapmaker for publishing both. No code
-from either is included, and none of Snapmaker's closed components were inspected.
+Snapmaker Cloud mode follows the protocol facts in the open source of
+[Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0: its device page and local connection) and
+[u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0: the printer's cloud connection and objects), and
+in Snapmaker's public web sign-in page. Thanks to Snapmaker for publishing them. No code from them is included; U1
+Control's cloud code is its own. The MQTT client comes from [Kobra Control](https://github.com/bloodf/kobracontrol)
+(GPL-3.0, same author).
 
 <p align="center"><sub>by bloodf</sub></p>

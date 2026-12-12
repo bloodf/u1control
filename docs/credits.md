@@ -16,6 +16,12 @@ pressure advance uses the `pressure_advance_matrix` Spoolman field and keys of p
 (U1 Extended Firmware PR #649), which multiACE also uses. The Czech names of the Extended Firmware's settings are
 Veisen's translation.
 
+Snapmaker Cloud: the sign-in, account and cloud connection follow protocol facts read in Snapmaker/OrcaSlicer
+(AGPL-3.0: its device page `resources/web/flutter_web` and `Gateway*.cpp`), u1-moonraker (GPL-3.0: its MQTT API)
+and Snapmaker's public web sign-in page; no code from them is included. The MQTT client (`src/u1control/mqtt.py`) is
+Kobra Control's (GPL-3.0, same author). The Amazon Root CA 1 certificate in `cloudlink.py` is Amazon Trust Services'
+public root.
+
 u1control is an independent project. It is not made or supported by Snapmaker.
 
 Printer photo: Snapmaker product image. The picture of the U1 on the Dashboard (`ui/src/assets/printer`) is cut out

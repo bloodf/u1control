@@ -425,6 +425,17 @@ def pick_filament_preset(names, head, tag=None, overrides=None, printer_hint="U1
 LOCK_WAIT = 10.0   # s a writer waits for the lock before giving up (TimeoutError, an OSError)
 
 
+def _replace(src, dst, tries=20):
+    """os.replace, retried briefly: on Windows it is refused while another window reads or replaces the same file."""
+    for n in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if n == tries - 1 or os.name != "nt":
+                raise
+            time.sleep(0.025)
+
+
 def _tmp_name(path):
     return os.path.join(os.path.dirname(path), ".%s.%d.%d.tmp" % (os.path.basename(path), os.getpid(), threading.get_ident()))
 
@@ -508,13 +519,25 @@ def overrides_as_matches(overrides):
     return out
 
 
-def load_matches(path):
-    """The remembered matches in path; an empty store when it is missing, unreadable or of another version."""
+def load_matches(path, strict=False):
+    """The remembered matches in path; an empty store when it is missing, unreadable or of another version.
+    strict (a writer, under the file's lock): a file there but unreadable, or of another version (a newer plugin's),
+    raises OSError, so nothing built on an empty store replaces it; a damaged one raises ValueError."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, ValueError, TypeError):
+    except FileNotFoundError:
         data = None
+    except OSError:
+        if strict:
+            raise
+        data = None
+    except (ValueError, TypeError):
+        if strict:
+            raise ValueError("%s is damaged" % os.path.basename(path))
+        data = None
+    if strict and isinstance(data, dict) and data.get("version") != MATCHES_VERSION:
+        raise OSError("%s is of another version" % os.path.basename(path))
     if not isinstance(data, dict) or data.get("version") != MATCHES_VERSION or not isinstance(data.get("entries"), dict):
         return {"version": MATCHES_VERSION, "entries": {}}
     return data
@@ -539,12 +562,16 @@ def recall(stores, keys, printer=""):
 def remember(path, choices, printer="", now=None):
     """Store choices ({key: preset name}, "" forgets) for printer, or as the default when printer is "", in path
     (read again first, under its lock, and written in one step). Returns the store as written."""
+    path = os.fspath(path)   # a Path too: a damaged file is set aside as path + ".bad"
     with _file_lock(path):
         return _remember(path, choices, printer, now)
 
 
 def _remember(path, choices, printer, now):
-    store = load_matches(path)
+    try:
+        store, damaged = load_matches(path, strict=True), False
+    except ValueError:   # damaged: kept aside as <path>.bad once the new store is written
+        store, damaged = {"version": MATCHES_VERSION, "entries": {}}, True
     entries = store["entries"]
     for key, name in choices.items():
         entry = dict(entries.get(key) or {}) if isinstance(entries.get(key), dict) else {}
@@ -564,7 +591,9 @@ def _remember(path, choices, printer, now):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(store, f, indent=1, sort_keys=True, ensure_ascii=False)
-        os.replace(tmp, path)
+        if damaged:
+            _replace(path, path + ".bad")
+        _replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
@@ -653,7 +682,7 @@ def _write_bytes(path, data):
     try:
         with open(tmp, "wb") as f:
             f.write(data)
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
@@ -831,13 +860,18 @@ _WINDOWS_RESERVED = re.compile(r"(CON|PRN|AUX|NUL|COM\d|LPT\d)(\..*)?", re.I)
 _DENIED_WORDS = re.compile(r"(?i)secret|cert|conf")
 
 
+# A file name is at most 255 bytes on most file systems; this leaves room for ".json" (and ".info") and the "_" prefix.
+_NAME_BYTES = 200
+
+
 def safe_preset_name(text, limit=100):
     """A preset name that is also a safe file name: no path or reserved characters, not a Windows device name, at most
-    limit characters, and no word OrcaSlicer blocks in plugin paths."""
+    limit characters and _NAME_BYTES bytes of UTF-8 (whole characters), and no word OrcaSlicer blocks in plugin paths."""
     name = re.sub(r'[\x00-\x1f\u200b\\/:*?"<>|;@]', " ", unicodedata.normalize("NFC", str(text or "")))
-    name = re.sub(r"\s+", " ", name).strip(" .")[:limit].strip(" .")
-    name = "_" + name if _WINDOWS_RESERVED.fullmatch(name) else name
-    return _DENIED_WORDS.sub(lambda m: m.group(0)[0] + "\u200b" + m.group(0)[1:], name)
+    name = re.sub(r"\s+", " ", name).strip(" .")[:limit]
+    name = _DENIED_WORDS.sub(lambda m: m.group(0)[0] + "\u200b" + m.group(0)[1:], name)
+    name = name.encode("utf-8")[:_NAME_BYTES].decode("utf-8", "ignore").strip(" .\u200b")
+    return "_" + name if _WINDOWS_RESERVED.fullmatch(name) else name
 
 
 def ofd_values(preset):

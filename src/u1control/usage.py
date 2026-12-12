@@ -24,12 +24,15 @@ import uuid
 import extended as ext
 import locks
 import settings
+import snapcloud
 import spoolman as sm
 import u1
 from moonraker import PrinterError, normalize_host
 from i18n import tr
 JOB_POLL = 5.0                  # tracker: seconds between print_stats checks of a printer with a pending job
 JOB_TTL = 3 * 24 * 3600.0       # a job that never finishes is dropped after this long
+BOOKING_EXPIRED = "Spoolman usage for %s was not recorded: it waited three days for Spoolman or for that U1 to be " \
+                  "chosen again. Check Spoolman."
 RETRY_AFTER = 60.0              # heads not yet attempted (Spoolman unreachable before any write) retry after this
 MAX_UNCONFIRMED = 20
 MAX_ACKNOWLEDGED = 50           # entries the user marked as checked in Spoolman, kept for audit
@@ -66,6 +69,7 @@ class Job:
         self.armed = False        # seen printing this file after it was registered
         self.saw_other = False    # seen any other state or file after it was registered
         self.retry_at = None      # set when part of the job waits for a new attempt
+        self.waiting_since = None  # when its booking first had to wait (JOB_TTL counts from there)
         self.restored = False     # read back from disk and not observed since
         self.sending = {}         # toolhead -> grams whose Spoolman call may be in flight
         self.booking = False      # taken out to be booked (still saved until that ends)
@@ -81,6 +85,7 @@ class Job:
                 "printer_name": self.printer_name, "spoolman_url": self.spoolman_url, "report": self.report,
                 "others": list(self.others),
                 "created": self.created, "armed": self.armed, "saw_other": self.saw_other, "retry_at": self.retry_at,
+                "waiting_since": self.waiting_since,
                 "sending": {str(h): g for h, g in self.sending.items()}, "booking": self.booking}
 
     @classmethod
@@ -95,6 +100,7 @@ class Job:
                   [o for o in d["others"] if isinstance(o, str)] if isinstance(d.get("others"), list) else ())
         job.armed, job.saw_other = bool(d.get("armed")), bool(d.get("saw_other"))
         job.retry_at = float(d["retry_at"]) if d.get("retry_at") is not None else None
+        job.waiting_since = float(d["waiting_since"]) if d.get("waiting_since") is not None else None
         job.sending = heads(d.get("sending"))
         job.booking = bool(d.get("booking"))
         job.restored = True
@@ -201,6 +207,7 @@ class Ledger:
         self.unconfirmed = []     # [{"id", "at", "spool", "grams", "head", "file", "error", "job", "printer", "spoolman"}]
         self.acknowledged = []    # the same entries plus "acknowledged_at", once the user checked them in Spoolman
         self.seen = {}            # host -> time.monotonic() of the last observation
+        self.keys = {}            # host -> API key fill_api_key was given: for jobs taken over from another window later
         self.save_error = ""
         self.restore_notice = ""
         if store is not None:
@@ -216,6 +223,7 @@ class Ledger:
         self.acknowledged = (self.acknowledged + [u for u in acknowledged if u.get("id") not in ids])[-MAX_ACKNOWLEDGED:]
         self.unconfirmed = self.unconfirmed + [u for u in unconfirmed if not u.get("id") or u.get("id") not in ids]
         for job in (j for j in jobs if j.id not in have):
+            job.api_key = job.api_key or self.keys.get(job.host, "")
             for head, grams in sorted(job.sending.items()):   # closed or crashed during this call
                 self.unconfirmed.append(_unconfirmed(job, head, job.per_head.pop(head, grams), "closed"))
             job.sending = {}
@@ -249,10 +257,23 @@ class Ledger:
             self._save()
         return replaced
 
-    def forget_pending(self):
-        """Reporting was turned off, or Spoolman has no URL: drop every job not being booked right now, silently."""
+    def rename(self, host, old, new):
+        """The printer stored `old` as `new` (Snapmaker Cloud's storage renames uploads): the job waits for that name."""
+        old, new = job_key(old), job_key(new)
         with self.lock:
-            keep = {k: j for k, j in self.jobs.items() if j.booking}
+            job = self.jobs.get((host, old)) if old != new else None
+            if job is None:
+                return
+            del self.jobs[(host, old)]
+            job.path = new
+            self.jobs[job.key] = job
+            self._save()
+
+    def forget_pending(self, host=None):
+        """Reporting was turned off (or `host`'s Spoolman URL cleared): drop every job (of `host`) not being booked
+        right now, silently."""
+        with self.lock:
+            keep = {k: j for k, j in self.jobs.items() if j.booking or (host is not None and j.host != host)}
             if len(keep) != len(self.jobs):
                 self.jobs = keep
                 self._save()
@@ -260,6 +281,7 @@ class Ledger:
     def fill_api_key(self, host, api_key):
         """Jobs read back from disk carry no key: give them the one of the printer at that address."""
         with self.lock:
+            self.keys[host] = api_key
             for job in self.jobs.values():
                 if job.host == host and not job.api_key:
                     job.api_key = api_key
@@ -297,21 +319,50 @@ class Ledger:
                 self._save()
         return out
 
-    def due(self, now=None):
-        """Jobs whose remaining heads may be tried again (nothing was written for them)."""
+    def expire(self, host, now=None):
+        """`host`'s jobs waiting longer than JOB_TTL, taken out of the ledger, when it can't be asked how they went
+        (another cloud U1 chosen, or no answer): observe drops them the same way for a printer that answers."""
         now = time.time() if now is None else now
         with self.lock:
-            ready = [(k, j) for k, j in self.jobs.items() if j.retry_at is not None and j.retry_at <= now]
+            old = [k for k, j in self.jobs.items() if j.host == host and j.retry_at is None and not j.booking
+                   and now - j.created > JOB_TTL]
+            out = [self.jobs.pop(k) for k in old]
+            if out:
+                self._save()
+        return out
+
+    def due(self, now=None):
+        """Jobs whose remaining heads may be tried again (nothing was written for them). Those older than JOB_TTL
+        are not: stale() takes them out first."""
+        now = time.time() if now is None else now
+        with self.lock:
+            ready = [(k, j) for k, j in self.jobs.items() if j.retry_at is not None and j.retry_at <= now
+                     and not _waited_out(j, now)]
             for key, job in ready:
                 del self.jobs[key]
                 job.retry_at = None
                 job.booking = True
                 self.jobs[("booking", job.id)] = job
-            self._save()
+            # idle: no rewrite every JOB_POLL; only a takeover try, or another try at a save that failed
+            if ready or self.save_error or getattr(self.store, "owned", None) is False:
+                self._save()
         return [j for _, j in ready]
 
+    def stale(self, now=None):
+        """Jobs whose booking has waited for a retry longer than JOB_TTL (Spoolman never answered, or their cloud U1
+        was never chosen again), taken out of the ledger: they would be retried forever."""
+        now = time.time() if now is None else now
+        with self.lock:
+            old = [k for k, j in self.jobs.items() if j.retry_at is not None and _waited_out(j, now)]
+            out = [self.jobs.pop(k) for k in old]
+            if out:
+                self._save()
+        return out
+
     def retry_later(self, job, now=None):
-        job.retry_at = (time.time() if now is None else now) + RETRY_AFTER
+        now = time.time() if now is None else now
+        job.retry_at = now + RETRY_AFTER
+        job.waiting_since = job.waiting_since or now
         with self.lock:
             self.jobs.pop(("booking", job.id), None)
             job.booking = False
@@ -417,6 +468,12 @@ def _step(job, state, path, now):
     return None
 
 
+def _waited_out(job, now):
+    """A booking retry waiting longer than JOB_TTL since its first wait (since it was sent, for a ledger saved
+    before waiting_since existed)."""
+    return now - (job.waiting_since or job.created) > JOB_TTL
+
+
 class UsageMixin:
     """Job tracking for service.Service: needs ledger, lock, target, firmware, bindings, client_factory, log,
     _closing and _notice."""
@@ -431,11 +488,14 @@ class UsageMixin:
             if t is not None and f.get("weight"):
                 per_head[t] = per_head.get(t, 0) + f["weight"]
         with self.lock:
-            target, kind, bindings = self.target, self.firmware["kind"], dict(self.bindings)
-        ident = printer_ident(host) if host else (target.ident if target else "")
+            target, kind = self.target, self.firmware["kind"]
+            # never the links of the saved list (spool_cache.json) before Spoolman was read this session: a spool
+            # may have been swapped since; none makes the booking read Spoolman itself
+            bindings = {} if getattr(self, "links_cached", False) else dict(self.bindings)
+        ident = printer_ident(host) if host else (target.job_ident if target else "")
         if not ident or not per_head:
             return None
-        same = target is not None and target.ident == ident
+        same = target is not None and target.job_ident == ident
         opts = options or {}
         name = opts.get("printer_name") or (target.name if target else settings.CONNECTION["printer_name"])
         others = opts["others"] if "others" in opts else (target.others if same else ())
@@ -453,10 +513,18 @@ class UsageMixin:
             self._notice(tr("U1 Control %s.") % self.ledger.save_error)
         return job
 
+    def rename_job(self, host, old, new):
+        """Track the job sent to `host` as `old` under the name the printer stored it as."""
+        ident = printer_ident(host)
+        if ident:
+            self.ledger.rename(ident, old, new)
+
     def _track(self):
         """Follow every printer with a pending job, whether the page is open or not."""
         while not self._closing.wait(JOB_POLL):
             try:
+                for job in self.ledger.stale():
+                    self._notice(tr(BOOKING_EXPIRED) % job.path)
                 for job in self.ledger.due():
                     self._settle(job, "book")
                 for host, key in self.ledger.hosts():
@@ -465,8 +533,11 @@ class UsageMixin:
                     try:
                         stats = (self.client_factory(host, key).query({"print_stats": ["state", "filename"]})
                                  .get("print_stats") or {})
-                    except Exception as e:
-                        self.log("u1control: job check on %s failed: %s" % (host, e))
+                    except Exception as e:   # OtherU1: another of the account's U1s is chosen, its jobs wait quietly
+                        if not isinstance(e, snapcloud.OtherU1):
+                            self.log("u1control: job check on %s failed: %s" % (host, e))
+                        for job in self.ledger.expire(host):   # never asked: they still time out
+                            self._settle(job, "expired")
                         continue
                     for job, outcome in self.ledger.observe(host, stats.get("state"), stats.get("filename")):
                         self._settle(job, outcome)
@@ -511,18 +582,35 @@ class UsageMixin:
         another attempt."""
         if not job.spoolman_url or not job.report:
             return   # Spoolman not set up for this job: nothing to book, nothing to say
-        client = self.client_factory(job.host, job.api_key)
         try:
+            client = self.client_factory(job.host, job.api_key)   # another cloud U1 chosen: waits (OtherU1)
             if self._job_on_extended(job, client):
                 return   # SpoolLink / Moonraker book it
             smc = sm.Spoolman(job.spoolman_url, client)
-            smc.connect()
-            if smc.via_moonraker:
+            try:
+                smc.connect()
+            except (PrinterError, sm.SpoolmanError, OSError, ValueError):
+                if getattr(smc, "printer_spoolman", None) is True:
+                    return   # the printer's own Spoolman books it: the URL here need not answer
+                raise
+            if smc.via_moonraker or getattr(smc, "printer_spoolman", False) is True:
                 return   # Moonraker's spoolman books the active spool
+            if getattr(smc, "printer_spoolman", False) is None:
+                # no clear answer (timeout, 5xx): Moonraker's own [spoolman] may book this print too
+                raise PrinterError(tr("can't tell yet whether the printer books Spoolman use itself"))
             bindings, views = job.bindings, None
             if bindings is None:
                 views = [sm.spool_view(s) for s in smc.spools()]
                 bindings = sm.bindings_from_locations(views, job.printer_name, job.others)
+                sn = snapcloud.serial_of(job.host)
+                if sn:   # a cloud U1's spools moved to its own location since it was sent: those come first,
+                    own = settings.cloud_label(sn)   # only at exactly that location (never one that ends in "U1")
+                    mine = [v for v in views
+                            if any(sm.location_score(v.get("location"), own, t) == 2 for t in range(u1.TOOLHEADS))]
+                    bindings = {**bindings, **sm.bindings_from_locations(mine, own, job.others)}
+        except snapcloud.OtherU1:   # booked once that U1 is chosen again; no notice every retry meanwhile
+            self.ledger.retry_later(job)
+            return
         except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
             self.ledger.retry_later(job)
             self.log("u1control: booking %s waits for a retry: %s" % (job.path, e))
@@ -566,7 +654,7 @@ class UsageMixin:
 
     def _job_on_extended(self, job, client):
         with self.lock:
-            if self.target is not None and self.target.ident == job.host and self.firmware_sure:
+            if self.target is not None and self.target.job_ident == job.host and self.firmware_sure:
                 return self.firmware["kind"] == "extended"
         status, conclusive = ext.Extended(client).probe()
         firmware = u1.detect_firmware(client.info(), status)
@@ -577,7 +665,9 @@ class UsageMixin:
     def cmd_usage(self):
         """What the page shows about filament use: unconfirmed entries (with identity), the last acknowledged
         ones, and notices about the ledger file (set aside, unreadable entries, can't be saved)."""
-        return {"pending": [{"file": j.path, "printer": j.host, "grams": dict(j.per_head)} for j in self.ledger.pending()],
+        with self.ledger.lock:   # _book changes per_head from the tracker thread
+            pending = [{"file": j.path, "printer": j.host, "grams": dict(j.per_head)} for j in self.ledger.jobs.values()]
+        return {"pending": pending,
                 "unconfirmed": list(self.ledger.unconfirmed), "acknowledged": list(self.ledger.acknowledged[-5:]),
                 "acknowledged_total": len(self.ledger.acknowledged),
                 "save_error": self.ledger.save_error, "restore_notice": self.ledger.restore_notice}

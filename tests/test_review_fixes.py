@@ -340,7 +340,9 @@ class DownloadTests(unittest.TestCase):
                 return self
             def __exit__(self, *a):
                 return False
-        return Moonraker("192.168.1.5", opener=types.SimpleNamespace(open=lambda req, timeout=None: Stream()))
+        client = Moonraker("192.168.1.5", opener=types.SimpleNamespace(open=lambda req, timeout=None: Stream()))
+        client.base = client.candidates[0]   # the port is known: every read is the download's
+        return client
 
     def test_download_announced_over_the_limit_creates_nothing(self):
         opened = []
@@ -415,6 +417,7 @@ class ApiKeyTests(unittest.TestCase):
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         client = Moonraker("192.168.1.5", api_key="abc\r\nX-Injected: 1")
+        client.base = client.candidates[0]   # no port probe
         # the peer has already said all it will (nothing): the handshake read sees the end at once. No thread, no
         # timing: what the client sends still lands in b's receive buffer.
         b.shutdown(socket.SHUT_WR)

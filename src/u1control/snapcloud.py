@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from i18n import tr
@@ -38,19 +39,45 @@ _clock = time.monotonic
 READ_ONLY = "Not available through Snapmaker Orca's connection"
 NOT_RUNNING = "Snapmaker Orca isn't running. Open it to see your U1 through Snapmaker Cloud."
 SIGNED_OUT = "Sign in to Snapmaker Orca to see your U1 through Snapmaker Cloud."
+OTHER_U1 = "the U1 it went to isn't the one chosen in Settings > Snapmaker Cloud now"
+
+
+class OtherU1(PrinterError):
+    """A job of one of the account's U1s while another one is chosen: it waits, never reads the other U1."""
+
+
+def host_for(sn):
+    """One of the account's U1s by serial: its print jobs and spool links are its own, never another U1's."""
+    return HOST + "/" + urllib.parse.quote(sn, safe="") if sn else HOST
+
+
+def serial_of(host):
+    """host_for's serial, "" for any other host (the plain HOST included)."""
+    text = str(host or "").strip().rstrip("/").split("://", 1)[-1]
+    head, _, sn = text.partition("/")
+    return urllib.parse.unquote(sn) if head.lower() == HOST and sn else ""
 NO_PRINTER = "Select your U1 in Snapmaker Orca's Device tab."
 NO_ANSWER = "Snapmaker Orca isn't answering. U1 Control keeps trying."
 NO_ACCESS = "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it."
+CHOOSE = "Signed in. Choose your U1 below."
 REASONS = {"not_running": NOT_RUNNING, "signed_out": SIGNED_OUT, "no_printer": NO_PRINTER, "no_answer": NO_ANSWER,
            "no_access": NO_ACCESS}
 CONNECTED = "Connected to %s"
 # Settings > Snapmaker Cloud: sent with the config, so the page carries no copy of them in every language
 TEXT = {"title": "Snapmaker Cloud (experimental)",
-        "help": "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: "
-                "status, temperatures, progress, time left and toolheads.",
-        "enable": "Use Snapmaker Orca's connection",
-        "note": "Snapmaker Orca must be open on this computer and signed in. Printer controls stay off, and U1 Control "
-                "never sees or keeps your Snapmaker sign-in."}
+        "help": "See and control your U1 through your Snapmaker account, also away from your network.",
+        "enable": "Use Snapmaker Cloud",
+        "note": "Camera and touchscreen stay on your network. Not signed in: the U1 selected in Snapmaker Orca, "
+                "read-only, while Snapmaker Orca is open and signed in.",
+        "account": "Snapmaker account",
+        "account_help": "U1 Control sends your password to Snapmaker only as a one-way code and never keeps it; "
+                        "it keeps the sign-in on this computer.",
+        "email": "Email", "password": "Password", "code": "Code from the email", "region": "Region",
+        "region_global": "Global", "region_cn": "China mainland", "sign_in": "Sign in",
+        "send_code": "Email me a code", "code_sent": "Code sent. Check your email.", "use_password": "Use my password",
+        "signed_in_as": "Signed in as %s", "sign_out": "Sign out", "printer": "Printer",
+        "choose_printer": "Choose your U1", "no_printers": "No printer on this account. Add your U1 in the Snapmaker app first.",
+        "reload": "Reload"}
 
 _LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
 
@@ -153,6 +180,7 @@ class Gateway:
     address = "Snapmaker Orca"
     candidates = ()
     read_only = True
+    remote = True   # no camera or screen this way
 
     def __init__(self, host=HOST, api_key="", data_dirs=None):
         self.dirs = list(data_dirs) if data_dirs is not None else globals()["data_dirs"]()

@@ -164,34 +164,82 @@ printer serves.
 
 ### Experimental automatic head-mode preflight
 
-Settings > Printing > **multiACE head-mode preflight** is a separate, explicit opt-in. It stays off in both
-Automagic and Expert mode. It implements the head-mode workflow proposed in #217 using multiACE's documented
-HTTP preflight rather than independently guessing a head or sending `ACE_LOAD_HEAD` / `ACE_SWAP_HEAD` commands.
-Thanks to @Veisen for the original contribution.
+Settings > Printing > **multiACE preflight** is a separate, explicit opt-in. It stays off in both Automagic and
+Expert mode. It implements the workflow proposed in #217 using multiACE's own preflight rather than independently
+guessing a head or sending `ACE_LOAD_HEAD` / `ACE_SWAP_HEAD` commands. It works in multiACE's **head** and
+**multi** modes. Thanks to @Veisen for the original contribution and for the engine, picker and multi-mode work
+in #225.
 
-- Requires the web service's version 1.94 or newer **and** its OpenAPI schema proving support for return-only
-  delivery, job status and result retrieval. An old API cannot silently fall back to its default print action.
-  Moonraker's API key is never forwarded to the multiACE web service; a reverse proxy requiring that key needs
-  its own compatible access configuration, otherwise preparation stops without starting.
+- **Data-only preparation.** U1 Control uses multiACE's return-only HTTP preflight API on the printer. It
+  never downloads or runs multiACE's Python engine inside OrcaSlicer. An installation that does not support
+  this API is refused with a compatibility message; there is no local-engine fallback. The original exported
+  file remains unchanged when preparation is refused.
+- The result is accepted only when it has exactly the size multiACE's job status declared (at most 128 MiB),
+  carries multiACE's `; multiACE processed:` marker in its first 512 KiB, and the live loadout hasn't changed.
+  It replaces the private job copy in one step.
+- The HTTP preflight requires the web service's version 1.94 or newer **and** its OpenAPI schema proving support
+  for return-only delivery, job status and result retrieval, the requested mode and, in head mode,
+  `head_plan`/`head_assignment`, in multi mode `remap`. An old API cannot silently fall back to its default
+  print action or ignore the slot choice. Moonraker's API key is never forwarded to the multiACE web service.
+  multiACE is reached on the printer's web address: Moonraker's own `:7125` port is dropped, a reverse proxy's
+  path prefix is kept.
 - Available through U1 Control's **printer agent** and **print bridge**. A bare direct slicing-pipeline upload
-  cannot distinguish Print from Send, so the opted-in head-mode workflow stops with directions to use one of
-  those entry points. The normal/default-off and multi/normal-mode workflows are unchanged.
-- Original export -> current loadout and official preflight report -> complete, exact material/colour/nozzle
-  assignment -> `deliver: return` -> one verified result. multiACE supplies both initial loads and every later
-  swap in the returned G-code. U1 Control does not patch that result or execute printer-supplied Python.
-- **Print** uploads under a new unique name, checks the created path and current loadout again, applies the
-  existing chosen print preferences, checks busy status/cancellation once more, then explicitly starts it.
-  **Send** only uploads the prepared file: no preferences, loading, swapping or start command is issued.
-  The bridge signs chosen preferences and binds them to the selected address and exact export bytes; they are
-  not executed during slicing. A disconnected or expired bridge Print request cannot later start a print.
-- Declines missing materials/colours/nozzles, fallback/duplicate slot assignments, unknown/disconnected slots,
-  mismatched head wiring or known standard/high-flow nozzle types, feeder-only jobs and colour-copy configurations (`max_copies > 1`). Distinct colours
-  on distinct slots of the **same** head are supported: multiACE inserts the required swaps during the job.
-  Use multiACE's own Preflight for an unsupported configuration or a deliberate approximate colour match.
-- U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting
-  cannot be combined with this workflow. No chamber-wait, whole-bed-mesh, probing-fan, by-object-lift,
-  layer-count or metadata-colour pass is applied after multiACE. Leave these to the original export/multiACE.
-  The existing read-only slot hints remain hints, not a promise about the actual accepted assignment.
+  cannot distinguish Print from Send, so the opted-in workflow stops with directions to use one of those entry
+  points. The ace mode the U1 reports must match multiACE's own: a head-mode job is never prepared as multi or
+  the other way round.
+- **Spool selection** (Expert mode, *multiACE preflight: spool selection*): **Auto** (default) takes multiACE's
+  match without asking; **On mismatch** opens a spool picker only when no spool matches, with the reason shown;
+  **Manual** always opens the picker. Before any picker, the export's own materials, colours, nozzle diameters
+  and used tools must be what multiACE's report describes; a report that disagrees stops the job and never
+  opens the picker. The picker lists every filament with the spools multiACE offers (in head mode with the head
+  each one feeds, and the plans multiACE proposes) and warns about a material or nozzle difference. A material
+  or colour difference picked by hand is allowed. What isn't: a spool multiACE no longer reports live, a spool
+  wired to another head than multiACE says, a nozzle diameter or known standard/high-flow type that doesn't fit
+  the head, colour copies (`max_copies > 1`), or (head mode) no filament on an ACE slot. In multi mode the
+  picked slot must exist live. Cancel or closing the picker starts nothing. It must open within a minute
+  (OrcaSlicer's window thread can be busy) and is answered within 15 minutes. Through the print bridge
+  OrcaSlicer waits at most **4 minutes** for an upload, picking included: a slower pick ends with "multiACE
+  preflight failed: timeout (...)", a cancelled one with "spool picking was cancelled".
+- **Colour tolerance** (Expert mode, *multiACE preflight: colour tolerance*): **Exact** (default) needs the same
+  colour; **Near** accepts close shades (ΔE up to 25) and multiACE's fallback matches; **Material only** checks the
+  material alone. An unknown value counts as Exact. In head mode the colour is checked twice: against multiACE's
+  report and against the live slot or feeder itself.
+- In **head** mode the automatic match takes multiACE's *loadout* plan and declines duplicate slot assignments,
+  unknown/disconnected slots, mismatched head wiring, feeder-only jobs and colour-copy configurations. Distinct
+  colours on distinct slots of the **same** head are supported: multiACE inserts the required swaps during the
+  job. In **multi** mode the automatic match expects each filament T*n* in ACE slot *n* (slots counted across
+  units) with the same material; any other order needs On mismatch or Manual. Slot *n* of every unit feeds
+  head *n* there.
+- **Nozzle check, both modes.** A filament was sliced for its own extruder's nozzle (`filament_map`, else its own
+  index; a `nozzle_diameter` list longer than the U1's four extruders counts as one per filament). Before the job is
+  prepared, that diameter must be the one fitted on the head the filament will print on, as multiACE reads it from the
+  U1 (`head_nozzles`); a known standard/high-flow type must match too. Otherwise nothing is prepared or started, and
+  the reason names the filament, the head, the sliced and the fitted nozzle ("Filament 1 → T2: sliced for a 0.4 mm
+  nozzle, 0.6 mm fitted"). A head whose nozzle multiACE doesn't report is refused the same way.
+- **Print** uploads under a new unique name and checks the created path and current loadout again. Before the
+  start it sends the U1's own toolhead map (`SET_PRINT_EXTRUDER_MAP` T1-T4 each to itself, so multiACE's T0-T3
+  are the heads), then the chosen print preferences, checks the loadout, busy status, the map and cancellation
+  once more, then explicitly starts it. A map left over from a print that never started is therefore replaced,
+  not refused; if the U1 still reports another map, nothing is started. **Send** uploads the file as sliced:
+  no multiACE preparation, map, preferences, loading, swapping or start command. The bridge signs chosen preferences and
+  binds them to the selected address and exact export bytes; they are not executed during slicing. A
+  disconnected or expired bridge Print request cannot later start a print.
+- U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting cannot
+  be combined with this workflow: such a job is refused before anything is prepared. No chamber-wait,
+  whole-bed-mesh, probing-fan, by-object-lift, layer-count or metadata-colour pass is applied after multiACE.
+  Leave these to the original export/multiACE. The existing read-only slot hints remain hints, not a promise
+  about the actual accepted assignment.
+- **Every reason it stops, with nothing started:** the option is on but the job comes through a bare slicing
+  upload; the U1's ace mode differs from multiACE's or changed since the print setup; the U1 is busy; stored
+  pressure advance or a purifier/fan override is set; the file is empty or larger than 110 MiB; multiACE's live
+  data or report is malformed or disagrees with the export or with itself; the HTTP preflight is too old or
+  doesn't declare what is needed; no spool matches under the tolerance (Auto) or
+  the picked answer fails a check above; the picker is cancelled, closed, never shows, times out, or is asked
+  for on OrcaSlicer's window thread; preparation fails after a pick; multiACE's
+  job reports an error, or its result is the wrong size or lacks the marker; the slots, wiring or nozzles
+  change at any check; the 240-second preparation deadline (picking time not counted, except through the
+  bridge's 4-minute limit) runs out, or OrcaSlicer cancels the job; the upload isn't stored under the expected
+  name; or the U1 still reports a non-identity toolhead map after the reset.
 - A saved prepared file represents the loadout **at preparation time**. If spools, wiring or nozzles change,
   prepare the original export again. U1 Control refuses later Files/SD-card starts of its `-u1ma-...` staged
   filenames without fresh preparation; another printer UI is outside this guard. Do not rename a staged file
