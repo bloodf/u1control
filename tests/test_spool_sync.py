@@ -115,5 +115,58 @@ class ServiceSync(unittest.TestCase):
         self.assertEqual(self.svc.peers.links_changed.call_count, 2)
 
 
+class ExtendedLocationMirror(unittest.TestCase):
+    """Opt-in mirroring of Extended Firmware filament_spool_id bindings to Spoolman location."""
+
+    def _setup(self, mirror):
+        fake = fakes.FakePrinter()
+        self.addCleanup(fake.close)
+        logs = []
+        svc = Service(lambda m: None, log=logs.append)
+        self.addCleanup(svc.close)
+        svc.set_target(Target(fake.host, name="Workshop U1", spoolman_url="http://" + fake.host,
+                              spoolman_mirror_location=mirror))
+        svc.cmd_connect()
+        svc.firmware = {"kind": "extended"}
+        return fake, svc, logs
+
+    def test_off_by_default_does_not_write_location(self):
+        fake, svc, _ = self._setup(mirror=False)
+        sid = fake.spools[0]["id"]
+        fake.spools[0]["location"] = "Drawer"
+        svc.cmd_bind_spool(2, sid)
+        self.assertEqual(next(s for s in fake.spools if s["id"] == sid)["location"], "Drawer")
+
+    def test_mirror_bind_replace_and_unbind(self):
+        fake, svc, _ = self._setup(mirror=True)
+        s1, s2 = fake.spools[0]["id"], fake.spools[1]["id"]
+        fake.spools[0]["location"] = "Drawer"
+        fake.spools[1]["location"] = "Drawer"
+
+        svc.cmd_bind_spool(2, s1)
+        self.assertEqual(next(s for s in fake.spools if s["id"] == s1)["location"], "Workshop U1 T3")
+
+        # Replacing s1 with s2 on T3 clears s1's location and sets s2's
+        svc.cmd_bind_spool(2, s2)
+        self.assertEqual(next(s for s in fake.spools if s["id"] == s1)["location"], "")
+        self.assertEqual(next(s for s in fake.spools if s["id"] == s2)["location"], "Workshop U1 T3")
+
+        # Unbinding T3 clears s2's location
+        svc.cmd_unbind_spool(2)
+        self.assertEqual(next(s for s in fake.spools if s["id"] == s2)["location"], "")
+
+    def test_mirror_does_not_clear_manual_location_on_replace_or_unbind(self):
+        fake, svc, _ = self._setup(mirror=True)
+        s1, s2 = fake.spools[0]["id"], fake.spools[1]["id"]
+        svc.cmd_bind_spool(2, s1)
+        # User manually moved s1 elsewhere in Spoolman before unbinding
+        next(s for s in fake.spools if s["id"] == s1)["location"] = "Drybox"
+        svc.cmd_bind_spool(2, s2)
+        self.assertEqual(next(s for s in fake.spools if s["id"] == s1)["location"], "Drybox")
+        next(s for s in fake.spools if s["id"] == s2)["location"] = "Drawer"
+        svc.cmd_unbind_spool(2)
+        self.assertEqual(next(s for s in fake.spools if s["id"] == s2)["location"], "Drawer")
+
+
 if __name__ == "__main__":
     unittest.main()
