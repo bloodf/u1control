@@ -3320,7 +3320,7 @@ test('Snapmaker Cloud: read-only status turns controls and E-stop off with the r
 test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_JS + `
   await connect();
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
-    settings: {mode: 'automagic', multiace_preflight: false, multiace_text: {title: 'multiACE head-mode preflight',
+    settings: {mode: 'automagic', multiace_preflight: false, multiace_select: 'auto', multiace_tolerance: 'exact', multiace_text: {title: 'multiACE head-mode preflight',
       enable: 'Prepare head-mode jobs', help: 'Experimental, off by default.', note: 'Send only stores; no loads.'}}});
   await tab('settings');
   await click(link('printing'));
@@ -3331,8 +3331,12 @@ test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_J
   await click(q('[data-mode="expert"]'));
   await click(q('[data-mode="automagic"]'));
   assert(q('#multiace-preflight-toggle').checked, 'Automagic does not override explicit opt-in');
+  assert(text(byTest('multiace_select')).includes('Auto') && text(byTest('multiace_tolerance')).includes('Exact'), 'spool choices editable in Automagic');
+  await pick(byTest('multiace_select'), 'Manual');
+  await pick(byTest('multiace_tolerance'), 'Near');
   await click(byTest('save'));
   eq(last('save_settings').settings.multiace_preflight, true, 'only explicit draft enables preflight');
+  eq([last('save_settings').settings.multiace_select, last('save_settings').settings.multiace_tolerance], ['manual', 'near'], 'spool choices saved from Automagic');
 `);
 
 test('switch to the U1 Control tab after a print: offered only when OrcaSlicer can, off by default, saved when turned on', PAGES_JS + `

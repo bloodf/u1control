@@ -75,6 +75,11 @@ const checkAddress = (e: { address: string }) => (validAddress(e.address) ? unde
 const autos = computed(() => config.value?.automations ?? []);
 const autoLabel = (a: Automation) => tMaybe(`auto.${a.key}`, a.label);
 const choiceLabel = (v: unknown) => (typeof v === 'boolean' ? t(v ? 'mode.on' : 'mode.off') : tMaybe(`choice.${v}`, String(v)));
+// The multiACE preflight's spool choices: shown and used in both modes, beside its switch (not Automagic steps).
+const MULTIACE = [
+  { key: 'multiace_select', label: 'auto.multiace_select', hint: 'autohelp.multiace_select', choices: ['auto', 'on_mismatch', 'manual'] },
+  { key: 'multiace_tolerance', label: 'auto.multiace_tolerance', hint: 'autohelp.multiace_tolerance', choices: ['exact', 'near', 'material'] },
+] as const;
 const setDraft = (k: string, v: unknown) => { form.draft = { ...form.draft, [k]: v }; };
 const showKey = ref(false);
 const smInfo = computed(() => s.spoolsError || (s.spoolsLoaded
@@ -238,6 +243,10 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
         <OuiFormRow :label="config.settings.multiace_text?.enable" :hint="config.settings.multiace_text?.note" for="multiace-preflight-toggle">
           <ToggleSwitch input-id="multiace-preflight-toggle" :model-value="!!valueOf('multiace_preflight')" data-test="multiace-preflight-enable"
                         @update:model-value="setDraft('multiace_preflight', $event)" />
+        </OuiFormRow>
+        <OuiFormRow v-for="m in MULTIACE" :key="m.key" :label="t(m.label)" :hint="t(m.hint)" :for="`auto-${m.key}`">
+          <Select :label-id="`auto-${m.key}`" :model-value="valueOf(m.key)" :options="m.choices.map(c => ({ value: c, label: choiceLabel(c) }))"
+                  option-label="label" option-value="value" :aria-label="t(m.label)" :data-test="m.key" @update:model-value="setDraft(m.key, $event)" />
         </OuiFormRow>
       </OuiFormSection>
       <OuiFormSection v-if="config" id="print-setup" :icon="printer" :title="t('ps.title')" :aria-label="t('ps.title')" data-test="print-setup">

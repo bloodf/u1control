@@ -187,7 +187,7 @@ in #225.
   cannot distinguish Print from Send, so the opted-in workflow stops with directions to use one of those entry
   points. The ace mode the U1 reports must match multiACE's own: a head-mode job is never prepared as multi or
   the other way round.
-- **Spool selection** (Expert mode, *multiACE preflight: spool selection*): **Auto** (default) takes multiACE's
+- **Spool selection** (Settings > Printing, both modes, *multiACE preflight: spool selection*): **Auto** (default) takes multiACE's
   match without asking; **On mismatch** opens a spool picker only when no spool matches, with the reason shown;
   **Manual** always opens the picker. Before any picker, the export's own materials, colours, nozzle diameters
   and used tools must be what multiACE's report describes; a report that disagrees stops the job and never
@@ -200,7 +200,7 @@ in #225.
   (OrcaSlicer's window thread can be busy) and is answered within 15 minutes. Through the print bridge
   OrcaSlicer waits at most **4 minutes** for an upload, picking included: a slower pick ends with "multiACE
   preflight failed: timeout (...)", a cancelled one with "spool picking was cancelled".
-- **Colour tolerance** (Expert mode, *multiACE preflight: colour tolerance*): **Exact** (default) needs the same
+- **Colour tolerance** (Settings > Printing, both modes, *multiACE preflight: colour tolerance*): **Exact** (default) needs the same
   colour; **Near** accepts close shades (ΔE up to 25) and multiACE's fallback matches; **Material only** checks the
   material alone. An unknown value counts as Exact. In head mode the colour is checked twice: against multiACE's
   report and against the live slot or feeder itself.
