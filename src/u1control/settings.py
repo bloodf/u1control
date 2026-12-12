@@ -421,7 +421,8 @@ class Store:
             for key, _, _, default, kind in AUTOMATIONS:
                 if key != "mode":
                     stored = d.get(key, default)
-                    out[key] = stored if mode == EXPERT and _valid(kind, stored) else default
+                    keep = mode == EXPERT or key in ("multiace_select", "multiace_tolerance")
+                    out[key] = stored if keep and _valid(kind, stored) else default
             if mode == EXPERT and d.get("print_dialog") == "never":   # the choice before it became on/off
                 out["print_dialog"] = False
             if out["ui_theme"] not in UI_THEMES:
