@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-12
+
+**Please test**
+- Extended Firmware with Spoolman: turn on Settings > Automations > "Mirror loaded spools to Spoolman location
+  (Extended Firmware)", then scan a spool into a head or change it on the touchscreen. Spoolman shows that spool at
+  "<printer name> T<n>", the spool that left the head loses that location, and a spool you moved by hand stays put.
+
 ### Added
 - **Extended Firmware: mirror loaded spools to Spoolman's location** (Settings > Automations, off by default). Each
   toolhead's spool, as the printer reports it, also becomes the spool's Spoolman location `"<printer name> T<n>"`,
