@@ -12,6 +12,25 @@
   settings, so Automagic always used Auto and Exact even with the preflight turned on. Both now sit under the
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
+- **Settings: a switch saved on its own keeps what is typed elsewhere.** Turning Snapmaker Cloud on or choosing its
+  printer no longer resets an unsaved Spoolman address, printer name or automation draft (U1-013).
+- **Switches and selects show the printer's value again when a change fails or is cancelled**: the light, printer
+  options, AI assistant level, Snapmaker Cloud switch and printer, and the spool in Print setup > Heads settings
+  (U1-014).
+- **Print setup: Escape closes the "More settings" menu without cancelling the print setup** (U1-015).
+- **Printers tab: a poll that fails after cards were shown says the cards are not updating, and since when** (U1-058).
+- **Files: Print, its menu item and opening a file (double-click, Enter) follow one rule**: off while the U1 is busy,
+  unreachable or read-only through Snapmaker Cloud, and opening a file then asks nothing (U1-059).
+- **Dashboard: switching printers closes the several-heads picker and drops speed, cover and fan drafts**; the
+  console marks where the other printer's lines start, only heads that can still go are sent, and the confirmation
+  names the printer (U1-060).
+- **"Finishes" and "last seen" times show the date when it is not today** (U1-061).
+- **Extended Firmware card reads the settings again after Apply or an action**; a failed Apply shows the value in
+  force again (U1-063).
+- **Small page fixes**: the bed mesh is read again only after a mesh was probed or for another printer, a typed fan
+  speed is kept within 0-100 %, the printer's input pattern is checked by the printer only, the Snapmaker Cloud
+  fallback texts are translated, an e-mail address with "$" shows as typed, and the signed-out Snapmaker Cloud chip
+  is neutral, not a warning (U1-093, U1-089, U1-019).
 
 ### Changed
 - **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
