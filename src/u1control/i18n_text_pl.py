@@ -326,4 +326,9 @@ PL = {
     'Prepare multiACE jobs automatically (experimental)': 'Przygotowuj zadania multiACE automatycznie (eksperymentalnie)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Domyślnie wyłączone. Działa w trybach head i multi. Wymaga multiACE 1.94+ z API tylko zwracającym plik.',
     "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Drukuj przygotowuje, a potem uruchamia; Wyślij przesyła plik wprost ze slicera. multiACE przygotowuje plik przez API tylko zwracające wynik. U1 Control nie uruchamia kodu dostarczonego przez drukarkę. Żadne zmiany G-code z U1 Control nie są stosowane. Wybór szpul i tolerancja koloru są w trybie eksperckim.',
+    'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'drukarka nie odpowiedziała na czas; może nadal to wykonywać. Sprawdź jej stan, zanim spróbujesz ponownie',
+    'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s wysłano ponownie, gdy wcześniejsza kopia się drukuje; trwający wydruk jest zaksięgowany z własnym zużyciem filamentu, nowa kopia nie jest śledzona.',
+    'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: krok Spoolmana lub rejestru wydruków się nie powiódł (%s); stan drukarki działa dalej.',
+    'state %r': 'stan %r',
+    'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'To kopia przygotowana do jednego wydruku z multiACE; wyślij zadanie ponownie z OrcaSlicera',
 }
