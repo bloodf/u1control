@@ -110,4 +110,5 @@ The list (`extended.PRINT_SAFE`) comes from the option commands in the firmware'
 
 - Toolhead XYZ offset calibration needs someone at the printer to clean the nozzles, so it stays on
   the touchscreen.
-- Snapmaker's MQTT / cloud protocol isn't used.
+- Snapmaker's MQTT / cloud protocol isn't used for the Extended Firmware settings. The opt-in Snapmaker Cloud mode
+  is described in [settings.md](settings.md#snapmaker-cloud-experimental).

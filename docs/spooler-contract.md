@@ -1,10 +1,9 @@
 # Spooler contract
 
-[Spooler](https://github.com/bloodf/spooler) (0.10.0 or newer) and u1control can run side by side.
+[Spooler](https://github.com/bloodf/spooler) (0.10.0 or newer; the plugin mesh and the stock list need a recent one) and u1control can run side by side.
 Spooler is optional. This is what each side does so the two never fight. The stock list in U1 Control's
-Stock tab uses Spooler's presence and stock-list API, which first shipped in Spooler 0.21.0; the joint tests of
-u1control 0.4.0 run against the Spooler release `v0.21.0`. With an older Spooler the two still share profiles and
-bindings, but the Stock tab shows no Spooler stock.
+Spools tab uses Spooler's presence and stock-list API, which first shipped in Spooler 0.21.0; the joint tests run against the Spooler release pinned in `.github/workflows/ci.yml` (`SPOOLER_REF`). With an older Spooler the two still share profiles and
+bindings, but the Spools tab shows no Spooler stock.
 
 ## Which spool is in which toolhead
 
@@ -78,7 +77,7 @@ bindings, but the Stock tab shows no Spooler stock.
 - **Right away.** Each presence file carries `"links"`: the time (unix ms) that plugin last linked or
   unlinked a spool, 0 before the first. u1control moves its own on every bind and unbind (the
   automatic one included) and rewrites its presence at once; it reads Spooler's with the stock list
-  (every 5 s while the Dashboard or the Stock tab shows) and re-reads Spoolman when it moved. Spooler reads u1control's
+  (every 5 s while the Dashboard or the Spools tab shows) and re-reads Spoolman when it moved. Spooler reads u1control's
   on its 5 s beat and refreshes its open page. A plugin without `"links"` is followed by the timed
   re-read only.
 
@@ -138,7 +137,7 @@ slots would fight. A marker of another shape counts as inactive.
 ## Filament use
 
 Only u1control records U1 filament use in Spoolman, per toolhead. Spooler never records use for
-Moonraker printers. On the Extended Firmware, SpoolLink and Moonraker record use and u1control records
+a Snapmaker U1 (for another Moonraker printer it books the use itself when nothing else does). On the Extended Firmware, SpoolLink and Moonraker record use and u1control records
 nothing; the same when the printer's own Moonraker Spoolman link is on.
 
 What u1control books, and when:
@@ -174,10 +173,12 @@ What u1control books, and when:
 
 ## Detecting Spooler
 
-Installed is not running. OrcaSlicer's plugin API has no call that lists loaded plugins or passes
-messages between them, and no way to hide a tab (checked against OrcaSlicer's `PythonPluginBridge.cpp`,
+Installed is not running. OrcaSlicer's plugin API has no call that lists loaded plugins, and no way to hide a tab (checked against OrcaSlicer's `PythonPluginBridge.cpp`,
 `host/PluginHost.cpp`, `host/PluginPages.cpp` and its Pages and Registry docs). Its data folder is
-shared and writable by every plugin, so the two plugins use presence files there.
+shared and writable by every plugin, so the two plugins use presence files there. Both plugins also join the
+plugin mesh (`mesh.py`, copied from the shared ui-foundation package), a small in-process registry in which
+each running plugin lists itself and can leave the other short requests (open a window, refresh, start the
+setup guide). The presence files stay as the fallback and are still how the stock list is requested.
 
 - **Installed** (for the one-time suggestion only): the local preset bundle `spooler` exists, a filament
   preset comes from it, or `<OrcaSlicer data folder>/spooler/spooler_settings.json` exists.
@@ -211,7 +212,7 @@ without user name or password.
 
 ## Stock from Spooler in the U1 Control tab
 
-While Spooler runs in this OrcaSlicer, the **Stock** tab of U1 Control lists Spooler's stock: the four
+While Spooler runs in this OrcaSlicer, the **Spools** tab of U1 Control lists Spooler's stock: the four
 toolheads to choose from on the left, and on the right search, material filter, "same material as T1",
 remaining grams (low stock from Spooler's setting, "use first" from Spooler), and a button per spool to
 link it to the chosen toolhead. Without Spooler the tab says so in one line and lists nothing.
@@ -253,3 +254,10 @@ checks every point above, discovery included (both load orders, unload, reload, 
 list, one booking per toolhead). `tests/test_unified.py` covers presence, the stock list and the print
 ledger across restarts on their own. It needs a Spooler checkout: set `SPOOLER_SRC`, or keep `spooler` next to
 this repository.
+
+## Shared preset matches (`matches.json`)
+
+U1 Control, Spooler and Kobra Control share one file, `matches.json` in the OrcaSlicer data folder, with the
+filament preset you confirmed for a spool, tag or filament. A write takes a lock file next to it. U1 Control reads and writes it through the shared `filmatch.py`.
+For a U1 on Snapmaker Cloud the Spoolman location prefix is `Snapmaker <serial number> U1` (so `Snapmaker <serial number> U1 T1`), not
+the printer name setting, so two cloud U1s never share locations.
