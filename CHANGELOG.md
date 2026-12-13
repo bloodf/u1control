@@ -13,6 +13,12 @@
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
 
+### Changed
+- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
+  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
+  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
+  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
+
 ## [0.39.1] - 2026-12-12
 
 **Please test**

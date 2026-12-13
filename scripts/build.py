@@ -21,9 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "u1control"
-MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text_ru", "i18n_text_cloud", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "multiace_preflight", "preview", "agent", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "copies", "snapcloud", "mqtt", "snapid", "cloudlink", "service", "fleet", "mcp_ops")  # dependency order
+MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text_ru", "i18n_text_cloud", "i18n_text_multiace", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "multiace_preflight", "preview", "agent", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "copies", "snapcloud", "mqtt", "snapid", "cloudlink", "service", "fleet", "mcp_ops", "plugin_globals", "plugin_bridge", "plugin_agent", "plugin_scripts")  # dependency order (the plugin_* parts import the plugin itself)
 ART = ("toolhead-light-256.webp", "toolhead-dark-256.webp", "toolhead-filament-mask-256.webp")   # plugin.ART
 PAGE_ASSETS = ("app.js", "app.css")   # plugin.ASSETS: no WebView cap applies, they come over the page's messages
+PY_LIMIT = 150_000   # Orca Cloud's review rejects files over 150 kB: every .py the wheel carries stays under it (U1-003)
 PAGE_LIMIT = int(1_572_864 * 0.9)   # 90% of what OrcaSlicer's WebView2 on Windows shows (plugin.WEBVIEW_PAGE_LIMIT)
 
 
@@ -33,6 +34,11 @@ def page_html(name):
     if len(text.encode("utf-8")) > PAGE_LIMIT:   # the boot data still has to fit, or Windows shows a blank window
         raise SystemExit("ui/%s is %d bytes, over the %d-byte page limit" % (name, len(text.encode("utf-8")), PAGE_LIMIT))
     return text
+
+
+def check_py_size(path, data):
+    if len(data) >= PY_LIMIT:
+        raise SystemExit("%s is %d bytes, over Orca Cloud's %d-byte review limit: split it" % (path, len(data), PY_LIMIT))
 
 
 def relative_imports(source):
@@ -80,6 +86,7 @@ def wheel_files(project):
         text = strip_comments(relative_imports(text)) if name != "_assets" else text
         ast.parse(text, name + ".py")   # syntax check only
         files["u1control/%s.py" % name] = text.encode("utf-8")
+        check_py_size("u1control/%s.py" % name, files["u1control/%s.py" % name])
     files["u1control/app.html"] = page_html("app.html").encode("utf-8")   # the compiled Vue page's shell (ui/, npm run build), as a plain file
     for name in PAGE_ASSETS:   # its script and styles, which the shell asks the plugin for (plugin.asset_reply)
         files["u1control/" + name] = (SRC / "ui" / name).read_bytes()

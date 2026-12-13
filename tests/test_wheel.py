@@ -85,6 +85,22 @@ class WheelTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                     self.assertNotIn(node.func.id, DYNAMIC_BUILTINS, name)
 
+    def test_every_python_module_under_150_kb(self):
+        """Orca Cloud's review rejects files over 150 kB (U1-003): every .py in the wheel and in src stays under it."""
+        for name in self.zip.namelist():
+            if name.endswith(".py"):
+                self.assertLess(len(self.zip.read(name)), build.PY_LIMIT, name)
+        for path in build.SRC.glob("*.py"):
+            self.assertLess(path.stat().st_size, build.PY_LIMIT, path.name)
+
+    def test_module_list_matches_the_sources(self):
+        """A new source module left out of build.MODULES would ship without its relative imports (U1-097)."""
+        self.assertEqual(set(build.MODULES), {p.stem for p in build.SRC.glob("*.py")} - {"plugin"})
+
+    def test_build_refuses_a_module_over_150_kb(self):
+        with self.assertRaises(SystemExit):
+            build.check_py_size("u1control/big.py", b"x" * build.PY_LIMIT)
+
     def test_reproducible(self):
         again = build.build(out_dir=Path(tempfile.mkdtemp()))
         self.assertEqual(again.read_bytes(), self.path.read_bytes())
