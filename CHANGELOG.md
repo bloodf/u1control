@@ -18,6 +18,21 @@
   `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
   `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
   `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
+- **Release workflow: the code that builds and tests the wheel no longer holds the release rights.** A read-only
+  `build` job runs npm, the tests and the wheel build; a separate `publish` job downloads the wheel, checks
+  `SHA256SUMS`, attests, attaches it to the release and posts it to Orca Cloud, running no npm, Node or Chrome. The
+  GitHub token is set only on the step that calls `gh`. Every GitHub Action is pinned by commit, and Renovate keeps
+  the pins current (it now also handles action updates alone; Dependabot is gone) (U1-020, U1-096).
+- **CI, the release workflow and the local validation check every generated file after the page build**, not only
+  the page: the vendored foundation modules and images may not drift either (U1-076).
+- **Privacy check** also looks for Windows home paths, private keys, GitHub and JWT-like tokens and MAC addresses;
+  given a commit range (`sh scripts/check-privacy.sh origin/main..HEAD`, as the Privacy workflow does) it reads the
+  commit messages too and lists the binary files the range adds or changes for a look by hand (U1-057).
+- The mesh entry names the ui-foundation version the plugin is built with; the page build writes it (U1-092).
+- Ten unused Python texts are gone, and a test keeps every text in use (U1-091).
+- Tests: none reaches the network beyond this machine (a guard fails any test that tries), no test runs twice, and
+  the Device tab test that waited 106 s takes a few (U1-075, U1-095). The bug form lists Snapmaker Cloud, multiACE,
+  several printers / print bridge, printer agent and AI assistants (U1-096).
 
 ## [0.39.1] - 2026-12-12
 
