@@ -10,6 +10,10 @@
   caught up with the English one (Fable review U1-018, U1-021, U1-065, U1-066, U1-073, U1-074). CONTRIBUTING, the release notes and the image
   manifest no longer carry stale statements (U1-092, U1-094). German, Spanish and Portuguese texts use one register
   and one word per thing (U1-067).
+- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
+  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
+  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
+  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 ### Fixed
 - **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
@@ -40,18 +44,6 @@
   speed is kept within 0-100 %, the printer's input pattern is checked by the printer only, the Snapmaker Cloud
   fallback texts are translated, an e-mail address with "$" shows as typed, and the signed-out Snapmaker Cloud chip
   is neutral, not a warning (U1-093, U1-089, U1-019).
-
-### Changed
-- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
-  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
-  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
-  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
-
-### Changed
-- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
-  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
-  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
-  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 ## [0.39.1] - 2026-12-12
 
