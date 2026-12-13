@@ -17,7 +17,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = (WORKFLOWS / "publish-orcacloud.yml").read_text("utf-8")
 CI = (WORKFLOWS / "ci.yml").read_text("utf-8")
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text("utf-8")
-SPOOLER_RELEASE = "v0.39.0"   # the joint MultiPrinterTest needs it
+SPOOLER_RELEASE = "v0.42.0"   # the current release, on the plugin mesh (joint MeshDiscoveryTest, U1-005)
 ATTEST = "actions/attest@v4"  # publish only: CI builds nothing to attest
 
 

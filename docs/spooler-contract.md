@@ -217,6 +217,12 @@ toolheads to choose from on the left, and on the right search, material filter, 
 remaining grams (low stock from Spooler's setting, "use first" from Spooler), and a button per spool to
 link it to the chosen toolhead. Without Spooler the tab says so in one line and lists nothing.
 
+- On the plugin mesh (both plugins in one OrcaSlicer process, Spooler 0.39.17+), U1 Control reads the stock from
+  Spooler's `spool_source` capability (`{"v": 1, "source", "origin", "gen", "count", "ts", "low_stock_grams",
+  "rows": [<the stock.json rows>], "error"}`), refreshed on every Spoolman read Spooler makes; Refresh sends Spooler
+  the mesh's `refresh` request. A Spooler found on the mesh runs in this window, whichever window writes the
+  presence files. U1 Control publishes `slot_links: {"v": 1, "links": <unix ms>}` so Spooler sees its link changes at
+  once. The files below stay for a Spooler that is not on the mesh.
 - U1 Control's presence says when its tab shows that list or the Dashboard (`"wants": {"stock_until": <unix s>,
   "stock_request": <n>}`). Only then does Spooler write `<OrcaSlicer data folder>/spooler/stock.json`,
   from its own Spoolman reads and at most every 30 s (or when Refresh raises `stock_request`). Spooler
