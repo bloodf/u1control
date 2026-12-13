@@ -258,7 +258,7 @@ test('unload several: another printer closes the picker; a head that stops being
   await connect();
   await post({type: 'status', data: FED});
   await until(() => byTest('unload-many'), 'Unload several on the other printer');
-  assert(!byTest('many-bar'), 'the previous printer\'s picker is closed');
+  assert(!byTest('many-bar'), 'the picker of the previous printer is closed');
   await click(byTest('unload-many'));
   await until(() => byTest('many-bar'), 'the picker again');
   // T2 is unloaded on the printer's screen meanwhile: its tick no longer counts
@@ -2429,6 +2429,7 @@ test('files: Delete asks once, with the names; the camera folder is read only an
   await again(TREE, {...${JSON.stringify(ABC)}, files: ${JSON.stringify(ABC.files.slice(2))}});
   await until(() => document.activeElement && document.activeElement.dataset.file === 'gcodes/c.gcode', 'the keyboard stays in the list, on the row that is left');
   // Enter on a row is the page's main action for it: Print, which asks first.
+  await post({type: 'status', data: VIEW()});   // Print waits for the printer's status (U1-059)
   await click(row('c'));
   assert(btn('Print c.gcode') && !btn('Print c.gcode').classList.contains('p-button-secondary'), 'Print is the one primary action');
   row('c').focus();
