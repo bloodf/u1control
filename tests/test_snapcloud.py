@@ -504,7 +504,7 @@ class PluginTests(unittest.TestCase):
         self.page.on_message({"type": "cloud_state", "id": 7})
         reply = self._reply(7)
         self.assertEqual(reply["result"]["state"], "not_running")
-        self.assertIn("isn't running", reply["result"]["text"])
+        self.assertEqual(reply["result"]["text"], snapcloud.SIGN_IN_HERE)   # no Snapmaker Orca: the sign-in here (U1-019)
 
     def test_the_state_is_read_off_the_ui_thread(self):
         gate, seen = threading.Event(), []

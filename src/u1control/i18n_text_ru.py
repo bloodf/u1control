@@ -410,5 +410,14 @@ RU_CLOUD = {
     'connection lost': 'соединение потеряно',
     'signed in again': 'выполнен повторный вход',
     'timeout': 'время ожидания истекло',
+    "the U1 stopped without saving the file": "U1 остановился, не сохранив файл",
+    "no internet connection": "нет подключения к интернету",
+    "no answer": "нет ответа",
+    "secure connection failed": "не удалось установить защищённое соединение",
+    "the broker refused the login": "брокер отклонил вход",
+    "connection refused": "в соединении отказано",
+    "Snapmaker Cloud asked for this file in parts, which U1 Control can't send yet.":
+        "Snapmaker Cloud запросил этот файл по частям, а U1 Control пока так отправлять не умеет.",
+    "Sign in below to use your Snapmaker account.": "Войдите ниже, чтобы использовать свой аккаунт Snapmaker.",
 }
 RU.update(RU_CLOUD)

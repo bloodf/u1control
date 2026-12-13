@@ -9,11 +9,14 @@ screen, file bytes) stays LAN-only. A U1 that is off is a state (CloudOffline, d
 configure() sets the printer the tab uses; current() hands it to service.connect.
 """
 
+import errno
 import itertools
 import json
 import logging
 import os
 import random
+import re
+import socket
 import ssl
 import threading
 import time
@@ -55,6 +58,8 @@ PRESENCE_WAIT = 10.0   # s: only a request left unanswered at least this long ma
 PROBE_EVERY = 30.0     # s: Settings' chip asks an offline U1 again at most this often
 PULL_POLL = 2.0         # s: between download status reads while the U1 fetches an uploaded file
 PULL_TIMEOUT = 900.0    # s: the longest the U1 may take to fetch one
+PULL_IDLE_GRACE = 20.0  # s: a U1 not fetching (and no file written) this long has given up, notice or not
+PULL_OUTCOMES = frozenset({"downloading", "extracting"})   # the U1's fetch notices that are progress, not an end
 # Sent even to a U1 known to be offline: the status read is how it is seen again; an emergency stop is always tried.
 ALWAYS_SENT = frozenset({"printer.info", "printer.objects.query", "printer.emergency_stop"})
 _clock = time.monotonic
@@ -69,6 +74,16 @@ CERT_REFUSED = "Snapmaker Cloud refused this account's printer connection. Sign 
 LAN_ONLY = "Not available through Snapmaker Cloud: connect to the U1 on your network for this."
 PULL_FAILED = "The U1 couldn't fetch the file from Snapmaker Cloud (%s)."
 PRINTER_SAID = "printer said: %s"
+PULL_STOPPED = "the U1 stopped without saving the file"
+# Why the broker can't be reached, in the user's words (the raw failure goes to the log only)
+NO_INTERNET = "no internet connection"
+NO_REPLY = "no answer"
+TLS_FAILED = "secure connection failed"
+LOGIN_REFUSED = "the broker refused the login"
+CONN_REFUSED = "connection refused"
+LOST = "connection lost"
+BAD_LOGIN = "incomplete broker login"
+TOPIC_KINDS = ("response", "status", "notification")
 
 
 class CloudOffline(PrinterError):
@@ -98,6 +113,53 @@ def shown_outage(error, client):
     link = getattr(client, "link", None)
     return isinstance(error, CloudElsewhere) or (isinstance(error, CloudOffline) and isinstance(link, Link)
                                                  and link.presence() == "offline")
+
+
+def _why(e):
+    """A broker or socket failure as a few words the user can act on, in their language."""
+    if isinstance(e, snapid.CloudError):   # already said in the user's language
+        return str(e)
+    if isinstance(e, mqtt.MqttAuthError):
+        return tr(LOGIN_REFUSED)
+    if isinstance(e, mqtt.MqttError):
+        if e.code == mqtt.TLS_REFUSED:
+            return tr(TLS_FAILED)
+        if e.code == mqtt.TIMEOUT:
+            return tr(NO_REPLY)
+        e = e.__context__ if isinstance(e.__context__, OSError) else e   # the socket's own failure, when there was one
+    if isinstance(e, socket.gaierror):   # no DNS: no internet, as a rule
+        return tr(NO_INTERNET)
+    if isinstance(e, ssl.SSLError):
+        return tr(TLS_FAILED)
+    if isinstance(e, TimeoutError):
+        return tr(NO_REPLY)
+    if isinstance(e, ConnectionRefusedError):
+        return tr(CONN_REFUSED)
+    if isinstance(e, OSError) and e.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
+        return tr(NO_INTERNET)
+    if isinstance(e, (ValueError, KeyError)):   # a broker login ssl or this code can't use
+        return tr(BAD_LOGIN)
+    return tr(LOST)
+
+
+def _topic_map(cert, sn):
+    """({topic: kind}, the topic requests go to): the broker login's own topic map when it gives one (plain topics that
+    name this U1), else <SN>/response, /status, /notification and <SN>/request."""
+    def plain(t):
+        return isinstance(t, str) and sn in t and len(t) <= 256 and not any(c in t for c in "+#\0")
+    topics = cert.get("topics") if isinstance(cert.get("topics"), dict) else {}
+    subscribe = {t: t.rsplit("/", 1)[-1] for t in topics.get("subscribe", ())
+                 if plain(t) and t.rsplit("/", 1)[-1] in TOPIC_KINDS}
+    if "response" not in subscribe.values():
+        subscribe = {sn + "/" + kind: kind for kind in TOPIC_KINDS}
+    publish = [t for t in topics.get("publish", ()) if plain(t)]
+    return subscribe, next((t for t in publish if t.endswith("/request")), publish[0] if publish else sn + "/request")
+
+
+def _plain(text):
+    """The U1's words without any address in them: a refused fetch quotes the storage address, which grants read access
+    to the file until it expires."""
+    return re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://\S+", "…", str(text))
 
 
 def _amazon_issued(peer):
@@ -137,7 +199,8 @@ class Link:
         self._tls_refused = 0   # TLS logins refused in a row with the current certificate
         self._certs_refused = 0   # certificates refused in a row
         self._account_problem = ""
-        self._topics = {sn + "/response": "response", sn + "/status": "status", sn + "/notification": "notification"}
+        self._topics, self._request_topic = _topic_map({}, sn)   # the broker login's own map once it is read (_login)
+        self._pull_news = None   # the U1's last fetch outcome (smcloud:file_pull_progress), until taken
         self._heard_at = None   # _clock() of the last message from the U1
         self.seen_at = None     # its wall time, for the page ("last seen")
         self._offline = False
@@ -262,6 +325,7 @@ class Link:
         cert = self._cert or self.account.mqtt_cert()
         context = self._context(cert)   # a certificate ssl can't load is never kept: a new one next time
         self._cert = cert
+        self._topics, self._request_topic = _topic_map(cert, self.sn)
         self.account.used("https://" + cert["endpoint"])
         ask_host_wide("https://" + cert["endpoint"])   # OrcaSlicer's grant for the broker's host
         client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=context,
@@ -291,7 +355,7 @@ class Link:
             refused = isinstance(e, mqtt.MqttAuthError) or (e.by_peer and (e.peer is None or _amazon_issued(e.peer)))
             self._certs_refused = self._certs_refused + 1 if refused else 0
             if self._certs_refused >= 2:
-                self._account_problem = str(e) or type(e).__name__
+                self._account_problem = _why(e)
                 log.warning("Snapmaker Cloud: the broker refused the account's certificate twice (%s)", self._account_problem)
                 raise AccountProblem(tr(CERT_REFUSED)) from e
         return self._fail(e)
@@ -300,7 +364,8 @@ class Link:
         self._failures += 1
         pause = min(RETRY_MAX, RETRY_AFTER * 2 ** min(self._failures - 1, 16))
         self._retry_at = _clock() + pause * random.uniform(0.5, 1.0)
-        self._failure = str(e) or type(e).__name__
+        self._failure = _why(e)
+        log.info("Snapmaker Cloud: the broker login failed (%s)", str(e) or type(e).__name__)
         raise CloudOffline(tr(NO_BROKER) % self._failure) from e
 
     def _on_close(self, client):
@@ -327,7 +392,7 @@ class Link:
         try:
             message = json.loads(payload.decode("utf-8"))
         except ValueError:   # UnicodeDecodeError is a ValueError
-            log.debug("Snapmaker Cloud: a message on %s that isn't JSON was ignored", topic)
+            log.debug("Snapmaker Cloud: a message on the %s topic that isn't JSON was ignored", kind)   # never the serial
             return
         said = message.get("server") if kind == "notification" and isinstance(message, dict) else None
         if said in ("online", "offline"):   # the printer's own state (its will says offline)
@@ -339,6 +404,13 @@ class Link:
         if retained:   # an old copy the broker kept: says nothing about now
             return
         self._heard()
+        if kind == "notification" and isinstance(message, dict) and message.get("method") == "notify_file_pull_progress":
+            params = message.get("params")
+            news = params[0] if isinstance(params, list) and params and isinstance(params[0], dict) else None
+            if news is not None and news.get("state") not in PULL_OUTCOMES:
+                with self._state:
+                    self._pull_news = news
+            return
         if kind != "response" or not isinstance(message, dict):
             return
         rid = message.get("id")
@@ -351,6 +423,12 @@ class Link:
             waiter[1] = message
         waiter[0].set()
 
+    def take_pull_news(self):
+        """The U1's fetch outcome notified since this was asked last ({"state", "message", "path"}), or None."""
+        with self._state:
+            news, self._pull_news = self._pull_news, None
+        return news
+
     def call(self, method, params=None, timeout=RPC_TIMEOUT):
         """Moonraker's "result" for one JSON-RPC call to the U1."""
         if method not in ALWAYS_SENT and self.presence() == "offline":
@@ -362,14 +440,15 @@ class Link:
             self._pending[rid] = waiter
         sent = _clock()
         try:
-            client.publish(self.sn + "/request", json.dumps({"jsonrpc": "2.0", "method": method,
+            client.publish(self._request_topic, json.dumps({"jsonrpc": "2.0", "method": method,
                                                              "params": params or {}, "id": rid}))
             if not waiter[0].wait(timeout) and waiter[1] is None:
                 if timeout >= PRESENCE_WAIT:   # a short wait (a cancel, a quick probe) says nothing about presence
                     self._missed(sent)
                 raise CloudOffline(tr(NOT_ANSWERING))
         except mqtt.MqttError as e:
-            raise CloudOffline(tr(NO_BROKER) % e) from e
+            log.info("Snapmaker Cloud: a request failed (%s)", e)
+            raise CloudOffline(tr(NO_BROKER) % _why(e)) from e
         finally:
             with self._state:
                 self._pending.pop(rid, None)
@@ -471,34 +550,45 @@ class Cloud:
         """Through the account's cloud storage: the file goes up, then the U1 fetches it into gcodes (as Snapmaker's
         own cloud print does, server.files.pull). Returns once the U1 has it, shaped as Moonraker's upload answer."""
         size = os.path.getsize(local_path)
-        url = self.link.account.upload(self.device_id, local_path, name, cancelled)
+        url = self.link.account.upload(self.device_id, local_path, name, cancelled, progress)
         if cancelled and cancelled():   # never ask the U1 to fetch a file OrcaSlicer no longer sends
             raise UploadCancelled()
         if progress:
             progress(size, size)
-        saved = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
+        stored = saved = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1])
         if not saved or "/" in saved or "\\" in saved or saved.startswith("."):
             saved = name   # never a path from the storage address
         kind = "3mf" if name.lower().endswith(".3mf") else "gcode"
         before = self._file_facts(saved)   # a file of that name already there (sent before) is not this fetch's
+        self.link.take_pull_news()   # an earlier fetch's outcome is not this one's
         answer = self.ws_call("server.files.pull", {"url": url, "type": kind, "auto_start": False, "size": size})
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
-            raise PrinterError(tr(PULL_FAILED) % (answer.get("message") or answer.get("state")))
+            raise PrinterError(tr(PULL_FAILED) % _plain(answer.get("message") or answer.get("state")))
         deadline = _clock() + (timeout or PULL_TIMEOUT)
-        reads, fetching = 0, False
+        reads, idle_since = 0, _clock()
         while True:
+            # Done only when the U1 says so (its "ready" notice) or the file is there at its size, written since the
+            # pull: its status never says a fetch failed (it goes back to "idle"), so a U1 that isn't fetching and
+            # wrote nothing for PULL_IDLE_GRACE has given up. Its failure notice ends the wait at once, in its words.
+            news = self.link.take_pull_news()
+            if news is not None and news.get("path") in (None, saved, stored):
+                if news.get("state") == "ready":
+                    break
+                raise PrinterError(tr(PULL_FAILED) % _plain(news.get("message") or news.get("state")))
             status = self.ws_call("server.files.get_status") or {}
             state = str(status.get("state") or "").lower() if isinstance(status, dict) else ""
-            # A failure is never taken for a finished fetch. The first read may still say how an earlier one ended:
-            # a failure counts from the second read on; an end ("idle", "complete") counts once this fetch was seen
-            # running, or once the file is there at its size (a fetch that ended before the first read).
             failed = any(word in state for word in ("fail", "error", "cancel"))
-            if failed and reads:
-                raise PrinterError(tr(PULL_FAILED) % (status.get("message") or state))
+            if failed and reads:   # the first read may still say how an earlier fetch ended
+                raise PrinterError(tr(PULL_FAILED) % _plain(status.get("message") or state))
             reads += 1
-            fetching = fetching or state == "downloading"
-            if state != "downloading" and not failed and (fetching or self._fetched_whole(saved, size, before)):
+            if state in PULL_OUTCOMES:
+                idle_since = None
+            elif not failed and self._fetched_whole(saved, size, before):
                 break
+            else:
+                idle_since = _clock() if idle_since is None else idle_since
+                if _clock() - idle_since >= PULL_IDLE_GRACE:
+                    raise PrinterError(tr(PULL_FAILED) % tr(PULL_STOPPED))
             if cancelled and cancelled():
                 try:   # best effort: the cancel stands even when the U1 can't be told
                     self.ws_call("server.files.cancel_pull", timeout=3)

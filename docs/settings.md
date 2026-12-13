@@ -132,8 +132,8 @@ file to Snapmaker's file storage, and the U1 downloads it from there. The camera
 previews and file downloads need the U1's own web server, so they stay on your network.
 
 - The password is sent to Snapmaker only as the one-way code Snapmaker's own sign-in uses, and never kept.
-- The sign-in (access and refresh tokens) is kept in `snapmaker_account.json` in U1 Control's data folder, readable
-  only by you. It is renewed on its own; when Snapmaker refuses it, U1 Control signs out and asks you to sign in again.
+- The sign-in (access and refresh tokens) is kept in `snapmaker_account.json` in U1 Control's data folder, in your
+  user profile (on macOS and Linux readable only by you). It is renewed on its own; when Snapmaker refuses it, U1 Control signs out and asks you to sign in again.
   **Sign out** deletes it.
 - Tokens are never shown on the page or written to the log.
 - Connections use TLS with certificate checks: Snapmaker's servers by the system's certificates, the cloud

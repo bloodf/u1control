@@ -6,7 +6,7 @@ One daemon reader thread per connection delivers `on_message(topic, payload_byte
 when the connection ends, `on_close(reason)` ("closed" after `close()`). Callback exceptions are logged
 and swallowed. `publish` is thread-safe. No reconnection: the owner decides when to build a new Client;
 `connected` turns False as soon as a read, a write or the keepalive fails, and `last_rx` tells how long
-the printer has been silent.
+the broker has been silent.
 
 Socket handling (TCP keepalive + TCP_USER_TIMEOUT, tolerated empty TLS reads, one lock around every
 socket read/write) is ported from KX-Bridge's kobrax_client.py; packet framing and request semantics
@@ -36,6 +36,7 @@ EMPTY_READS_EOF = 5  # KX-Bridge: Windows TLS sockets can return b"" briefly wit
 
 CLOSED_IN_LOGIN = "the broker closed the connection during the TLS/MQTT login"
 TLS_REFUSED = "tls"   # MqttError.code: the TLS login failed or the broker hung up in it (a client certificate refused)
+TIMEOUT = "timeout"   # MqttError.code: the broker accepted the connection but didn't answer in time
 
 
 class MqttError(Exception):
@@ -171,7 +172,7 @@ class Client:
         try:
             raw = socket.create_connection((self.host, self.port), timeout=self.timeout)
         except OSError as e:
-            raise MqttError(_say("no answer on the printer's MQTT port %s:%s (%s)") % (self.host, self.port, e)) from None
+            raise MqttError(_say("no answer on the broker's MQTT port %s:%s (%s)") % (self.host, self.port, e)) from None
         enable_tcp_keepalive(raw)
         try:
             # a context that checks the name (the cloud broker's) gets the host name; the printer's self-signed one does not
@@ -195,8 +196,8 @@ class Client:
                     e.peer = peer
                 raise
             if isinstance(e, TimeoutError):
-                raise MqttError(_say("the printer accepted the connection on %s:%s but did not answer the TLS/MQTT login "
-                                "within %g s") % (self.host, self.port, self.timeout)) from None
+                raise MqttError(_say("the broker accepted the connection on %s:%s but did not answer the TLS/MQTT login "
+                                "within %g s") % (self.host, self.port, self.timeout), TIMEOUT) from None
             if isinstance(e, (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError, ConnectionAbortedError,
                               BrokenPipeError)):   # ConnectionAbortedError: Windows (WinError 10053)
                 raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED, _by_peer(e, handshook), peer) from None
@@ -230,8 +231,8 @@ class Client:
             if packets:
                 break
             if time.monotonic() >= deadline:
-                raise MqttError(_say("the printer did not answer the MQTT login on %s:%s within %g s")
-                                % (self.host, self.port, self.timeout))
+                raise MqttError(_say("the broker did not answer the MQTT login on %s:%s within %g s")
+                                % (self.host, self.port, self.timeout), TIMEOUT)
             data = sock.recv(65536)
             if not data:   # after a handshake that verified the peer: the peer itself hung up
                 raise MqttError(_say(CLOSED_IN_LOGIN), TLS_REFUSED, self.ssl_context is not None)
@@ -320,7 +321,7 @@ class Client:
                 if not data:
                     self._empty_reads += 1
                     if self._empty_reads >= EMPTY_READS_EOF:
-                        raise MqttError(_say("connection closed by the printer"))
+                        raise MqttError(_say("connection closed by the broker"))
                     continue
                 self._empty_reads = 0
                 self._last_in = time.monotonic()
@@ -347,7 +348,7 @@ class Client:
     def _keepalive(self):
         now = time.monotonic()
         if now - self._last_in > self.keepalive * 1.5:
-            raise MqttError(_say("keepalive timeout: the printer stopped answering"))
+            raise MqttError(_say("keepalive timeout: the broker stopped answering"), TIMEOUT)
         # Also when nothing comes in: publishes to a printer that is off reset _last_out but get no answer, and
         # without a ping the broker's silence would end a healthy session at the timeout above.
         if now - min(self._last_out, self._last_in) >= self.keepalive / 2 and now - self._last_ping >= self.keepalive / 2:
