@@ -51,3 +51,10 @@ for (const name of ['toolhead-dark-256.webp', 'toolhead-light-256.webp', 'toolhe
   await writeFile(new URL(`../../src/u1control/ui/${name}`, import.meta.url),
                   await readFile(new URL(`../node_modules/@orca-plugins/ui-foundation/assets/toolhead/${name}`, import.meta.url)));
 }
+// plugin.py names the foundation version mesh.py and wizard.py come from (published in the mesh entry): the installed one.
+const { version: foundation } = JSON.parse(await readFile(new URL('../node_modules/@orca-plugins/ui-foundation/package.json', import.meta.url), 'utf8'));
+const pluginPy = new URL('../../src/u1control/plugin.py', import.meta.url);
+const pluginText = await readFile(pluginPy, 'utf8');
+const pinned = pluginText.replace(/^FOUNDATION = "[^"]*"/m, `FOUNDATION = "${foundation}"`);
+if (!/^FOUNDATION = "/m.test(pluginText)) throw new Error('plugin.py has no FOUNDATION line');
+if (pinned !== pluginText) await writeFile(pluginPy, pinned);
