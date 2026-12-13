@@ -711,9 +711,8 @@ class PluginFixTests(unittest.TestCase):
         self.addCleanup(fake.close)
         orca, ns = self.load()
         windows = self._hanging_window(orca)
-        execute = ns["U1PrintSetup"].execute
-        execute.__globals__["SETUP_TIMEOUT"] = 1.5
-        self.addCleanup(execute.__globals__.__setitem__, "SETUP_TIMEOUT", 15 * 60)
+        ns["SETUP_TIMEOUT"] = 1.5   # the plugin's own value (the print setup reads it there)
+        self.addCleanup(ns.__setitem__, "SETUP_TIMEOUT", 15 * 60)
         threading.Timer(0.4, lambda: [windows[0].on_message({"refresh": True}) for _ in range(5)]).start()
         result = ns["U1PrintSetup"]().execute(self._hanging_ctx(fake))
         self.assertEqual(result.status, "failure")
