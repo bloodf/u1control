@@ -77,16 +77,18 @@ A partir de um arquivo:
 
 | Recurso | O que você tem |
 |---|---|
-| Timelapses | A página Arquivos lista todos os vídeos que a U1 gravou, do mais novo ao mais antigo, com a imagem de capa, o nome da impressão, a data e o tamanho. **Salvar** copia o vídeo para `Downloads/u1control`; **Apagar** pergunta antes e remove o vídeo e as capas da impressora. As duas funcionam durante a impressão. |
+| Timelapses | A página Arquivos lista todos os vídeos que a U1 gravou, do mais novo ao mais antigo, com a imagem de capa, o nome da impressão, a data e o tamanho. **Salvar** copia o vídeo para `Downloads/u1control`; **Excluir** pergunta antes e remove o vídeo e as capas da impressora. As duas funcionam durante a impressão. |
 | Opções de impressão | Nivelamento automático da mesa, calibração de fluxo e timelapse, enviados com os comandos que o Snapmaker Orca usa. Reabastecimento automático, detecção de emaranhado, descarregar ao terminar e apagar a luz ao terminar quando o firmware oferece. |
 | Correções de G-code | Sete correções em todo fatiamento para a U1: linha da tampa superior, espera da câmara, malha 11×11 da mesa inteira, ventilador da peça desligado na sondagem, elevação na troca de ferramenta ao imprimir por objeto, contagem real de camadas e cores do arquivo. Cada uma pode ser desligada no modo Especialista. |
 | Agente de impressora | O U1 Control pode ser o agente de impressora da U1, e então a janela Imprimir e a aba Device do próprio OrcaSlicer funcionam com a U1. |
+| Presets de filamento | Cada cartão de cabeça mostra o preset do OrcaSlicer que **Aplicar aos filamentos do projeto** dá a ela, pelo nome simples (sem `Spooler/` nem `@impressora`), com um ícone de aviso quando a escolha automática foi por pouco. **Alterar** escolhe outro e lembra dele para a bobina, a etiqueta ou o filamento (`matches.json`, compartilhado com o Spooler e o Kobra Control). |
 | RFID | Etiquetas Snapmaker nos dois firmwares. OpenRFID, OpenSpool, NTAG e leitores externos com o Extended Firmware. |
 | Spoolman | Uma lista de bobinas com cor, marca, material e gramas restantes. O consumo de filamento é registrado uma vez por impressão: pelo U1 Control no firmware original, pela impressora no Extended Firmware ([o que é coberto](docs/spooler-contract.md#filament-use)). |
 | Tela remota | Com o Extended Firmware, a tela da impressora fica no Painel, ao vivo, e você pode tocar nela. |
 | Recuperação após queda de energia | Retome ou descarte uma impressão interrompida por falta de energia e veja a lista de erros da impressora. |
 | Console | Um widget do Painel: envie G-code e leia as respostas da impressora. `M112` aciona a parada de emergência. |
 | Seu painel | **Editar layout** no Painel: arraste widgets para movê-los, arraste bordas ou cantos para redimensionar, remova, adicione da lista e ajuste os que têm configurações (formato da câmera, linhas do console, leituras mostradas). Guarde vários layouts com nome e alterne entre eles. Os layouts ficam salvos nas configurações do U1 Control. |
+| Tema | Ajustes > Geral > Idioma e aparência > **Tema**: Automático (segue o OrcaSlicer), Claro ou Escuro. |
 | Ajustes | Malha da mesa, input shaper e calibração de fluxo, os ajustes do Extended Firmware, reiniciar o Klipper, reiniciar o Moonraker e reiniciar a impressora. |
 | Plugins > Run | **Check U1 connection**, **Sync U1 toolheads to project filaments** e **Apply Snapmaker Orca U1 process tuning**. |
 | Assistentes de IA | Com o servidor MCP do OrcaSlicer 2.6 ligado, um assistente de IA (Claude, Codex, Cursor e outros) lê o status, as cabeças, os arquivos e a câmera de cada U1. Pausar, iniciar impressões, aquecer e o resto do controle ficam desligados até você permitir por impressora em Ajustes > Assistentes de IA. [Como funciona e o que não impede](docs/mcp.md) (em inglês). |
@@ -108,6 +110,8 @@ Quase tudo funciona no firmware original:
 | Ajustes do firmware | não | sim |
 | Retomar após queda de energia | sim | sim |
 
+**Snapmaker Cloud (experimental, desligado por padrão).** Conecte a sua conta Snapmaker em Ajustes > Snapmaker Cloud, com e-mail e senha ou com um código enviado ao seu e-mail, e escolha a sua U1. A aba passa a mostrar e controlar essa U1 pelo Snapmaker Cloud, também fora da sua rede: status, temperaturas, cabeças, pausar, retomar, parar, a parada de emergência, G-code, arquivos e o Imprimir e o Enviar do OrcaSlicer. O Snapmaker Orca não é necessário. A câmera, a tela da impressora e as prévias de arquivos continuam na sua rede. O U1 Control envia a senha à Snapmaker só como o código de mão única que o próprio login da Snapmaker usa e nunca a guarda; o login (tokens) fica na pasta de dados dele, legível só por você. Sem conexão, ele volta à visão somente leitura da U1 selecionada no Snapmaker Orca, enquanto o Snapmaker Orca está aberto e conectado.
+
 Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em [docs/settings.md](docs/settings.md) (em inglês).
 
 <a id="-como-usar"></a>
@@ -116,7 +120,7 @@ Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em
 1. No OrcaSlicer, selecione a sua Snapmaker U1. Abra a aba do U1 Control: ela lista as U1s da sua rede; escolha a sua com **Usar** (o OrcaSlicer pode perguntar uma vez se o U1 Control pode acessá-la). Você ainda pode informar o endereço IP (o ícone de Wi-Fi ao lado do nome da impressora). Sem endereço o OrcaSlicer só oferece **Exportar G-code**; no modo Automágico o U1 Control preenche com a U1 que você escolheu. Uma U1 que ganha outro endereço depois de reiniciar é seguida pelo número de série.
 2. Abra a aba **U1 Control**, ao lado de Prepare, Preview e Device. O **Painel** mostra a impressão, a mesa e as quatro cabeças. **Ligar câmera** liga a imagem.
 3. No modo Automágico o plugin acrescenta **U1 print setup** ao seu perfil de processo da U1. Salve o perfil para manter. No modo Especialista, acrescente você mesmo em **Process > Others > Slicing Pipeline Plugin**.
-4. Fatie e aperte **Imprimir**. Quando é preciso escolher, a janela **Preparar impressão na U1** abre: confira **Filamento → cabeça** e **Opções de impressão** e aperte **Enviar à U1**.
+4. Fatie e aperte **Imprimir**. Quando é preciso escolher, a janela **Preparar impressão na U1** abre: confira o **Mapeamento de filamentos** e as opções de impressão e aperte **Aplicar e continuar**.
 5. Acompanhe a impressão no **Painel**, onde ficam **Pausar**, **Retomar**, **Cancelar impressão** e **Parada de emergência**. **Arquivos** lista o que está na impressora.
 
 <p align="center">
@@ -128,11 +132,11 @@ Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em
 
 Automágico é o modo padrão: tudo o que pode rodar sozinho roda, e a janela só abre na primeira impressão, com uma cabeça vazia, com outro material, com dois filamentos para a mesma cabeça ou sem material exatamente igual. O modo Especialista transforma cada etapa em um ajuste, e as suas escolhas ficam guardadas enquanto o Automágico está ligado.
 
-Para usar a janela Imprimir do próprio OrcaSlicer, marque **Use printer agents instead of print hosts** em **Preferências > Developer > Experimental Features**, reinicie o OrcaSlicer e defina **Printer Agent** como `u1control` numa cópia do perfil de impressora da U1. **Ajustes > Requisitos** na aba U1 Control mostra se o OrcaSlicer usa o agente. O preparo da impressão do U1 Control abre em seguida, já com os slots escolhidos lá. [Os passos e o que cada caixa faz](docs/features.md#printer-agent).
+Para usar a janela Imprimir do próprio OrcaSlicer, marque **Use printer agents instead of print hosts** em **Preferências > Developer > Experimental Features**, reinicie o OrcaSlicer e defina **Printer Agent** como `u1control` numa cópia do perfil de impressora da U1. **Ajustes > Sobre > Requisitos** na aba U1 Control mostra se o OrcaSlicer usa o agente. O preparo da impressão do U1 Control abre em seguida, já com os slots escolhidos lá. [Os passos e o que cada caixa faz](docs/features.md#printer-agent).
 
 ## 🔒 Privacidade e segurança
 
-O U1 Control fala só com a sua impressora e, se você configurar, com o seu servidor Spoolman, na sua rede local. Não tem serviço de nuvem e não envia nada para a internet. Com o Snapmaker Cloud ligado (Configurações > Snapmaker Cloud, experimental) e a sua conta Snapmaker conectada, ele também fala com os servidores de login e de conta da Snapmaker e com a conexão de nuvem da sua U1, e envia os arquivos que você imprime assim para o armazenamento de arquivos da Snapmaker. A senha só vai para a Snapmaker como o código de mão única que o próprio login da Snapmaker usa e nunca é guardada; o login fica na pasta de dados do U1 Control, legível só por você.
+Por padrão, o U1 Control fala só com a sua impressora e, se você configurar, com o seu servidor Spoolman, na sua rede local. Por padrão não envia nada para a internet. Com o Snapmaker Cloud ligado (Configurações > Snapmaker Cloud, experimental) e a sua conta Snapmaker conectada, ele também fala com os servidores de login e de conta da Snapmaker e com a conexão de nuvem da sua U1, e envia os arquivos que você imprime assim para o armazenamento de arquivos da Snapmaker. A senha só vai para a Snapmaker como o código de mão única que o próprio login da Snapmaker usa e nunca é guardada; o login fica na pasta de dados do U1 Control, legível só por você.
 
 | Ação | Detalhe |
 |---|---|
@@ -174,13 +178,19 @@ O perfil de impressora da U1 não tem endereço. O OrcaSlicer só liga **Imprimi
 <details>
 <summary>Por que o preparo não rodou na minha impressão?</summary>
 
-Ele roda quando o OrcaSlicer envia a impressão pelo host de impressão da U1 (**Imprimir** ou **Enviar**). Não roda em **Exportar G-code**, em **Imprimir** na página Arquivos, nem com **Use printer agents instead of print hosts** ligado. **Ajustes > Preparo da impressão** na aba U1 Control diz se o seu perfil de processo roda o preparo.
+Ele roda quando o OrcaSlicer envia a impressão pelo host de impressão da U1 (**Imprimir** ou **Enviar**). Não roda em **Exportar G-code**, em **Imprimir** na página Arquivos, nem com **Use printer agents instead of print hosts** ligado. **Ajustes > Impressão > Preparo da impressão** na aba U1 Control diz se o seu perfil de processo roda o preparo.
 </details>
 
 <details>
 <summary>Por que o OrcaSlicer pede para o u1control ler uma pasta temporária?</summary>
 
 O agente de impressora lê dali o trabalho fatiado: `<temp>/orcaslicer_<id do usuário>` no macOS e no Linux. No Windows o OrcaSlicer grava o trabalho direto em `%TEMP%`, então a permissão cobre toda a pasta `%TEMP%`, só para leitura. Sem ela o agente não consegue enviar. O caminho pelo host de impressão não precisa dela.
+</details>
+
+<details>
+<summary>O OrcaSlicer diz "Capability collision" (ou "Capability conflict") para "U1 print setup". O que houve?</summary>
+
+Duas cópias do U1 Control estão instaladas e o OrcaSlicer roda só uma. Isso acontece depois de instalar de um arquivo e também assinar no Orca Cloud, ou de instalar um segundo download que o navegador salvou como `u1control_any (1).whl`. Fique com uma: na janela **Plugins** do OrcaSlicer, remova a outra cópia e reinicie o OrcaSlicer. **Ajustes > Sobre > Requisitos** na aba U1 Control mostra onde a outra cópia está instalada. Para atualizar uma instalação por arquivo, instale o novo `u1control_any.whl` com o mesmo nome de arquivo, para que ele substitua a cópia antiga.
 </details>
 
 <details>
@@ -217,7 +227,7 @@ Não. É um projeto independente, não feito nem suportado pela Snapmaker, feito
 
 ## 🌍 Idiomas
 
-Inglês, português do Brasil, espanhol, alemão, chinês simplificado, polonês, tcheco e russo. A página segue o idioma do OrcaSlicer (chinês tradicional mostra o simplificado; outros idiomas, inglês), ou o que você escolher em **Ajustes > Idioma**. O polonês foi pedido na [issue #20](https://github.com/bloodf/u1control/issues/20).
+Inglês, português do Brasil, espanhol, alemão, chinês simplificado, polonês, tcheco e russo. A página segue o idioma do OrcaSlicer (chinês tradicional mostra o simplificado; outros idiomas, inglês), ou o que você escolher em **Ajustes > Geral > Idioma e aparência**. O polonês foi pedido na [issue #20](https://github.com/bloodf/u1control/issues/20).
 
 ## 🧩 Mais plugins do bloodf
 
@@ -239,5 +249,7 @@ Relatos de problemas, logs da impressora e pull requests são bem-vindos: comece
 ## 📄 Licença
 
 GPL-3.0-only. Veja [LICENSE](LICENSE).
+
+O modo Snapmaker Cloud segue os fatos de protocolo do código aberto do [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0: a página de dispositivo e a conexão local) e do [u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0: a conexão de nuvem e os objetos da impressora), e da página pública de login da Snapmaker. Obrigado à Snapmaker por publicá-los. Nenhum código deles está incluído; o código de nuvem do U1 Control é próprio. O cliente MQTT vem do [Kobra Control](https://github.com/bloodf/kobracontrol) (GPL-3.0, mesmo autor).
 
 <p align="center"><sub>by bloodf</sub></p>
