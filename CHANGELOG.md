@@ -10,6 +10,10 @@
   caught up with the English one (Fable review U1-018, U1-021, U1-065, U1-066, U1-073, U1-074). CONTRIBUTING, the release notes and the image
   manifest no longer carry stale statements (U1-092, U1-094). German, Spanish and Portuguese texts use one register
   and one word per thing (U1-067).
+- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
+  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
+  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
+  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 ### Fixed
 - **Spooler's stock and link changes work again with both plugins on the plugin mesh.** U1 Control now reads
@@ -26,6 +30,25 @@
   settings, so Automagic always used Auto and Exact even with the preflight turned on. Both now sit under the
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
+- **Settings: a switch saved on its own keeps what is typed elsewhere.** Turning Snapmaker Cloud on or choosing its
+  printer no longer resets an unsaved Spoolman address, printer name or automation draft (U1-013).
+- **Switches and selects show the printer's value again when a change fails or is cancelled**: the light, printer
+  options, AI assistant level, Snapmaker Cloud switch and printer, and the spool in Print setup > Heads settings
+  (U1-014).
+- **Print setup: Escape closes the "More settings" menu without cancelling the print setup** (U1-015).
+- **Printers tab: a poll that fails after cards were shown says the cards are not updating, and since when** (U1-058).
+- **Files: Print, its menu item and opening a file (double-click, Enter) follow one rule**: off while the U1 is busy,
+  unreachable or read-only through Snapmaker Cloud, and opening a file then asks nothing (U1-059).
+- **Dashboard: switching printers closes the several-heads picker and drops speed, cover and fan drafts**; the
+  console marks where the other printer's lines start, only heads that can still go are sent, and the confirmation
+  names the printer (U1-060).
+- **"Finishes" and "last seen" times show the date when it is not today** (U1-061).
+- **Extended Firmware card reads the settings again after Apply or an action**; a failed Apply shows the value in
+  force again (U1-063).
+- **Small page fixes**: the bed mesh is read again only after a mesh was probed or for another printer, a typed fan
+  speed is kept within 0-100 %, the printer's input pattern is checked by the printer only, the Snapmaker Cloud
+  fallback texts are translated, an e-mail address with "$" shows as typed, and the signed-out Snapmaker Cloud chip
+  is neutral, not a warning (U1-093, U1-089, U1-019).
 - **A second OrcaSlicer window prints through the first window's bridge.** It no longer says the bridge is not
   running and to restart OrcaSlicer; when another program holds port 8766 it says so (U1-007).
 - **A second Print of the same G-code sends the toolhead map and print options again.** The U1 clears them when a
@@ -77,10 +100,6 @@
   odd thumbnail metadata no longer fails a Files folder listing (U1-086).
 
 ### Changed
-- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
-  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
-  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
-  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 - **Snapmaker Cloud: a fetch the U1 gave up on is no longer taken for a finished upload.** Print through the cloud
   waited for the U1's download status to leave "downloading", so a fetch that failed half-way, with an older file of

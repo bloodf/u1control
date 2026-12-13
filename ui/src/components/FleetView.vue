@@ -6,7 +6,7 @@
 // Nothing here moves or heats.
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { OuiEmpty, OuiFleet, OuiIcon, OuiPageHeader, OuiPanel, type OuiFleetPrinter, type OuiState } from '@orca-plugins/ui-foundation/src/components';
+import { OuiBanner, OuiEmpty, OuiFleet, OuiIcon, OuiPageHeader, OuiPanel, type OuiFleetPrinter, type OuiState } from '@orca-plugins/ui-foundation/src/components';
 import { pause as pauseIcon, play, x } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
 import { Tracker } from '../core/tracker';
@@ -24,6 +24,7 @@ const DENSE_FROM = 5;
 const ANSWER_MS = 20000;
 const cards = ref<Card[] | null>(null);
 const failed = ref('');
+const lastOk = ref<number | null>(null);   // unix s of the last good poll, for the stale notice
 const shown = computed(() => s.tab === 'fleet' && !s.hidden);
 
 let timer: number | undefined;
@@ -40,6 +41,7 @@ async function load(): Promise<void> {
     const was = new Map((cards.value ?? []).map(c => [c.host, c.image]));
     cards.value = camera ? next : next.map(c => ({ ...c, image: c.online ? was.get(c.host) ?? null : null }));
     failed.value = '';
+    lastOk.value = Date.now() / 1000;
   } catch (e) {
     failed.value = e instanceof bridge.NoAnswer ? t('fleet.noAnswer') : String((e as Error)?.message ?? e);
   } finally {
@@ -107,6 +109,10 @@ function open(host: string): void {
     <OuiPageHeader :title="t('nav.fleet')" />
     <div id="u1-banner-fleet" />
   </div>
+  <!-- A failed poll after cards were shown: they stay, marked as not updating (U1-058). -->
+  <OuiBanner :show="!!failed && printers.length > 0" tone="warn" :title="t('fleet.stale', { age: fmt.ago(lastOk, s.now / 1000) })" data-test="fleet-stale">
+    {{ failed }}
+  </OuiBanner>
   <OuiFleet v-if="printers.length" :printers="printers" :labels="labels" summary sort :dense="printers.length >= DENSE_FROM" @open="open">
     <template #actions="{ printer: p }">
       <Button v-if="needsAllow(p)" size="small" severity="secondary" :label="t('fleet.allow')" :aria-label="t('fleet.allowFor', { name: p.name })"

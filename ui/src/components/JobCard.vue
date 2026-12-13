@@ -21,7 +21,7 @@ const ended = computed(() => !!st.value?.filename && ['complete', 'cancelled', '
 const pct = computed(() => (typeof st.value?.progress === 'number' ? Math.max(0, Math.min(100, st.value.progress * 100)) : null));
 // Seconds left, worked out by the plugin (u1.time_left): the slicer's estimate when the file has one.
 const left = computed(() => st.value?.left ?? null);
-const finishes = computed(() => (state.value === 'printing' && left.value != null ? fmt.time(s.now / 1000 + left.value) : null));
+const finishes = computed(() => (state.value === 'printing' && left.value != null ? fmt.when(s.now / 1000 + left.value, s.now / 1000) : null));
 // What the machine is doing besides printing (bed leveling, loading), in words; a state the page has no words for is left out.
 const machine = computed(() => tMaybe(`status.machine.${st.value?.machine_state ?? ''}`, ''));
 const layer = computed(() => (st.value?.layer ? t('status.layer', { n: st.value.layer, total: st.value.total_layers || '?' }) : ''));

@@ -247,6 +247,30 @@ test('unload several: tick the loaded heads, one confirmation, the batch command
   await until(() => byTest('unload-many').disabled, 'off while the printer is busy');
 `);
 
+test('unload several: another printer closes the picker; a head that stops being unloadable is not sent; the question names the printer (U1-060)', `
+  await connect();
+  const FED = VIEW({feed: [{state: 'load_finish'}, {state: 'load_finish'}, {state: 'load_finish'}, {state: 'load_finish'}]});
+  await post({type: 'status', data: FED});
+  await until(() => byTest('unload-many'), 'Unload several');
+  await click(byTest('unload-many'));
+  await until(() => byTest('many-bar'), 'the picker');
+  await post({type: 'selection_changed'});
+  await connect();
+  await post({type: 'status', data: FED});
+  await until(() => byTest('unload-many'), 'Unload several on the other printer');
+  assert(!byTest('many-bar'), 'the picker of the previous printer is closed');
+  await click(byTest('unload-many'));
+  await until(() => byTest('many-bar'), 'the picker again');
+  // T2 is unloaded on the printer's screen meanwhile: its tick no longer counts
+  await post({type: 'status', data: VIEW({feed: [{state: 'load_finish'}, {state: 'unload_finish'}, {state: 'load_finish'}, {state: 'load_finish'}]})});
+  eq(q('[data-many="1"]').getAttribute('aria-pressed'), 'false', 'a head that cannot go is not ticked');
+  assert(text(byTest('many-go')).includes('(3)'), 'three heads counted: ' + text(byTest('many-go')));
+  await click(byTest('many-go'));
+  assert(dialogOpen() && dialogText().includes('T1, T3, T4') && dialogText().includes('Bench U1'), 'names the heads and the printer: ' + dialogText());
+  await yes();
+  eq(cmds('unload_many').map(m => m.args.heads), [[0, 2, 3]], 'only the heads that can go');
+`);
+
 test('load several: only heads with filament waiting at the inlet, one confirmation, the batch command', `
   await connect();
   // T1 loaded, T2 and T4 wait at the inlet, T3 has nothing inserted
@@ -493,6 +517,28 @@ test('extended settings render the release format and an unfinished log is not A
   eq(set.args, {setting_id: 'spoolman', value: 'enabled', inputs: {SPOOLMAN_URL: 'http://10.0.0.2:7912'}}, 'inputs sent');
   await reply(set, {ok: null, log: 'Applying changes...\\n', error: "the printer didn't report how this ended"});
   assert(alerts().includes('Result unknown'), 'an unfinished log is not Applied: ' + alerts());
+  await until(() => cmds('ext_settings').length === 2, 'read again after Apply (U1-063)');
+  assert(q('#ext-l-spoolman') && text(q('.fw-log')).includes('Applying changes'), 'the card and its log stay while it reads again');
+`, { needsGroups: true });
+
+test('extended settings: a failed Apply shows the value in force again (U1-063)', `
+  await connect('extended');
+  await until(() => last('cmd', 'spools'));
+  await reply(last('cmd', 'spools'), {spools: [], bindings: {}, via: 'direct'});
+  await tab('settings');
+  await until(() => last('cmd', 'ext_settings'), 'firmware settings asked');
+  await reply(last('cmd', 'ext_settings'), {status: {Version: 'x'}, settings: GROUPS});
+  const item = () => q('#ext-l-spoolman').closest('.fw-item').querySelector('.p-select');
+  const before = text(item());
+  await pick(item(), 'Enabled');
+  await click(btn('Apply Spoolman Integration'));
+  await until(dialogOpen);
+  await until(() => document.activeElement === q('#dlg-input'), 'the field has focus');
+  await type(q('#dlg-input'), 'http://10.0.0.2:7912');
+  await yes();
+  await yes();
+  await fail(last('cmd', 'ext_set'), 'refused');
+  await until(() => text(item()) === before, 'back to the value in force: ' + text(item()));
 `, { needsGroups: true });
 
 
@@ -856,6 +902,34 @@ test('setup: Heads settings ask before overwriting a tagged spool; a set fan spe
   await settle();
   assert(q('.su-slider') && text(q('.su-slider')).includes('60'), 'still Set at 60 %: ' + text(q('.su-slider') || document.body));
 `, { mode: 'setup', data: { ...SETUP_FULL, tags: [false, false, true, false] } });
+
+test('setup: Heads settings: a spool link that is cancelled shows the bound spool again (U1-014)', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  await click(byTest('heads'));
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  await reply(last('cmd', 'spools'), {spools: [{id: 7, vendor: 'Generic', name: 'Matte Black', material: 'PLA', colour: '#111111'}], bindings: {}});
+  const sel = () => q('[data-head="0"] .hs-spool');
+  const none = text(sel());
+  await reveal(sel()); sel().click();
+  await until(() => q('.p-select-overlay') && !q('.p-select-overlay[class*="enter-active"]'), 'spools listed');
+  await mouse(qa('.p-select-overlay [role=option]').find(o => text(o).includes('Matte Black')));
+  await until(dialogOpen, 'asks first');
+  await no();
+  await until(() => text(sel()) === none, 'no spool again: ' + text(sel()));
+  eq(cmds('bind_spool'), [], 'nothing linked');
+`, { mode: 'setup', data: SETUP_FULL });
+
+test('setup: Escape closes the More settings menu alone; with nothing open it cancels (U1-015)', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  await click(byTest('menu'));
+  await until(() => q('.oui-menu') && q('.oui-menu').contains(document.activeElement), 'menu open with focus');
+  await press('Escape');
+  await until(() => !q('.oui-menu'), 'menu closed');
+  eq(__t.submits.length, 0, 'the print setup is not cancelled');
+  await press('Escape');
+  await until(() => __t.submits.length === 1, 'Escape with nothing open cancels');
+  eq(__t.submits[0].cancelled, true, 'cancelled');
+`, { mode: 'setup', data: SETUP_FULL });
 
 test('setup: keep warm hides the exhaust fan and never sends it', `
   await until(() => sent().some(m => m.ready), 'ready posted');
@@ -1415,6 +1489,26 @@ test('printers tab: every printer with its state, file, temperatures and picture
   eq(last('fleet_allow').host, '192.0.2.20', 'Allow asks for that printer');
   await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', printers: [], printer_choices: []}});
   await until(() => !q('[data-tab="fleet"]'), 'the tab goes with the second printer');
+`);
+test('printers tab: a poll that fails after cards were shown marks them as not updating (U1-058)', `
+  await connect();
+  await ${PRINTERS_CFG};
+  await until(() => q('[data-tab="fleet"]'), 'the Printers tab with two');
+  await tab('fleet');
+  await until(() => last('fleet'), 'first poll');
+  const first = last('fleet');
+  await reply(first, {printers: [
+    {host: '192.0.2.10', name: 'Left', active: true, online: true, error: '', state: 'printing', filename: 'benchy.gcode', progress: 0.42,
+     left: 4320, nozzle: null, bed: null, image: null},
+    {host: '192.0.2.20', name: 'Right', active: false, online: true, error: '', state: 'standby', filename: '', progress: null,
+     left: null, nozzle: null, bed: null, image: null}]});
+  await until(() => qa('[data-test="fleet"] > li').length === 2, 'cards shown');
+  assert(!byTest('fleet-stale'), 'no notice while polls answer');
+  await until(() => last('fleet') !== first, 'second poll', 8000);
+  await fail(last('fleet'), 'plugin busy');
+  await until(() => byTest('fleet-stale'), 'the failed poll is said');
+  assert(text(byTest('fleet-stale')).includes('not updating') && text(byTest('fleet-stale')).includes('plugin busy'), 'why and since when: ' + text(byTest('fleet-stale')));
+  eq(qa('[data-test="fleet"] > li').length, 2, 'the cards stay');
 `);
 test('settings: Discard drops what was typed and shows the saved values', `
   await connect();
@@ -2335,6 +2429,7 @@ test('files: Delete asks once, with the names; the camera folder is read only an
   await again(TREE, {...${JSON.stringify(ABC)}, files: ${JSON.stringify(ABC.files.slice(2))}});
   await until(() => document.activeElement && document.activeElement.dataset.file === 'gcodes/c.gcode', 'the keyboard stays in the list, on the row that is left');
   // Enter on a row is the page's main action for it: Print, which asks first.
+  await post({type: 'status', data: VIEW()});   // Print waits for the printer's status (U1-059)
   await click(row('c'));
   assert(btn('Print c.gcode') && !btn('Print c.gcode').classList.contains('p-button-secondary'), 'Print is the one primary action');
   row('c').focus();
@@ -2343,6 +2438,15 @@ test('files: Delete asks once, with the names; the camera folder is read only an
   assert(dialogText().includes('c.gcode') && dialogText().includes('Bench U1'), dialogText());
   await no();
   eq(cmds('print_file'), [], 'Go back prints nothing');
+  // A busy U1: the button, the menu item and Enter follow one rule, and nothing asks first (U1-059).
+  await post({type: 'status', data: VIEW({busy: true, state: 'printing'})});
+  assert(btn('Print c.gcode').disabled && btn('Print c.gcode').getAttribute('aria-describedby') === 'heads-why', 'Print off, pointing at the reason');
+  row('c').focus();
+  await press('Enter');
+  await settle();
+  assert(!dialogOpen(), 'Enter on a busy U1 asks nothing');
+  eq(cmds('print_file'), [], 'nor prints');
+  await post({type: 'status', data: VIEW()});
   await click(folderEl('camera'));
   eq(last('cmd', 'files').args.path, 'camera', 'the other root');
   await reply(last('cmd', 'files'), {path: 'camera', dirs: [], files: [{name: 'shot.jpg', size: 2000, modified: 9}]});
@@ -3264,6 +3368,17 @@ test('AI assistants: each printer\'s AI control is sent on its own; the warning 
   assert(text(rows[0]).includes('pause') && !q('[data-state="error"]', rows[0]), 'a refusal is a warning, never an error: ' + text(rows[0]));
   assert(q('[data-state="ok"]', rows[1]), 'a call that was done is ok');
 `);
+test('AI assistants: a level change that fails shows the stored level again (U1-014)', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',
+    ai: {available: true, printers: [{name: 'Garage U1', address: '10.0.0.5', level: 'full'}]}}});
+  await tab('settings');
+  await click(link('ai'));
+  await pick(q('[data-ai="10.0.0.5"]'), 'Off');
+  eq(last('ai_control').value, 'off', 'sent');
+  await fail(last('ai_control'), 'refused');
+  await until(() => text(q('[data-ai="10.0.0.5"]')) === 'Full', 'Full again, never the Off that was not stored: ' + text(q('[data-ai="10.0.0.5"]')));
+`);
 test('Snapmaker Cloud: through the account the camera and touchscreen say they need the LAN', `
   await connect('extended');
   const why = 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.';
@@ -3407,6 +3522,7 @@ test('Snapmaker Cloud: sign in with email and password, choose the U1; the passw
   await until(() => last('cloud_state'), 'asks for the state');
   await reply(last('cloud_state'), {state: 'not_running', text: "Snapmaker Orca isn't running.", signed_in: false, email: '', region: 'global'});
   await until(() => byTest('cloud-login'), 'the sign-in form');
+  eq(byTest('cloud-chip').dataset.state, 'idle', 'signed out with no Snapmaker Orca: neutral, not a warning (U1-019)');
   assert(byTest('cloud-sign-in').disabled, 'nothing to send yet');
   await type(byTest('cloud-email'), 'me@example.com');
   await type(byTest('cloud-password'), 'hunter2');
@@ -3424,9 +3540,10 @@ test('Snapmaker Cloud: sign in with email and password, choose the U1; the passw
   await reply(last('cloud_sign_in'), {signed_in: true, email: 'me@example.com', region: 'global'});
   await until(() => sent().filter(m => m.type === 'cloud_state').length === 2, 'state read again');
   assert(!byTest('cloud-password') || byTest('cloud-password').value === '', 'the password field is emptied');
-  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'me@example.com', region: 'global'});
+  await reply(last('cloud_state'), {state: 'no_printer', text: 'Signed in. Choose your U1 below.', signed_in: true, email: 'me$&@example.com', region: 'global'});
   await until(() => byTest('cloud-account'), 'signed in');
-  assert(text(byTest('cloud-account')).includes('me@example.com'), text(byTest('cloud-account')));
+  eq(text(byTest('cloud-account')), 'Signed in as me$&@example.com', 'the address as it is, never read as a pattern (U1-089)');
+  eq(byTest('cloud-chip').dataset.state, 'warn', 'signed in without a U1 chosen: a warning');
   await until(() => last('cloud_printers'), 'asks for the printers');
   await reply(last('cloud_printers'), {printers: [{id: '42', sn: 'U1SN0001', name: 'Shop', model: 'U1', online: true}]});
   await pick(byTest('cloud-printer'), 'Shop (U1SN0001)');
@@ -3721,6 +3838,19 @@ test('dashboard: the console is a widget of the default layout and there is no C
   eq(shown(), DEFAULT_IDS, 'the default layout');
   assert(!q('.oui-dash-frame') && !q('.oui-dash-handle'), 'no frames or handles outside edit mode');
 ` + CONSOLE_CHECK);
+
+test('dashboard: the bed mesh is read again only after a mesh was probed, not on every return (U1-093)', DASH_JS + `
+  await READY({v: 1, active: 0, layouts: [{name: 'Mesh', items: [{id: 'bed_mesh', x: 0, y: 0, w: 3, h: 4}]}]});
+  await until(() => last('cmd', 'bed_mesh'), 'reads the printer mesh');
+  await reply(last('cmd', 'bed_mesh'), {points: [[-0.15, 0, 0.1], [-0.05, 0.02, 0.2]], origin: [20, 10], size: [160, 80], profile: 'default'});
+  await until(() => byTest('bed-mesh-plot'), 'plot');
+  await tab('settings'); await tab('dash'); await settle();
+  eq(cmds('bed_mesh').length, 1, 'no second read for a return to the Dashboard');
+  assert(byTest('bed-mesh-plot'), 'the plot stays');
+  await post({type: 'status', data: VIEW({machine_state: 'BED_LEVELING', busy: true})});
+  await post({type: 'status', data: VIEW()});
+  await until(() => cmds('bed_mesh').length === 2, 'read again once the bed was probed');
+`);
 
 test('dashboard: bed mesh rotates by pointer and keyboard and fits a 3 by 4 widget', DASH_JS + `
   const layout = {v: 1, active: 0, layouts: [{name: 'Mesh', items: [{id: 'bed_mesh', x: 0, y: 0, w: 3, h: 4}]}]};
@@ -4253,6 +4383,17 @@ test('status block: a print that ended says what it took and offers Print again;
   await post({type: 'status', data: VIEW()});
   await click(byTest('choose-file'));
   eq(q('[data-tab="files"]').getAttribute('aria-selected'), 'true', 'Choose a file opens the Files tab');
+`);
+
+test('controls: a light switch the printer refuses shows the light as it is again (U1-014)', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW({light: false})});
+  assert(!q('#light').checked, 'off to start');
+  await mouse(q('#light'));
+  await until(() => last('cmd', 'light'), 'light sent');
+  eq(last('cmd', 'light').args, {on: true}, 'asked to turn on');
+  await fail(last('cmd', 'light'), 'refused');
+  await until(() => !q('#light').checked, 'the switch is off again');
 `);
 
 test('controls: the top cover says its mode and Apply waits for a different one; a cover that is not fitted has no control', `

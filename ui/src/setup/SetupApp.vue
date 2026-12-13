@@ -186,8 +186,10 @@ const menuItems = (): OuiMenuItem[] => [
   ...(dialogPrefs.value.length ? [{ label: t('setup.prefsButton'), icon: settingsIcon, id: 'prefs', disabled: busy.value || sent.value, run: () => { prefsOpen.value = true; } }] : []),
   { label: t('setup.pluginSettings'), icon: wrench, id: 'plugin-settings', run: openSettings }];
 
+// Escape cancels the print setup only when nothing open took it first: listened in the bubble phase, so a menu or
+// overlay that handles its own Escape (preventDefault) closes alone (U1-015).
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && !document.querySelector('.p-select-overlay, .p-popover, .p-dialog, .p-dialog-mask')) cancel();
+  if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.p-select-overlay, .p-popover, .p-dialog, .p-dialog-mask, .oui-menu')) cancel();
 }
 let timer = 0;
 onMounted(() => {
@@ -214,11 +216,11 @@ onMounted(() => {
     for (const [f, h] of Object.entries(m.map || {})) if (autoNext || !touched.has(f)) map[f] = h as number;
     if (autoNext) { touched.clear(); autoNext = false; }
   });
-  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('keydown', onKey);
   bridge.post({ ready: true });
   timer = window.setInterval(refresh, 3000);
 });
-onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keydown', onKey, true); });
+onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keydown', onKey); });
 </script>
 
 <template>

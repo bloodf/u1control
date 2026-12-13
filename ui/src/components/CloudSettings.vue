@@ -10,6 +10,7 @@ import { config, saveOnly, saving } from '../app/settings';
 import * as bridge from '../core/bridge';
 import { message } from '../core/tracker';
 import { deviceTab } from '../core/host';
+import { useSnapBack } from '../core/snapback';
 import { t } from '../core/i18n';
 // Snapmaker Cloud (src/u1control/snapid.py, cloudlink.py): signed in to the user's own Snapmaker account, the tab
 // controls the chosen U1 through it; signed out, Snapmaker Orca's read-only connection (snapcloud.py). Its texts come
@@ -26,8 +27,14 @@ const text = computed<Record<string, string>>(() => config.value?.settings.cloud
 const saved = computed(() => config.value?.settings.snapmaker_cloud === true);
 const chosen = computed<Partial<CloudPrinter>>(() => config.value?.settings.cloud_printer ?? {});
 const state = ref<CloudState | null>(null);
-// A U1 that is off is a state (grey), not a warning.
-const tone = computed(() => (state.value?.state === 'connected' ? 'ok' : state.value?.state === 'offline' ? 'offline' : 'warn'));
+// A U1 that is off is a state (grey), not a warning. Signed out with no Snapmaker Orca to fall back on, the sign-in
+// form below is the way in: a neutral state, not a warning (U1-019).
+const tone = computed(() => {
+  const st = state.value;
+  if (st?.state === 'connected') return 'ok';
+  if (st?.state === 'offline') return 'offline';
+  return !st?.signed_in && (st?.state === 'not_running' || st?.state === 'no_access') ? 'idle' : 'warn';
+});
 const account = computed(() => (state.value?.signed_in ? state.value : null));
 let asked = 0;   // only the newest answer is shown: an older one arriving late (switch flipped meanwhile) is dropped
 
@@ -37,8 +44,10 @@ const pending = ref(0);
 const busy = computed(() => pending.value > 0);
 const problem = ref('');
 const printers = ref<CloudPrinter[] | null>(null);
-const regions = computed(() => [{ value: 'global', label: text.value.region_global ?? 'Global' },
-  { value: 'cn', label: text.value.region_cn ?? 'China mainland' }]);
+const regions = computed(() => [{ value: 'global', label: text.value.region_global ?? t('cloud.regionGlobal') },
+  { value: 'cn', label: text.value.region_cn ?? t('cloud.regionCn') }]);
+// The address goes in as it is: a function replacement, so a "$&" or "$1" in it is never read as a pattern (U1-089).
+const signedInAs = (email: string) => (text.value.signed_in_as ? text.value.signed_in_as.replace('%s', () => email) : t('cloud.signedInAs', { email }));
 const printerOptions = computed(() => {
   const list = printers.value ?? [];
   const known = list.some(p => p.sn === chosen.value.sn) || !chosen.value.sn ? list
@@ -74,8 +83,9 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
 
 /** The switch is saved at once, like choosing a printer: the tab moves to (or away from) the cloud's U1. */
 // Only this setting is sent: whatever is typed but unsaved elsewhere in Settings stays a draft (saveOnly).
+const enable = useSnapBack(), printerPick = useSnapBack();
 function toggle(on: boolean): void {
-  void saveOnly({ snapmaker_cloud: on });
+  void saveOnly({ snapmaker_cloud: on }).then(ok => (ok ? undefined : enable.snap()));
 }
 
 async function run(job: () => Promise<void>): Promise<void> {
@@ -126,27 +136,27 @@ function loadPrinters(): Promise<void> {
 function choose(sn: string): void {
   const p = (printers.value ?? []).find(x => x.sn === sn);
   if (!p) return;
-  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name } }).then(ok => (ok ? check() : undefined));
+  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name } }).then(ok => (ok ? check() : printerPick.snap()));
 }
 </script>
 
 <template>
-  <OuiFormSection id="cloud" :icon="external" tone="teal" :title="text.title ?? 'Snapmaker Cloud'" :aria-label="text.title ?? 'Snapmaker Cloud'" :description="text.help">
+  <OuiFormSection id="cloud" :icon="external" tone="teal" :title="text.title ?? t('cloud.title')" :aria-label="text.title ?? t('cloud.title')" :description="text.help">
     <template v-if="saved && state" #status><OuiStatus :state="tone" data-test="cloud-chip">{{ state.text }}</OuiStatus></template>
     <OuiFormRow :label="text.enable" for="c-cloud" :hint="text.note">
-      <ToggleSwitch :model-value="saved" input-id="c-cloud" :disabled="saving" data-test="cloud-enable" @update:model-value="toggle($event as boolean)" />
+      <ToggleSwitch :key="enable.key.value" :model-value="saved" input-id="c-cloud" :disabled="saving" data-test="cloud-enable" @update:model-value="toggle($event as boolean)" />
     </OuiFormRow>
     <template v-if="saved && state">
       <template v-if="account">
         <OuiFormRow :label="text.account" :hint="text.account_help">
           <span class="cloud-row">
-            <span data-test="cloud-account">{{ (text.signed_in_as ?? 'Signed in as %s').replace('%s', account.email ?? '') }}</span>
+            <span data-test="cloud-account">{{ signedInAs(account.email ?? '') }}</span>
             <Button size="small" severity="secondary" :label="text.sign_out" :disabled="busy" data-test="cloud-sign-out" @click="signOut" />
           </span>
         </OuiFormRow>
         <OuiFormRow :label="text.printer" for="c-cloud-printer" :hint="printers && !printers.length ? text.no_printers : undefined">
           <span class="cloud-row">
-            <Select input-id="c-cloud-printer" :model-value="chosen.sn" :options="printerOptions" option-label="label" option-value="value"
+            <Select :key="printerPick.key.value" input-id="c-cloud-printer" :model-value="chosen.sn" :options="printerOptions" option-label="label" option-value="value"
               :placeholder="text.choose_printer" :disabled="busy || saving" :aria-label="text.printer" data-test="cloud-printer"
               @update:model-value="choose($event as string)" />
             <Button size="small" severity="secondary" :label="text.reload" :disabled="busy" data-test="cloud-reload" @click="loadPrinters" />

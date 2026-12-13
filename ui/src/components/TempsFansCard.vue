@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputNumber from 'primevue/inputnumber';
 import { OuiEmpty, OuiPanel, OuiReadout, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
@@ -38,9 +38,11 @@ const fans = computed<FanRow[]>(() => {
   return [guided('part', st.value?.fan), guided('aux', st.value?.aux_fan), ...(p?.fitted === false ? [] : [cover('exhaust', p?.exhaust), cover('inner', p?.inner)])];
 });
 const draft = ref<Record<string, number | null>>({});
+watch(() => s.epoch, () => { draft.value = {}; });   // another printer: no typed fan speed carried over (U1-060)
 async function setFan(f: FanRow) {
-  const v = draft.value[f.id];
-  if (v == null || f.off || !f.cmd) return;
+  const typed = draft.value[f.id];
+  if (typed == null || f.off || !f.cmd) return;
+  const v = Math.min(100, Math.max(0, typed));   // the raw typed number arrives before the field clamps it (U1-093)
   const r = await run({ key: f.key, label: f.act, cmd: f.cmd, args: { fan: f.id, percent: v }, okText: f.done });
   if (r.ok) draft.value = { ...draft.value, [f.id]: null };
 }

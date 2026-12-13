@@ -15,6 +15,7 @@ import AiControl from './AiControl.vue';
 import CloudSettings from './CloudSettings.vue';
 import { message } from '../core/tracker';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
+import { useSnapBack } from '../core/snapback';
 import { config, form, dirty, saving, save, discard, valueOf } from '../app/settings';
 import { ask } from '../core/dialog';
 import { t, tMaybe, langPref, setLangPref, autoLocale, fmt, clockPref, setClockPref } from '../core/i18n';
@@ -90,8 +91,10 @@ const PREFS = ['bed_level', 'flow_calibrate', 'time_lapse_camera', 'auto_refill'
 const CAMERA = ['spaghetti_detect', 'bed_check'];   // shown only when the printer has DEFECT_DETECTION_CONFIG
 const prefs = computed(() => Object.entries(s.status?.options ?? {}).filter(([k]) => k !== 'unload_when_done' && (!CAMERA.includes(k) || (s.status?.features ?? []).includes(k))));
 const prefLabel = (k: string) => (PREFS.includes(k) ? t(`pref.${k}` as any) : k);
+const prefSwitches = useSnapBack();
 async function setPref(k: string, v: boolean) {
-  await run({ key: `pref:${k}`, label: t('act.prefs'), cmd: 'preferences', args: { prefs: { [k]: v } }, okText: t('ok.prefs') });
+  const r = await run({ key: `pref:${k}`, label: t('act.prefs'), cmd: 'preferences', args: { prefs: { [k]: v } }, okText: t('ok.prefs') });
+  if (!r.ok) prefSwitches.snap();
 }
 
 const CAL = [{ kind: 'bed_mesh', label: 'cal.bed_mesh', help: 'cal.meshHelp', icon: grid }, { kind: 'input_shaper', label: 'cal.input_shaper', help: 'cal.shaperHelp', icon: chart },
@@ -267,7 +270,7 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
 
       <OuiFormSection id="options" :icon="clipboard" :title="t('prefs.title')" :aria-label="t('prefs.title')" :description="t('prefs.help')">
         <OuiFormRow v-for="[k, v] in prefs" :key="k" :label="prefLabel(k)" :for="`pref-${k}`">
-          <ToggleSwitch :input-id="`pref-${k}`" :model-value="!!v" :disabled="!!controlsOff || busy || tracker.isBusy(`pref:${k}`)"
+          <ToggleSwitch :key="prefSwitches.key.value" :input-id="`pref-${k}`" :model-value="!!v" :disabled="!!controlsOff || busy || tracker.isBusy(`pref:${k}`)"
                         :aria-describedby="why" :data-pref="k" @update:model-value="setPref(k, $event)" />
         </OuiFormRow>
         <p v-if="!prefs.length" class="oui-muted u1-pad">{{ t('prefs.none') }}</p>

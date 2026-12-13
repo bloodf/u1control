@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputNumber from 'primevue/inputnumber';
 import Select from 'primevue/select';
@@ -8,6 +8,7 @@ import { OuiControlRow, OuiEmpty, OuiPanel } from '@orca-plugins/ui-foundation/s
 import { light, speed as speedIcon, thermometer, wind } from '@orca-plugins/ui-foundation/src/icons';
 import HeaterControl from './HeaterControl.vue';
 import { s, run, tracker, controlsOff } from '../app/store';
+import { useSnapBack } from '../core/snapback';
 import { locale, t } from '../core/i18n';
 import { acceptDot } from '../core/decimal-input';
 import { coverMode, parseSpeed } from '../core/logic';
@@ -37,6 +38,9 @@ const purNow = computed(() => (cover.value === 'cooling' ? (applied.value === 's
 const purPick = ref<string | null>(null);
 const purChoice = computed(() => purPick.value ?? purNow.value);
 const purText = computed(() => (cover.value ? t(`purifier.${purNow.value ?? cover.value}` as any) : undefined));
+// Another printer (or a reconnect): drafts go; the cover mode this page set is kept only for the same printer (U1-060).
+watch(() => s.epoch, () => { speedDraft.value = null; purPick.value = null; });
+watch(() => s.info?.address, (a, was) => { if (a && was && a !== was) applied.value = null; });
 const purOptions = computed(() => ['strong', 'weak', 'keep-warm', 'idle'].map(v => ({ value: v, label: t(`purifier.${v}` as any) })));
 async function setPurifier() {
   const mode = purChoice.value;
@@ -44,8 +48,9 @@ async function setPurifier() {
   const r = await run({ key: 'purifier', label: t('act.purifier'), cmd: 'purifier', args: { mode }, okText: t('ok.purifier') });
   if (r.ok) { applied.value = mode; purPick.value = null; }
 }
+const lightSwitch = useSnapBack();
 async function setLight(on: boolean) {
-  await run({ key: 'light', label: t('act.light'), cmd: 'light', args: { on } });
+  if (!(await run({ key: 'light', label: t('act.light'), cmd: 'light', args: { on } })).ok) lightSwitch.snap();
 }
 </script>
 
@@ -77,7 +82,7 @@ async function setLight(on: boolean) {
                   data-focus-key="purifier" @click="setPurifier" />
         </OuiControlRow>
         <OuiControlRow :label="t('light.label')" :icon="light" tone="lime" for="light" :value="st.light == null ? t('common.unknown') : t(st.light ? 'mode.on' : 'mode.off')">
-          <ToggleSwitch input-id="light" :model-value="!!st.light" :disabled="!!controlsOff || tracker.isBusy('light')" :aria-describedby="why" @update:model-value="setLight" />
+          <ToggleSwitch :key="lightSwitch.key.value" input-id="light" :model-value="!!st.light" :disabled="!!controlsOff || tracker.isBusy('light')" :aria-describedby="why" @update:model-value="setLight" />
         </OuiControlRow>
       </div>
     </div>

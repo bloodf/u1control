@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import { OuiEmpty, OuiIcon, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { download, toolhead, upload, x } from '@orca-plugins/ui-foundation/src/icons';
 import HeadCard from './HeadCard.vue';
-import { s, run, tracker, guidedWhy } from '../app/store';
+import { s, run, tracker, guidedWhy, printerName } from '../app/store';
 import { ask } from '../core/dialog';
 import { t } from '../core/i18n';
 import { loadable, unloadable } from '../core/spool-level';
@@ -28,7 +28,9 @@ const heads = computed(() => (s.status?.heads ?? []).map((h, i) => {
 }));
 const count = (m: Mode) => heads.value.filter(h => h[m]).length;
 const can = (h: { load: boolean; unload: boolean }) => !!mode.value && h[mode.value];
-const list = computed(() => chosen.value.map(i => `T${i + 1}`).join(', '));
+// Only ticked heads that can still go: a head that stopped being loadable (or unloadable) is never sent (U1-060).
+const picked = computed(() => chosen.value.filter(i => mode.value && heads.value[i]?.[mode.value]));
+const list = computed(() => picked.value.map(i => `T${i + 1}`).join(', '));
 const running = computed(() => tracker.isBusy('feed:many'));
 const K = {
   load: { start: 'heads.many.loadStart', pick: 'heads.many.loadPick', go: 'heads.many.loadGo', no: 'heads.many.notAtInlet',
@@ -41,16 +43,19 @@ function open(m: Mode) {
   chosen.value = heads.value.filter(h => h[m]).map(h => h.i);
   mode.value = m;
 }
+// Another printer in the header: the picker of the previous one closes.
+watch(() => s.epoch, () => { mode.value = null; chosen.value = []; });
 function flip(i: number) {
   chosen.value = chosen.value.includes(i) ? chosen.value.filter(x => x !== i) : [...chosen.value, i].sort();
 }
 async function go() {
   const m = mode.value, names = list.value;
-  if (!m || !chosen.value.length) return;
+  const sent = picked.value;
+  if (!m || !sent.length) return;
   const k = K[m];
-  if (!await ask({ title: t(k.act, { list: names }), text: t(k.text, { list: names }), yes: t(k.yes, { list: names }), no: t('common.goBack') })) return;
-  const r = await run({ key: 'feed:many', label: t(k.act, { list: names }), cmd: k.cmd, args: { heads: chosen.value },
-    okText: t(k.ok, { list: names }), timeoutMs: 180000 * chosen.value.length + 60000 });
+  if (!await ask({ title: t(k.act, { list: names }), text: t(k.text, { list: names, printer: printerName.value }), yes: t(k.yes, { list: names }), no: t('common.goBack') })) return;
+  const r = await run({ key: 'feed:many', label: t(k.act, { list: names }), cmd: k.cmd, args: { heads: sent },
+    okText: t(k.ok, { list: names }), timeoutMs: 180000 * sent.length + 60000 });
   if (r.ok) mode.value = null;
 }
 </script>
@@ -68,10 +73,10 @@ async function go() {
     </template>
     <div v-if="s.status && mode" id="heads-many" class="u1-many" role="group" :aria-label="t(K[mode].pick)" data-test="many-bar">
       <span class="u1-many-label">{{ t(K[mode].pick) }}</span>
-      <button v-for="h in heads" :key="h.i" type="button" class="u1-many-head" :aria-pressed="chosen.includes(h.i)" :disabled="!can(h) || running"
+      <button v-for="h in heads" :key="h.i" type="button" class="u1-many-head" :aria-pressed="picked.includes(h.i)" :disabled="!can(h) || running"
               :title="can(h) ? '' : t(K[mode].no, { n: h.n })" :data-many="h.i" @click="flip(h.i)">
         <span class="u1-many-dot" :style="{ background: h.colour || 'transparent' }" />T{{ h.n }}</button>
-      <Button size="small" :label="t(K[mode].go, { n: chosen.length })" :disabled="!chosen.length || !!guidedWhy || running" :loading="running"
+      <Button size="small" :label="t(K[mode].go, { n: picked.length })" :disabled="!picked.length || !!guidedWhy || running" :loading="running"
               data-test="many-go" @click="go" />
     </div>
     <div v-if="s.status" class="oui-cards">

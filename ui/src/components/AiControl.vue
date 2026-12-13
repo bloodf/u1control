@@ -9,6 +9,7 @@ import { message } from '../core/tracker';
 import { t, fmt } from '../core/i18n';
 import * as bridge from '../core/bridge';
 import { deviceTab } from '../core/host';
+import { useSnapBack } from '../core/snapback';
 
 // Settings > AI assistants (Discussion #158): what an AI assistant may do with each U1 through OrcaSlicer 2.6's MCP
 // server (the plugin's mcp_ops.py), and the calls it made this session. Reading is always allowed; the level is
@@ -16,11 +17,13 @@ import { deviceTab } from '../core/host';
 interface AiPrinter { name: string; address: string; level: string }
 const ai = computed<{ available: boolean; printers: AiPrinter[] }>(() => config.value?.settings.ai ?? { available: false, printers: [] });
 const LEVELS = computed(() => (['off', 'pause', 'full'] as const).map(value => ({ value, label: t(`ai.${value}`) })));
+const levels = useSnapBack();
 async function setLevel(p: AiPrinter, value: string) {
   try {
     await bridge.request({ type: 'ai_control', host: p.address, value });
   } catch (err) {
     tracker.notify('error', message(err));
+    levels.snap();   // a failed change shows the stored level again, never the one picked (U1-014)
   }
 }
 </script>
@@ -35,7 +38,7 @@ async function setLevel(p: AiPrinter, value: string) {
     </div>
     <template v-if="!deviceTab">
       <OuiFormRow v-for="p in ai.printers" :key="p.address" :label="p.name" :hint="p.address">
-        <Select :model-value="p.level" :options="LEVELS" option-label="label" option-value="value" :aria-label="`${t('ai.level')}: ${p.name}`"
+        <Select :key="levels.key.value" :model-value="p.level" :options="LEVELS" option-label="label" option-value="value" :aria-label="`${t('ai.level')}: ${p.name}`"
                 :data-ai="p.address" @update:model-value="setLevel(p, $event as string)" />
       </OuiFormRow>
     </template>
