@@ -51,7 +51,7 @@ const spoolPick = useSnapBack();
 // A cancelled or failed link shows the bound spool again, never the one picked (U1-014).
 async function link(i: number, id: number) {
   await linkNow(i, id);
-  if ((bindings.value[String(i)] ?? 0) !== id) await spoolPick.snap();
+  if ((bindings.value[String(i)] ?? 0) !== id) spoolPick.snap();
 }
 async function linkNow(i: number, id: number) {
   const n = i + 1, force = tagged(i);

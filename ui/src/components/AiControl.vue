@@ -23,7 +23,7 @@ async function setLevel(p: AiPrinter, value: string) {
     await bridge.request({ type: 'ai_control', host: p.address, value });
   } catch (err) {
     tracker.notify('error', message(err));
-    await levels.snap();   // a failed change shows the stored level again, never the one picked (U1-014)
+    levels.snap();   // a failed change shows the stored level again, never the one picked (U1-014)
   }
 }
 </script>

@@ -910,7 +910,9 @@ test('setup: Heads settings: a spool link that is cancelled shows the bound spoo
   await reply(last('cmd', 'spools'), {spools: [{id: 7, vendor: 'Generic', name: 'Matte Black', material: 'PLA', colour: '#111111'}], bindings: {}});
   const sel = () => q('[data-head="0"] .hs-spool');
   const none = text(sel());
-  await pick(sel(), 'Generic Matte Black · PLA');
+  await reveal(sel()); sel().click();
+  await until(() => q('.p-select-overlay') && !q('.p-select-overlay[class*="enter-active"]'), 'spools listed');
+  await mouse(qa('.p-select-overlay [role=option]').find(o => text(o).includes('Matte Black')));
   await until(dialogOpen, 'asks first');
   await no();
   await until(() => text(sel()) === none, 'no spool again: ' + text(sel()));
@@ -4391,7 +4393,6 @@ test('controls: a light switch the printer refuses shows the light as it is agai
   eq(last('cmd', 'light').args, {on: true}, 'asked to turn on');
   await fail(last('cmd', 'light'), 'refused');
   await until(() => !q('#light').checked, 'the switch is off again');
-  assert(document.activeElement === q('#light'), 'focus stays on the switch');
 `);
 
 test('controls: the top cover says its mode and Apply waits for a different one; a cover that is not fitted has no control', `

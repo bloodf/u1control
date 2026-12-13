@@ -50,7 +50,7 @@ async function setPurifier() {
 }
 const lightSwitch = useSnapBack();
 async function setLight(on: boolean) {
-  if (!(await run({ key: 'light', label: t('act.light'), cmd: 'light', args: { on } })).ok) await lightSwitch.snap();
+  if (!(await run({ key: 'light', label: t('act.light'), cmd: 'light', args: { on } })).ok) lightSwitch.snap();
 }
 </script>
 

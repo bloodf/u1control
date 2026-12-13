@@ -94,7 +94,7 @@ const prefLabel = (k: string) => (PREFS.includes(k) ? t(`pref.${k}` as any) : k)
 const prefSwitches = useSnapBack();
 async function setPref(k: string, v: boolean) {
   const r = await run({ key: `pref:${k}`, label: t('act.prefs'), cmd: 'preferences', args: { prefs: { [k]: v } }, okText: t('ok.prefs') });
-  if (!r.ok) await prefSwitches.snap();
+  if (!r.ok) prefSwitches.snap();
 }
 
 const CAL = [{ kind: 'bed_mesh', label: 'cal.bed_mesh', help: 'cal.meshHelp', icon: grid }, { kind: 'input_shaper', label: 'cal.input_shaper', help: 'cal.shaperHelp', icon: chart },
