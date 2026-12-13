@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 
 from i18n import tr
-from moonraker import PrinterError
+from moonraker import PrinterError, _NoRedirect
 
 APP_DIR = "Snapmaker_Orca"
 HOST = "snapmaker-cloud"   # the target host of the printer seen this way (Service makes a Gateway for it)
@@ -60,6 +60,7 @@ NO_PRINTER = "Select your U1 in Snapmaker Orca's Device tab."
 NO_ANSWER = "Snapmaker Orca isn't answering. U1 Control keeps trying."
 NO_ACCESS = "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it."
 CHOOSE = "Signed in. Choose your U1 below."
+SIGN_IN_HERE = "Sign in below to use your Snapmaker account."   # signed out, and no Snapmaker Orca found to help
 REASONS = {"not_running": NOT_RUNNING, "signed_out": SIGNED_OUT, "no_printer": NO_PRINTER, "no_answer": NO_ANSWER,
            "no_access": NO_ACCESS}
 CONNECTED = "Connected to %s"
@@ -79,7 +80,7 @@ TEXT = {"title": "Snapmaker Cloud (experimental)",
         "choose_printer": "Choose your U1", "no_printers": "No printer on this account. Add your U1 in the Snapmaker app first.",
         "reload": "Reload"}
 
-_LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
+_LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())   # never a proxy or a redirect
 
 
 class ReadOnly(PrinterError):

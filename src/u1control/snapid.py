@@ -42,6 +42,7 @@ SIGNED_OUT = "Signed out of Snapmaker: sign in again in Settings > Snapmaker Clo
 BUSY = "Snapmaker Cloud is busy. Try again in a minute."
 NO_ANSWER = "Snapmaker Cloud didn't answer (%s)."
 REFUSED = "Snapmaker Cloud refused the request: %s"
+MULTIPART = "Snapmaker Cloud asked for this file in parts, which U1 Control can't send yet."
 
 
 class CloudError(PrinterError):
@@ -99,6 +100,8 @@ class Account:
                                                   for k in ("access_token", "refresh_token", "email")):
             return {}, True
         data["region"] = data.get("region") if data.get("region") in REGIONS else "global"
+        if type(data.get("expires_at")) not in (int, float):   # a damaged file: 0 refreshes the tokens before use
+            data["expires_at"] = 0
         return data, True
 
     def _file_stamp(self):
@@ -367,7 +370,8 @@ class Account:
         return out
 
     def mqtt_cert(self):
-        """The account's broker login: {"endpoint", "port", "cert", "key", "client_id"} (PEM strings)."""
+        """The account's broker login: {"endpoint", "port", "cert", "key", "client_id"} (PEM strings), and "topics":
+        {"subscribe": [...], "publish": [...]} when the answer has its own topic map (cloudlink checks each one)."""
         d = self.api("GET", "/user/device/getMqttCert")
         if not isinstance(d, dict):
             raise CloudError(tr(REFUSED) % tr("no broker login"))
@@ -376,22 +380,36 @@ class Account:
                 "cert": pick("cert", "secretId"), "key": pick("key", "secretKey"), "client_id": pick("clientId", "clientid")}
         if not (cert["endpoint"] and cert["cert"] and cert["key"] and cert["client_id"]):
             raise CloudError(tr(REFUSED) % tr("incomplete broker login"))
+        given = d.get("topics") if isinstance(d.get("topics"), dict) else {}
+        listed = lambda v: [v] if isinstance(v, str) else [t for t in v if isinstance(t, str)] if isinstance(v, list) else []  # noqa: E731
+        topics = {"subscribe": listed(given.get("subscribe", d.get("subscribeTopics"))),
+                  "publish": listed(given.get("publish", d.get("publishTopics")))}
+        if topics["subscribe"] or topics["publish"]:
+            cert["topics"] = topics
         return cert
 
-    def upload(self, device_id, local_path, name, cancelled=None):
+    def upload(self, device_id, local_path, name, cancelled=None, progress=None):
         """Put a file in the account's cloud storage for a printer -> the URL the printer downloads it from.
         ponytail: one PUT per file (S3 takes up to 5 GB that way); Snapmaker Orca's 5 MiB parts only add retries."""
         body = {"fileName": name, "checkSum": file_sha256(local_path), "contentType": "application/octet-stream"}
         if device_id:
             body["deviceId"] = device_id
         target = self.api("POST", "/user/device/upload/create", body)
+        if isinstance(target, dict) and not target.get("url") and (target.get("uploadId") or target.get("uploadParts")):
+            # ponytail: Snapmaker Orca's parts protocol is not known well enough to send; said plainly until checked
+            if target.get("uploadId"):
+                try:
+                    self.api("POST", "/user/device/upload/cancel", {"uploadId": target["uploadId"]})
+                except (CloudError, OSError):
+                    pass
+            raise CloudError(tr(MULTIPART))
         if not isinstance(target, dict) or not isinstance(target.get("url"), str) or \
                 not target["url"].startswith("https://"):
             raise CloudError(tr(REFUSED) % tr("no upload address"))
         size = os.path.getsize(local_path)
         try:
             with open(local_path, "rb") as f:
-                req = urllib.request.Request(target["url"], data=_Cancellable(f, cancelled), method=str(target.get("method") or "PUT").upper(),
+                req = urllib.request.Request(target["url"], data=_Cancellable(f, cancelled, progress, size), method=str(target.get("method") or "PUT").upper(),
                                              headers={"Content-Type": "application/octet-stream",
                                                       "Content-Length": str(size),
                                                       "x-amz-checksum-sha256": body["checkSum"]})
@@ -419,15 +437,19 @@ class Account:
 
 class _Cancellable:
     """An upload body whose reads stop with UploadCancelled once cancelled() says so: a cancel ends the PUT between
-    blocks, not after the whole file."""
+    blocks, not after the whole file. progress(sent, size) after each block."""
 
-    def __init__(self, f, cancelled):
-        self._f, self._cancelled = f, cancelled
+    def __init__(self, f, cancelled, progress=None, size=0):
+        self._f, self._cancelled, self._progress, self._size, self._sent = f, cancelled, progress, size, 0
 
     def read(self, n=-1):
         if self._cancelled and self._cancelled():
             raise UploadCancelled()
-        return self._f.read(n)
+        block = self._f.read(n)
+        if block and self._progress:
+            self._sent += len(block)
+            self._progress(self._sent, self._size)
+        return block
 
 
 def _reason(answer, status):

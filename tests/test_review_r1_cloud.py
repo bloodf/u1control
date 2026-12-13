@@ -144,6 +144,10 @@ class KeepaliveTests(unittest.TestCase):
 class FakeCloudPrinter:
     def __init__(self, statuses):
         self.statuses, self.calls, self.sn = iter(statuses), [], SN
+        self.meta = lambda: {}
+
+    def take_pull_news(self):   # no fetch notices: the status and the file tell
+        return None
 
     def call(self, method, params=None, timeout=None):
         self.calls.append(method)
@@ -151,6 +155,8 @@ class FakeCloudPrinter:
             return next(self.statuses)
         if method == "server.files.pull":
             return {"state": "success"}
+        if method == "server.files.metadata":
+            return self.meta()
         return {}
 
 
@@ -188,6 +194,7 @@ class CloudUploadTests(unittest.TestCase):
 
     def test_how_an_earlier_fetch_ended_is_not_this_ones_failure(self):
         cloud, link = self.cloud([{"state": "cancelled"}, {"state": "downloading"}, {"state": "idle"}])
+        link.meta = lambda: {"size": 4, "modified": link.calls.count("server.files.get_status")}   # written by this fetch
         with mock.patch.object(cloudlink, "PULL_POLL", 0.01):
             self.assertEqual(cloud.upload(self.path, "part.gcode")["item"]["path"], "1234_part.gcode")
 

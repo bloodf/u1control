@@ -196,5 +196,31 @@ CLOUD = {
     'connection lost': _c('conexão perdida', 'conexión perdida', 'Verbindung verloren', '连接已断开', 'utracono połączenie', 'spojení ztraceno'),
     'signed in again': _c('nova sessão iniciada', 'sesión iniciada de nuevo', 'erneut angemeldet', '已重新登录', 'zalogowano ponownie', 'znovu přihlášeno'),
     'timeout': _c('tempo esgotado', 'tiempo agotado', 'Zeitüberschreitung', '超时', 'przekroczono czas', 'vypršel čas'),
+    "the U1 stopped without saving the file": _c(
+        "a U1 parou sem salvar o arquivo", "la U1 se detuvo sin guardar el archivo",
+        "der U1 hat aufgehört, ohne die Datei zu speichern", "U1 已停止，未保存文件",
+        "U1 przerwała bez zapisania pliku", "U1 skončila bez uložení souboru"),
+    "no internet connection": _c("sem conexão com a internet", "sin conexión a internet", "keine Internetverbindung",
+                                 "没有互联网连接", "brak połączenia z internetem", "chybí připojení k internetu"),
+    "no answer": _c("sem resposta", "sin respuesta", "keine Antwort", "无响应", "brak odpowiedzi", "žádná odpověď"),
+    "secure connection failed": _c("a conexão segura falhou", "falló la conexión segura",
+                                   "sichere Verbindung fehlgeschlagen", "安全连接失败",
+                                   "bezpieczne połączenie nie powiodło się", "zabezpečené spojení selhalo"),
+    "the broker refused the login": _c("o broker recusou o login", "el broker rechazó el acceso",
+                                       "der Broker hat die Anmeldung abgelehnt", "代理服务器拒绝了登录",
+                                       "broker odrzucił logowanie", "broker odmítl přihlášení"),
+    "connection refused": _c("conexão recusada", "conexión rechazada", "Verbindung abgelehnt", "连接被拒绝",
+                             "połączenie odrzucone", "spojení odmítnuto"),
+    "Snapmaker Cloud asked for this file in parts, which U1 Control can't send yet.": _c(
+        "O Snapmaker Cloud pediu este arquivo em partes, o que o U1 Control ainda não sabe enviar.",
+        "Snapmaker Cloud pidió este archivo por partes, algo que U1 Control aún no puede enviar.",
+        "Snapmaker Cloud wollte diese Datei in Teilen, die U1 Control noch nicht senden kann.",
+        "Snapmaker Cloud 要求分段上传此文件，U1 Control 目前还不支持。",
+        "Snapmaker Cloud poprosił o ten plik w częściach, czego U1 Control jeszcze nie potrafi wysłać.",
+        "Snapmaker Cloud požádal o tento soubor po částech, což U1 Control zatím neumí odeslat."),
+    "Sign in below to use your Snapmaker account.": _c(
+        "Entre abaixo para usar sua conta Snapmaker.", "Inicia sesión abajo para usar tu cuenta de Snapmaker.",
+        "Melden Sie sich unten an, um Ihr Snapmaker-Konto zu verwenden.", "请在下方登录以使用您的 Snapmaker 账户。",
+        "Zaloguj się poniżej, aby używać konta Snapmaker.", "Přihlas se níže a používej svůj účet Snapmaker."),
 }
 

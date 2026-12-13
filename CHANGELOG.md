@@ -13,6 +13,21 @@
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
 
+- **Snapmaker Cloud: a fetch the U1 gave up on is no longer taken for a finished upload.** Print through the cloud
+  waited for the U1's download status to leave "downloading", so a fetch that failed half-way, with an older file of
+  the same name on the U1, reported success and printed the old file. The upload now counts as done only when the U1
+  says so or the file was written again; the U1's own failure notice ends the wait at once with its reason, and a U1
+  that stopped without a notice is given up on after 20 s instead of 15 minutes (U1-002, U1-006).
+- **Snapmaker Cloud: connection failures are said in your language.** The broker's and the network's errors (no
+  internet, no answer, a refused or failed secure login) are short translated reasons; the raw text goes to the log
+  only, and the log names the broker, not the printer (U1-051).
+- **Snapmaker Cloud: smaller fixes.** Signed out with no Snapmaker Orca around, the chip points at the sign-in below
+  (U1-019); Snapmaker Orca's connection file is asked for at load only while no account is signed in (U1-053); a
+  topic map in the broker login is used (U1-054); OrcaSlicer shows upload progress during the cloud upload, and an
+  answer asking for a multi-part upload says so plainly (U1-055); a damaged expiry in the account file renews the
+  sign-in instead of failing every call (U1-088); the local Snapmaker Orca connection follows no redirect, storage
+  addresses are cut out of the U1's error text, and the log no longer carries the serial number in a topic (U1-089).
+
 ### Changed
 - **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
   `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and

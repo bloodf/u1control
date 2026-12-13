@@ -1718,6 +1718,8 @@ def cloud_state(account):
     """Settings' chip: {"state", "text"}. Signed in: the chosen U1 through the account; else Snapmaker Orca's."""
     if not account.signed_in:
         state = snapcloud.Gateway().state()
+        if state["state"] in ("not_running", "no_access"):   # no Snapmaker Orca to help: the sign-in here is the way
+            return {**state, "text": tr(snapcloud.SIGN_IN_HERE)}
         return {**state, "text": tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected"
                 else tr(snapcloud.REASONS[state["state"]])}
     client = cloudlink.current()
@@ -1749,9 +1751,11 @@ def cloud_grants(cfg):
 
 
 def cloud_reads(cap):
-    """Snapmaker Orca's lock file (its local connection's port), for the load-time request when the setting is on."""
+    """Snapmaker Orca's lock file (its local connection's port), for the load-time request when the setting is on and
+    no account is signed in here (only then is Snapmaker Orca's connection read: cloud_state)."""
     try:
-        wanted = load_settings(cap)["snapmaker_cloud"]
+        account = cloud_account()
+        wanted = load_settings(cap)["snapmaker_cloud"] and not (account is not None and account.signed_in)
     except Exception:
         return []
     return [os.path.join(d, snapcloud.LOCK) for d in snapcloud.data_dirs()] if wanted else []

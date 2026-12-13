@@ -159,7 +159,7 @@ class FakeAccount:
     def used(self, url):
         self._origins.add(url)
 
-    def upload(self, device_id, path, name, cancelled=None):
+    def upload(self, device_id, path, name, cancelled=None, progress=None):
         self.uploads.append((device_id, name))
         return "https://files.example.com/u/1234_%s" % name
 
@@ -285,8 +285,10 @@ class CloudTests(Broker):
 
     def test_upload_goes_through_the_cloud_and_the_u1_fetches_it(self):
         states = iter([{"state": "downloading", "percent": 40}, {"state": "idle"}])
+        written = iter(range(100))   # the file is written again by this fetch (its modified time moves on)
         self.answers({"server.files.pull": {"state": "success"}, "server.files.get_status": lambda p: next(states),
-                      "server.files.metadata": {"size": 4}, "printer.print.start": "ok"})
+                      "server.files.metadata": lambda p: {"size": 4, "modified": next(written)},
+                      "printer.print.start": "ok"})
         cloud = cloudlink.Cloud(self.link, "42", "Workshop")
         path = os.path.join(self.folder, "part.gcode")
         with open(path, "wb") as f:
@@ -315,8 +317,9 @@ class CloudTests(Broker):
 
     def test_a_storage_name_with_a_path_is_never_used(self):
         states = iter([{"state": "downloading"}, {"state": "idle"}])
+        written = iter(range(100))
         self.answers({"server.files.pull": {"state": "success"}, "server.files.get_status": lambda p: next(states),
-                      "server.files.metadata": {"size": 4}})
+                      "server.files.metadata": lambda p: {"size": 4, "modified": next(written)}})
         self.account.upload = lambda *a: "https://files.example.com/u/..%2F..%2Fconfig%2Fprinter.cfg"
         cloud = cloudlink.Cloud(self.link)
         path = os.path.join(self.folder, "part.gcode")
