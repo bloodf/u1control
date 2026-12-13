@@ -21,7 +21,7 @@
 
 ## ✨ What it does
 
-U1 Control is an OrcaSlicer 2.5 plugin for the Snapmaker U1. It adds a printer tab with the camera, the four toolheads, RFID tags, Spoolman spools, a file manager and the firmware settings. When you press **Print**, it matches every filament to a toolhead and fixes the U1 G-code, the way Snapmaker Orca does. It works with the stock Snapmaker firmware and with the [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), stays on your local network and needs no extra Python packages.
+U1 Control is an OrcaSlicer 2.5 plugin for the Snapmaker U1. It adds a printer tab with the camera, the four toolheads, RFID tags, Spoolman spools, a file manager and the firmware settings. When you press **Print**, it matches every filament to a toolhead and fixes the U1 G-code, the way Snapmaker Orca does. It works with the stock Snapmaker firmware and with the [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), stays on your local network by default (Snapmaker Cloud is opt-in) and needs no extra Python packages.
 
 <p align="center">
   <picture>
@@ -88,9 +88,9 @@ From a file:
 | Power-loss recovery | Resume or discard a print interrupted by a power cut, and see the printer's error list. |
 | Console | A Dashboard widget: send G-code and read the printer's replies. `M112` runs the emergency stop. |
 | Your dashboard | **Edit layout** on the Dashboard: drag widgets to move them, drag their edges or corners to resize them, remove them, add them from the list, and set the ones that have settings (camera shape, console lines, which readings show). Keep several named layouts and switch between them. Layouts are saved in U1 Control's settings. |
-| Theme | Settings > Language > **Theme**: Automatic (follows OrcaSlicer), Light or Dark. |
+| Theme | Settings > General > Language & appearance > **Theme**: Automatic (follows OrcaSlicer), Light or Dark. |
 | Settings | Bed mesh, input shaper and flow calibration, the Extended Firmware's settings, restart Klipper, restart Moonraker and reboot. |
-| Plugins > Run | **Check U1 connection**, **Sync U1 toolheads to project filaments** and **Apply Snapmaker Orca U1 process tuning**. |
+| Plugins > Run | **Check U1 connection**, **Sync U1 toolheads to project filaments**, **Apply Snapmaker Orca U1 process tuning** and **Set up U1 Control** (the setup guide, also in Settings > General > Setup guide). |
 | AI assistants | With OrcaSlicer 2.6's MCP server on, an AI assistant (Claude, Codex, Cursor and others) can read each U1's status, toolheads, files and camera. Pausing, starting prints, heating and other control are off until you allow them per printer in Settings > AI assistants. [How it works and what it can't stop](docs/mcp.md). |
 | Nozzles and pressure advance | The print setup warns when a filament was sliced for a Standard nozzle and goes to a High Flow one, or the other way round (firmware 1.6.0+). Save a toolhead's pressure advance to its Spoolman spool and apply it at print start when you choose to. |
 | multiACE | With [multiACE](https://github.com/decay71/multiACE), U1 Control leaves the toolhead routing and the file to it, and a Dashboard widget shows the ACE units, slots, humidity and drying. |
@@ -127,7 +127,7 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
 1. In OrcaSlicer, select your Snapmaker U1 printer. Open the U1 Control tab: it lists the U1s on your network; pick yours with **Use** (OrcaSlicer may ask once whether U1 Control can reach it). You can still enter the IP address yourself (the Wi-Fi icon next to the printer name). Without an address OrcaSlicer offers only **Export G-code**; in Automagic mode U1 Control fills it in from the U1 you picked. A U1 that gets a new address after a reboot is followed by its serial.
 2. Open the **U1 Control** tab next to Prepare, Preview and Device. The **Dashboard** shows the print, the bed and the four toolheads. **Start camera** turns the picture on.
 3. In Automagic mode the plugin adds **U1 print setup** to your U1 process preset. Save the preset to keep it. In Expert mode, add it yourself under **Process > Others > Slicing Pipeline Plugin**.
-4. Slice and press **Print**. When a choice is needed, the **U1 print setup** window opens: check **Filament → toolhead** and **Print options**, then press **Send to U1**.
+4. Slice and press **Print**. When a choice is needed, the **U1 print setup** window opens: check **Filament mapping** and the print options, then press **Apply & continue**.
 5. Follow the print on the **Dashboard**, where **Pause**, **Resume**, **Cancel print** and **Emergency stop** are. **Files** lists what is on the printer.
 
 <p align="center">
@@ -139,11 +139,11 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
 
 Automagic is the default mode: everything that can run by itself does, and the window opens only for the first print, an empty toolhead, another material, two filaments for one toolhead, or no exact material match. Expert turns each step into a setting, and your Expert choices are kept while Automagic is on.
 
-Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's printer agents. They are optional. To use OrcaSlicer's own Print dialog instead, tick **Use printer agents instead of print hosts** in **Preferences > Developer > Experimental Features**, restart OrcaSlicer, then set **Printer Agent** to `u1control` in a copy of your U1 printer preset. **Settings > Requirements** in the U1 Control tab shows whether OrcaSlicer uses the agent. The U1 Control print setup window then opens after OrcaSlicer's dialog, starting from the slots you picked there. [The steps and what each box does](docs/features.md#printer-agent).
+Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's printer agents. They are optional. To use OrcaSlicer's own Print dialog instead, tick **Use printer agents instead of print hosts** in **Preferences > Developer > Experimental Features**, restart OrcaSlicer, then set **Printer Agent** to `u1control` in a copy of your U1 printer preset. **Settings > About > Requirements** in the U1 Control tab shows whether OrcaSlicer uses the agent. The U1 Control print setup window then opens after OrcaSlicer's dialog, starting from the slots you picked there. [The steps and what each box does](docs/features.md#printer-agent).
 
 ## 🔒 Privacy and safety
 
-U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network. It has no cloud service and sends nothing to the internet. With Snapmaker Cloud turned on and your Snapmaker account signed in, it talks to Snapmaker's sign-in and account servers and the Snapmaker Cloud connection of your U1, and uploads the files you print that way to Snapmaker's file storage. Not signed in, it only reads Snapmaker Orca's local connection on this computer (127.0.0.1) and its lock file, and sends nothing there.
+By default, U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network, and sends nothing to the internet. With Snapmaker Cloud turned on and your Snapmaker account signed in, it talks to Snapmaker's sign-in and account servers and the Snapmaker Cloud connection of your U1, and uploads the files you print that way to Snapmaker's file storage. Not signed in, it only reads Snapmaker Orca's local connection on this computer (127.0.0.1) and its lock file, and sends nothing there.
 
 | Action | Detail |
 |---|---|
@@ -167,7 +167,7 @@ No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, ti
 <details>
 <summary>OrcaSlicer says "Capability collision" (or "Capability conflict") for "U1 print setup". What is wrong?</summary>
 
-Two copies of U1 Control are installed, and OrcaSlicer runs only one. This happens after installing from a file and also subscribing on Orca Cloud, or after installing a second download that the browser saved as `u1control_any (1).whl`. Keep one: in OrcaSlicer's **Plugins** dialog, remove the other copy, then restart OrcaSlicer. **Settings > Requirements** in the U1 Control tab shows where the other copy is installed. To update a file install, install the new `u1control_any.whl` under the same file name, so it replaces the old copy.
+Two copies of U1 Control are installed, and OrcaSlicer runs only one. This happens after installing from a file and also subscribing on Orca Cloud, or after installing a second download that the browser saved as `u1control_any (1).whl`. Keep one: in OrcaSlicer's **Plugins** dialog, remove the other copy, then restart OrcaSlicer. **Settings > About > Requirements** in the U1 Control tab shows where the other copy is installed. To update a file install, install the new `u1control_any.whl` under the same file name, so it replaces the old copy.
 </details>
 
 <details>
@@ -185,7 +185,7 @@ The U1 printer preset has no address. OrcaSlicer turns on **Print** only when th
 <details>
 <summary>Why did print setup not run for my print?</summary>
 
-It runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**). It does not run for **Export G-code**, for **Print** on the Files page, or when **Use printer agents instead of print hosts** is on. **Settings > Print setup** in the U1 Control tab says whether your process preset runs it.
+It runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**). It does not run for **Export G-code**, for **Print** on the Files page, or when **Use printer agents instead of print hosts** is on. **Settings > Printing > Print setup** in the U1 Control tab says whether your process preset runs it.
 </details>
 
 <details>
@@ -234,7 +234,7 @@ No. It is an independent project, not made or supported by Snapmaker, built from
 
 ## 🌍 Languages
 
-English, Brazilian Portuguese, Spanish, German, Simplified Chinese, Polish, Czech and Russian. The page follows OrcaSlicer's language (Traditional Chinese shows Simplified Chinese, any other language English), or the one you pick under **Settings > Language**. Polish was asked for in [issue #20](https://github.com/bloodf/u1control/issues/20).
+English, Brazilian Portuguese, Spanish, German, Simplified Chinese, Polish, Czech and Russian. The page follows OrcaSlicer's language (Traditional Chinese shows Simplified Chinese, any other language English), or the one you pick under **Settings > General > Language & appearance**. Polish was asked for in [issue #20](https://github.com/bloodf/u1control/issues/20).
 
 ## 🧩 More plugins by bloodf
 

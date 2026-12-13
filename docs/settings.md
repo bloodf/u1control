@@ -31,6 +31,25 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | Print option: flow calibration | `flow_calibrate` | on | on / off | Default for the print setup. |
 | Print option: time-lapse | `time_lapse_camera` | off | on / off | Default for the print setup. |
 
+## Settings in both modes
+
+These settings are the same in Automagic and Expert mode.
+
+| Setting | Key | Default | Choices | What it does |
+|---|---|---|---|---|
+| Language | `ui_language` | auto | auto or a language | The page language (Settings > General > Language & appearance). Auto follows OrcaSlicer. |
+| Theme | `ui_theme` | auto | auto / light / dark | The page colours. Auto follows OrcaSlicer. |
+| Clock | `ui_clock` | auto | auto / 24 / 12 | How times are shown. |
+| Camera frame rate | `camera_fps` | 5 | 2 / 5 / 10 / 15 | The most pictures per second U1 Control asks the printer for while the camera is on. Each Dashboard camera widget can have its own. |
+| Spoolman refresh | `spoolman_refresh_s` | 30 | 0 (off), 10 to 300 s | How often the page re-reads Spoolman while it shows spools. |
+| Show matched preset | `show_preset_match` | on | on / off | The toolhead cards show the OrcaSlicer preset each head gets. Off hides it; it is still used. |
+| multiACE preflight | `multiace_preflight` | off | on / off | Opt-in check of the heads before a multiACE print. Never turned on by Automagic. |
+| Spool selection | `multiace_select` | auto | auto / on mismatch / manual | How the preflight picks spools. Same in both modes. |
+| Colour tolerance | `multiace_tolerance` | exact | exact / near / material only | How close a colour must be (near: up to a colour difference of 25). Same in both modes. |
+| AI control | `ai_control` | off per printer | off / pause and cancel / full | What an AI assistant may do per printer. See [mcp.md](mcp.md). |
+| Dashboard layouts | `dashboard` | page default | | Your named Dashboard layouts, saved by **Edit layout**. |
+| Stored pressure advance | `stored_pa` | off | on / off | Remembers whether you ticked the stored pressure advance in the print setup, so it starts on that choice next time. |
+
 ## Connection (both modes)
 
 | Key | Default | Meaning |

@@ -1,5 +1,5 @@
 // PrimeVue's own labels (empty lists, dialog close…) for the languages the shared foundation does not carry yet
-// (ui-foundation 4.0.1 has English and pt-BR). No calendar names: the pages have no date picker.
+// (the foundation had only English and pt-BR when this file was written). No calendar names: the pages have no date picker.
 import type { PrimeVueConfiguration } from 'primevue/config';
 import { primeVueOptions } from '@orca-plugins/ui-foundation/src';
 import type { Locale } from './i18n-core';
