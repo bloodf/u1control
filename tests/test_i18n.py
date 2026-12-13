@@ -72,6 +72,13 @@ class Messages(unittest.TestCase):
         self.assertGreater(len(tr_keys()), 100)
         self.assertEqual(missing, [])
 
+    def test_every_text_is_used(self):
+        # U1-091: a text no source names any more is translated eight times for nothing
+        consts = {n.value for path in Path(SRC).glob("*.py") if not path.name.startswith("i18n_text")
+                  for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                  if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        self.assertEqual(sorted(k for k in MESSAGES if k not in consts), [])
+
     def test_language_follows_choice_then_orcaslicer_then_english(self):
         self.assertEqual(i18n.resolve("de", "zh_CN"), "de")
         self.assertEqual(i18n.resolve("auto", "es_ES"), "es")

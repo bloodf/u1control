@@ -41,8 +41,6 @@ CLOUD = {
     "enter your email and the code": _c(
         "digite seu e-mail e o código", "escribe tu correo y el código", "geben Sie E-Mail und Code ein",
         "请输入邮箱和验证码", "wpisz e-mail i kod", "zadej e-mail a kód"),
-    "upload cancelled": _c("envio cancelado", "envío cancelado", "Hochladen abgebrochen", "上传已取消",
-                           "wysyłanie anulowane", "nahrávání zrušeno"),
     "no storage folder": _c("sem pasta de dados", "sin carpeta de datos", "kein Datenordner", "没有数据文件夹",
                             "brak folderu danych", "chybí složka dat"),
     "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online.": _c(

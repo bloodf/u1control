@@ -193,21 +193,6 @@ MESSAGES = {
         "Snapmaker Cloud (experimental)",
         "Snapmaker Cloud (experimentell)",
         "Snapmaker Cloud（实验性）"),
-    "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: status, temperatures, progress, time left and toolheads.": _m(
-        "Veja a U1 selecionada no Snapmaker Orca pelo Snapmaker Cloud, também fora da sua rede. Somente leitura: estado, temperaturas, progresso, tempo restante e cabeçotes.",
-        "Ve la U1 seleccionada en Snapmaker Orca a través de Snapmaker Cloud, también fuera de tu red. Solo lectura: estado, temperaturas, progreso, tiempo restante y cabezales.",
-        "Zeigt den in Snapmaker Orca ausgewählten U1 über Snapmaker Cloud, auch außerhalb deines Netzwerks. Nur lesen: Status, Temperaturen, Fortschritt, Restzeit und Werkzeugköpfe.",
-        "通过 Snapmaker Cloud 查看在 Snapmaker Orca 中选择的 U1，不在同一网络时也可以。只读：状态、温度、进度、剩余时间和工具头。"),
-    "Use Snapmaker Orca's connection": _m(
-        "Usar a conexão do Snapmaker Orca",
-        "Usar la conexión de Snapmaker Orca",
-        "Verbindung von Snapmaker Orca verwenden",
-        "使用 Snapmaker Orca 的连接"),
-    "Snapmaker Orca must be open on this computer and signed in. Printer controls stay off, and U1 Control never sees or keeps your Snapmaker sign-in.": _m(
-        "O Snapmaker Orca precisa estar aberto neste computador e com login feito. Os controles da impressora ficam desligados, e o U1 Control nunca vê nem guarda seu login da Snapmaker.",
-        "Snapmaker Orca debe estar abierto en este equipo y con la sesión iniciada. Los controles de la impresora quedan desactivados, y U1 Control nunca ve ni guarda tu sesión de Snapmaker.",
-        "Snapmaker Orca muss auf diesem Computer geöffnet und angemeldet sein. Die Druckersteuerung bleibt aus, und U1 Control sieht oder speichert deine Snapmaker-Anmeldung nie.",
-        "Snapmaker Orca 必须在这台电脑上打开并已登录。打印机控制保持关闭，U1 Control 从不查看或保存你的 Snapmaker 登录信息。"),
     "Settings not saved: %s can't be read. Check its permissions and try again.": _m(
         "Configurações não salvas: não foi possível ler %s. Verifique as permissões do arquivo e tente de novo.",
         "Ajustes no guardados: no se puede leer %s. Revisa sus permisos y vuelve a intentarlo.",
@@ -537,9 +522,6 @@ MESSAGES = {
              "esperando tu respuesta al permiso de red de OrcaSlicer para %s",
              "warte auf deine Antwort zur Netzwerkberechtigung von OrcaSlicer für %s",
              "正在等待你对 OrcaSlicer 网络权限（%s）的答复"),
-    "websocket calls need plain http": _m(
-        "chamadas por websocket precisam de http simples", "las llamadas por websocket necesitan http sin cifrar",
-        "WebSocket-Aufrufe benötigen unverschlüsseltes http", "WebSocket 调用需要使用普通 http"),
     "printer refused the websocket": _m("a impressora recusou o websocket", "la impresora rechazó el websocket",
                                         "der Drucker hat den WebSocket abgelehnt", "打印机拒绝了 WebSocket 连接"),
     "bad websocket handshake": _m("handshake de websocket inválido", "negociación de websocket no válida",
