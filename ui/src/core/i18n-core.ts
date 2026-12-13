@@ -56,5 +56,9 @@ export function formats(locale: Locale, texts: { hm: string; m: string }, clock:
     },
     dateTime: (unix: number) => new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short', ...hour12 }).format(new Date(unix * 1000)),
     time: (unix: number) => new Intl.DateTimeFormat(locale, { timeStyle: 'short', ...hour12 }).format(new Date(unix * 1000)),
+    /** The time of day when `unix` is on today's local date, else the date and time. */
+    when(unix: number, now = Date.now() / 1000): string {
+      return new Date(unix * 1000).toDateString() === new Date(now * 1000).toDateString() ? this.time(unix) : this.dateTime(unix);
+    },
   };
 }

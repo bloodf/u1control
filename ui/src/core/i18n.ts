@@ -67,9 +67,10 @@ export const fmt = {
   duration: (s: number | null | undefined) => f.value.duration(s),
   dateTime: (unix: number) => f.value.dateTime(unix),
   time: (unix: number) => f.value.time(unix),
+  when: (unix: number, now?: number) => f.value.when(unix, now),
   ago(unix: number | null | undefined, now = Date.now() / 1000): string {
     if (unix == null) return '';
     const s = Math.max(0, Math.round(now - unix));
-    return s < 60 ? t('age.seconds', { n: s }) : s < 3600 ? t('age.minutes', { n: Math.round(s / 60) }) : t('age.at', { time: fmt.time(unix) });
+    return s < 60 ? t('age.seconds', { n: s }) : s < 3600 ? t('age.minutes', { n: Math.round(s / 60) }) : t('age.at', { time: fmt.when(unix, now) });
   },
 };

@@ -107,3 +107,13 @@ test('numbers, sizes, durations and dates follow the language', () => {
   assert.match(f('cs').number(1234.5, 1), /^1\s234,5$/); assert.match(f('cs').dateTime(day), /16\.\s?11\.\s?26/); assert.match(f('zh-CN').dateTime(day), /2026\/11\/16/);
   assert.match(f('ru').number(1234.5, 1), /^1\s234,5$/); assert.match(f('ru').dateTime(day), /16\.11\.2026/);
 });
+
+test('when: a time of day today, a date and time on any other day (U1-061)', () => {
+  const f = formats('en', { hm: '', m: '' }, '24');
+  const at = (d: number, h: number) => new Date(2026, 11, d, h, 5).getTime() / 1000;
+  const now = at(13, 10);
+  assert.equal(f.when(at(13, 8), now), f.time(at(13, 8)), 'same day: the time');
+  assert.equal(f.when(at(14, 9), now), f.dateTime(at(14, 9)), 'next day: with the date');
+  assert.equal(f.when(at(11, 14), now), f.dateTime(at(11, 14)), 'two days ago: with the date');
+  assert.notEqual(f.when(at(11, 14), now), f.time(at(11, 14)));
+});
