@@ -235,8 +235,17 @@ def _slot_tray(tray_id, slot):
             or generic_filament_id(kind)}
 
 
+def _int(value, default=0):
+    """value as an int; default for anything that is not a finite number (NaN, infinity, text, None, a bool)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return default
+    return int(value)
+
+
 def _climate(value, as_int=False):
-    return str(int(value) if as_int else value) if isinstance(value, (int, float)) and not isinstance(value, bool) else "0"
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return "0"
+    return str(_int(value) if as_int else value)
 
 
 def _ace_units(ace, heads, preferred, extruders):
@@ -326,7 +335,7 @@ def push_status(view, preferred=None, thumbnail="", printer_type=U1_MODEL_ID):
         "subtask_name": view.get("filename") or "", "gcode_file": view.get("filename") or "",
         "mc_percent": int(round(max(0.0, min(1.0, progress)) * 100)),
         "mc_remaining_time": _remaining_minutes(view),
-        "layer_num": int(view.get("layer") or 0), "total_layer_num": int(view.get("total_layers") or 0),
+        "layer_num": _int(view.get("layer")), "total_layer_num": _int(view.get("total_layers")),
         "spd_lvl": speed_level(view.get("speed_factor")),
         "lights_report": [{"node": CHAMBER_LIGHT, "mode": "on" if view.get("light") else "off"}],
         **ams_block(view.get("heads") or [], preferred, view.get("ace"), view.get("extruders")),

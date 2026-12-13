@@ -39,6 +39,7 @@ PLAN_LABELS = {
 COMPAT = "multiACE 1.94 or newer with the return-only preflight API is required; nothing was started"
 INVALID = "multiACE returned an incomplete or unsafe preflight answer; nothing was started"
 CHANGED = "multiACE's slots, wiring or nozzles changed; run print setup again; nothing was started"
+STAGED = "This is a copy prepared for one multiACE print; send the job again from OrcaSlicer"
 MISMATCH = "multiACE has no matching spool for every filament under the current tolerance; use manual selection or multiACE Preflight"
 FAILED = "multiACE preflight failed: %s; nothing was started"
 NOZZLE = "Filament %d → T%d: sliced for a %s mm nozzle, %s mm fitted"
@@ -88,7 +89,14 @@ def reset_map_script():
 
 def refuse_staged_reprint(path):
     if re.search(r"-u1ma-[a-f0-9]{16}\.gcode$", path):
-        raise PrinterError(tr(CHANGED))
+        raise PrinterError(tr(STAGED))
+
+
+def _rgb6(colour):
+    """A colour as compared: #rrggbb from #RRGGBB or #RRGGBBAA (the alpha aside); anything else as it is, lower case."""
+    text = str(colour or "").strip()
+    m = re.fullmatch(r"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?", text)
+    return "#" + m[1].lower() if m else text.lower()
 
 
 def _check(cancelled, end):
@@ -216,16 +224,21 @@ def _snapshot_unchecked(client, end, cancelled):
         elif not isinstance(connected, list) or not all(type(i) is int and 0 <= i < 4 for i in connected) \
                 or len(connected) != len(set(connected)):
             raise PrinterError(tr(INVALID))
-    seen = set()
+    seen, usable = set(), []
     for s in slots:
         if not isinstance(s, dict) or type(s.get("ace")) is not int or type(s.get("slot")) is not int \
                 or not 0 <= s["ace"] < 4 or not 0 <= s["slot"] < 4 or s["ace"] not in connected \
-                or not isinstance(s.get("material"), str) or not s["material"].strip() \
-                or not isinstance(s.get("color"), str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", s["color"]) \
                 or (s["ace"], s["slot"]) in seen:
             raise PrinterError(tr(INVALID))
         seen.add((s["ace"], s["slot"]))
-    return {"mode": mode, "live_slots": slots, "head_ctx": ctx if isinstance(ctx, dict) else {},
+        # An empty or unlabelled slot (no material, no #RRGGBB[AA] colour) is no candidate, not a broken answer.
+        # ponytail: shape guessed from the fixture; real multiACE answers for these slots still need recording
+        if str(s.get("status") or "").lower() == "empty" or not isinstance(s.get("material"), str) \
+                or not s["material"].strip() or not isinstance(s.get("color"), str) \
+                or not re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", s["color"]):
+            continue
+        usable.append({**s, "color": s["color"][:7]})
+    return {"mode": mode, "live_slots": usable, "head_ctx": ctx if isinstance(ctx, dict) else {},
             "cost_params": live.get("cost_params") or {}}
 
 
@@ -239,6 +252,7 @@ def _snapshot(client, end, cancelled):
 def _colour_ok(target_colour, filament_hex, tolerance):
     if tolerance == "material":
         return True, 0.0
+    target_colour, filament_hex = _rgb6(target_colour), _rgb6(filament_hex)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(filament_hex or "")):
         return False, 999.0
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(target_colour or "")):
@@ -456,7 +470,7 @@ def _requirements(path, report):
             raise PrinterError(tr(INVALID))
         if str(row.get("material") or "").strip().casefold() != types_[t].strip().casefold():
             raise PrinterError(tr(INVALID))
-        if str(row.get("hex") or "").lower() != str(colours[t] or "").lower():
+        if _rgb6(row.get("hex")) != _rgb6(colours[t]):
             raise PrinterError(tr(INVALID))
         if t < len(nozzles) and (report.get("nozzles") or {}).get(str(t)) != gcode._num(nozzles[t]):
             raise PrinterError(tr(INVALID))

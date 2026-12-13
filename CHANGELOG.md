@@ -21,6 +21,40 @@
   settings, so Automagic always used Auto and Exact even with the preflight turned on. Both now sit under the
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
+- **A printer saved as `ip:7125` (or that first answered on :7125) keeps its Extended camera, remote screen and
+  Firmware tab.** Those pages are asked on the U1's web server (port 80), and a port the plugin settled on is tried
+  again from the start once it stops answering (U1-009).
+- **Pause, Resume and Cancel wait up to 60 s for the printer's macro** instead of 5 s (3 s from the Printers tab);
+  when no answer comes, the message says the printer may still be doing it (U1-010).
+- **The print ledger's lock is let go when the plugin unloads**, so a fresh load in the same OrcaSlicer can book
+  prints again (U1-016).
+- **multiACE preflight skips empty or unlabelled slots** instead of refusing every print, and compares colours on
+  their first six hex digits, so an `#RRGGBBAA` project colour passes (U1-017).
+- **One oddly shaped field in the printer's status no longer turns the tab "offline"**; a failing Spoolman follow,
+  location mirror or ledger step is a notice and the status goes on (U1-036). The Device tab status takes a layer or
+  multiACE number that is not a finite number as 0 (U1-084).
+- **A dropped connection during a screen tap, swipe or Firmware setting gives the usual translated reason**, not
+  urllib's own text (U1-037).
+- **Printers tab: one printer's odd file metadata gives one offline card**, the others still show (U1-038); printers
+  removed from the list are forgotten (client, API key, camera choice) (U1-085).
+- **Settings survive a power cut during a save**: the file is on disk before it replaces the old one, and the last
+  good file is kept as `settings.json.prev` and read when the live one is damaged (U1-040).
+- **Saved printer addresses are checked when the list is saved** (an entry that is not an address is left out and
+  logged), and `ip`, `ip:80` and `ip:7125` count as one printer (U1-041).
+- **Automatic spool follow also runs when Spoolman is reached through the printer's Moonraker** (U1-042).
+- **Sending a file again while its earlier copy prints keeps the running print's record**: it is booked with its own
+  filament use, and the new copy is not tracked (a notice says so) (U1-046).
+- **Printing a staged multiACE copy again says what it is** ("send the job again from OrcaSlicer") instead of
+  claiming the slots changed (U1-047).
+- Small fixes: backslashes and `#` are replaced in Spoolman names sent to Klipper (U1-082); the log keeps each
+  repeating failure quiet even when two alternate (U1-083); the peer window's state detail is translated (U1-085);
+  odd thumbnail metadata no longer fails a Files folder listing (U1-086).
+
+### Changed
+- **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
+  `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
+  `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
+  `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 ### Changed
 - **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
