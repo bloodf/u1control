@@ -209,6 +209,7 @@ class ModuleHelpers(Base):
 
     def test_host_language_attribute_or_raising_call(self):
         ns = self.ns
+        vars(self.orca.host).pop("app_info", None)   # a pre-release build: app_language only
         self.orca.host.app_language = "de_DE"   # an attribute, not a call
         self.assertEqual(ns["_host_language"](), "de_DE")
         self.orca.host.app_language = boom

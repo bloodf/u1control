@@ -34,6 +34,9 @@ class FetchingU1:
         self.account = FakeAccount({})
         self.modified = lambda u: float(u.reads)
 
+    def take_pull_news(self):   # this U1 sends no fetch notices: the status and the file tell
+        return None
+
     def call(self, method, params=None, timeout=None):
         if method == "server.files.pull":
             return {"state": "success"}
@@ -73,6 +76,12 @@ class PullTests(unittest.TestCase):
         u1 = FetchingU1([{"state": "idle"}], lambda u: 4 if u.reads >= 3 else 99)
         self.upload(u1)
         self.assertGreaterEqual(u1.reads, 3, "the old file's size is not this upload's")
+
+    def test_downloading_then_idle_with_the_old_file_unchanged_is_no_fetch(self):   # Fable U1-002
+        u1 = FetchingU1([{"state": "downloading"}, {"state": "idle"}], lambda u: 4)
+        u1.modified = lambda u: 100.0   # the file sent last time, never written again: this fetch failed
+        with mock.patch.object(cloudlink, "PULL_IDLE_GRACE", 0.05), self.assertRaises(PrinterError):
+            self.upload(u1)
 
     def test_the_same_file_already_there_is_not_taken_for_this_fetch(self):   # sent again: same name, same size
         u1 = FetchingU1([{"state": "idle"}], lambda u: 4)

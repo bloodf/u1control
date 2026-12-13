@@ -23,6 +23,7 @@ import collections
 import glob
 import hmac
 import hashlib
+import http.client
 import http.server
 import json
 import os
@@ -75,6 +76,20 @@ class Refused(Exception):
 
 def address(port=DEFAULT_PORT):
     return "%s:%d" % (HOST, port)
+
+
+def serves(key, port=DEFAULT_PORT, timeout=2.0):
+    """True when U1 Control's bridge answers on this computer's port with this key: another OrcaSlicer window runs it
+    (every window shares the key file). Anything else there (another program, no answer) is False."""
+    conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    try:
+        conn.request("GET", "/api/version", headers={"X-Api-Key": key})
+        answer = conn.getresponse()
+        return answer.status == 200 and json.loads(answer.read(4096)).get("text") == VERSION["text"]
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
 
 
 def is_bridge(print_host, port=None):

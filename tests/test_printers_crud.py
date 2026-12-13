@@ -14,6 +14,7 @@ sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "test
 import settings  # noqa: E402
 import spoolman as sm  # noqa: E402
 import test_printer_picker as picker  # noqa: E402
+from test_u1control import wait_for  # noqa: E402
 
 A, B = {"name": "Garage", "host": "10.0.0.2", "api_key": "ka"}, {"name": "Office", "host": "10.0.0.3", "api_key": ""}
 
@@ -133,6 +134,14 @@ class PageCrud(unittest.TestCase):
         target = self.page._target()
         self.assertEqual((target.host, target.api_key), (self.b.host, "kb"))   # no restart: the next hello uses it
         self.assertIn({"type": "selection_changed"}, self.posted)
+
+    def test_edit_address_moves_the_printer_preset_too(self):   # U1-031
+        self.orca.host.preset_bundle().full_config_value = lambda k: {"print_host": "10.0.0.9"}.get(k)
+        self.add("Garage", "10.0.0.9")   # one U1: the preset holds its own address
+        self.send(type="printer_edit", host="10.0.0.9", name="Garage", address="10.0.0.8")
+        self.assertEqual(self.ns["moved_to"]("10.0.0.9"), "10.0.0.8")
+        self.assertTrue(wait_for(lambda: {"print_host": "10.0.0.8"} in self.orca.printer_calls))
+        self.assertTrue(any("new network address" in n for n in self.orca.notifications))
 
     def test_edit_printer_not_in_use_leaves_the_one_in_use(self):
         self.add("Garage", self.b.host)

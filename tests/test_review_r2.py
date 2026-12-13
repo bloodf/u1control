@@ -265,7 +265,8 @@ class BridgeTests(PluginCase):
 
     def routed(self, sn):
         with open(self.path, "a", newline="") as f:
-            f.write("\n" + self.ns["bridge"].route_line(snapcloud.HOST + "/" + sn, self.ns["bridge_key"]()) + "\n")
+            f.write("\n" + self.ns["agent"].SETUP_DONE + "\n"   # as print setup leaves it (U1-026)
+                    + self.ns["bridge"].route_line(snapcloud.HOST + "/" + sn, self.ns["bridge_key"]()) + "\n")
 
     def upload(self):
         with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.client}):
