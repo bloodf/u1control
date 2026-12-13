@@ -340,6 +340,11 @@ RU = {
     'For multiACE head preflight use the U1 Control print bridge or printer agent, then send again': 'Для предпроверки multiACE в режиме head используйте мост печати U1 Control или агент принтера, затем отправьте снова',
     'multiACE preflight is deferred to the upload; no filament was loaded and nothing started': 'Предпроверка multiACE отложена до загрузки файла; филамент не загружался и ничего не запущено',
     'invalid multiACE preparation metadata': 'недопустимые метаданные подготовки multiACE',
+    'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'принтер не ответил вовремя; возможно, он всё ещё выполняет команду. Проверьте его состояние, прежде чем повторять',
+    'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s отправлен повторно, пока печатается предыдущая копия; текущая печать учитывается со своим расходом филамента, новая копия не отслеживается.',
+    'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: шаг Spoolman или журнала печати не удался (%s); состояние принтера обновляется дальше.',
+    'state %r': 'состояние %r',
+    'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'Это копия, подготовленная для одной печати с multiACE; отправьте задание снова из OrcaSlicer',
 }
 
 # Snapmaker Cloud (i18n_text_cloud.py)

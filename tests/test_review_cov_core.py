@@ -626,9 +626,9 @@ class MoonrakerTests(unittest.TestCase):
     def test_log_once_never_raises_on_a_broken_stream(self):
         broken = mock.Mock()
         broken.write.side_effect = UnicodeEncodeError("cp1252", "x", 0, 1, "no")
-        with mock.patch.object(moonraker, "_last_logged", [None]), mock.patch.object(sys, "stderr", broken):
+        with mock.patch.object(moonraker, "_recent_logged", {}), mock.patch.object(sys, "stderr", broken):
             moonraker.log_once("ünïcode")
-            self.assertEqual(moonraker._last_logged[0], "ünïcode")
+            self.assertIn("ünïcode", moonraker._recent_logged)
 
     def test_download_connection_failure_says_why(self):
         mr = Moonraker("10.0.0.9", opener=Opener(urllib.error.URLError(ConnectionRefusedError())))

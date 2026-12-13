@@ -327,6 +327,11 @@ CS = {
     'Prepare multiACE jobs automatically (experimental)': 'Připravuj úlohy multiACE automaticky (experimentální)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Ve výchozím stavu vypnuto. Funguje v režimech head a multi. Vyžaduje multiACE 1.94+ s API, které jen vrací soubor.',
     "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Tisk připraví a pak spustí; Odeslat nahraje soubor beze změn po slicování. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí. Výběr cívek a tolerance barvy jsou v režimu Expert.',
+    'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'tiskárna neodpověděla včas; možná to stále provádí. Než to zkusíš znovu, zkontroluj její stav',
+    'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s byl odeslán znovu, zatímco se tiskne dřívější kopie; probíhající tisk se zaúčtuje s vlastní spotřebou filamentu, nová kopie se nesleduje.',
+    'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: krok Spoolmanu nebo záznamu tisků selhal (%s); stav tiskárny běží dál.',
+    'state %r': 'stav %r',
+    'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'Toto je kopie připravená pro jeden tisk s multiACE; odešli úlohu znovu z OrcaSliceru',
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these
