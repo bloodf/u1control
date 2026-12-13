@@ -171,6 +171,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         # "" (not tried). Requirements read it; no probe of its own.
         self.spoolman_link = ""
         self.follow_wait, self.follow_retry_at = 0.0, 0.0   # spool follow back-off after a failed Spoolman read
+        self.step_errors = {}   # step -> its last failure after the status read (_step_failed), said once
         self.mirrored = None   # last complete printer snapshot observed by the optional location mirror
         self.mirror_assign, self.mirror_clear = {}, {}   # independent retry intents
         self.mirror_settled = {}   # unique spool/head already synchronized or deliberately preserved
@@ -291,6 +292,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         for t in (self.worker, self.monitor, self.thumb_worker, self.tracker):
             if t is not threading.current_thread():
                 t.join(1.0)
+        if self.ledger.store is not None:
+            self.ledger.store.close()
 
     def _work(self, jobs):
         while not self.closed:
@@ -438,14 +441,18 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             view["read_only"] = tr(snapcloud.READ_ONLY) if getattr(client, "read_only", False) else ""   # why controls are off
             # Snapmaker Cloud: no camera or touchscreen (the U1's own web server); the cards say so instead of waiting
             view["lan_only"] = tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else ""
-            view["spool_ids"] = (status.get("print_task_config") or {}).get("filament_spool_id")
+            view["spool_ids"] = u1._dict(status.get("print_task_config")).get("filament_spool_id")
             view["estimated_time"] = self._estimate(client, view["filename"])
             view["left"] = u1.time_left(view)
-            self._move_cloud_links(view["heads"], gen)
-            self._spoolman_follow(view, gen)
-            self._mirror_locations(view.get("spool_ids"), gen)
-            for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
-                self._settle(job, outcome)
+            # Spoolman and the ledger follow the status; their failure is theirs, never "the printer is offline"
+            for name, step in (("cloud links", lambda: self._move_cloud_links(view["heads"], gen)),
+                               ("spool follow", lambda: self._spoolman_follow(view, gen)),
+                               ("location mirror", lambda: self._mirror_locations(view.get("spool_ids"), gen)),
+                               ("usage ledger", lambda: self._observe_jobs(target, view))):
+                try:
+                    step()
+                except Exception as e:
+                    self._step_failed(name, e, gen)
             with self.lock:
                 if gen != self.generation:
                     return
@@ -456,6 +463,18 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             self._rfid_follow(view, gen)
             if self._current(gen):
                 self.publish({"type": "status", "data": view})
+
+    def _observe_jobs(self, target, view):
+        for job, outcome in self.ledger.observe(target.job_ident, view["state"], view["filename"]):
+            self._settle(job, outcome)
+
+    def _step_failed(self, name, e, gen):
+        """A step after the status read failed: logged with its traceback, said once while it repeats."""
+        if self.step_errors.get(name) != str(e):
+            self.step_errors[name] = str(e)
+            self.log("u1control: %s failed: %s\n%s" % (name, e, traceback.format_exc()))
+            self._notice(tr("U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.") % e,
+                         gen)
 
     def cmd_bed_mesh(self):
         """Read the active mesh's measured points without starting a calibration."""
@@ -638,8 +657,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 return
             previous, self.last_heads = self.last_heads, heads
             # ponytail: with no address set, Spooler's file is read under the lock on each status; cache it if that shows
-            if not target or (kind != "extended" and not self._spoolman_url(target)):
-                return
+            if not target or (kind != "extended" and self.spoolman_link != "moonraker"
+                              and not self._spoolman_url(target)):
+                return   # no Spoolman: none set here or in Spooler, and the printer's Moonraker links none
             if kind == "extended" and isinstance(view.get("spool_ids"), list):
                 self.bindings = {t: sid for t, sid in enumerate(view["spool_ids"]) if sid}
                 return  # SpoolLink owns the binding on extended firmware
@@ -696,7 +716,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self.mirror_assign, self.mirror_clear, self.mirror_settled = {}, {}, {}
                 self.mirror_wait, self.mirror_retry_at = 0.0, 0.0
                 return
-            if self.firmware["kind"] != "extended" or not isinstance(ids, list) or len(ids) != u1.TOOLHEADS                     or any(type(sid) is not int or sid < 0 for sid in ids):
+            if self.firmware["kind"] != "extended" or not isinstance(ids, list) or len(ids) != u1.TOOLHEADS \
+                    or any(type(sid) is not int or sid < 0 for sid in ids):
                 return
             now, old = tuple(ids), self.mirrored
             counts = {sid: now.count(sid) for sid in now if sid}

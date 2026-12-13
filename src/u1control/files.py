@@ -41,11 +41,9 @@ class FilesMixin:
         files = []
         for f in _entries(listing, "files", "filename"):
             name = f["filename"]
-            thumbs = [t for t in (f.get("thumbnails") or []) if isinstance(t, dict) and t.get("relative_path")]
-            best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0), default=None)
             files.append({"name": name, "size": f.get("size"), "modified": f.get("modified"),
                           "time": f.get("estimated_time"), "weight": f.get("filament_weight_total"),
-                          "thumb": best["relative_path"] if best else None})
+                          "thumb": _best_thumb(f)})
         return {"path": path, "dirs": sorted(dirs, key=lambda d: d["name"].lower()),
                 "files": sorted(files, key=lambda f: -(_number(f["modified"]) or 0)),
                 "disk": listing.get("disk_usage")}
@@ -56,11 +54,9 @@ class FilesMixin:
         rel = path[len(GCODE_ROOT) + 1:]
         folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
         if thumb is None:
-            meta = self._client().metadata(rel)
-            thumbs = sorted(meta.get("thumbnails") or [], key=lambda t: -((t.get("width") or 0) * (t.get("height") or 0)))
-            if not thumbs:
+            thumb = _best_thumb(self._client().metadata(rel))
+            if thumb is None:
                 return None
-            thumb = thumbs[0]["relative_path"]
         thumb = str(thumb)
         if not THUMB_RE.match(thumb) or ".." in thumb.split("/"):
             raise ValueError(tr("bad thumbnail path"))
@@ -262,6 +258,14 @@ def _entries(listing, kind, key):
     raw = listing.get(kind) if isinstance(listing, dict) else None
     return [e for e in raw if isinstance(e, dict) and isinstance(e.get(key), str) and e[key]
             and not e[key].startswith(".")] if isinstance(raw, list) else []
+
+
+def _best_thumb(meta):
+    """The relative_path of the largest picture in a file's metadata, or None; odd entries are skipped."""
+    found = meta.get("thumbnails") if isinstance(meta, dict) else None
+    thumbs = [t for t in found if isinstance(t, dict) and t.get("relative_path")] if isinstance(found, list) else []
+    best = max(thumbs, key=lambda t: (_number(t.get("width")) or 0) * (_number(t.get("height")) or 0), default=None)
+    return best["relative_path"] if best else None
 
 
 def _number(value):

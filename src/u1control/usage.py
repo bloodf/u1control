@@ -133,6 +133,12 @@ class LedgerStore:
             self.owned = locks.claim(self.path + ".lock")
         return self.owned
 
+    def close(self):
+        """Let the ledger's lock go (unload): a fresh load of the plugin in this process can take it again."""
+        if self.owned:
+            locks.release(self.path + ".lock")
+        self.owned = False
+
     def load(self):
         """(jobs, unconfirmed, notice, acknowledged). A file that can't be read is set aside, never overwritten."""
         if not self._owner():
@@ -248,8 +254,13 @@ class Ledger:
         return True
 
     def add(self, job):
+        """Track job; returns the earlier job of that printer and file, if any. An earlier job seen printing (armed)
+        is the print in progress: it stays, and the new one is not tracked (it would be booked with that print)."""
         with self.lock:
-            replaced = self.jobs.pop(job.key, None)
+            replaced = self.jobs.get(job.key)
+            if printing(replaced):
+                return replaced
+            self.jobs.pop(job.key, None)
             self.jobs[job.key] = job
             if len(self.jobs) > MAX_JOBS:   # oldest first
                 oldest = min(self.jobs, key=lambda k: self.jobs[k].created)
@@ -468,6 +479,11 @@ def _step(job, state, path, now):
     return None
 
 
+def printing(job):
+    """job was seen printing and is still followed (not read back from disk, not waiting to book again)."""
+    return job is not None and job.armed and not job.restored and job.retry_at is None
+
+
 def _waited_out(job, now):
     """A booking retry waiting longer than JOB_TTL since its first wait (since it was sent, for a ledger saved
     before waiting_since existed)."""
@@ -506,7 +522,14 @@ class UsageMixin:
             return None   # nothing to book: usage is off, no Spoolman URL, or SpoolLink books it
         job = Job(ident, api_key or (target.api_key if same else ""), filename, per_head,
                         bindings if same and kind == "stock" and bindings else None, name, url, report, others=others)
-        if self.ledger.add(job):
+        earlier = self.ledger.add(job)
+        if printing(earlier):
+            self.log("u1control: %s was sent again while the earlier copy prints; its filament use is not tracked"
+                     % job.path)
+            self._notice(tr("U1 Control: %s was sent again while the earlier copy prints; the running print is booked "
+                            "with its own filament use, the new copy is not tracked.") % job.path)
+            job = None
+        elif earlier is not None:
             self.log("u1control: %s was sent again before the earlier copy finished; only the new one is tracked" % job.path)
         if self.ledger.save_error:
             self.log("u1control: " + self.ledger.save_error)

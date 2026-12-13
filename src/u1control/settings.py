@@ -121,11 +121,12 @@ def clean_dashboard(value):
     return clean if len(json.dumps(clean)) <= DASHBOARD_MAX_BYTES else None
 
 
-def clean_printers(value, notes=None):
+def clean_printers(value, notes=None, log=None):
     """The saved printers as stored: [{"name", "host", "api_key", "id"?}] with a host each, one entry per address and one
     Spoolman location prefix (printer_label) per name: a later name with a taken prefix gets " 2", " 3"... None when
     the value is not such a list (the stored one is kept). `notes` (a list) gets what was changed, for the user:
-    ("renamed", typed name, stored name) and ("dropped", typed name) for an address already in the list."""
+    ("renamed", typed name, stored name) and ("dropped", typed name) for an address already in the list. An entry whose
+    address is not one (valid_address) is left out, with a line to `log`."""
     if not isinstance(value, list) or len(value) > PRINTERS_MAX:
         return None
     out = []
@@ -134,7 +135,10 @@ def clean_printers(value, notes=None):
             return None
         host = p.get("host", "").strip().strip('"')[:200]
         typed = " ".join(p.get("name", "").split())[:40] or host
-        if host and any(same_printer(o["host"], host) for o in out):
+        if host and not valid_address(host):
+            if log:
+                log("u1control: printer %r left out of the saved list: %r is not a printer address" % (typed, host))
+        elif host and any(same_printer(o["host"], host) for o in out):
             if notes is not None:
                 notes.append(("dropped", typed))
         elif host:
@@ -190,12 +194,17 @@ def edit_printer(printers, old_host, name, address, api_key=None):
 
 
 def printer_key(host):
-    """An address as compared: scheme, case and a trailing / aside."""
-    return str(host or "").strip().strip('"').lower().split("://")[-1].rstrip("/")
+    """An address as compared: scheme, case, a trailing / and a default port (:80 for http, :443 for https, Moonraker's
+    :7125) aside, so 192.168.1.5 and 192.168.1.5:7125 are one printer."""
+    scheme, _, rest = str(host or "").strip().strip('"').lower().rpartition("://")
+    name, slash, path = rest.rstrip("/").partition("/")
+    if name.startswith("[") or name.count(":") == 1:   # a bare IPv6 address has no port to drop
+        name = re.sub(r":(443|7125)\Z" if scheme == "https" else r":(80|7125)\Z", "", name)
+    return name + slash + path
 
 
 def same_printer(a, b):
-    """Two addresses name the same printer (scheme, case and a trailing / aside)."""
+    """Two addresses name the same printer (scheme, case, a trailing / and a default port aside: printer_key)."""
     return bool(printer_key(a)) and printer_key(a) == printer_key(b)
 
 
@@ -367,9 +376,37 @@ class Store:
         if self.path and text is not None:   # copied by the next save: reading writes nothing (registration runs
             self._bad = text                 # before OrcaSlicer's permissions, and refuses any write)
             self.log("u1control: %s is damaged (%s); a copy is kept when settings are next saved" % (self.path, error))
+            prev = self._read_prev()
+            if prev is not None:
+                self.log("u1control: using the previous settings saved in %s.prev" % self.path)
+                return prev
         else:
             self.log("u1control: settings not read (%s)" % (error,))
         return None
+
+    def _read_prev(self):
+        """The copy of the last good settings file (settings.json.prev, kept by _write), or None."""
+        try:
+            with open(self.path + ".prev", encoding="utf-8") as f:
+                data = json.loads(f.read())
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _keep_prev(self):
+        """Copy the live file to settings.json.prev before a save replaces it, when it is good: a crash that leaves
+        the new file empty then still has the saved printers and keys to read."""
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                text = f.read()
+            if not isinstance(json.loads(text), dict):
+                return
+            with open(self.path + ".prev", "w", encoding="utf-8", opener=private) as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())
+        except (OSError, ValueError):   # no copy this time (none yet, or damaged): the save goes on
+            pass
 
     def _keep_bad(self):
         """The damaged file read last, kept as settings.json.bak before a save replaces it."""
@@ -397,6 +434,9 @@ class Store:
             try:
                 with open(tmp, "w", encoding="utf-8", opener=private) as f:
                     f.write(text)
+                    f.flush()
+                    os.fsync(f.fileno())   # on disk before the rename: a power cut never leaves an empty file
+                self._keep_prev()
                 locks.replace(tmp, self.path)
             except OSError:
                 try:
@@ -435,7 +475,7 @@ class Store:
                 out["camera_fps"] = EXTRA["camera_fps"]
             if not valid_refresh(out["spoolman_refresh_s"]):
                 out["spoolman_refresh_s"] = EXTRA["spoolman_refresh_s"]
-            out["printers"] = clean_printers(out["printers"]) or []
+            out["printers"] = clean_printers(out["printers"], log=self.log) or []
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
             out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
             out["cloud_links_moved"] = clean_moved(out["cloud_links_moved"]) or []
@@ -485,7 +525,7 @@ class Store:
                     if valid_refresh(value):
                         data[key] = value
                 elif key == "printers":
-                    clean = clean_printers(value)
+                    clean = clean_printers(value, log=self.log)
                     if clean is not None:
                         old = data.get("printers") or []
                         for i, p in enumerate(clean):   # "••••": the page was shown a masked key, keep the stored one

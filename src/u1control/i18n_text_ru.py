@@ -342,6 +342,11 @@ RU = {
     'invalid multiACE preparation metadata': 'недопустимые метаданные подготовки multiACE',
     "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": "%s была занята во время настройки печати, поэтому карта головок не отправлена: файл на U1, ничего не запущено; напечатайте его из раздела «Файлы»",
     "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": "порт %d занят другой программой, поэтому мост печати U1 Control не может запуститься, а «Печать» и «Отправить» не доходят до U1; закройте эту программу и перезапустите OrcaSlicer",
+    'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'принтер не ответил вовремя; возможно, он всё ещё выполняет команду. Проверьте его состояние, прежде чем повторять',
+    'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s отправлен повторно, пока печатается предыдущая копия; текущая печать учитывается со своим расходом филамента, новая копия не отслеживается.',
+    'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: шаг Spoolman или журнала печати не удался (%s); состояние принтера обновляется дальше.',
+    'state %r': 'состояние %r',
+    'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'Это копия, подготовленная для одной печати с multiACE; отправьте задание снова из OrcaSlicer',
 }
 
 # Snapmaker Cloud (i18n_text_cloud.py)

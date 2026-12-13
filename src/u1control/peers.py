@@ -137,7 +137,7 @@ def peer_status(doc, now=None, pid=None, plugin=SPOOLER):
     if doc.get("state") == "stopped":
         return "stopped", ""
     if doc.get("state") != "active":
-        return "incompatible", "state %r" % (doc.get("state"),)
+        return "incompatible", tr("state %r") % (doc.get("state"),)
     if ts > now + FUTURE_SLACK or now - ts > FRESH:
         return "stale", tr("last seen %d s ago") % max(0, int(now - ts))
     return "active", ""
