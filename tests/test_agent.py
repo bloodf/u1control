@@ -4,12 +4,14 @@ Fakes only (FakePrinter on 127.0.0.1); nothing here talks to a real U1."""
 import json
 import re
 import os
+import socket
 import pathlib
 import sys
 import tempfile
 import time
 import unittest
 import zipfile
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
@@ -889,9 +891,12 @@ class PluginAgentTests(unittest.TestCase):
     def test_https_and_proxy_prefix_addresses_are_kept(self):
         """A reverse-proxy address keeps its scheme and path, for the connection and for a job naming it."""
         address = "https://u1.example.com/u1/"
+        offline = mock.patch("socket.getaddrinfo", side_effect=socket.gaierror("offline"))   # no real lookup
+        offline.start()
+        self.addCleanup(offline.stop)
         conn = self.orca.printer_agent.PrinterConnectionParams(dev_id="u1", host=address)
         self.assertEqual(self.agent.connect_printer(conn), 0)
-        self.addCleanup(self.agent.disconnect_printer)
+        self.addCleanup(self.agent.on_unload)   # joins the status thread before the lookup is real again
         self.assertEqual((self.agent.host, self.agent.base), ("u1.example.com", "https://u1.example.com/u1"))
         host, _, client = self.agent._job_client(self.params(dev_ip="https://other.example.com:8443/x"))
         self.assertEqual((host, client.candidates), ("other.example.com:8443", ["https://other.example.com:8443/x"]))
