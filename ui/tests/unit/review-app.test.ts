@@ -866,6 +866,23 @@ test('settings: a switch saved while another save runs waits for it, never dropp
   assert.equal(await b, true);
 });
 
+test('settings: a switch saved alone keeps the drafts typed elsewhere when the config arrives first (U1-013)', async () => {
+  deliver(config());
+  settings.form.host = 'typed';
+  let m: Fake | null = null;
+  answers.save_settings = (x: Fake) => { m = x; return 'hang'; };
+  answers.hello = 'hang';
+  const b = settings.saveOnly({ snapmaker_cloud: true });
+  await flush();
+  deliver(config());   // the plugin posts its config before the reply
+  assert.equal(settings.form.host, 'typed');
+  assert.equal(settings.dirty.value, true);
+  deliver({ type: 'reply', id: m!.id, result: {} });
+  assert.equal(await b, true);
+  assert.equal(settings.form.host, 'typed');
+  settings.discard();
+});
+
 test('settings: language, theme and clock choices are saved through the plugin', () => {
   posted.length = 0;
   setLangPref('de'); setThemePref('dark'); setClockPref('24');

@@ -11,6 +11,7 @@ import type { Config } from './types';
 export const config = ref<Config | null>(null);
 export const form = reactive({ mode: 'automagic', host: '', apiKey: '', name: 'Snapmaker U1', spoolman: '', draft: {} as Record<string, unknown> });
 export const saving = ref(false);
+let full = false;   // a full save() is running: the config it brings back replaces the form (saveOnly keeps the drafts)
 let rfidAuto = false;
 
 const savedExpert = (k: string) => (config.value ? (k in config.value.stored ? config.value.stored[k] : config.value.settings[k]) : undefined);
@@ -24,7 +25,7 @@ export const dirty = computed(() => {
 });
 
 function fill(m: Config, force = false): void {
-  const keep = !force && !saving.value && dirty.value;
+  const keep = !force && !full && dirty.value;
   config.value = m;
   rfidAuto = !!m.settings.rfid_auto_sync;
   if (keep) return;
@@ -46,7 +47,12 @@ export async function save(): Promise<void> {
     ...Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => form.mode === 'expert' || v !== savedExpert(k))),
   };
   if (form.apiKey !== '••••') settings.api_key = form.apiKey.trim();
-  if (await send(settings)) form.draft = {};
+  full = true;
+  try {
+    if (await send(settings)) form.draft = {};
+  } finally {
+    full = false;
+  }
 }
 
 /** Save just `changes` (a switch that applies at once), leaving what is typed elsewhere in Settings as it is. A save
