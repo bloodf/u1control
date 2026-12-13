@@ -669,6 +669,8 @@ class CloudPrintTests(unittest.TestCase):
 
     def test_a_u1_the_print_setup_named_still_gets_it(self):
         self.store.update({"printers": [{"name": "Bench", "host": self.fake.host, "api_key": ""}]})
+        with open(self.path, "a", newline="") as f:   # as print setup leaves it: the map was sent (U1-026)
+            f.write("\n" + self.ns["agent"].SETUP_DONE + "\n")
         with mock.patch.object(self.ns["bridge"], "routed_host", lambda path, key: self.fake.host), \
                 mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
             self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)

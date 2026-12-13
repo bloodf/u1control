@@ -60,7 +60,11 @@ def actions(store, scan, check, send_rows, on_saved=None):
         if not settings.valid_address(host):
             return _fail(tr("Type the printer's IP address or network name"))
         # with saved printers the tab follows active_printer; a U1 picked here is used on the LAN, not Snapmaker Cloud
-        store().update({"host": host, "active_printer": host, "snapmaker_cloud": False})
+        cfg, change = store().effective(), {"host": host, "active_printer": host, "snapmaker_cloud": False}
+        if not settings.same_printer(host, cfg.get("host") or ""):   # never the old address's API key to another device
+            change["api_key"] = next((p.get("api_key") or "" for p in cfg.get("printers") or []
+                                      if settings.same_printer(p.get("host") or "", host)), "")
+        store().update(change)
         if on_saved:
             on_saved(host)
         return _ok()

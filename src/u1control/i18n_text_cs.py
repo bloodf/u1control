@@ -326,7 +326,9 @@ CS = {
     'multiACE preflight': 'Příprava multiACE',
     'Prepare multiACE jobs automatically (experimental)': 'Připravuj úlohy multiACE automaticky (experimentální)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Ve výchozím stavu vypnuto. Funguje v režimech head a multi. Vyžaduje multiACE 1.94+ s API, které jen vrací soubor.',
-    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": 'Tisk připraví a pak spustí; Odeslat nahraje soubor beze změn po slicování. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí. Výběr cívek a tolerance barvy jsou v režimu Expert.',
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied.": 'Tisk připraví a pak spustí; Odeslat nahraje soubor beze změn po slicování. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí.',
+    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": "%s byla během nastavení tisku zaneprázdněná, takže mapa hlav nebyla odeslána: soubor je na U1 a nic nebylo spuštěno; vytiskněte ho ze Souborů",
+    "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": "port %d používá jiný program, takže tiskový most U1 Control nemůže začít a Tisk a Odeslat nedosáhnou na U1; zavřete ten program a pak OrcaSlicer restartujte",
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these

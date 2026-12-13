@@ -12,6 +12,27 @@
   settings, so Automagic always used Auto and Exact even with the preflight turned on. Both now sit under the
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
+- **A second OrcaSlicer window prints through the first window's bridge.** It no longer says the bridge is not
+  running and to restart OrcaSlicer; when another program holds port 8766 it says so (U1-007).
+- **A second Print of the same G-code sends the toolhead map and print options again.** The U1 clears them when a
+  print ends; the print setup now notes what it sent and sends it again on a second pass, never into a running
+  print (U1-012).
+- **A bridged Print stays stored when the U1 was busy at print setup.** If the U1 frees up before the upload, the job
+  is not started on the U1's own map; print it from Files (U1-026).
+- **The setup guide never sends the old API key to another printer.** Picking a different address clears the key,
+  or uses the saved printer's own (U1-027).
+- **Editing a saved printer's address moves the printer preset too** (U1-031).
+- **multiACE switched on or off while the print setup is open** now changes the map the print uses, and the window
+  is told even without saved printers (U1-033).
+- **The bridge's multiACE work copy goes to the jobs folder,** which is cleaned at load (U1-034).
+- **"Sync U1 toolheads to project filaments" says "Couldn't update the project filaments"** instead of a raw error
+  (U1-035).
+- **Resetting a remembered preset no longer creates a `spooler` folder** when Spooler is not installed (U1-048).
+- **The multiACE preflight hint no longer says its settings are in Expert mode** (U1-071).
+- **The deferred multiACE print setup no longer fails when another window holds the settings** (U1-079).
+- **A refused printer-agent connect stops the previous printer's status updates** (U1-080).
+- **A linked user preset that can't be read is read again** instead of being remembered as unreadable (U1-081).
+- **U1 Control follows OrcaSlicer 2.5.3's language** (`app_info()["language"]`; ORG-001).
 
 ### Changed
 - **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into

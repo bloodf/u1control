@@ -449,7 +449,7 @@ class GuideTests(unittest.TestCase):
     def test_a_u1_picked_in_the_guide_is_used_on_the_lan(self):
         import guide
         saved = []
-        store = types.SimpleNamespace(update=saved.append)
+        store = types.SimpleNamespace(update=saved.append, effective=lambda: {})
         actions = guide.actions(lambda: store, lambda: ([], None), lambda host: ([], []), lambda: [])
         actions["use_printer"]({"typed": "192.168.1.50"})
         self.assertEqual(saved[-1]["snapmaker_cloud"], False)

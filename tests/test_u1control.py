@@ -495,21 +495,38 @@ class PluginTests(unittest.TestCase):
         self.assertTrue(ns["get_store"](cap).effective()["prefs"]["bed_level"])  # remembered
 
     def test_print_setup_runs_once_per_gcode(self):
-        """A G-code that already went through print setup (its marker line) shows no second window and sends no
-        second pre-print script."""
-        orca, ns = self.load(answer={"map": {}, "prefs": {}, "purifier": "auto", "acknowledged": ["material:1:1"]})
+        """A G-code that already went through print setup (its marker line) shows no second window and changes
+        nothing in it. The U1 clears its toolhead map and print options when a print ends, so a second Print of the
+        same file sends again what the first one sent (U1-012)."""
+        orca, ns = self.load(answer={"map": {"1": 3}, "prefs": {"bed_level": True}, "purifier": "auto",
+                                     "acknowledged": ["material:1:3"]})
         cap = ns["U1PrintSetup"]()
         self.assertEqual(cap.execute(self.ctx("OctoPrint")).status, "success")
         with open(self.path) as f:
             first = f.read()
-        self.assertTrue(first.rstrip().endswith("; u1control: print setup done"))
-        windows, scripts = len(orca.windows), len(self.fake.scripts)
-        result = cap.execute(self.ctx("OctoPrint"))
-        self.assertEqual(result.status, "success")
-        self.assertIn("already done", result.message)
-        self.assertEqual((len(orca.windows), len(self.fake.scripts)), (windows, scripts))
+        self.assertIn("; u1control: print setup done\n", first)
+        windows, script = len(orca.windows), self.fake.scripts[-1]
+        self.assertIn("SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=1 MAP_EXTRUDER=3", script)
+        result = cap.execute(self.ctx("OctoPrint"))   # the U1 printed it and reset its map meanwhile
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(len(orca.windows), windows)
+        self.assertEqual(self.fake.scripts[-2:], [script, script])   # the map and options sent twice
         with open(self.path) as f:
             self.assertEqual(f.read(), first)   # nothing inserted twice
+        self.fake.state, count = "printing", len(self.fake.scripts)   # never into a running print
+        result = cap.execute(self.ctx("OctoPrint"))
+        self.assertIn("already done", result.message)
+        self.assertEqual(len(self.fake.scripts), count)
+
+    def test_a_forged_setup_sent_line_sends_only_what_print_setup_could(self):   # U1-012
+        orca, ns = self.load()
+        sent = ns["setup_sent"]
+        good = ns["setup_sent_line"]({1: 3}, {"bed_level": True, "nonsense": 1}, False)
+        self.assertEqual(sent(["G1", "; u1control: print setup done", good]), ({1: 3}, {"bed_level": True}))
+        for bad in ('{"map": {"1": 9}, "prefs": {}}', '{"map": {"x": 1}, "prefs": {}}', '{"map": [], "prefs": {}}',
+                    'M112', '{"map": {"1": true}, "prefs": {}}'):
+            self.assertIsNone(sent(["; u1control: print setup sent " + bad]), bad)
+        self.assertIsNone(sent(["G1"]))
 
     def test_failed_preprint_script_leaves_the_gcode_unmarked(self):
         """A send that failed before the pre-print script reached the U1 is not "already done": the retry sends it."""

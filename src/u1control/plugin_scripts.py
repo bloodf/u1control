@@ -217,9 +217,12 @@ def linked_filament_id(spool, presets):
         with P.open(path, encoding="utf-8") as f:
             fid = json.load(f).get("filament_id")
         fid = fid.strip() if isinstance(fid, str) else ""
-    except (OSError, ValueError, AttributeError) as e:
-        P.log("agent: %s not readable (%s); the tray keeps its usual id" % (path, e))   # once per file version
-        fid = ""
+    except (OSError, ValueError, AttributeError) as e:   # not cached: a passing failure (a half-written file) is read again
+        if path not in P._file_misses:   # logged once until it reads again
+            P.log("agent: %s not readable (%s); the tray keeps its usual id" % (path, e))
+        P._file_misses.add(path)
+        return ""
+    P._file_misses.discard(path)
     P._file_ids[path] = (mtime, fid)
     return fid
 
@@ -443,7 +446,7 @@ def pick_preset(view, bound, index, name, overrides=None):
     match = P.head_match(ctx, head, tag, bound(index) if bound else None, overrides)
     paths, write = P.match_paths()
     if name is None:
-        for path in paths if match["remembered_key"] else ():
+        for path in [p for p in paths if os.path.isfile(p)] if match["remembered_key"] else ():   # never makes Spooler's folder
             P.filmatch.remember(path, {match["remembered_key"]: ""}, ctx["printer"])
             P.filmatch.remember(path, {match["remembered_key"]: ""})
         return
@@ -534,9 +537,13 @@ class SyncHeadsToProject(P.orca.script.ScriptPluginCapabilityBase):
             view = P.run_off_thread(lambda: P.u1.with_ace_labels(P.u1.summarize(client.query(P.u1.STATUS_OBJECTS)), client))
         except Exception as e:
             return P.orca.ExecutionResult.skipped(P.tr("Couldn't reach the U1: %s") % e)
-        overrides = P.migrated_overrides(P.get_store(self))
-        done, problems = P.sync_project(view["heads"], view["rfid"], overrides, bound=P.bound_spool_lookup(P._service),
-                                       **P.ace_arg(view))
+        try:   # settings another window holds, OrcaSlicer not answering in time, a preset read: said, not raised
+            overrides = P.migrated_overrides(P.get_store(self))
+            done, problems = P.sync_project(view["heads"], view["rfid"], overrides, bound=P.bound_spool_lookup(P._service),
+                                           **P.ace_arg(view))
+        except Exception as e:
+            P.log("sync toolheads to project failed: %r" % (e,))
+            return P.orca.ExecutionResult.skipped(P.tr("Couldn't update the project filaments"))
         return P.orca.ExecutionResult.success(P.sync_result(done, problems)[0])
 
 

@@ -345,6 +345,18 @@ class Guide(Base):
         target = self.ns["U1ControlPage"]()._target()
         self.assertEqual((target.host, target.api_key), ("192.0.2.30", "shop-key"))
 
+    def test_a_new_address_never_gets_the_old_api_key(self):   # U1-027
+        self.register()
+        self.store().update({"host": "10.0.0.5", "api_key": "K",
+                             "printers": [{"name": "Shop", "host": "10.0.0.6", "api_key": "shop-key"}]})
+        actions = self.ns["guide_actions"]()
+        self.assertTrue(actions["use_printer"]({"typed": "10.0.0.5"})["ok"])   # the same printer: key kept
+        self.assertEqual(self.store().effective()["api_key"], "K")
+        self.assertTrue(actions["use_printer"]({"item": {"id": "10.0.0.9"}})["ok"])
+        self.assertEqual(self.store().effective()["api_key"], "")
+        self.assertTrue(actions["use_printer"]({"item": {"id": "10.0.0.6"}})["ok"])   # a saved printer: its own key
+        self.assertEqual(self.store().effective()["api_key"], "shop-key")
+
     def test_nothing_found_says_so(self):
         self.register()
         with mock.patch.object(self.ns["discover"], "search", lambda *a, **k: []):

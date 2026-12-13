@@ -1111,6 +1111,101 @@ class BridgeEntryTests(JobEntryTests):
         self.assertEqual(self.client.events, [])
         self.assertEqual(self.client.calls, [])
 
+    # ---- the print host's side (U1PrintSetup._postprocess) of the same jobs (U1-025, U1-026)
+    def post(self, preset_host=None, **options):
+        import types
+        import settings
+        defaults = settings.Store(load=lambda: "{}", save=lambda text: None).effective()
+        self.options.update({**defaults, **self.options, "print_dialog": False, **options})
+        store = types.SimpleNamespace(effective=lambda: self.options, update=lambda d: self.options.update(d) or self.options)
+        host = preset_host or self.bridge.address(self.bridge.DEFAULT_PORT)   # the bridge, not running in this window
+        ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
+                                    config_value=lambda k: {"print_host": host}.get(k, ""))
+        with mock.patch.object(self.plugin, "bridge_problem", return_value=""), \
+                mock.patch.object(self.plugin, "get_store", return_value=store), \
+                mock.patch.object(self.plugin, "service", return_value=mock.Mock()):
+            return self.plugin.U1PrintSetup()._postprocess(ctx)
+
+    def test_print_host_signs_the_job_and_the_bridge_prepares_and_starts_it(self):
+        self.assertEqual(self.post(), self.plugin.tr(self.plugin.MULTIACE_DEFERRED))
+        self.assertTrue(self.bridge.has_preflight(self.path))
+        self.assertEqual(self.bridge.routed_host(self.path, self.key), self.picked["host"])
+        self.assertEqual(self.client.events, [])   # nothing sent at slice time
+        self.bridge_job(True)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
+        self.assertEqual(self.client.events[0][2], OUTPUT)
+
+    def test_print_host_refuses_a_multiace_mode_changed_since_the_status_read(self):
+        reads = []
+        status = self.client.query
+
+        def query(objects):
+            reads.append(1)
+            view = status(objects)
+            if len(reads) > 1:
+                view["ace"]["mode"] = "multi"
+            return view
+        self.client.query = query
+        with self.assertRaises(PrinterError) as refused:
+            self.post()
+        self.assertEqual(str(refused.exception), preflight.CHANGED)
+        self.assertEqual(self.content(), self.original)
+
+    def test_print_host_refuses_snapmaker_cloud(self):
+        with mock.patch.object(self.plugin, "cloud_chosen", return_value=True), \
+                mock.patch.object(self.plugin, "cloud_client", return_value=self.client):
+            with self.assertRaises(PrinterError) as refused:
+                self.post()
+        self.assertEqual(str(refused.exception), self.plugin.tr(self.plugin.cloudlink.LAN_ONLY))
+        self.assertEqual(self.content(), self.original)
+
+    def test_print_host_refuses_a_bare_upload_without_the_bridge(self):
+        with self.assertRaises(PrinterError) as refused:
+            self.post(preset_host=self.picked["host"])
+        self.assertEqual(str(refused.exception), self.plugin.tr(self.plugin.MULTIACE_BRIDGE_REQUIRED))
+        self.assertEqual(self.content(), self.original)
+
+    def test_settings_another_window_holds_never_fail_the_deferred_job(self):   # U1-079
+        import settings
+        with mock.patch.object(self.plugin, "remember_choice", side_effect=settings.Busy("held")), \
+                mock.patch.object(self.plugin, "open_setup", return_value={
+                    "map": {}, "prefs": {}, "purifier": "auto", "commands": False, "multiace": True, "ace_mode": "head"}):
+            self.assertEqual(self.post(print_dialog=True), self.plugin.tr(self.plugin.MULTIACE_DEFERRED))
+        self.assertTrue(self.bridge.has_preflight(self.path))
+
+    def test_bridge_work_copy_is_where_the_load_sweep_looks(self):   # U1-034
+        self.signed()
+        dirs = []
+        copy_job = self.plugin.agent._copy_job
+        with mock.patch.object(self.plugin.agent, "_copy_job",
+                               lambda path, plate, work_dir: dirs.append(work_dir) or copy_job(path, plate, work_dir)):
+            self.bridge_job(True)
+        self.assertEqual(dirs, [os.path.join(self.folder.name, self.plugin.JOBS_DIR)])
+
+    def test_busy_at_print_setup_idle_at_upload_is_stored_not_started(self):   # U1-026
+        self.status.pop("ace")
+        self.options["multiace_preflight"] = False
+        self.status["print_stats"]["state"] = "printing"
+        self.post()
+        with open(self.path, encoding="utf-8") as f:
+            self.assertNotIn("print setup done", f.read())   # no map was sent
+        self.status["print_stats"]["state"] = "standby"   # the print ended meanwhile
+        with self.assertRaises(self.bridge.Refused) as refused:
+            self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertIn("busy during the print setup", str(refused.exception))
+        self.assertEqual([e[0] for e in self.client.events], ["upload"])   # stored, never started
+
+    def test_bridge_upload_follows_a_u1_that_moved(self):   # U1-025
+        gone = mock.Mock()
+        gone.query.side_effect = PrinterError("no route to host")
+        self.signed()
+        with mock.patch.object(self.plugin, "Moonraker", side_effect=[gone, self.client]) as made, \
+                mock.patch.object(self.plugin, "relocated", return_value={"host": "10.0.0.99", "api_key": "k"}):
+            self.bridge_job(False)
+        self.assertEqual(made.call_args_list[-1][0][:2], ("10.0.0.99", "k"))
+        self.assertEqual([e[0] for e in self.client.events], ["upload"])
+
     def test_bridge_wrong_upload_identity_never_starts(self):
         def upload(*a, **kw):
             self.client.events.append(("upload",))

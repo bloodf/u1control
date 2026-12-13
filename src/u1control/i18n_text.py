@@ -1295,11 +1295,21 @@ MESSAGES = {
         'Desactivado por defecto. Funciona en los modos head y multi. Requiere multiACE 1.94+ con la API de solo devolución.',
         'Standardmäßig aus. Unterstützt die Modi head und multi. Erfordert multiACE 1.94+ mit der Return-only-API.',
         '默认关闭。支持 head 和 multi 模式。需要带有仅返回 API 的 multiACE 1.94+。'),
-    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
-        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API somente de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
-        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
-        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
-        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied.": _m(
+        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API somente de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada.',
+        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control.',
+        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet.',
+        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。'),
+    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": _m(
+        "%s estava ocupada durante a configuração de impressão, então o mapa de cabeçotes não foi enviado: o arquivo está na U1 e nada foi iniciado; imprima-o em Arquivos",
+        "%s estaba ocupada durante la configuración de impresión, así que no se envió su mapa de cabezales: el archivo está en la U1 y no se inició nada; imprímalo desde Archivos",
+        "%s war während der Druckeinrichtung beschäftigt, daher wurde die Werkzeugkopf-Zuordnung nicht gesendet: Die Datei ist auf dem U1 und nichts wurde gestartet; drucken Sie sie unter Dateien",
+        "%s 在打印设置期间正忙，因此未发送其打印头映射：文件已在 U1 上，未开始任何打印；请在“文件”中打印它"),
+    "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": _m(
+        "outro programa usa a porta %d, então a ponte de impressão do U1 Control não pode iniciar e Imprimir e Enviar não alcançam a U1; feche esse programa e reinicie o OrcaSlicer",
+        "otro programa usa el puerto %d, así que el puente de impresión de U1 Control no puede iniciarse e Imprimir y Enviar no llegan a la U1; cierre ese programa y reinicie OrcaSlicer",
+        "ein anderes Programm nutzt Port %d, daher kann die Druckbrücke von U1 Control nicht starten und Drucken und Senden erreichen den U1 nicht; schließen Sie dieses Programm und starten Sie OrcaSlicer neu",
+        "另一个程序正在使用端口 %d，因此 U1 Control 的打印桥无法启动，“打印”和“发送”无法到达 U1；请关闭该程序，然后重启 OrcaSlicer"),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

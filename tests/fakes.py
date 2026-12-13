@@ -486,7 +486,10 @@ def install_orca(answer=None, preset=None, filament_names=(), filament_meta=None
         ui=types.SimpleNamespace(create_window=create_window, WINDOW_MODAL=1, message=lambda *a, **k: "yes",
                                  NotificationLevel=types.SimpleNamespace(RegularNotificationLevel=1),
                                  push_notification=lambda level, text, **k: orca.notifications.append(text)),
-        preset_bundle=lambda: bundle, plugin=types.SimpleNamespace(storage=lambda: store_dir))
+        preset_bundle=lambda: bundle, plugin=types.SimpleNamespace(storage=lambda: store_dir),
+        # OrcaSlicer 2.5.3: the UI language is app_info()["language"] (there is no app_language)
+        app_info=lambda: {"version": "2.5.3", "language": orca.app_lang})
+    orca.app_lang = "en_US"
     sys.modules["orca"] = orca
     return orca
 

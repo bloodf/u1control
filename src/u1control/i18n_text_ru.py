@@ -326,7 +326,7 @@ RU = {
     'multiACE preflight': 'Предпроверка multiACE',
     'Prepare multiACE jobs automatically (experimental)': 'Готовить задания multiACE автоматически (экспериментально)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'По умолчанию отключено. Поддерживает режимы head и multi. Требуется multiACE 1.94+ с API, который только возвращает файл.',
-    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": '«Печать» готовит и запускает; «Отправить» загружает файл без изменений после нарезки. multiACE готовит файл через API, который только возвращает результат. U1 Control не выполняет код, предоставленный принтером. Правки G-code от U1 Control не применяются. Выбор катушек и допуск по цвету — в режиме эксперта.',
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied.": '«Печать» готовит и запускает; «Отправить» загружает файл без изменений после нарезки. multiACE готовит файл через API, который только возвращает результат. U1 Control не выполняет код, предоставленный принтером. Правки G-code от U1 Control не применяются.',
     'multiACE 1.94 or newer with the return-only preflight API is required; nothing was started': 'Требуется multiACE 1.94 или новее с API предпроверки без запуска; ничего не запущено',
     'multiACE returned an incomplete or unsafe preflight answer; nothing was started': 'multiACE вернул неполный или небезопасный ответ предпроверки; ничего не запущено',
     "multiACE's slots, wiring or nozzles changed; run print setup again; nothing was started": 'Слоты, подключение или сопла multiACE изменились; повторите настройку печати; ничего не запущено',
@@ -340,6 +340,8 @@ RU = {
     'For multiACE head preflight use the U1 Control print bridge or printer agent, then send again': 'Для предпроверки multiACE в режиме head используйте мост печати U1 Control или агент принтера, затем отправьте снова',
     'multiACE preflight is deferred to the upload; no filament was loaded and nothing started': 'Предпроверка multiACE отложена до загрузки файла; филамент не загружался и ничего не запущено',
     'invalid multiACE preparation metadata': 'недопустимые метаданные подготовки multiACE',
+    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": "%s была занята во время настройки печати, поэтому карта головок не отправлена: файл на U1, ничего не запущено; напечатайте его из раздела «Файлы»",
+    "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": "порт %d занят другой программой, поэтому мост печати U1 Control не может запуститься, а «Печать» и «Отправить» не доходят до U1; закройте эту программу и перезапустите OrcaSlicer",
 }
 
 # Snapmaker Cloud (i18n_text_cloud.py)
