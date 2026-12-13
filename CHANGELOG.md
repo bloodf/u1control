@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
+  spool in one head no longer rewrites the location of a spool that stayed in another head, so a location you edited
+  by hand stays. Duplicate spool ids on several heads are left alone instead of alternating, incomplete printer
+  reports are not read as unloads, and retries after a Spoolman outage stay bounded and never undo a later manual
+  edit (follow-up to GitHub #253, #254).
+
 ## [0.39.1] - 2026-12-12
 
 **Please test**

@@ -12,19 +12,30 @@ bindings, but the Stock tab shows no Spooler stock.
    with `SET_SPOOL_ID`; Spooler reads it first.
    With **Mirror loaded spools to Spoolman location** on (`spoolman_mirror_location`, off by default),
    the first complete snapshot synchronizes uniquely loaded spool ids to `"<printer name> T<n>"`.
-   Later snapshots mirror only confirmed head transitions, not unchanged heads. A manual location edit on
+   Later snapshots mirror only confirmed head transitions, not unchanged heads, so a manual location edit on
    an unchanged head stays put even when another head changes. Disabling and re-enabling the option, or
-   reconnecting to another printer, starts a fresh synchronization; the printer's binding remains authoritative.
-   Duplicate ids on multiple heads are ambiguous and neither moved nor used to clear those heads.
-   Missing or incomplete snapshots are not treated as unloads.
-   Only a unique id observed on the immediately prior complete snapshot can be cleared when it leaves
-   and still names that exact head. Reconnecting does not infer or clean orphan locations. Pending assignments
-   and clears belong only to the latest complete snapshot, with at most four of each; a newer distinct complete
-   snapshot discards all old retries before deriving its own transitions. Known-baseline failed writes retry
-   after back-off only while that same snapshot and location still match their intent. Abandoning a failed clear
-   can leave a stale location rather than guessing ownership later. A failed initial read or transition during
-   back-off has no trustworthy assignment baseline and is not replayed: a new confirmed transition or fresh
-   synchronization can reconcile later. These checks are best effort, not an atomic Spoolman compare-and-set.
+   connecting to another printer, starts a fresh synchronization; the printer's binding remains authoritative.
+   - Duplicate ids on several heads are ambiguous: they are neither moved nor used to clear those heads.
+   - Missing or incomplete snapshots (fewer than four ids) are not treated as unloads.
+   - A location is cleared only for a unique id seen on the immediately prior complete snapshot that has left
+     every head and whose location still names that exact head. Spools never seen on a head keep their location:
+     a spool Spooler's Assign put on an empty head keeps it even after the printer loads another spool there.
+     Connecting does not infer or clean orphan locations.
+   - Retry lifetime. Every pending write belongs to the latest complete snapshot only; a newer, different
+     snapshot drops all pending writes before working out its own. Pending writes are keyed by spool and come
+     from the four heads, so there are never more than four assignments and four clears, however long Spoolman
+     is down.
+     - **Assignment** (spool to `T<n>`): queued only after a successful Spoolman read captured the spool's
+       location at that moment. A failed write is retried after back-off while the snapshot is unchanged and the
+       spool's location still equals that captured value. A transition seen while Spoolman is unreachable, or
+       during back-off, has no captured location and is dropped, not replayed later.
+     - **Clear** (location of a spool that left): queued as soon as the snapshot shows the spool left, even during
+       back-off, because its condition needs no earlier read: at retry time the location must still be exactly
+       that head's. If a newer snapshot arrives first, the clear is abandoned and the stale location stays rather
+       than guessing ownership later.
+
+   These checks are best effort, not an atomic Spoolman compare-and-set. A failed Spoolman call is logged once
+   and never affects the printer's link.
 2. **Stock firmware:** the spool's Spoolman location, `"<printer name> T<n>"` with n = 1–4, for
    example `Snapmaker U1 T1`. u1control writes it, and Spooler reads it. The printer name always ends
    in "U1". Spooler accepts its own printer label, the printer model, or any name ending in "U1".

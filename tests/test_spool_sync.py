@@ -446,6 +446,25 @@ class ExtendedLocationMirror(unittest.TestCase):
         self.assertNotEqual(self.loc(7), self.slot(1))
         self.assertNotEqual(self.loc(9), self.slot(2), "transition during backoff has no baseline")
 
+    def test_spooler_assign_on_empty_head_kept_when_printer_loads_another_spool(self):
+        # Spooler's Assign writes a location only on an empty head. A later printer load on that head mirrors the new
+        # spool but does not take the location from the assigned one: it was never observed on the head.
+        self._setup()
+        self.status([7, 0, 0, 0])
+        self.set_loc(9, self.slot(2))
+        self.status([7, 11, 0, 0])
+        self.assertEqual((self.loc(9), self.loc(11), self.loc(7)), (self.slot(2), self.slot(2), self.slot(1)))
+
+    def test_spooler_assign_survives_unrelated_snapshots_and_retries(self):
+        self._setup()
+        self.status([7, 0, 0, 0])
+        with mock.patch.object(sm.Spoolman, "set_location", side_effect=sm.SpoolmanError("down")):
+            self.status([0, 0, 0, 0])
+        self.set_loc(9, self.slot(1))   # Assign on the now-empty T1 while the clear of 7 waits
+        self.svc.mirror_retry_at = 0.0
+        self.status([0, 0, 0, 0])
+        self.assertEqual((self.loc(7), self.loc(9)), ("", self.slot(1)))
+
     def test_head_swap_tracks_ids_not_iteration_order(self):
         self._setup()
         self.status([7, 9, 0, 0])
