@@ -29,6 +29,7 @@ const error = ref(false);
 const yaw = ref(0);
 const pitch = ref(0.52);
 let read = 0;
+let stale = true;   // the mesh shown is not known to be current: read it when the Dashboard shows
 const connected = computed(() => s.phase === 'connected' && s.info != null);
 
 async function load() {
@@ -43,19 +44,28 @@ async function load() {
     if (id === read) {
       mesh.value = null;
       error.value = true;
+      stale = true;   // tried again on the next return to the Dashboard
     }
   } finally {
     if (id === read) loading.value = false;
   }
 }
 
-watch([() => s.epoch, connected, () => s.tab], () => {
+// The mesh changes only with another printer or after a bed mesh was probed (a calibration or a print's start): read
+// then, once the Dashboard shows, not on every return to it (U1-093).
+function reload() {
+  if (stale && s.tab === 'dash' && connected.value) { stale = false; void load(); }
+}
+watch([() => s.epoch, connected], () => {
   ++read;
   mesh.value = null;
   loading.value = false;
   error.value = false;
-  if (s.tab === 'dash') void load();
+  stale = true;
+  reload();
 }, { immediate: true });
+watch(() => s.status?.machine_state, (now, was) => { if (was === 'BED_LEVELING' && now !== was) { stale = true; reload(); } });
+watch(() => s.tab, reload);
 
 const surface = computed(() => {
   if (!mesh.value) return null;

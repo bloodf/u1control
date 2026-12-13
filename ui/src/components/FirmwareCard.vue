@@ -24,19 +24,22 @@ const groups = ref<Group[]>([]);
 const chosen = reactive<Record<string, string | null>>({});
 const log = ref('');
 
-async function load() {
+// `again`: a re-read after Apply or an action (U1-063): the card stays as it is meanwhile, a failed re-read keeps
+// what it shows, and a value picked but not applied on another row stays picked.
+async function load(again = false) {
   if (s.info?.firmware.kind !== 'extended' || remoteWhy.value) return;   // Snapmaker Cloud: the U1's web server only
   const epoch = s.epoch;
-  state.value = 'loading';
+  const was = new Map(groups.value.flatMap(g => g.items.map(x => [x.id, x.current ?? null] as const)));
+  if (!again) state.value = 'loading';
   try {
     const r = await bridge.command('ext_settings', {}, s.info.generation);
     if (epoch !== s.epoch) return;
     status.value = r.status || {};
     groups.value = r.settings || [];
-    for (const g of groups.value) for (const x of g.items) chosen[x.id] = x.current ?? null;
+    for (const g of groups.value) for (const x of g.items) if (!again || !was.has(x.id) || chosen[x.id] === was.get(x.id)) chosen[x.id] = x.current ?? null;
     state.value = 'ok';
   } catch (e) {
-    if (epoch !== s.epoch) return;
+    if (epoch !== s.epoch || again) return;
     error.value = message(e);
     state.value = 'error';
   }
@@ -54,17 +57,12 @@ const options = (x: Item) => {
 };
 const show = (v: unknown) => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-const MAX_REGEX = 128;   // a printer-supplied pattern longer than this is not run here (ReDoS)
 async function inputs(opt: Opt): Promise<Record<string, string> | null> {
   const values: Record<string, string> = {};
   for (const inp of opt.inputs ?? []) {
     const label = inp.placeholder ? t('ext.inputExample', { label: inp.label, example: inp.placeholder }) : t('ext.input', { label: inp.label });
     const v = ((await prompt({ title: opt.label, text: label, yes: t('common.apply'), no: t('common.goBack'), input: { label: inp.label, value: '', placeholder: inp.placeholder } })) || '').trim();
-    if (!v) return null;
-    let ok = true;
-    // The printer's own pattern, when short enough to be safe to run here; the printer checks it too.
-    try { ok = !inp.regex || inp.regex.length > MAX_REGEX || new RegExp(inp.regex).test(v); } catch { ok = true; }
-    if (!ok) { tracker.notify('error', t('ext.inputBad', { label: inp.label })); return null; }
+    if (!v) return null;   // the printer's own pattern (inp.regex) is checked by the printer, never run here (U1-093)
     values[inp.name] = v;
   }
   return values;
@@ -85,13 +83,15 @@ async function apply(x: Item) {
   const r = await run({ key: `ext:${x.id}`, label: t('act.extSet'), cmd: 'ext_set', timeoutMs: 120000,
     args: { setting_id: x.id, value: v, inputs: Object.keys(vals).length ? vals : null } });
   if (r.ok) result(r.result, t('ok.extSet'));
+  else chosen[x.id] = x.current ?? null;   // not applied: the Select shows the value in force again
+  void load(true);
 }
 const actions = [{ id: 'restart-klipper', label: 'ext.restartKlipper', ends: true }, { id: 'restart-moonraker', label: 'ext.restartMoonraker' },
   { id: 'reboot-system', label: 'ext.reboot', danger: true, ends: true }] as const;
 async function action(id: string, name: string, danger = false) {
   if (!await ask({ title: name, text: t('confirm.extAction.text', { name }), yes: name, no: t('common.goBack'), danger })) return;
   const r = await run({ key: `exta:${id}`, label: t('act.extAction'), cmd: 'ext_action', args: { action_id: id }, timeoutMs: 120000 });
-  if (r.ok) result(r.result, t('ok.extAction'));
+  if (r.ok) { result(r.result, t('ok.extAction')); void load(true); }
 }
 const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({ label, value: show(v) })));
 </script>
@@ -107,7 +107,7 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
     </OuiEmpty>
     <OuiEmpty v-else-if="state === 'loading'" compact state="loading" :title="t('ext.detecting')" role="status" />
     <OuiEmpty v-else-if="state === 'error'" state="error" :title="t('ext.error', { error })" :text="t('ext.errorHelp')">
-      <template #actions><Button size="small" severity="secondary" :label="t('common.retry')" @click="load"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button></template>
+      <template #actions><Button size="small" severity="secondary" :label="t('common.retry')" @click="load()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button></template>
     </OuiEmpty>
     <template v-else-if="state === 'ok'">
       <div v-show="facts.length || printing" class="oui-stack u1-pad">
