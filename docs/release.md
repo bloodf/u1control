@@ -84,8 +84,8 @@ GitHub CI workflow is manual only; run it by hand for a Linux, Windows and macOS
 platform-specific code. The steps it runs:
 
 ```bash
-(cd ui && npm ci --ignore-scripts && npm run build)    # must leave src/u1control/ui/app.html and ui/build.json unchanged
-git diff --exit-code -- src/u1control/ui/app.html ui/build.json
+(cd ui && npm ci --ignore-scripts && npm run build)    # must leave every committed file unchanged
+git diff --exit-code                                   # page, build.json, vendored foundation modules, images
 export WORKERS=1 SPOOLER_SRC=/path/to/spooler          # a checkout at the v0.39.0 tag (v0.21.0 or later works)
 python3 scripts/build.py --release-tag vX.Y.Z          # dist/u1control_any.whl, dist/SHA256SUMS
 python3 -m unittest discover -s tests                  # needs node on PATH and Chrome (or CHROME=...)

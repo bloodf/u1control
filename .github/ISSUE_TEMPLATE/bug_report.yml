@@ -47,6 +47,11 @@ body:
         - Extended Firmware settings
         - Spooler integration
         - Settings / Automagic
+        - Snapmaker Cloud
+        - multiACE
+        - Several printers / print bridge
+        - Printer agent
+        - AI assistants
         - Other
   - type: textarea
     id: what

@@ -42,7 +42,7 @@ sh scripts/check-privacy.sh
 
 echo "== page build is reproducible"
 (cd ui && npm ci --ignore-scripts && npm run build)
-git diff --exit-code -- src/u1control/ui/app.html src/u1control/filmatch.py ui/build.json
+git diff --exit-code   # every generated file (page, build.json, vendored foundation modules, images)
 
 echo "== plugin build"
 "$python" scripts/build.py
