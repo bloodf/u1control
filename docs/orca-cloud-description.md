@@ -37,7 +37,7 @@ Needs OrcaSlicer 2.5.0 or newer. Spoolman is optional.
 
 ## Privacy
 
-Talks only to your printer and your Spoolman server, on your local network. No cloud, no telemetry. Deleting, filament moves, calibration and emergency stop ask first.
+By default talks only to your printer and your Spoolman server, on your local network, with no telemetry. The optional Snapmaker Cloud mode (off by default) signs in to your Snapmaker account and talks to Snapmaker's servers and your U1's cloud connection. Deleting, filament moves, calibration and emergency stop ask first.
 
 Independent project, not made or supported by Snapmaker. English, Português, Español, Deutsch, 简体中文, Polski, Čeština, Русский.
 

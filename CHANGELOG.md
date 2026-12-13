@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+- **Docs match the product.** SECURITY.md, the README privacy text and the Orca Cloud description now say what the
+  opt-in Snapmaker Cloud mode contacts, and list the print bridge, printer search, Snapmaker Orca's local helper and
+  the AI assistant operations. README, features, settings and architecture docs use the page's current menu names,
+  and describe the Printers tab, the setup guide, all print options and every setting. The Portuguese README has
+  caught up with the English one (Fable review U1-018, U1-021, U1-065, U1-066, U1-073, U1-074). CONTRIBUTING, the release notes and the image
+  manifest no longer carry stale statements (U1-092, U1-094). German, Spanish and Portuguese texts use one register
+  and one word per thing (U1-067).
+
 ### Fixed
 - **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
   spool in one head no longer rewrites the location of a spool that stayed in another head, so a location you edited
@@ -22,12 +31,12 @@
 ## [0.39.1] - 2026-12-12
 
 **Please test**
-- Extended Firmware with Spoolman: turn on Settings > Automations > "Mirror loaded spools to Spoolman location
-  (Extended Firmware)", then scan a spool into a head or change it on the touchscreen. Spoolman shows that spool at
+- Extended Firmware with Spoolman: switch Settings > General > Mode to Expert, then turn on "Mirror loaded spools to Spoolman location
+  (Extended Firmware)" there (it is an Expert setting; Automagic keeps it off), then scan a spool into a head or change it on the touchscreen. Spoolman shows that spool at
   "<printer name> T<n>", the spool that left the head loses that location, and a spool you moved by hand stays put.
 
 ### Added
-- **Extended Firmware: mirror loaded spools to Spoolman's location** (Settings > Automations, off by default). Each
+- **Extended Firmware: mirror loaded spools to Spoolman's location** (an Expert setting in Settings > General > Mode, off by default). Each
   toolhead's spool, as the printer reports it, also becomes the spool's Spoolman location `"<printer name> T<n>"`,
   so Spoolman shows where a spool is. It follows every change, including RFID/NFC scans and the touchscreen, and
   clears a location only while it still names that head. The printer's own link stays the one u1control uses;
