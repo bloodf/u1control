@@ -30,7 +30,7 @@ python3 -m unittest discover -s tests
 The joint tests look for Spooler in `SPOOLER_SRC` or in `../spooler`, and fail if they find neither. They need a
 Spooler with the presence/stock-list API (release v0.21.0 or newer); CI checks out `v0.39.0` unless the run input
 `spooler_ref` or the repository variable `SPOOLER_REF` says otherwise. Page tests need Node 24 and Chrome or
-Chromium (`CHROME=...`). Locally they run 4 scenarios at once (`WORKERS`, one Chrome each); CI runs them with
+Chromium (`CHROME=...`). Locally they run 2 scenarios at once by default (`WORKERS`, 1 to 4, one Chrome each); CI runs them with
 `WORKERS=1`. On a slow or busy machine, raise `PAGE_STALL_MS` (default 30000) for the wait on typed and clicked input. Releases: [docs/release.md](docs/release.md).
 
 To try a build in OrcaSlicer: **Plugins > Install local plugin** (macOS: **File > Plugins**; Windows and Linux: the
@@ -43,7 +43,7 @@ To try a build in OrcaSlicer: **Plugins > Install local plugin** (macOS: **File 
 ```
 src/u1control/      plugin sources (see docs/architecture.md)
 src/u1control/ui/   the tab and pop-up pages, icons, toolhead badges, illustrations
-scripts/build.py    builds the single-file plugin
+scripts/build.py    builds the plugin wheel
 tests/              unit tests, a fake `orca` module and a fake U1 + Spoolman server
 assets/             README, store and social images, diagrams, fonts with their licences
 docs/               reference documentation
@@ -66,8 +66,8 @@ docs/               reference documentation
   marker, and gives the same result when run twice.
 - **Never overwrite an RFID spool by yourself.** `FORCE=1` only after the user confirms.
 - **Anything that moves the printer, heats it or deletes files asks first** in the UI.
-- **Settings** go in `settings.AUTOMATIONS` with an Automagic value. Then regenerate
-  `docs/settings.md` and update the table in `docs/definitions.md` if you add a term.
+- **Settings** go in `settings.AUTOMATIONS` with an Automagic value. Then add it to
+  `docs/settings.md` by hand and update the table in `docs/definitions.md` if you add a term.
 - **Spooler.** Changes that touch toolhead linking, filament profiles or usage must keep
   `docs/spooler-contract.md` and `tests/test_spooler_joint.py` true.
 - Keep functions small and files focused. Comment only what isn't obvious from the code.
@@ -77,7 +77,7 @@ docs/               reference documentation
 Every change needs a test that fails without it. The page is a Vue 3 + PrimeVue project in `ui/`: change it there,
 then `cd ui && npm ci && npm run build` (writes the page shell `src/u1control/ui/app.html`, its script and styles `app.js` and `app.css`, and `ui/build.json`; commit them all).
 `tests/test_ui_page.py` runs the built page in headless Chrome under a CSP with a scripted bridge
-(`ui/tests/page/run.mjs`): it needs Node.js 22.6+ (`node` on PATH or `NODE`) and Chrome or Chromium (or `CHROME`). `tests/fakes.py` has `FakePrinter` (Moonraker and
+(`ui/tests/page/run.mjs`): it needs Node.js 24+ (`node` on PATH or `NODE`) and Chrome or Chromium (or `CHROME`). `tests/fakes.py` has `FakePrinter` (Moonraker and
 Spoolman on a local port) and `install_orca` (a fake `orca` module). Run the whole suite before you
 open a pull request.
 
@@ -93,8 +93,9 @@ open a pull request.
 
 Maintainers only:
 
-1. Bump `version` in `pyproject.toml` and add a `## [x.y.z] - date` section to `CHANGELOG.md`.
-2. Tag `vx.y.z` and push the tag, then create a GitHub release for it with `dist/u1control_any.whl`.
+1. Bump `version` in `pyproject.toml`, `ui/package.json` and `ui/package-lock.json`, and add a `## [x.y.z] - date` section to `CHANGELOG.md`.
+2. Tag `vx.y.z` and push the tag, then create a GitHub release for it. The publish workflow builds the wheel and attaches it
+   (see [docs/release.md](docs/release.md) for the exact steps).
 3. Publishing the release runs `publish-orcacloud.yml`, which uploads the plugin to Orca Cloud.
 
 ## Assets
