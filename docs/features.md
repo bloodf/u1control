@@ -12,8 +12,8 @@ runs and what it leaves alone.
 
 u1control works with the stock Snapmaker firmware and with the
 [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), and picks up the
-extra features of the Extended Firmware by itself. Everything stays on your local network, and the plugin needs
-no extra Python packages.
+extra features of the Extended Firmware by itself. By default everything stays on your local network (the opt-in
+Snapmaker Cloud mode is the exception), and the plugin needs no extra Python packages.
 
 ## Print setup
 
@@ -26,7 +26,8 @@ file leaves OrcaSlicer, the way Snapmaker Orca does.
   Empty heads and material mismatches are flagged before anything is sent.
 - The print options go to the printer with the same commands Snapmaker Orca uses: auto bed leveling,
   flow calibration and time-lapse, plus auto-refill, tangle detection, unload when done and light off
-  when done when the firmware offers them.
+  when done, spaghetti detection and the foreign object check when the firmware offers them. "Refill from any
+  colour" lets auto-refill use a spool of another colour.
 - The top-cover mode follows Snapmaker's rule for the filaments in the print, or the mode you pick.
 - Nothing is sent while the U1 is printing, loading, calibrating or updating.
 - Nozzle check: on firmware 1.6.0 and newer each toolhead reports its nozzle (Standard or High Flow,
@@ -51,7 +52,7 @@ different material, an empty toolhead or a busy U1 is refused.
 Print setup runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**).
 It does not run for **Export G-code** or for **Print** on the U1 Control Files page. With OrcaSlicer's
 **Use printer agents instead of print hosts** preference on, the same window opens from the printer agent
-(below). **Settings > Print setup** in the U1
+(below). **Settings > Printing > Print setup** in the U1
 Control tab says whether your process preset runs it.
 
 ## Printer agent
@@ -68,7 +69,7 @@ Print dialog and Device tab work with the U1:
    `u1control` and its host to the U1's IP address. Save the preset. The U1 then shows in the Device tab's
    printer list; it comes from the preset's host, or from the host in U1 Control's own settings when one is set.
 
-OrcaSlicer doesn't let plugins read this preference. **Settings > Requirements** in the U1 Control tab
+OrcaSlicer doesn't let plugins read this preference. **Settings > About > Requirements** in the U1 Control tab
 shows **On** once OrcaSlicer connects to the U1 through the u1control agent (or reports it as the
 selected printer's agent), and **Not detected** before that, with these steps.
 
@@ -277,7 +278,7 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
     [the Spooler contract](spooler-contract.md#filament-use) for what is and isn't covered).
   - With the Extended Firmware: the printer's touchscreen (Remote Screen), live, and tappable.
   - Resume or discard a print interrupted by a power cut, and see the printer's error list.
-- **Stock:** Spooler's stock, when Spooler runs in the same OrcaSlicer. Choose a toolhead on the left
+- **Spools:** Spooler's stock, when Spooler runs in the same OrcaSlicer. Choose a toolhead on the left
   (T1 to T4, each with the spool that is in it), then **Link to T1** on a spool's row. Search, filter
   by material or by the chosen toolhead's material. The tab shows how many spools there are.
 - **Files:** the printer's folders as a tree, the open folder's files as a list, and the selected
@@ -292,8 +293,13 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
     **Delete** asks first, then removes the video and its cover pictures from the printer. Both work
     while the U1 prints.
 - **Console:** a Dashboard widget (no tab of its own): send G-code and see the printer's replies; `M112` runs the E-stop.
+- **Printers:** with two or more saved printers, a tab shows them all at once: state, the file printing with its
+  progress and time left, temperatures, and a camera picture renewed every few seconds. Pause, Resume and Cancel
+  (asked first) work on each printing card; Open makes that printer the one in use. Nothing on this tab moves or
+  heats.
 - **Layout:** **Edit layout** on the Dashboard arranges its widgets (status, toolheads, controls,
-  temperatures and fans, camera, printer screen, console, files shortcut) on a grid: drag to move,
+  temperatures and fans, camera, printer screen, console, files shortcut, bed mesh and, with multiACE,
+  filament units) on a grid: drag to move,
   drag an edge or corner to resize, remove, add from the list, and each widget's settings. Arrow keys
   move a focused widget and Shift with the arrows resizes it. Named layouts can be created, switched,
   renamed, deleted and reset to the default; they are kept in U1 Control's settings. Maximise shows the
@@ -354,7 +360,7 @@ a toolhead card for a whole brand and material doesn't replace them, one picked 
 profiles. With Spooler installed, u1control applies Spooler's profile for the spool in each toolhead
 and steps aside while Spooler's "Keep Slots Synced" runs. Without it, u1control's own Spoolman tools
 do the job. The two plugins agree on which spool is in which toolhead and record filament use only
-once. While Spooler runs in the same OrcaSlicer, U1 Control's **Stock** tab lists Spooler's stock
+once. While Spooler runs in the same OrcaSlicer, U1 Control's **Spools** tab lists Spooler's stock
 (search, filters, low stock) and links a spool to a toolhead from there. OrcaSlicer can't hide a
 plugin's tab, so Spooler's own tab stays unless you turn its page off in the Plugins dialog. The
 details are in [spooler-contract.md](spooler-contract.md).
@@ -401,6 +407,7 @@ toolhead reports, and only if that preset is its own base:
 - **Check U1 connection**
 - **Sync U1 toolheads to project filaments:** puts the right filament profile for each toolhead into
   the project, using the RFID tag first.
+- **Set up U1 Control:** opens the setup guide (also in Settings > General > Setup guide).
 - **Apply Snapmaker Orca U1 process tuning:** asks first, then changes the process preset to Snapmaker
   Orca's U1 values. It also fixes the 0.25 mm layer height in OrcaSlicer 2.5's
   `0.18 Standard @Snapmaker U1 (0.6 nozzle)`. The preset stays unsaved until you save it.

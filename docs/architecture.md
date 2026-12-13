@@ -20,6 +20,17 @@ plugin. The sources live in `src/u1control/`, and `scripts/build.py` packs them.
 | `stockview.py` | Spooler's stock in the tab and linking one of its spools to a toolhead through u1control's own bind | no |
 | `files.py` | File manager commands, the time-lapse list (videos paired with their cover pictures) and downloads that never overwrite a local file | no |
 | `requirements.py` | What the plugin needs and can't install (printer agents preference, Extended Firmware, Spoolman): ok / missing / unknown from what the plugin already knows, no I/O | no |
+| `bridge.py` | The print bridge: a loopback HTTP server (`127.0.0.1:8766`, key in `bridge_key.txt`) that OrcaSlicer's Print and Send talk to | no |
+| `pagehost.py` | Serves the page to OrcaSlicer's Device tab | no |
+| `cloudlink.py`, `snapid.py`, `snapcloud.py`, `mqtt.py` | Snapmaker Cloud: account sign-in, the MQTT session to the U1's cloud connection, and the read-only view through Snapmaker Orca's local helper | no |
+| `fleet.py` | The Printers tab: state of every saved U1 at once | no |
+| `discover.py` | Finds U1s on the network by mDNS | no |
+| `mcp_ops.py` | The operations U1 Control adds to OrcaSlicer's MCP server | no |
+| `multiace_preflight.py`, `copies.py`, `trays.py` | multiACE: the preflight check, staged file copies and tray data | no |
+| `mesh.py` | The plugin mesh: talks to Spooler and Kobra Control when they run in the same OrcaSlicer | no |
+| `filmatch.py`, `projectsync.py` | Filament preset matching (`matches.json`) and the sync of toolhead filaments into the project | no |
+| `wizard.py`, `guide.py` | The setup guide | no |
+| `locks.py`, `preview.py`, `i18n.py` | File locks, G-code preview pictures, and the translated texts the plugin sends | no |
 | `service.py` | Runs printer work for the U1 Control tab: command worker, status monitor, camera, Spoolman follow, job tracker | no |
 | `plugin.py` | OrcaSlicer glue: the capabilities (including the `U1Agent` printer agent), settings wiring, preset changes | yes |
 | `ui/app.html` | The U1 Control tab and the print setup pop-up: one compiled Vue 3 + PrimeVue page (built from the top-level `ui/` project; mode chosen by the boot JSON `plugin.page_html` fills in) | — |
@@ -32,8 +43,7 @@ compiled page ships as a plain file, `u1control/app.html`, which `plugin._asset`
 unpacked folder or a zip alike). Nothing is embedded as source text or executed at load time, and the
 modules never use plain names like `settings` or `service` that could clash with other plugins.
 The sources keep `import u1` style so they run and test in place; the build rewrites those imports
-to relative form (`from . import u1`) in the wheel copies. The build refuses any SVG that contains a
-script or an event attribute, and writes the zip with fixed timestamps so the same sources give the
+to relative form (`from . import u1`) in the wheel copies. The build writes the zip with fixed timestamps so the same sources give the
 same bytes. It also writes `dist/SHA256SUMS`.
 
 ## Capabilities
@@ -45,6 +55,8 @@ same bytes. It also writes `dist/SHA256SUMS`.
 | Check U1 connection | Script | Plugins > Run |
 | Sync U1 toolheads to project filaments | Script | Plugins > Run |
 | Apply Snapmaker Orca U1 process tuning | Script | Plugins > Run |
+| U1 printer agent (`U1Agent`) | Printer agent | Printer Agent setting, when OrcaSlicer's printer agents are on |
+| Set up U1 Control | Script | Plugins > Run (the setup guide) |
 
 ## Device tab page
 
@@ -123,11 +135,13 @@ The page and the plugin exchange JSON through `orca.postMessage` and `post_messa
 
 Page to plugin:
 
+This table lists the main messages; `_handle` in `plugin.py` has the full set.
+
 | type | fields | effect |
 |---|---|---|
 | `hello` | `id` | resolve the printer, connect, send `config`; with no usable U1 the error reply has `no_target: true` |
-| `lease` | `camera`, `screen`, `stock` | keep the monitor running; camera and remote screen on or off; `stock`: the Stock tab or the Dashboard is on screen, so Spooler keeps its list fresh |
-| `cmd` | `id`, `cmd`, `args`, `gen` | run `Service.cmd_<cmd>(**args)` for printer generation `gen`; `stock` and `stock_assign` (`head`, `spool_id`, `key`, `force`) are the Stock tab's |
+| `lease` | `camera`, `screen`, `stock` | keep the monitor running; camera and remote screen on or off; `stock`: the Spools tab or the Dashboard is on screen, so Spooler keeps its list fresh |
+| `cmd` | `id`, `cmd`, `args`, `gen` | run `Service.cmd_<cmd>(**args)` for printer generation `gen`; `stock` and `stock_assign` (`head`, `spool_id`, `key`, `force`) are the Spools tab's |
 | `frame_ack` | | the page has shown the last camera frame |
 | `camera_fps` | `value` | store the camera frame rate (2, 5, 10 or 15) and use it at once |
 | `save_settings` | `settings` | validate and store settings |
