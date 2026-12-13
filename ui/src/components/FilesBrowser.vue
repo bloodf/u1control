@@ -10,7 +10,7 @@ import InputText from 'primevue/inputtext';
 import { fuzzyFilter, OuiFileBrowser, OuiHint, OuiIcon, useFileBackend, type OuiFile, type OuiFileBackend, type OuiFileBrowserLabels, type OuiFileMenuItem } from '@orca-plugins/ui-foundation/src/components';
 import { download as downloadIcon, folderMove, printer, rename, trash } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
-import { s, run, tracker, printerName, lanOnly } from '../app/store';
+import { s, run, tracker, printerName, lanOnly, guidedWhy } from '../app/store';
 import { newFolder, watchThumb } from '../app/thumbs';
 import { ask } from '../core/dialog';
 import { t, tn, fmt } from '../core/i18n';
@@ -122,7 +122,10 @@ watch([() => files.files, () => files.loading, filter], () => void nextTick(watc
 const onView = () => void nextTick(watchRows);
 onBeforeUnmount(() => unwatch.forEach(stop => stop()));
 
+// One rule for the Print button, the menu item and opening a file (double-click, Enter): the guided commands' (U1-059).
+const printWhy = guidedWhy;
 async function print(id: string) {
+  if (printWhy.value) { tracker.notify('info', printWhy.value); return; }
   if (!await ask({ title: t('act.print'), text: t('confirm.print.text', { name: nameOf(id), printer: printerName.value }), yes: t('confirm.print.yes'), no: t('common.goBack') })) return;
   await run({ key: 'print', label: t('act.print'), cmd: 'print_file', args: { path: id }, okText: t('ok.print'), timeoutMs: 60000 });
 }
@@ -133,7 +136,7 @@ async function download(id: string) {
 const onOpen = (id: string) => (root.value === 'gcodes' ? print(id) : lanOnly.value ? undefined : download(id));
 // A file's (the selection's) context menu starts with what the page adds: print it, save it.
 const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
-  ...(root.value === 'gcodes' ? [{ label: t('files.print'), icon: printer, disabled: !!s.status?.busy, run: () => void print(ids[0]) }] : []),
+  ...(root.value === 'gcodes' ? [{ label: t('files.print'), icon: printer, disabled: !!printWhy.value, run: () => void print(ids[0]) }] : []),
   { label: t('files.save'), icon: downloadIcon, disabled: !!lanOnly.value, run: () => void download(ids[0]) }];
 </script>
 <template>
@@ -155,7 +158,7 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
       </template>
       <template #toolbar><InputText id="files-filter" v-model="filter" type="search" size="small" :placeholder="t('files.filter')" :aria-label="t('files.search')" class="fv-q" /></template>
       <template #actions="{ file }">
-        <Button v-if="root === 'gcodes'" :label="t('files.print')" :aria-label="t('files.printLabel', { name: file.name })" :disabled="!!s.status?.busy" :aria-describedby="s.status?.busy ? 'heads-why' : undefined" data-test="file-print" @click="print(file.id)">
+        <Button v-if="root === 'gcodes'" :label="t('files.print')" :aria-label="t('files.printLabel', { name: file.name })" :disabled="!!printWhy" :aria-describedby="printWhy ? 'heads-why' : undefined" data-test="file-print" @click="print(file.id)">
           <template #icon><OuiIcon :icon="printer" :size="14" /></template></Button>
         <Button severity="secondary" :label="t('files.save')" :aria-label="t('files.saveLabel', { name: file.name })" :loading="tracker.isBusy(`dl:${file.id}`)" :disabled="!!lanOnly" :title="lanOnly || undefined" data-test="file-save" @click="download(file.id)">
           <template #icon><OuiIcon :icon="downloadIcon" :size="14" /></template></Button>
