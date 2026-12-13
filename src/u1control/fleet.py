@@ -123,28 +123,45 @@ def printer_status(printer, active, camera, factory=Moonraker, allowed=lambda ho
     if not allowed(host):
         card["permission"] = True
         return card
-    try:
+    try:   # PermissionError, PrinterError, OSError, a bad answer: this card is offline, the rest go on
         client = _client(host, printer.get("api_key") or "", factory)
         view = u1.summarize(client.query(u1.STATUS_OBJECTS))
-    except Exception as e:   # PermissionError, PrinterError, OSError, a bad answer: this card is offline, the rest go on
+        busy = u1.is_busy(view["state"])
+        if busy:
+            view["estimated_time"] = _estimate(client, host, view["filename"])
+        else:
+            _forget_estimates(host)
+        heads = view.get("extruders") or []
+        head = next((h for h in heads if h.get("active")), heads[0] if heads else None)
+        found = dict(online=True, state=view["state"], filename=view["filename"] if busy else "",
+                     progress=view["progress"], left=u1.time_left(view) if busy else None,
+                     nozzle=_heater(head), bed=_heater(view.get("bed")))
+        if camera:
+            found["image"] = _picture(client, host)
+    except Exception as e:
         card["error"] = str(e) if isinstance(e, (PrinterError, PermissionError)) else tr(REACH_REASONS["failed"])
         return card
-    if u1.is_busy(view["state"]):
-        view["estimated_time"] = _estimate(client, host, view["filename"])
-    else:
-        _forget_estimates(host)
-    heads = view.get("extruders") or []
-    head = next((h for h in heads if h.get("active")), heads[0] if heads else None)
-    card.update(online=True, state=view["state"], filename=view["filename"] if u1.is_busy(view["state"]) else "",
-                progress=view["progress"], left=u1.time_left(view) if u1.is_busy(view["state"]) else None,
-                nozzle=_heater(head), bed=_heater(view.get("bed")))
-    if camera:
-        card["image"] = _picture(client, host)
+    card.update(found)
     return card
+
+
+def _prune(printers):
+    """Forget the clients (with their API keys), estimates and camera choices of printers no longer saved."""
+    hosts = {p["host"] for p in printers}
+    with _lock:
+        for key in [k for k in _clients if k[0] not in hosts]:
+            del _clients[key]
+        for key in [k for k in _estimates if k[0] not in hosts]:
+            del _estimates[key]
+        for name in (_cameras, _keepalive):
+            for host in [h for h in name if h not in hosts]:
+                del name[host]
+        _start_failed.intersection_update(hosts)
 
 
 def summary(printers, active_host, camera=False, factory=Moonraker, same=lambda a, b: a == b, allowed=lambda host: True):
     """Every printer's card, in the given order, asked at once; a printer not `allowed` is not asked."""
+    _prune(printers)
     if not printers:
         return []
     workers = min(MAX_WORKERS, len(printers))

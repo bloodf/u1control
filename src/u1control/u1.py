@@ -383,7 +383,7 @@ def driver_states(status):
     get_status gives both None while the motor is off, and keeps only the set flags in drv_status."""
     out = []
     for name, obj in DRIVERS:
-        st = status.get(obj) or {}
+        st = _dict(status.get(obj))
         drv = st.get("drv_status")
         state = None if not isinstance(drv, dict) else "ot" if drv.get("ot") else "otpw" if drv.get("otpw") else "ok"
         out.append({"name": name, "temp": st.get("temperature"), "state": state})
@@ -399,54 +399,64 @@ def purifier_command(mode, prefs=None):
     return re.sub(r"FAN_SPEED=[\d.]+", "FAN_SPEED=%.2f" % (max(0, min(100, pct)) / 100), cmd)
 
 
+def _dict(x):
+    """x when it is a dict, else {}: one oddly shaped field of the status must not fail the whole view."""
+    return x if isinstance(x, dict) else {}
+
+
+def _list(x):
+    return x if isinstance(x, list) else []
+
+
 def summarize(status):
     """Compact state for the UI from a STATUS_OBJECTS query."""
-    stats = status.get("print_stats") or {}
-    sd = status.get("virtual_sdcard") or {}
-    task = status.get("print_task_config") or {}
-    active = (status.get("toolhead") or {}).get("extruder", "extruder")
-    led = (status.get("led cavity_led") or {}).get("color_data")
+    stats = _dict(status.get("print_stats"))
+    sd = _dict(status.get("virtual_sdcard"))
+    task = _dict(status.get("print_task_config"))
+    active = _dict(status.get("toolhead")).get("extruder", "extruder")
+    led = _dict(status.get("led cavity_led")).get("color_data")
     temps = []
     for i, name in enumerate(EXTRUDERS):
-        e = status.get(name) or {}
+        e = _dict(status.get(name))
         # "state" is the park detector: ACTIVATE = on the carriage, PARKED = in its dock (park_detector.py)
         temps.append({"temp": e.get("temperature"), "target": e.get("target"), "active": name == active,
                       "picked": e.get("state") == "ACTIVATE", "pa": _pa_value(e.get("pressure_advance"))})
-    purifier = status.get("purifier") or {}
+    purifier = _dict(status.get("purifier"))
     return {
-        "state": stats.get("state") or (status.get("webhooks") or {}).get("state", "unknown"),
-        "message": stats.get("message") or (status.get("webhooks") or {}).get("state_message", ""),
+        "state": stats.get("state") or _dict(status.get("webhooks")).get("state", "unknown"),
+        "message": stats.get("message") or _dict(status.get("webhooks")).get("state_message", ""),
         "filename": stats.get("filename") or "",
-        "progress": (status.get("display_status") or {}).get("progress", sd.get("progress")),
+        "progress": _dict(status.get("display_status")).get("progress", sd.get("progress")),
         "file_progress": sd.get("progress"),   # the file position: what the U1's screen counts time left by
         "print_duration": stats.get("print_duration"),
         "total_duration": stats.get("total_duration"),
         "filament_used": stats.get("filament_used"),
-        "layer": (stats.get("info") or {}).get("current_layer"),
-        "total_layers": (stats.get("info") or {}).get("total_layer"),
-        "speed_factor": (status.get("gcode_move") or {}).get("speed_factor"),
-        "bed": {"temp": (status.get("heater_bed") or {}).get("temperature"),
-                "target": (status.get("heater_bed") or {}).get("target")},
+        "layer": _dict(stats.get("info")).get("current_layer"),
+        "total_layers": _dict(stats.get("info")).get("total_layer"),
+        "speed_factor": _dict(status.get("gcode_move")).get("speed_factor"),
+        "bed": {"temp": _dict(status.get("heater_bed")).get("temperature"),
+                "target": _dict(status.get("heater_bed")).get("target")},
         "extruders": temps,
-        "heads": [{**h, "nozzle": norm_nozzle((status.get(EXTRUDERS[h["index"]]) or {}).get("nozzle_volume_type"))}
+        "heads": [{**h, "nozzle": norm_nozzle(_dict(status.get(EXTRUDERS[h["index"]])).get("nozzle_volume_type"))}
                   for h in describe_toolheads(task)],
         "options": printer_options(task, status.get("defect_detection")),
         "tuning": printer_tuning(task, status.get("defect_detection")),
-        "light": bool(led[0][3]) if led and led[0] and len(led[0]) > 3 else None,
+        "light": bool(led[0][3]) if isinstance(led, list) and led and isinstance(led[0], (list, tuple))
+        and len(led[0]) > 3 else None,
         "purifier": {"fitted": purifier.get("power_detected"), "mode": purifier.get("mode"),
                      "recirculating": exhaust_blocked(purifier.get("mode")),
-                     "exhaust": (purifier.get("exhaust_fan") or {}).get("speed"),
-                     "inner": (purifier.get("inner_fan") or {}).get("speed")},
-        "fan": (status.get("fan") or {}).get("speed"),
-        "aux_fan": (status.get("fan_generic cavity_fan") or {}).get("speed"),
-        "chamber": (status.get("temperature_sensor cavity") or {}).get("temperature"),
+                     "exhaust": _dict(purifier.get("exhaust_fan")).get("speed"),
+                     "inner": _dict(purifier.get("inner_fan")).get("speed")},
+        "fan": _dict(status.get("fan")).get("speed"),
+        "aux_fan": _dict(status.get("fan_generic cavity_fan")).get("speed"),
+        "chamber": _dict(status.get("temperature_sensor cavity")).get("temperature"),
         "drivers": driver_states(status),
         "feed": feed_states(status),
         "rfid": rfid_tags(status.get("filament_detect")),
-        "machine_state": _main_state((status.get("machine_state_manager") or {}).get("main_state")),
+        "machine_state": _main_state(_dict(status.get("machine_state_manager")).get("main_state")),
         "power_loss": bool(sd.get("pl_env_valid")) and not is_busy(stats.get("state")),
         "reprint": task.get("reprint_info") if sd.get("pl_env_valid") else None,
-        "exceptions": (status.get("exception_manager") or {}).get("exceptions") or [],
+        "exceptions": _dict(status.get("exception_manager")).get("exceptions") or [],
         "ace": ace_view(status.get("ace")),
         "extruder_map": task.get("extruder_map_table"),   # filament -> toolhead the next print follows
     }
@@ -480,10 +490,10 @@ def feed_states(status):
     """Per toolhead feeder state ('load_finish', 'wait_insert', 'unload_doing', ...)."""
     merged = {}
     for name in ("filament_feed left", "filament_feed right"):
-        merged.update(status.get(name) or {})
+        merged.update(_dict(status.get(name)))
     out = []
     for t in range(TOOLHEADS):
-        ch = merged.get("extruder%d" % t) or {}
+        ch = _dict(merged.get("extruder%d" % t))
         out.append({"state": ch.get("channel_state", ""), "detected": ch.get("filament_detected"),
                     "error": ch.get("channel_error", "")})
     return out
@@ -637,7 +647,7 @@ def preprint_script(mapping, prefs, commands=False):
 
 def _gcode_word(value):
     """Klipper param values can't hold spaces/semicolons; keep it readable."""
-    return re.sub(r"[\s;=\"']+", "_", str(value or "").strip())[:32] or "Generic"
+    return re.sub(r"[\s;=\"'\\#]+", "_", str(value or "").strip())[:32] or "Generic"
 
 
 def filament_config_command(head, vendor, ftype, sub_type="", colour="#FFFFFF", force=False, soft=None):
@@ -778,7 +788,7 @@ def ace_view(ace):
     if not isinstance(ace, dict) or ace.get("api_version") != ACE_API or ace.get("mode") not in ("multi", "head"):
         return None
     units = []
-    for i, a in enumerate(ace.get("aces") or []):
+    for i, a in enumerate(_list(ace.get("aces"))):
         if not isinstance(a, dict) or a.get("unit_present") is False:
             continue
         dryer = a.get("dryer_status") if isinstance(a.get("dryer_status"), dict) else {}
@@ -786,10 +796,10 @@ def ace_view(ace):
         slots = [{"material": str(sl.get("material") or ""), "status": str(sl.get("status") or ""),
                   "brand": str(sl.get("brand") or ""),
                   "colour": _rgb(sl.get("color")) if sl.get("material") or sl.get("color") not in ([0, 0, 0], None) else None}
-                 for sl in (a.get("slots") or []) if isinstance(sl, dict)]
+                 for sl in _list(a.get("slots")) if isinstance(sl, dict)]
         units.append({"index": _ace_idx(a, i), "name": str(a.get("unit_name") or ""), "connected": bool(a.get("connected")),
                       "temp": a.get("temp"), "humidity": a.get("humidity"), "slots": slots,
-                      "dryer": bool((a.get("caps") or {}).get("has_dryer", True)),
+                      "dryer": bool(_dict(a.get("caps")).get("has_dryer", True)),
                       "drying": {"temp": dryer.get("target_temp"), "left": dryer.get("remain_time")} if drying else None})
     heads, sources = {}, ace.get("head_source") if isinstance(ace.get("head_source"), dict) else {}
     for h in range(TOOLHEADS):
@@ -970,7 +980,8 @@ def ace_with_labels(ace, state):
         if not src:
             units.append(u)
             continue
-        labels = {s.get("idx", s.get("index")): s for s in src.get("slots") or [] if isinstance(s, dict)}
+        labels = {s.get("idx", s.get("index")): s for s in _list(src.get("slots"))
+                  if isinstance(s, dict) and isinstance(s.get("idx", s.get("index")), int)}
         units.append({**u, "name": u.get("name") or str(src.get("unit_name") or ""),
                       "slots": [_labelled_slot(sl, labels.get(n)) for n, sl in enumerate(u.get("slots") or [])]})
     return {**ace, "units": units}
