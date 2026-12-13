@@ -190,9 +190,9 @@ class U1Agent(P.pa.PrinterAgentBase):
             (given, key), port = ((P.snapcloud.HOST, ""), "") if cloud is not None or signed_out \
                 else (P.direct_address(given, key, preset), "")
         host = P.host_of(given)
+        self.disconnect_printer()   # a refused connect too: the last printer's status thread never goes on under its dev_id
         if not host or not getattr(params, "dev_id", ""):
             return P.ERR_INVALID_HANDLE
-        self.disconnect_printer()
         P._agent_seen()   # OrcaSlicer uses us as the printer agent: its "Use printer agents" preference is on
         # the address as given: an https scheme or a reverse-proxy path prefix is part of how the U1 is reached
         base = P.base_url(given, port, bool(getattr(params, "use_ssl", False)))

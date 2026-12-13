@@ -5,8 +5,45 @@ import sys
 import tempfile
 import threading
 import types
+import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+# ---------------------------------------------------------------------- no network beyond loopback
+
+# Every test is mock-only (docs/release.md): a name lookup or connection to anything but this machine is refused
+# (the code under test sees an offline network) and fails the test that was running.
+LOOPBACK = {None, "", b"", "localhost", b"localhost", "127.0.0.1", b"127.0.0.1", "::1", b"::1"}
+_blocked = []
+
+
+class NetworkBlocked(ConnectionRefusedError):
+    pass
+
+
+def _network_guard(event, args):
+    if event in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex"):
+        host = args[0]
+    elif event == "socket.connect" and isinstance(args[1], tuple):   # AF_UNIX addresses are paths
+        host = args[1][0]
+    else:
+        return
+    if host not in LOOPBACK:
+        _blocked.append(host)
+        raise NetworkBlocked("tests use no network beyond loopback: %r" % (host,))
+
+
+def _stop_test(self, test, _stop=unittest.TestResult.stopTest):
+    if _blocked:   # also from the test's background threads, which swallow the error
+        hosts = sorted({repr(h) for h in _blocked})
+        _blocked.clear()
+        self.addFailure(test, (AssertionError, AssertionError("network access beyond loopback: " + ", ".join(hosts)), None))
+    _stop(self, test)
+
+
+sys.addaudithook(_network_guard)
+unittest.TestResult.stopTest = _stop_test
 
 
 # ---------------------------------------------------------------------- printer
@@ -486,7 +523,10 @@ def install_orca(answer=None, preset=None, filament_names=(), filament_meta=None
         ui=types.SimpleNamespace(create_window=create_window, WINDOW_MODAL=1, message=lambda *a, **k: "yes",
                                  NotificationLevel=types.SimpleNamespace(RegularNotificationLevel=1),
                                  push_notification=lambda level, text, **k: orca.notifications.append(text)),
-        preset_bundle=lambda: bundle, plugin=types.SimpleNamespace(storage=lambda: store_dir))
+        preset_bundle=lambda: bundle, plugin=types.SimpleNamespace(storage=lambda: store_dir),
+        # OrcaSlicer 2.5.3: the UI language is app_info()["language"] (there is no app_language)
+        app_info=lambda: {"version": "2.5.3", "language": orca.app_lang})
+    orca.app_lang = "en_US"
     sys.modules["orca"] = orca
     return orca
 

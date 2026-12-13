@@ -52,8 +52,7 @@ PICK_NOT_SHOWN = "the multiACE spool picker didn't open (OrcaSlicer was busy); n
 TEXT = {"title": "multiACE preflight", "enable": "Prepare multiACE jobs automatically (experimental)",
         "help": "Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.",
         "note": "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. "
-                "No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool "
-                "selection and colour tolerance are in Expert mode."}
+                "No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied."}
 
 
 class _MismatchError(PrinterError):

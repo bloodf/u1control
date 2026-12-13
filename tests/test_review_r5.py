@@ -14,12 +14,12 @@ sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "test
 import settings  # noqa: E402
 import snapcloud  # noqa: E402
 from test_owner_items_3 import OLD, SN1  # noqa: E402
-from test_review_r4 import PresetAddressTests  # noqa: E402
+from test_review_r4 import PresetAddressBase  # noqa: E402
 
 BRIDGE = "127.0.0.1:8766"
 
 
-class PresetOnlyU1Tests(PresetAddressTests):
+class PresetOnlyU1Tests(PresetAddressBase):
     def on_bridge(self):
         """Shop A's U1 (10.0.0.5) kept, the preset on the bridge, Snapmaker Cloud on with U1 SN1 chosen."""
         ns, store = self.window("Shop A", "10.0.0.5", "ka")
@@ -65,7 +65,7 @@ class PresetOnlyU1Tests(PresetAddressTests):
             ns_c["preset_address"]()
 
 
-class LanDefaultTests(PresetAddressTests):
+class LanDefaultTests(PresetAddressBase):
     def test_the_cloud_host_is_never_a_lan_u1(self):
         ns, _ = self.window("Shop A", "10.0.0.5")
         cfg = {"host": "", "printers": [], "printer_name": OLD, "cloud_printer": {"sn": SN1}, "cloud_links_moved": []}
@@ -93,8 +93,6 @@ class LanDefaultTests(PresetAddressTests):
         cfg["printers"] = [{"name": "Shop", "host": "10.0.0.9", "api_key": ""}]
         self.assertEqual(ns["lan_default"](cfg, snapcloud.HOST), "")   # kept only while nothing else names a U1
 
-
-del PresetAddressTests   # run once, in test_review_r4
 
 if __name__ == "__main__":
     unittest.main()

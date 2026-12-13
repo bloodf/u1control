@@ -215,17 +215,23 @@ def to_pages(message, tab=None):
 
 
 def _host_language():
-    """OrcaSlicer's UI language (`orca.host.app_language()`, e.g. "pt_BR"), or None when the host doesn't offer it.
-    The page maps it to a language it has and falls back to the browser's; an explicit choice on the page wins.
-    The last answer is kept for the threads where OrcaSlicer doesn't give one (it only changes with a restart)."""
+    """OrcaSlicer's UI language (e.g. "pt_BR"): `orca.host.app_info()["language"]` on OrcaSlicer 2.5+ (UI thread only),
+    else `orca.host.app_language` of the pre-release builds that had it, else None. The page maps it to a language it
+    has and falls back to the browser's; an explicit choice on the page wins. The last answer is kept for the threads
+    where OrcaSlicer doesn't give one (it only changes with a restart)."""
     global _host_lang
     if in_device():
         return _host_lang
     try:
-        attr = orca.host.app_language
-        lang = attr() if callable(attr) else attr
-    except Exception:
-        return _host_lang
+        lang = orca.host.app_info().get("language")
+    except Exception:   # no app_info, not a dict, or not the UI thread
+        lang = None
+    if not (isinstance(lang, str) and lang):
+        try:
+            attr = orca.host.app_language
+            lang = attr() if callable(attr) else attr
+        except Exception:
+            return _host_lang
     if isinstance(lang, str) and lang:
         _host_lang = lang
     return _host_lang
@@ -1029,6 +1035,10 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         if settings.same_printer(store.raw().get("active_printer"), was["host"]):
             changes["active_printer"] = now["host"]
         cfg = store.update(changes)
+        if discover.host_name(was["host"]) != discover.host_name(now["host"]):   # its printer preset follows (HOST_MOVED)
+            _moved.pop(discover.host_name(now["host"]), None)   # an address reused: no longer an old one
+            _moved[discover.host_name(was["host"])] = now["host"]
+            self._auto_pipeline()
         svc.ledger.fill_api_key(usage.printer_ident(now["host"]), now["api_key"])
         publish_locations(cfg)
         old_label, new_label = settings.printer_label(was["name"]), settings.printer_label(now["name"])
@@ -1391,10 +1401,12 @@ def host_plan(cfg):
     current = preset_value(bundle, printer, "print_host")
     plan = None
     running = _bridge   # read once: sync_bridge may stop it on another thread
-    key = bridge_key() if running is not None else ""
+    # another OrcaSlicer window's bridge on the default port serves this window too (_sync_bridge)
+    port = running.port if running is not None else bridge.DEFAULT_PORT if _bridge_elsewhere == "window" else None
+    key = bridge_key() if port is not None else ""
     if cfg.get("auto_add_pipeline") and (len(cfg.get("printers") or []) >= 2 or cloud_chosen(cfg)) \
-            and running is not None and key:
-        values = {"print_host": bridge.address(running.port), "printhost_apikey": key}
+            and port is not None and key:
+        values = {"print_host": bridge.address(port), "printhost_apikey": key}
         if clean(preset_value(bundle, printer, "host_type")) != "octoprint":
             values["host_type"] = "octoprint"
         if clean(preset_value(bundle, printer, "printer_agent")) != AGENT_ID:
@@ -1475,11 +1487,16 @@ def apply_host(plan):
 
 _bridge = None        # bridge.Bridge while it runs
 _bridge_error = ""    # why it isn't running, for the log, the tab and the print setup (bridge_problem)
+_bridge_elsewhere = ""   # its port is taken: "window" (another OrcaSlicer window's bridge serves this one) or "program"
 _bridge_lock = threading.RLock()   # sync_bridge/stop_bridge; reentrant: OrcaSlicer's permission dialog may run events
 BRIDGE_DOWN = "U1 Control's print bridge is not running (%s), so Print and Send can't reach the U1; restart OrcaSlicer " \
               "and allow its network access"
 
 
+SETUP_SKIPPED = ("%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and "
+                 "nothing was started; print it from Files")
+PORT_TAKEN = ("another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach "
+              "the U1; close that program, then restart OrcaSlicer")
 CLOUD_ROUTE = snapcloud.HOST + "/"   # bridge.route_line of a print set up for the account's U1: + its serial
 CLOUD_MOVED = "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again"
 
@@ -1538,7 +1555,7 @@ from plugin_bridge import (  # noqa: E402,F401  (moved out to keep plugin.py und
     SentElsewhere, remember_printer, cover_fans, known_commands, printer_commands, setup_pa,
     setup_job, rfid_flags, setup_spools, doing, remember_choice, open_setup,
     _run_setup_command, show_settings_tab, show_tab_after_print, _clean_answer, ask_setup, _post_top_view,
-    _still_valid)
+    _still_valid, setup_sent, setup_sent_line, _tail_lines)
 # ====================================================================== printer agent
 
 pa = orca.printer_agent
@@ -1718,6 +1735,8 @@ def cloud_state(account):
     """Settings' chip: {"state", "text"}. Signed in: the chosen U1 through the account; else Snapmaker Orca's."""
     if not account.signed_in:
         state = snapcloud.Gateway().state()
+        if state["state"] in ("not_running", "no_access"):   # no Snapmaker Orca to help: the sign-in here is the way
+            return {**state, "text": tr(snapcloud.SIGN_IN_HERE)}
         return {**state, "text": tr(snapcloud.CONNECTED) % state["name"] if state["state"] == "connected"
                 else tr(snapcloud.REASONS[state["state"]])}
     client = cloudlink.current()
@@ -1749,9 +1768,11 @@ def cloud_grants(cfg):
 
 
 def cloud_reads(cap):
-    """Snapmaker Orca's lock file (its local connection's port), for the load-time request when the setting is on."""
+    """Snapmaker Orca's lock file (its local connection's port), for the load-time request when the setting is on and
+    no account is signed in here (only then is Snapmaker Orca's connection read: cloud_state)."""
     try:
-        wanted = load_settings(cap)["snapmaker_cloud"]
+        account = cloud_account()
+        wanted = load_settings(cap)["snapmaker_cloud"] and not (account is not None and account.signed_in)
     except Exception:
         return []
     return [os.path.join(d, snapcloud.LOCK) for d in snapcloud.data_dirs()] if wanted else []
@@ -2119,7 +2140,7 @@ NO_ADDRESS = "no U1 address set: set the printer preset's host to the U1's IP"
 
 # ====================================================================== plugin mesh and start wizard
 
-FOUNDATION = "5.25.0"   # the ui-foundation tag mesh.py and wizard.py come from
+FOUNDATION = "5.26.1"   # the ui-foundation tag mesh.py and wizard.py come from
 MESH_FAMILY = "u1"      # the printers U1 Control publishes in the mesh
 _mesh = None
 _guide = None
@@ -2334,6 +2355,7 @@ class SetUpU1Control(orca.script.ScriptPluginCapabilityBase):
 
 _links_warned = set()   # orca_filament_preset names already given a notice, this session
 _file_ids = {}          # preset file -> (mtime, filament_id) for linked_filament_id
+_file_misses = set()     # preset files linked_filament_id failed to read (read again next time)
 _logged_once = set()
 
 

@@ -26,6 +26,27 @@
   settings, so Automagic always used Auto and Exact even with the preflight turned on. Both now sit under the
   preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
   (GitHub #259, thanks @Veisen).
+- **A second OrcaSlicer window prints through the first window's bridge.** It no longer says the bridge is not
+  running and to restart OrcaSlicer; when another program holds port 8766 it says so (U1-007).
+- **A second Print of the same G-code sends the toolhead map and print options again.** The U1 clears them when a
+  print ends; the print setup now notes what it sent and sends it again on a second pass, never into a running
+  print (U1-012).
+- **A bridged Print stays stored when the U1 was busy at print setup.** If the U1 frees up before the upload, the job
+  is not started on the U1's own map; print it from Files (U1-026).
+- **The setup guide never sends the old API key to another printer.** Picking a different address clears the key,
+  or uses the saved printer's own (U1-027).
+- **Editing a saved printer's address moves the printer preset too** (U1-031).
+- **multiACE switched on or off while the print setup is open** now changes the map the print uses, and the window
+  is told even without saved printers (U1-033).
+- **The bridge's multiACE work copy goes to the jobs folder,** which is cleaned at load (U1-034).
+- **"Sync U1 toolheads to project filaments" says "Couldn't update the project filaments"** instead of a raw error
+  (U1-035).
+- **Resetting a remembered preset no longer creates a `spooler` folder** when Spooler is not installed (U1-048).
+- **The multiACE preflight hint no longer says its settings are in Expert mode** (U1-071).
+- **The deferred multiACE print setup no longer fails when another window holds the settings** (U1-079).
+- **A refused printer-agent connect stops the previous printer's status updates** (U1-080).
+- **A linked user preset that can't be read is read again** instead of being remembered as unreadable (U1-081).
+- **U1 Control follows OrcaSlicer 2.5.3's language** (`app_info()["language"]`; ORG-001).
 - **A printer saved as `ip:7125` (or that first answered on :7125) keeps its Extended camera, remote screen and
   Firmware tab.** Those pages are asked on the U1's web server (port 80), and a port the plugin settled on is tried
   again from the start once it stops answering (U1-009).
@@ -61,11 +82,41 @@
   `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
   `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
+- **Snapmaker Cloud: a fetch the U1 gave up on is no longer taken for a finished upload.** Print through the cloud
+  waited for the U1's download status to leave "downloading", so a fetch that failed half-way, with an older file of
+  the same name on the U1, reported success and printed the old file. The upload now counts as done only when the U1
+  says so or the file was written again; the U1's own failure notice ends the wait at once with its reason, and a U1
+  that stopped without a notice is given up on after 20 s instead of 15 minutes (U1-002, U1-006).
+- **Snapmaker Cloud: connection failures are said in your language.** The broker's and the network's errors (no
+  internet, no answer, a refused or failed secure login) are short translated reasons; the raw text goes to the log
+  only, and the log names the broker, not the printer (U1-051).
+- **Snapmaker Cloud: smaller fixes.** Signed out with no Snapmaker Orca around, the chip points at the sign-in below
+  (U1-019); Snapmaker Orca's connection file is asked for at load only while no account is signed in (U1-053); a
+  topic map in the broker login is used (U1-054); OrcaSlicer shows upload progress during the cloud upload, and an
+  answer asking for a multi-part upload says so plainly (U1-055); a damaged expiry in the account file renews the
+  sign-in instead of failing every call (U1-088); the local Snapmaker Orca connection follows no redirect, storage
+  addresses are cut out of the U1's error text, and the log no longer carries the serial number in a topic (U1-089).
+
 ### Changed
 - **Every Python file in the plugin stays under Orca Cloud's 150 kB review limit.** `plugin.py` is split into
   `plugin.py`, `plugin_bridge.py` (print bridge and print setup), `plugin_agent.py` (printer agent) and
   `plugin_scripts.py` (scripts, Spooler reads, preset matches), and the multiACE texts left `i18n_text.py` for
   `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
+- **Release workflow: the code that builds and tests the wheel no longer holds the release rights.** A read-only
+  `build` job runs npm, the tests and the wheel build; a separate `publish` job downloads the wheel, checks
+  `SHA256SUMS`, attests, attaches it to the release and posts it to Orca Cloud, running no npm, Node or Chrome. The
+  GitHub token is set only on the step that calls `gh`. Every GitHub Action is pinned by commit, and Renovate keeps
+  the pins current (it now also handles action updates alone; Dependabot is gone) (U1-020, U1-096).
+- **CI, the release workflow and the local validation check every generated file after the page build**, not only
+  the page: the vendored foundation modules and images may not drift either (U1-076).
+- **Privacy check** also looks for Windows home paths, private keys, GitHub and JWT-like tokens and MAC addresses;
+  given a commit range (`sh scripts/check-privacy.sh origin/main..HEAD`, as the Privacy workflow does) it reads the
+  commit messages too and lists the binary files the range adds or changes for a look by hand (U1-057).
+- The mesh entry names the ui-foundation version the plugin is built with; the page build writes it (U1-092).
+- Ten unused Python texts are gone, and a test keeps every text in use (U1-091).
+- Tests: none reaches the network beyond this machine (a guard fails any test that tries), no test runs twice, and
+  the Device tab test that waited 106 s takes a few (U1-075, U1-095). The bug form lists Snapmaker Cloud, multiACE,
+  several printers / print bridge, printer agent and AI assistants (U1-096).
 
 ## [0.39.1] - 2026-12-12
 

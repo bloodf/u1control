@@ -133,4 +133,5 @@ device identifiers, Wi-Fi names, or secrets.
 
 Use RFC 5737 addresses such as `192.0.2.10`, example domains, `printer-1`,
 `<serial>`, and `$HOME/...`. Keep hardware findings and redact the identifying
-details. Run `sh scripts/check-privacy.sh` before submitting changes.
+details. Run `sh scripts/check-privacy.sh origin/main..HEAD` before submitting changes (with a range it also reads
+your commit messages and lists the binary files you add or change, for a look by hand).

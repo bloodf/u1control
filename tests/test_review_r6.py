@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests")]
 
 from test_owner_items_3 import OLD  # noqa: E402
-from test_review_r4 import PresetAddressTests  # noqa: E402
+from test_review_r4 import PresetAddressBase  # noqa: E402
 
 BRIDGE = "127.0.0.1:8766"
 
@@ -22,7 +22,7 @@ class Stop(Exception):
     pass
 
 
-class PresetOnlyBridgeTests(PresetAddressTests):
+class PresetOnlyBridgeTests(PresetAddressBase):
     def on_bridge(self, name="Shop A"):
         """Shop A's U1 (10.0.0.5) kept, the preset on the bridge, Snapmaker Cloud then turned off."""
         ns, store = self.window("Shop A", "10.0.0.5", "ka")
@@ -106,8 +106,6 @@ class PresetOnlyBridgeTests(PresetAddressTests):
             with self.assertRaises(ns["bridge"].Refused):
                 ns["_bridge_upload"](path, "part.gcode", 1, False)
 
-
-del PresetAddressTests   # run once, in test_review_r4
 
 if __name__ == "__main__":
     unittest.main()

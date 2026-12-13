@@ -193,21 +193,6 @@ MESSAGES = {
         "Snapmaker Cloud (experimental)",
         "Snapmaker Cloud (experimentell)",
         "Snapmaker Cloud（实验性）"),
-    "See the U1 selected in Snapmaker Orca through Snapmaker Cloud, also away from your network. Read-only: status, temperatures, progress, time left and toolheads.": _m(
-        "Veja a U1 selecionada no Snapmaker Orca pelo Snapmaker Cloud, também fora da sua rede. Somente leitura: estado, temperaturas, progresso, tempo restante e cabeçotes.",
-        "Ve la U1 seleccionada en Snapmaker Orca a través de Snapmaker Cloud, también fuera de tu red. Solo lectura: estado, temperaturas, progreso, tiempo restante y cabezales.",
-        "Zeigt den in Snapmaker Orca ausgewählten U1 über Snapmaker Cloud, auch außerhalb deines Netzwerks. Nur lesen: Status, Temperaturen, Fortschritt, Restzeit und Werkzeugköpfe.",
-        "通过 Snapmaker Cloud 查看在 Snapmaker Orca 中选择的 U1，不在同一网络时也可以。只读：状态、温度、进度、剩余时间和工具头。"),
-    "Use Snapmaker Orca's connection": _m(
-        "Usar a conexão do Snapmaker Orca",
-        "Usar la conexión de Snapmaker Orca",
-        "Verbindung von Snapmaker Orca verwenden",
-        "使用 Snapmaker Orca 的连接"),
-    "Snapmaker Orca must be open on this computer and signed in. Printer controls stay off, and U1 Control never sees or keeps your Snapmaker sign-in.": _m(
-        "O Snapmaker Orca precisa estar aberto neste computador e com login feito. Os controles da impressora ficam desligados, e o U1 Control nunca vê nem guarda seu login da Snapmaker.",
-        "Snapmaker Orca debe estar abierto en este equipo y con la sesión iniciada. Los controles de la impresora quedan desactivados, y U1 Control nunca ve ni guarda tu sesión de Snapmaker.",
-        "Snapmaker Orca muss auf diesem Computer geöffnet und angemeldet sein. Die Druckersteuerung bleibt aus, und U1 Control sieht oder speichert deine Snapmaker-Anmeldung nie.",
-        "Snapmaker Orca 必须在这台电脑上打开并已登录。打印机控制保持关闭，U1 Control 从不查看或保存你的 Snapmaker 登录信息。"),
     "Settings not saved: %s can't be read. Check its permissions and try again.": _m(
         "Configurações não salvas: não foi possível ler %s. Verifique as permissões do arquivo e tente de novo.",
         "Ajustes no guardados: no se puede leer %s. Revisa sus permisos y vuelve a intentarlo.",
@@ -537,9 +522,6 @@ MESSAGES = {
              "esperando tu respuesta al permiso de red de OrcaSlicer para %s",
              "warte auf deine Antwort zur Netzwerkberechtigung von OrcaSlicer für %s",
              "正在等待你对 OrcaSlicer 网络权限（%s）的答复"),
-    "websocket calls need plain http": _m(
-        "chamadas por websocket precisam de http simples", "las llamadas por websocket necesitan http sin cifrar",
-        "WebSocket-Aufrufe benötigen unverschlüsseltes http", "WebSocket 调用需要使用普通 http"),
     "printer refused the websocket": _m("a impressora recusou o websocket", "la impresora rechazó el websocket",
                                         "der Drucker hat den WebSocket abgelehnt", "打印机拒绝了 WebSocket 连接"),
     "bad websocket handshake": _m("handshake de websocket inválido", "negociación de websocket no válida",
@@ -1295,11 +1277,21 @@ MESSAGES = {
         'Desactivado por defecto. Funciona en los modos head y multi. Requiere multiACE 1.94+ con la API de solo devolución.',
         'Standardmäßig aus. Unterstützt die Modi head und multi. Erfordert multiACE 1.94+ mit der Return-only-API.',
         '默认关闭。支持 head 和 multi 模式。需要带有仅返回 API 的 multiACE 1.94+。'),
-    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied. Spool selection and colour tolerance are in Expert mode.": _m(
-        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API somente de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada. A escolha dos carretéis e a tolerância de cor ficam no modo Especialista.',
-        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control. La elección de bobinas y la tolerancia de color están en el modo Experto.',
-        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet. Spulenauswahl und Farbtoleranz finden Sie im Modus Experte.',
-        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。料卷选择和颜色容差在专家模式中设置。'),
+    "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied.": _m(
+        'Imprimir prepara e depois inicia; Enviar envia o arquivo como foi fatiado. O multiACE prepara o arquivo pela API somente de retorno. Nenhum código fornecido pela impressora é executado no U1 Control. Nenhuma alteração de G-code do U1 Control é aplicada.',
+        'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control.',
+        'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet.',
+        '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。'),
+    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": _m(
+        "%s estava ocupada durante a configuração de impressão, então o mapa de cabeçotes não foi enviado: o arquivo está na U1 e nada foi iniciado; imprima-o em Arquivos",
+        "%s estaba ocupada durante la configuración de impresión, así que no se envió su mapa de cabezales: el archivo está en la U1 y no se inició nada; imprímalo desde Archivos",
+        "%s war während der Druckeinrichtung beschäftigt, daher wurde die Werkzeugkopf-Zuordnung nicht gesendet: Die Datei ist auf dem U1 und nichts wurde gestartet; drucken Sie sie unter Dateien",
+        "%s 在打印设置期间正忙，因此未发送其打印头映射：文件已在 U1 上，未开始任何打印；请在“文件”中打印它"),
+    "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": _m(
+        "outro programa usa a porta %d, então a ponte de impressão do U1 Control não pode iniciar e Imprimir e Enviar não alcançam a U1; feche esse programa e reinicie o OrcaSlicer",
+        "otro programa usa el puerto %d, así que el puente de impresión de U1 Control no puede iniciarse e Imprimir y Enviar no llegan a la U1; cierre ese programa y reinicie OrcaSlicer",
+        "ein anderes Programm nutzt Port %d, daher kann die Druckbrücke von U1 Control nicht starten und Drucken und Senden erreichen den U1 nicht; schließen Sie dieses Programm und starten Sie OrcaSlicer neu",
+        "另一个程序正在使用端口 %d，因此 U1 Control 的打印桥无法启动，“打印”和“发送”无法到达 U1；请关闭该程序，然后重启 OrcaSlicer"),
     'no answer from the printer in time; it may still be doing it. Check its state before trying again': _m('a impressora não respondeu a tempo; ela ainda pode estar fazendo isso. Verifique o estado dela antes de tentar de novo', 'la impresora no respondió a tiempo; puede que aún lo esté haciendo. Compruebe su estado antes de volver a intentarlo', 'der Drucker hat nicht rechtzeitig geantwortet; er führt es möglicherweise noch aus. Prüfen Sie seinen Zustand, bevor Sie es erneut versuchen', '打印机未及时响应；它可能仍在执行。请先检查其状态再重试'),
     'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': _m('U1 Control: %s foi enviado de novo enquanto a cópia anterior imprime; a impressão em andamento é contabilizada com o próprio consumo de filamento, a nova cópia não é acompanhada.', 'U1 Control: %s se envió de nuevo mientras la copia anterior imprime; la impresión en curso se registra con su propio consumo de filamento, la nueva copia no se sigue.', 'U1 Control: %s wurde erneut gesendet, während die frühere Kopie druckt; der laufende Druck wird mit seinem eigenen Filamentverbrauch gebucht, die neue Kopie wird nicht verfolgt.', 'U1 Control：%s 在之前的副本打印期间被再次发送；正在进行的打印按其自身的耗材用量记账，新副本不会被跟踪。'),
     'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': _m('U1 Control: uma etapa do Spoolman ou do registro de impressões falhou (%s); o estado da impressora continua.', 'U1 Control: falló un paso de Spoolman o del registro de impresiones (%s); el estado de la impresora sigue.', 'U1 Control: ein Schritt von Spoolman oder dem Druckprotokoll ist fehlgeschlagen (%s); der Druckerstatus läuft weiter.', 'U1 Control：Spoolman 或打印记录的某个步骤失败（%s）；打印机状态继续更新。'),
