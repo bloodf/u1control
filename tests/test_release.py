@@ -18,7 +18,15 @@ PUBLISH = (WORKFLOWS / "publish-orcacloud.yml").read_text("utf-8")
 CI = (WORKFLOWS / "ci.yml").read_text("utf-8")
 CHANGELOG = (ROOT / "CHANGELOG.md").read_text("utf-8")
 SPOOLER_RELEASE = "v0.39.0"   # the joint MultiPrinterTest needs it
-ATTEST = "actions/attest@v4"  # publish only: CI builds nothing to attest
+ATTEST = "actions/attest@"  # publish only: CI builds nothing to attest
+PUBLISH_ONLY = (ATTEST, "actions/upload-artifact@", "actions/download-artifact@")  # the build -> publish hand-over
+
+
+def job(text, name):
+    """The body of one top-level job of a workflow (from its `  name:` line to the next job)."""
+    match = re.search(r"(?ms)^  %s:\n(.*?)(?=^  \S|\Z)" % re.escape(name), text)
+    assert match, name
+    return match.group(1)
 
 
 class ReleaseMetadata(unittest.TestCase):
@@ -33,6 +41,13 @@ class ReleaseMetadata(unittest.TestCase):
         lock = json.loads((ROOT / "ui" / "package-lock.json").read_text("utf-8"))
         self.assertEqual(pkg["version"], PROJECT["version"])
         self.assertEqual((lock["version"], lock["packages"][""]["version"]), (PROJECT["version"],) * 2)
+
+    def test_mesh_names_the_installed_foundation(self):
+        # U1-092: ui/scripts/emit.mjs writes it from the installed package on every page build
+        pkg = json.loads((ROOT / "ui" / "package.json").read_text("utf-8"))
+        tag = pkg["dependencies"]["@orca-plugins/ui-foundation"].rsplit("#v", 1)[1]
+        plugin = (ROOT / "src" / "u1control" / "plugin.py").read_text("utf-8")
+        self.assertEqual(re.findall(r'(?m)^FOUNDATION = "([^"]*)"', plugin), [tag])
 
     def test_orca_cloud_copy_fits_the_changelog_field(self):
         full = release_notes.section(CHANGELOG, PROJECT["version"])
@@ -59,7 +74,7 @@ class Workflows(unittest.TestCase):
 
     def test_publish_runs_the_page_tests_like_ci(self):
         for step in ("actions/setup-node@", "browser-actions/setup-chrome@", "npm ci --ignore-scripts && npm run build",
-                     "git diff --exit-code -- src/u1control/ui/app.html src/u1control/filmatch.py ui/build.json",
+                     "git diff --exit-code\n",
                      "python -m unittest discover -s tests", "SPOOLER_SRC:", "CHROME:"):
             self.assertIn(step, CI, step)
             self.assertIn(step, PUBLISH, step)
@@ -72,15 +87,49 @@ class Workflows(unittest.TestCase):
         self.assertNotIn("ref: main", PUBLISH)
 
     def test_actions_are_the_ones_ci_uses(self):
-        used = lambda text: set(re.findall(r"uses: (\S+)", text))
-        self.assertLessEqual(used(PUBLISH) - {ATTEST}, used(CI))
+        used = lambda text: {u for u in re.findall(r"uses: (\S+)", text) if not u.startswith(PUBLISH_ONLY)}
+        self.assertLessEqual(used(PUBLISH), used(CI))
+
+    def test_generated_files_are_checked_as_a_whole_tree(self):
+        # U1-076: the build rewrites more than the page (vendored foundation modules, images); none may drift.
+        for text in (CI, PUBLISH, (ROOT / "docs" / "release.md").read_text("utf-8"),
+                     (ROOT / "scripts" / "local_validate.sh").read_text("utf-8")):
+            self.assertNotRegex(text, r"git diff --exit-code -- ")
+
+    def test_every_action_is_pinned_by_commit(self):
+        # U1-020: a moving tag lets a changed action run with the job's rights; Renovate keeps the digests current.
+        for path in WORKFLOWS.glob("*.yml"):
+            for ref in re.findall(r"uses: (\S+.*)", path.read_text("utf-8")):
+                self.assertRegex(ref, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*$", "%s: %s" % (path.name, ref))
+        renovate = json.loads((ROOT / "renovate.json").read_text("utf-8"))
+        self.assertIn("helpers:pinGitHubActionDigests", renovate["extends"])
+
+    def test_publish_job_runs_no_build_or_test_code(self):
+        # U1-020: npm, Node, Chrome and the tests run without write rights; only the publish job holds them.
+        self.assertRegex(PUBLISH, r"(?m)^permissions:\n  contents: read\n")
+        build, publish = job(PUBLISH, "build"), job(PUBLISH, "publish")
+        self.assertRegex(build, r"(?m)^    permissions:\n      contents: read\n    \S")
+        self.assertNotIn("write", build)
+        self.assertIn("needs: build", publish)
+        for code in ("npm", "node", "chrome", "unittest", "scripts/", "actions/checkout@"):
+            self.assertNotIn(code, publish.lower(), code)
+        self.assertIn("sha256sum -c SHA256SUMS", publish)
+        # the token only where gh runs
+        self.assertEqual(PUBLISH.count("GH_TOKEN:"), 1)
+        gh_step = publish[publish.index("GH_TOKEN:"):]
+        gh_step = gh_step[:gh_step.find("\n      - ") if "\n      - " in gh_step else None]
+        self.assertIn("gh release upload", gh_step)
 
     def test_publish_attests_the_wheel_before_uploading_it(self):
-        for permission in ("id-token: write", "attestations: write", "artifact-metadata: write"):
-            self.assertRegex(PUBLISH, r"(?m)^  %s" % permission)
-        attest = PUBLISH.index("uses: %s\n        with:\n          subject-path: dist/u1control_any.whl\n" % ATTEST)
-        self.assertLess(PUBLISH.index("python scripts/build.py"), attest)
-        self.assertLess(attest, PUBLISH.index('gh release upload "$TAG"'))
+        publish = job(PUBLISH, "publish")
+        for permission in ("id-token: write", "attestations: write", "artifact-metadata: write", "contents: write"):
+            self.assertRegex(publish, r"(?m)^      %s" % permission)
+        self.assertIn("python scripts/build.py", job(PUBLISH, "build"))
+        attest = publish.index("uses: %s" % ATTEST)
+        self.assertIn("with:\n          subject-path: dist/u1control_any.whl\n", publish[attest:])
+        self.assertLess(publish.index("sha256sum -c SHA256SUMS"), attest)
+        self.assertLess(attest, publish.index('gh release upload "$TAG"'))
+        self.assertLess(publish.index('gh release upload "$TAG"'), publish.index("audience=orcacloud"))
 
 
 if __name__ == "__main__":

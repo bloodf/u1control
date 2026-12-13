@@ -14,20 +14,21 @@ on:
   release:
     types: [published]
 
+# Two jobs: "build" runs npm, the tests (Node, Chrome) and the wheel build with read-only rights and hands the wheel
+# over as an artifact; "publish" holds the write rights and the OIDC permission and runs none of that code.
 permissions:
-  id-token: write
-  contents: write # gh release upload (the wheel and SHA256SUMS)
-  attestations: write # build provenance for the wheel
-  artifact-metadata: write
+  contents: read
 
 env:
   TAG: ${{ github.event.release.tag_name }}
-  GH_TOKEN: ${{ github.token }}
-  WORKERS: "1" # page tests run one scenario at a time, as in CI
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      WORKERS: "1" # page tests run one scenario at a time, as in CI
     steps:
       - name: Tag must look like v1.2.3
         run: |
@@ -35,27 +36,30 @@ jobs:
             echo "::error::release tag '$TAG' must be vX.Y.Z (Orca Cloud takes numeric X.Y.Z versions)"
             exit 1
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
       # Spooler (the other OrcaSlicer plugin) for tests/test_spooler_joint.py and tests/test_unified.py: the release
       # this version is tested against (the joint tests need its presence/stock-list API, first released in v0.21.0, and run against the current release).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bloodf/spooler
           ref: v0.39.0
           path: spooler
+          persist-credentials: false
       - name: Spooler ref under test
         run: git -C spooler log -1 --format='Spooler %H %s'
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # Node runs the UI build and the page test driver; the page tests drive the built Vue page in headless Chrome
       # (always --use-mock-keychain --password-store=basic). Same setup as ci.yml.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - uses: browser-actions/setup-chrome@v2
+          package-manager-cache: false # no cache restored into a release build
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable
@@ -72,12 +76,13 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      # Vue 3 + PrimeVue from ui/ (exact versions, lockfile); the committed page must be exactly what this builds.
+      # Vue 3 + PrimeVue from ui/ (exact versions, lockfile); every committed generated file must be exactly what this
+      # builds (the page, ui/build.json, the vendored foundation modules and images).
       - name: Build the page from ui/
         working-directory: ui
         run: npm ci --ignore-scripts && npm run build
-      - name: Committed page matches the build
-        run: git diff --exit-code -- src/u1control/ui/app.html src/u1control/filmatch.py ui/build.json
+      - name: Committed files match the build
+        run: git diff --exit-code
       - name: Unit tests
         env:
           SPOOLER_SRC: ${{ github.workspace }}/spooler
@@ -91,21 +96,55 @@ jobs:
           unzip -p dist/u1control_any.whl "u1control-$VERSION.dist-info/METADATA" | grep -Fx "Version: $VERSION"
           unzip -p dist/u1control_any.whl u1control/__init__.py | grep -F "VERSION = '$VERSION'"
           cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-      # Users check a downloaded wheel with: gh attestation verify u1control_any.whl -R bloodf/u1control
-      - name: Attest the wheel's build provenance
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/u1control_any.whl
       - name: Changelog section for this version
         run: |
           release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
-          python scripts/release_notes.py "$VERSION" --limit 0 > notes-full.md
-          python scripts/release_notes.py "$VERSION" --url "$release_url" > notes.md
+          python scripts/release_notes.py "$VERSION" --limit 0 > dist/notes-full.md
+          python scripts/release_notes.py "$VERSION" --url "$release_url" > dist/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/u1control_any.whl
+            dist/SHA256SUMS
+            dist/notes.md
+            dist/notes-full.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # Holds the release token and the Orca Cloud OIDC permission. Runs no npm, Node, Chrome or repository code.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: write # gh release upload (the wheel and SHA256SUMS)
+      attestations: write # build provenance for the wheel
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Wheel matches SHA256SUMS and carries the version
+        run: |
+          VERSION="${TAG#v}"
+          (cd dist && sha256sum -c SHA256SUMS)
+          unzip -p dist/u1control_any.whl "u1control-$VERSION.dist-info/METADATA" | grep -Fx "Version: $VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      # Users check a downloaded wheel with: gh attestation verify u1control_any.whl -R bloodf/u1control
+      - name: Attest the wheel's build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/u1control_any.whl
       - name: Attach the wheel and checksums, fill empty release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "$TAG" dist/u1control_any.whl dist/SHA256SUMS --clobber
           if [ -z "$(gh release view "$TAG" --json body --jq .body)" ]; then
-            gh release edit "$TAG" --notes-file notes-full.md
+            gh release edit "$TAG" --notes-file dist/notes-full.md
           fi
       - name: Publish to Orca Cloud
         run: |
@@ -117,7 +156,7 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$oidc_token"
-          metadata="$(jq -cn --arg version "$VERSION" --rawfile changelog notes.md \
+          metadata="$(jq -cn --arg version "$VERSION" --rawfile changelog dist/notes.md \
             '{version: $version, changelog: $changelog}')"
           status="$(curl -sS -o response.json -w '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" \

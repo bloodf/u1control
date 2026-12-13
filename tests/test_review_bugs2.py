@@ -67,7 +67,7 @@ class TwoWindows(unittest.TestCase):
         self.assertEqual(errors, [])
         with open(path, encoding="utf-8") as f:
             self.assertIsInstance(json.load(f), dict)
-        self.assertEqual([n for n in os.listdir(os.path.dirname(path)) if n not in ("settings.json", "settings.json.lock")], [])
+        self.assertEqual([n for n in os.listdir(os.path.dirname(path)) if n not in ("settings.json", "settings.json.lock", "settings.json.prev")], [])
 
 
 class DamagedSettings(unittest.TestCase):
@@ -149,7 +149,8 @@ class SettingsWrite(unittest.TestCase):
         with mock.patch("os.replace", held):
             with self.assertRaises(OSError):
                 s.update({"ui_theme": "dark"})
-        self.assertEqual(sorted(os.listdir(d)), ["settings.json", "settings.json.lock"])   # the lock between windows stays
+        # the lock between windows stays, and so does the copy of the last good file (U1-040)
+        self.assertEqual(sorted(os.listdir(d)), ["settings.json", "settings.json.lock", "settings.json.prev"])
         self.assertEqual(s.effective()["ui_theme"], settings.EXTRA["ui_theme"])
         self.assertEqual(settings.Store(path).effective()["host"], "10.0.0.5")
 

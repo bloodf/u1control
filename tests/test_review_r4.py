@@ -184,9 +184,8 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(again[2], ns["BRIDGE_ADDED"])
 
 
-class PresetAddressTests(unittest.TestCase):
-    """Owner item #4: a U1 known only from its printer preset gets its own address back when Snapmaker Cloud is
-    switched off. The address is kept per preset, never as Settings > Printer address."""
+class PresetAddressBase(unittest.TestCase):
+    """Windows with a printer preset selected, settings shared through one file (no tests: r4, r5 and r6 use it)."""
 
     @classmethod
     def setUpClass(cls):
@@ -207,6 +206,11 @@ class PresetAddressTests(unittest.TestCase):
 
     def cloud(self, store, on):
         store.update({"auto_add_pipeline": True, "snapmaker_cloud": on, "cloud_printer": {"sn": SN1, "id": "4"}})
+
+
+class PresetAddressTests(PresetAddressBase):
+    """Owner item #4: a U1 known only from its printer preset gets its own address back when Snapmaker Cloud is
+    switched off. The address is kept per preset, never as Settings > Printer address."""
 
     def test_each_preset_gets_its_own_u1_back_and_no_global_address_is_set(self):
         bridge_host = "127.0.0.1:8766"
