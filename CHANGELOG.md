@@ -7,7 +7,9 @@
   opt-in Snapmaker Cloud mode contacts, and list the print bridge, printer search, Snapmaker Orca's local helper and
   the AI assistant operations. README, features, settings and architecture docs use the page's current menu names,
   and describe the Printers tab, the setup guide, all print options and every setting. The Portuguese README has
-  caught up with the English one (Fable review U1-018, U1-021, U1-065, U1-066, U1-073, U1-074).
+  caught up with the English one (Fable review U1-018, U1-021, U1-065, U1-066, U1-073, U1-074). CONTRIBUTING, the release notes and the image
+  manifest no longer carry stale statements (U1-092, U1-094). German, Spanish and Portuguese texts use one register
+  and one word per thing (U1-067).
 
 ### Fixed
 - **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
