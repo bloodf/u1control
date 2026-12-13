@@ -1,5 +1,5 @@
 {
-  "about": "U1 Control marketing images. Sources are the native originals, kept unchanged; exports are made by scripts/render_images.py. The screenshots inside are mock previews of the built page with fake data, not captures from OrcaSlicer.",
+  "about": "U1 Control marketing images. Sources are the native originals, kept unchanged; exports are made by scripts/render_images.py. The screenshots inside are mock previews of the built page with fake data, not captures from OrcaSlicer. Entries marked frozen (the Portuguese images) are no longer re-rendered; their bytes and hash describe the committed files.",
   "sources": [
     {
       "file": "assets/marketing/source/u1control-workshop-cover-en.png",
@@ -113,12 +113,13 @@
       "file": "assets/orca-cloud/u1control-feature-01-setup-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1127875,
-      "sha256": "2b17ef6df0da305af59a7c7385a8843e96957ff4a5b93c068fae360e837b8110",
+      "bytes": 1129214,
+      "sha256": "667d49b9058fcbcce22e5af7a8c3bc25e062caaf469534fe8d2a3fb79c8d1cb7",
       "date": "2026-11-19",
       "source": "assets/marketing/source/u1control-workshop-feature-01-setup-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'setup' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x657, corner radius 11",
-      "use": "Orca Cloud gallery and README feature grid"
+      "use": "Orca Cloud gallery and README feature grid",
+      "frozen": true
     },
     {
       "file": "assets/orca-cloud/u1control-feature-02-dashboard-en.png",
@@ -135,12 +136,13 @@
       "file": "assets/orca-cloud/u1control-feature-02-dashboard-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1259413,
-      "sha256": "8a6cfb88351600ec16a6de69dbbdc560929437d5bc705673871228ce6c1bdeef",
+      "bytes": 1300596,
+      "sha256": "5722526fe95c8c8ed7932e34ce09bc7963e445e2507241037f2a9e742f407958",
       "date": "2026-11-19",
       "source": "assets/marketing/source/u1control-workshop-feature-02-dashboard-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'camera' (dark, pt-BR) pasted inside the square at x=847 y=95, 681x658, corner radius 12",
-      "use": "Orca Cloud gallery and README feature grid"
+      "use": "Orca Cloud gallery and README feature grid",
+      "frozen": true
     },
     {
       "file": "assets/orca-cloud/u1control-feature-03-filament-en.png",
@@ -157,12 +159,13 @@
       "file": "assets/orca-cloud/u1control-feature-03-filament-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1186423,
-      "sha256": "aee33c6c41f71f758662700031be644d1587d4a2e09a9c7b0c5aae90b5f82da2",
+      "bytes": 1214890,
+      "sha256": "df60e6e2892ff40a89994595e04ccf16e08c7f27170cd0a99a280a55a1de4f7b",
       "date": "2026-11-19",
       "source": "assets/marketing/source/u1control-workshop-feature-03-filament-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'heads' (dark, pt-BR) pasted inside the square at x=848 y=96, 680x656, corner radius 12",
-      "use": "Orca Cloud gallery and README feature grid"
+      "use": "Orca Cloud gallery and README feature grid",
+      "frozen": true
     },
     {
       "file": "assets/orca-cloud/u1control-feature-04-files-en.png",
@@ -179,12 +182,13 @@
       "file": "assets/orca-cloud/u1control-feature-04-files-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1142484,
-      "sha256": "44d6e597cd536ff3e19c2f5d2b983f2595fa90d62b6ff723ba3e091ad7473c00",
+      "bytes": 1135268,
+      "sha256": "b855af521bb7d4759623b3a045216274ff859ea5c83559a4d7076b72fb44a09a",
       "date": "2026-11-19",
       "source": "assets/marketing/source/u1control-workshop-feature-04-files-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'files' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x657, corner radius 11",
-      "use": "Orca Cloud gallery and README feature grid"
+      "use": "Orca Cloud gallery and README feature grid",
+      "frozen": true
     },
     {
       "file": "assets/orca-cloud/u1control-main-en.png",
@@ -234,12 +238,13 @@
       "file": "assets/readme/u1control-hero-dark-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1195761,
-      "sha256": "2102f4785f02ad2bac1ffd21dac64bbd3ba8726ad1a61a39b6f7df4c3597ed32",
+      "bytes": 1240779,
+      "sha256": "a139dda78663f3f46e07c6ecefaf747cdec5a12e54a95f9f9109cf4c4cd2771b",
       "date": "2026-11-19",
       "source": "assets/marketing/source/u1control-workshop-hero-dark-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x656, corner radius 11",
-      "use": "README hero"
+      "use": "README hero",
+      "frozen": true
     },
     {
       "file": "assets/readme/u1control-hero-light-en.png",
@@ -256,12 +261,13 @@
       "file": "assets/readme/u1control-hero-light-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1142742,
-      "sha256": "d01fb2df3f838b9c3d69452d4c9a396ae7c085a9c1a3f8e6543c092679dfec4a",
+      "bytes": 1185298,
+      "sha256": "b15145ad7d021686f706fbffc590154e7bbdeff87300494589b039b28b3f003d",
       "date": "2026-11-19",
       "source": "assets/marketing/source/u1control-workshop-hero-light-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (light, pt-BR) pasted inside the square at x=847 y=95, 683x659, corner radius 12",
-      "use": "README hero"
+      "use": "README hero",
+      "frozen": true
     },
     {
       "file": "assets/readme/u1control-screenshot-dashboard-dark-en.png",
@@ -278,12 +284,13 @@
       "file": "assets/readme/u1control-screenshot-dashboard-dark-pt-BR.png",
       "width": 1600,
       "height": 1550,
-      "bytes": 466070,
-      "sha256": "88f3d08669e610af9f46eb2f3f54f94e5babad4393419a5526934db97aa998a1",
+      "bytes": 550575,
+      "sha256": "021279389854d96461299139b9eb0a5b2acb38a13eafe8d43a1fe623d3e3b7b5",
       "date": "2026-11-19",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
       "operation": "mock screenshot 'wide' (dark, pt-BR), 1280x1240 CSS px at 1.25x",
-      "use": "README screenshot"
+      "use": "README screenshot",
+      "frozen": true
     },
     {
       "file": "assets/readme/u1control-screenshot-dashboard-light-en.png",
@@ -300,12 +307,13 @@
       "file": "assets/readme/u1control-screenshot-dashboard-light-pt-BR.png",
       "width": 1600,
       "height": 1550,
-      "bytes": 456057,
-      "sha256": "379340d5889bc68181228138bc28aaa0b6277e03f0a2eda387749ede9de7ee26",
+      "bytes": 539692,
+      "sha256": "163c04de1cf15bb057e01e21aab9c045ff5e162dd1ce0e9a1b58e8ea6434085a",
       "date": "2026-11-19",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
       "operation": "mock screenshot 'wide' (light, pt-BR), 1280x1240 CSS px at 1.25x",
-      "use": "README screenshot"
+      "use": "README screenshot",
+      "frozen": true
     },
     {
       "file": "assets/readme/u1control-screenshot-print-setup-dark-en.png",
@@ -322,12 +330,13 @@
       "file": "assets/readme/u1control-screenshot-print-setup-dark-pt-BR.png",
       "width": 1125,
       "height": 800,
-      "bytes": 152293,
-      "sha256": "5f24355ebb23e1111ce48299c834b095ea04a41c56d38d776b0cdd22233dc7a0",
+      "bytes": 106181,
+      "sha256": "a7cbf7c6be4dc44173e25a047d9433ee9b3a0264db836473da6bae8cedecab05",
       "date": "2026-11-19",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
       "operation": "mock screenshot 'setup' (dark, pt-BR), 900x640 CSS px at 1.25x",
-      "use": "README screenshot"
+      "use": "README screenshot",
+      "frozen": true
     },
     {
       "file": "assets/readme/u1control-screenshot-print-setup-light-en.png",
@@ -344,12 +353,13 @@
       "file": "assets/readme/u1control-screenshot-print-setup-light-pt-BR.png",
       "width": 1125,
       "height": 800,
-      "bytes": 152457,
-      "sha256": "4272e2a6d9003d78a532de3bb7fb89ae5039297bc6eb488f25f98bb851614f93",
+      "bytes": 100614,
+      "sha256": "cd8fe5b09b4121ee3b6985b24820953fae8a49a80eef90110e043996e588c3df",
       "date": "2026-11-19",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
       "operation": "mock screenshot 'setup' (light, pt-BR), 900x640 CSS px at 1.25x",
-      "use": "README screenshot"
+      "use": "README screenshot",
+      "frozen": true
     },
     {
       "file": "assets/social/u1control-social-preview-en.png",

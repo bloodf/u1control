@@ -29,7 +29,7 @@ GitHub": `on: release: types: [published]`, `id-token: write`, audience `orcaclo
 1. Spooler `v0.39.0` is published (tag in `bloodf/spooler`).
 2. On Orca Cloud the u1control plugin is connected to this repository under Edit plugin > GitHub publishing (one
    repository publishes to exactly one plugin). A 401 from the publish step means this is missing.
-3. The version is higher than the one the hub lists (0.3.1 when last checked).
+3. The version is higher than the one the hub lists (check the hub page).
 4. GitHub Actions is enabled and the release is not a draft.
 
 ## Steps
@@ -74,7 +74,7 @@ Every image is a PNG under Orca Cloud's 2 MB limit; the largest is about 1.2 MB.
 Dashboard in its default layout. The GitHub social preview is set under the repository's Settings > Social preview.
 `assets/marketing/asset-manifest.json` lists each file with its source, size, bytes and hash, and
 `python3 scripts/render_images.py` makes them again, in English (see [CONTRIBUTING.md](../CONTRIBUTING.md#assets)).
-The Portuguese gallery, hero and README images that README.pt-BR.md shows are no longer re-rendered.
+The Portuguese gallery, hero and README images that README.pt-BR.md shows are no longer re-rendered: the manifest marks them `frozen`, with the bytes and hash of the committed files.
 
 ## Local gates
 
