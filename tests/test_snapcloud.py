@@ -459,7 +459,7 @@ class ServiceOverCloudTests(GatewayCase):
         self.assertIs(settings.EXTRA["snapmaker_cloud"], False)
 
 
-class PluginTests(unittest.TestCase):
+class PluginBase(unittest.TestCase):
     """The setting, as the page saves it: off by default, then the tab's target and the load-time grants."""
 
     @classmethod
@@ -480,6 +480,17 @@ class PluginTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.ns["snapcloud"].data_dirs = lambda: [tmp.name]   # no Snapmaker Orca here
 
+    def _reply(self, rid, wait=5.0):
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            found = [m for m in list(self.posted) if m.get("type") == "reply" and m.get("id") == rid]
+            if found:
+                return found[0]
+            threading.Event().wait(0.02)
+        self.fail("no reply %r" % rid)
+
+
+class PluginTests(PluginBase):
     def test_off_the_tab_uses_the_lan_printer(self):
         self.assertNotEqual(self.page._target().host, snapcloud.HOST)
         self.assertNotIn("http://127.0.0.1", self.ns["network_grants"](self.page))
@@ -490,15 +501,6 @@ class PluginTests(unittest.TestCase):
         self.assertEqual((target.host, target.api_key), (snapcloud.HOST, ""))
         self.assertIn("http://127.0.0.1", self.ns["network_grants"](self.page))
         self.assertTrue(any(p.endswith("snapmaker_control.lock") for p in self.ns["cloud_reads"](self.page)))
-
-    def _reply(self, rid, wait=5.0):
-        end = time.monotonic() + wait
-        while time.monotonic() < end:
-            found = [m for m in list(self.posted) if m.get("type") == "reply" and m.get("id") == rid]
-            if found:
-                return found[0]
-            threading.Event().wait(0.02)
-        self.fail("no reply %r" % rid)
 
     def test_the_page_asks_for_the_state(self):
         self.page.on_message({"type": "cloud_state", "id": 7})
@@ -546,7 +548,7 @@ class PluginTests(unittest.TestCase):
         self.assertIs(config["settings"]["snapmaker_cloud"], True)
 
 
-class AccountPluginTests(PluginTests):
+class AccountPluginBase(PluginBase):
     """Settings > Snapmaker Cloud signed in to the user's own account (snapid + cloudlink), the page's messages."""
 
     def setUp(self):
@@ -571,6 +573,8 @@ class AccountPluginTests(PluginTests):
         self.page.on_message({"type": "cloud_sign_in", "id": 1, "email": "me@example.com", "password": self.password})
         return self._reply(1)
 
+
+class AccountPluginTests(AccountPluginBase):
     def test_sign_in_answers_the_account_and_never_a_token_or_the_password(self):
         reply = self._sign_in()
         self.assertEqual(reply["result"], {"signed_in": True, "email": "me@example.com", "region": "global"})

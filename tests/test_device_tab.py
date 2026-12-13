@@ -75,14 +75,15 @@ class DeviceTab(unittest.TestCase):
     def reply(self, msg_id, timeout=15):
         """The page's reply with this id, from its polls (other messages are kept in self.got)."""
         end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            status, data, _ = self.request("POST", "/orca/poll", {})
-            self.assertEqual(status, 200)
-            self.got.extend(json.loads(data)["messages"])
+        while True:   # an earlier poll may have brought it: a poll with nothing to take waits POLL_WAIT (25 s)
             found = [m for m in self.got if m.get("type") == "reply" and m.get("id") == msg_id]
             if found:
                 return found[0]
-        self.fail("no reply %r" % msg_id)
+            if time.monotonic() >= end:
+                self.fail("no reply %r" % msg_id)
+            status, data, _ = self.request("POST", "/orca/poll", {})
+            self.assertEqual(status, 200)
+            self.got.extend(json.loads(data)["messages"])
 
     def posted(self):
         return list(getattr(self.page, "posted", []))

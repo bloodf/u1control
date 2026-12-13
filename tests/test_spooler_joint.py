@@ -478,7 +478,7 @@ class KeepSlotsMarkerTest(JointCase):
         self.assertTrue(self.sync(auto=True).startswith("Project filaments set"))
 
 
-class UsageTest(JointCase):
+class UsageBase(JointCase):
     def run_print(self):
         """Spooler's bookings for one print that u1control also follows."""
         fake, svc = self.fake, self.svc
@@ -500,6 +500,8 @@ class UsageTest(JointCase):
         # too, but only notes it in its history ("record": u1control books the U1's toolheads).
         return [e for e in events if e[0] in ("end", "missed") and not e[2].get("record")]
 
+
+class UsageTest(UsageBase):
     def test_one_booking_per_used_toolhead_from_u1control_none_from_spooler(self):
         self.start()
         self.bind(0, 9)
@@ -524,7 +526,7 @@ class UsageTest(JointCase):
         self.assertEqual(self.fake.uses, [])  # extended firmware: SpoolLink books, not u1control and not Spooler
 
 
-class DiscoveryTest(UsageTest):
+class DiscoveryTest(UsageBase):
     """Both plugins as built now, in one process and one data folder: presence files, Spooler's stock in
     U1 Control, load orders, unload and reload. Spooler's beat thread is held still (PEER_BEAT) and its
     ticks are run by hand, so nothing depends on timing."""

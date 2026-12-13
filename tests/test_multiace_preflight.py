@@ -805,7 +805,9 @@ class OptionTests(unittest.TestCase):
             self.assertEqual(preflight._origin(client), origin)
 
 
-class JobEntryTests(PreflightTests):
+class JobEntryBase(PreflightBase):
+    """The agent's job entry set up for a head-mode preflight (no tests: JobEntryTests and BridgeEntryTests)."""
+
     def setUp(self):
         super().setUp()
         import agent
@@ -844,6 +846,8 @@ class JobEntryTests(PreflightTests):
                                   lambda view: {"bed_level": True}, {}, "dev", self.folder.name,
                                   choose=choose)
 
+
+class JobEntryTests(JobEntryBase):
     def test_native_print_prepares_uploads_then_explicit_start(self):
         result = self.run_job()
         events = self.client.events
@@ -990,7 +994,7 @@ class EnvelopeTests(unittest.TestCase):
                 bridge.preflight_copy(source, target, key, host)
 
 
-class BridgeEntryTests(JobEntryTests):
+class BridgeEntryTests(JobEntryBase):
     def setUp(self):
         super().setUp()
         import fakes
