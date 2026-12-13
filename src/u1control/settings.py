@@ -51,12 +51,6 @@ AUTOMATIONS = [
     ("bed_level", "Print option: auto bed leveling", "Default for the print setup.", True, "bool"),
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
-    ("multiace_select", "multiACE preflight: spool selection",
-     "Auto uses multiACE's match without asking; On mismatch opens a spool picker only when no match is found; "
-     "Manual always opens it.", "auto", MULTIACE_SELECT_CHOICES),
-    ("multiace_tolerance", "multiACE preflight: colour tolerance",
-     "Exact needs the same colour; Near accepts close shades (ΔE up to 25); Material only checks the material.",
-     "exact", MULTIACE_TOLERANCE_CHOICES),
 ]
 CONNECTION = {"host": "", "api_key": "", "printer_name": "Snapmaker U1", "spoolman_url": "", "profile_overrides": {},
               "printers": []}   # saved U1s [{"name", "host", "api_key"}] offered in the print setup; [] = as before
@@ -69,6 +63,9 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "show_tab_after_print": False,   # a print U1 Control started brings its tab forward (OrcaSlicer with show_page)
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "multiace_preflight": False,   # opt-in return-only remote head preflight; never enabled by Automagic
+         # how the preflight picks spools: Settings > Printing beside multiace_preflight, kept in both modes (#259)
+         "multiace_select": "auto",   # MULTIACE_SELECT_CHOICES: auto takes multiACE's match; on_mismatch/manual open the picker
+         "multiace_tolerance": "exact",   # MULTIACE_TOLERANCE_CHOICES: exact colour, near (ΔE up to 25), material only
          "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
          "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
          "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)
@@ -77,6 +74,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
+EXTRA_CHOICES = {"multiace_select": MULTIACE_SELECT_CHOICES, "multiace_tolerance": MULTIACE_TOLERANCE_CHOICES}
 UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru")   # "auto": OrcaSlicer's language, then the system's
 UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then the system's light/dark mode
 UI_CLOCKS = ("auto", "24", "12")   # times of day: "auto" = the page language's usual clock
@@ -424,6 +422,9 @@ class Store:
                     out[key] = stored if mode == EXPERT and _valid(kind, stored) else default
             if mode == EXPERT and d.get("print_dialog") == "never":   # the choice before it became on/off
                 out["print_dialog"] = False
+            for key, choices in EXTRA_CHOICES.items():
+                if out[key] not in choices:
+                    out[key] = EXTRA[key]
             if out["ui_theme"] not in UI_THEMES:
                 out["ui_theme"] = EXTRA["ui_theme"]
             if out["ui_clock"] not in UI_CLOCKS:
@@ -464,6 +465,9 @@ class Store:
             for key, value in (changes or {}).items():
                 if key in kinds:
                     if _valid(kinds[key], value):
+                        data[key] = value
+                elif key in EXTRA_CHOICES:
+                    if value in EXTRA_CHOICES[key]:
                         data[key] = value
                 elif key == "ui_language":
                     if value in UI_LANGUAGES:

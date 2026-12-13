@@ -8,6 +8,10 @@
   by hand stays. Duplicate spool ids on several heads are left alone instead of alternating, incomplete printer
   reports are not read as unloads, and retries after a Spoolman outage stay bounded and never undo a later manual
   edit (follow-up to GitHub #253, #254).
+- **multiACE preflight: spool selection and colour tolerance now apply in Automagic mode.** They were Expert
+  settings, so Automagic always used Auto and Exact even with the preflight turned on. Both now sit under the
+  preflight switch in Settings > Printing and are used in both modes; a choice made earlier in Expert mode is kept
+  (GitHub #259, thanks @Veisen).
 
 ## [0.39.1] - 2026-12-12
 

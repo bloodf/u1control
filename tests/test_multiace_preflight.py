@@ -776,6 +776,27 @@ class OptionTests(unittest.TestCase):
                 self.assertEqual((eff["multiace_select"], eff["multiace_tolerance"], eff["multiace_preflight"]),
                                  ("auto", "exact", False), mode)
 
+    def test_spool_selection_and_tolerance_apply_in_automagic_too(self):
+        """They sit beside multiace_preflight (Settings > Printing, both modes), not in the Automagic list (#259)."""
+        import settings
+        self.assertNotIn("multiace_select", [a[0] for a in settings.AUTOMATIONS])
+        self.assertNotIn("multiace_tolerance", [a[0] for a in settings.AUTOMATIONS])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "settings.json")
+            with open(path, "w") as f:   # chosen in Expert before this release, then back to Automagic
+                json.dump({"mode": "expert", "multiace_select": "manual", "multiace_tolerance": "near"}, f)
+            store = settings.Store(path)
+            for mode in ("automagic", "expert"):
+                eff = store.update({"mode": mode})
+                self.assertEqual((eff["multiace_select"], eff["multiace_tolerance"]), ("manual", "near"), mode)
+            eff = store.update({"multiace_select": "on_mismatch", "multiace_tolerance": "material"})
+            self.assertEqual((eff["multiace_select"], eff["multiace_tolerance"]), ("on_mismatch", "material"))
+            eff = store.update({"multiace_select": "always", "multiace_tolerance": 3})   # not a choice: ignored
+            self.assertEqual((eff["multiace_select"], eff["multiace_tolerance"]), ("on_mismatch", "material"))
+            store.data = {**store.data, "multiace_select": "bogus", "multiace_tolerance": "close"}   # hand-edited file
+            eff = store.effective()
+            self.assertEqual((eff["multiace_select"], eff["multiace_tolerance"]), ("auto", "exact"))
+
     def test_origin_keeps_a_reverse_proxy_prefix_and_drops_moonrakers_port(self):
         for host, origin in (("https://printer.example/prefix", "https://printer.example/prefix"),
                              ("http://10.0.0.5:7125", "http://10.0.0.5"), ("http://10.0.0.5", "http://10.0.0.5"),
