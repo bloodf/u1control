@@ -682,13 +682,15 @@ class U1Agent(P.pa.PrinterAgentBase):
         P.use_language(self)
         client = None
         try:
+            options = self._settings().effective()
+            if P.external_setup(options) and getattr(params, "project_name", "") != "verify_job":
+                raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
             host, key, client = self._job_client(params)
             if getattr(params, "project_name", "") == "verify_job":   # PrintJob.cpp: a connectivity check only
                 client.info()
                 return P.OK
             if update_fn:
                 update_fn(P.STAGE_CREATE, 0, P.tr("Preparing..."))
-            options = self._settings().effective()
             P.agent.send_job(client, self._job_path(params), P.clean(params.project_name) or P.clean(params.task_name),
                            getattr(params, "plate_index", 1), options, P.VERSION, self._work_dir(),
                            self._progress(update_fn), cancel_fn)
@@ -716,8 +718,10 @@ class U1Agent(P.pa.PrinterAgentBase):
                 update_fn(P.STAGE_SENDING, 0, P.tr("Starting print..."))
         client = None
         try:
-            host, key, client = self._job_client(params)
             options = self._settings().effective()
+            if P.external_setup(options):
+                raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
+            host, key, client = self._job_client(params)
             with self._lock:   # a job OrcaSlicer's Multi-device tab names for another U1 goes there, no pick
                 connected = self.host
             printers = P.settings.printer_choices(options, host, key) \

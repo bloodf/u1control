@@ -13,6 +13,8 @@ from plugin_globals import current as P   # the plugin's globals: set by plugin.
 
 def bridge_wanted(cfg):
     """Several saved U1s, or a preset already sent through the bridge (bridge_used): uploads must find it."""
+    if P.external_setup(cfg):
+        return False
     return len(cfg.get("printers") or []) >= 2 or bool(cfg.get("bridge_used")) or P.cloud_chosen(cfg)
 
 
@@ -118,6 +120,8 @@ def _route_hosts(cfg):
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     cfg = P.get_store(None).effective()
+    if P.external_setup(cfg):
+        raise P.bridge.Refused(409, P.tr(P.EXTERNAL_SETUP))
     key = P.bridge_key()
     routed = P.bridge.resolve_route(P.bridge.routed_host(path, key), key, P._route_hosts(cfg))
     set_up = bool(routed)   # through U1 Control's print setup (its route line)
@@ -317,6 +321,8 @@ def stop_bridge():
 def pipeline_state():
     """{"preset", "on"}: whether the selected U1 process preset runs "U1 print setup" (the toolhead choice);
     None when no U1 printer preset is selected or OrcaSlicer can't tell."""
+    if P._external_setup:
+        return None
     return P.ui_read("pipeline", P._pipeline_state, lambda: None)
 
 
@@ -371,6 +377,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         preset_key = key = P.clean(ctx.config_value("printhost_apikey")) if host else ""
         store = self._settings()
         options = store.effective()
+        if sending and P.external_setup(options):
+            raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
         bridged = P.on_bridge(preset_host)   # OrcaSlicer uploads to U1 Control, which sends to the U1 picked here
         problem = P.bridge_problem() if bridged else ""
         if problem:   # stop before OrcaSlicer's upload fails with "Connection refused" on port 8766

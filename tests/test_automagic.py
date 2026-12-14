@@ -116,8 +116,8 @@ class PipelineTests(PluginBase):
         self.assertEqual(len(orca.process_calls), 1)
 
     def test_one_registration_and_other_sending_step_keeps_its_place(self):
-        """#266: a preset entry is a fixture, not an activation of the other plugin."""
-        other = "LayerLab Set & Send"
+        """An unrelated, differently named slicing step keeps its original position."""
+        other = "Other preparation"
         orca, ns, page = self.page({"slicing_pipeline_plugin": [other]})
         self.addCleanup(page.on_unload)
         ns["U1Control"]().register_capabilities()

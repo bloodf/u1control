@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Fixed
+- Set & Send 1.0.12 and U1 Control register two identical names (#266). Under Settings > Printing,
+  you can hand both to the other plugin. Save and restart all windows before activating it.
+- A pending automatic setup change now checks the selected process and setup choice before writing.
 - Switching printers stops a batch before the next file move or deletion. Print and Print again ask
   you to review a changed toolhead map before proceeding. Replaced files and time-lapses get fresh previews.
 - Files protects a printing or paused job and its parent folders from deletion, moves and renames.

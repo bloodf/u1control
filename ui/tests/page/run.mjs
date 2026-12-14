@@ -3736,6 +3736,36 @@ test('Spoolman location mirror: its own switch in Connection & Spoolman, saved f
   eq(last('save_settings').settings.spoolman_mirror_location, true, 'saved from Automagic');
 `);
 
+test('external print setup: the saved choice and the active owner are distinct until restart', PAGES_JS + `
+  await connect();
+  const mode = (active, saved) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    external_setup_active: active, pipeline: {on:true, preset:'U1'},
+    settings: {mode:'automagic', external_print_setup:saved}});
+  await mode(undefined, false);
+  await tab('settings');
+  await click(link('printing'));
+  assert(!byTest('external-setup'), 'old host does not offer the option');
+  await mode(false, false);
+  const input = () => q('#external-setup');
+  assert(input() && !input().checked && byTest('ps-on'), 'normal setup by default');
+  await click(input());
+  assert(!last('save_settings'), 'a draft leaves registration untouched');
+  await click(byTest('save'));
+  const request = last('save_settings');
+  eq(request.settings.external_print_setup, true, 'explicit even in Automagic');
+  await mode(false, true);
+  await post({type:'reply', id:request.id, result:{saved:true}});
+  assert(text(byTest('external-setup-status')).includes('Restart'), 'waiting to opt in');
+  assert(!byTest('ps-on') && !byTest('ps-off'), 'never claim that a matching entry belongs to us');
+  await mode(true, true);
+  assert(input().checked && text(byTest('external-setup-status')).includes('LAN'), 'active and explains direct connection');
+  assert(!byTest('ps-when') && !byTest('ps-agent'), 'no conflicting instructions');
+  await mode(true, false);
+  assert(text(byTest('external-setup-status')).includes('Restart'), 'waiting to opt out');
+  await mode(false, false);
+  assert(byTest('ps-on') && !byTest('external-setup-status'), 'normal setup restored');
+`, { width: 380 });
+
 test('switch to the U1 Control tab after a print: offered only when OrcaSlicer can, off by default, saved when turned on', PAGES_JS + `
   await connect();
   const showCfg = (can, on) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],

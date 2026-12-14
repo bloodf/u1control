@@ -36,6 +36,7 @@ These settings are the same in Automagic and Expert mode.
 
 | Setting | Key | Default | Choices | What it does |
 |---|---|---|---|---|
+| Use another print setup plugin | `external_print_setup` | off | on / off | Under Printing, give the other plugin both **U1 print setup** and **Check U1 connection**. Save and restart all windows. This suspends automatic preset edits and U1 Control uploads. [Switch safely](features.md#troubleshooting-a-capability-collision). |
 | Language | `ui_language` | auto | auto or a language | The page language (Settings > General > Language & appearance). Auto follows OrcaSlicer. |
 | Theme | `ui_theme` | auto | auto / light / dark | The page colours. Auto follows OrcaSlicer. |
 | Clock | `ui_clock` | auto | auto / 24 / 12 | How times are shown. |

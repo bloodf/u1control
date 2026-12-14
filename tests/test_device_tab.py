@@ -153,6 +153,7 @@ class DeviceTab(unittest.TestCase):
         for n, message in enumerate([{"type": "sync_project"}, {"type": "printers", "value": before[:1]},
                                      {"type": "printer_edit", "host": self.a.host, "name": "Renamed"},
                                      {"type": "save_settings", "settings": {"printers": before[:1]}},
+                                     {"type": "save_settings", "settings": {"external_print_setup": True}},
                                      {"type": "preset_matches"}, {"type": "preset_pick", "head": 0, "name": "x"}], start=10):
             self.send({**message, "id": n})
             self.assertEqual(self.reply(n).get("error"), TAB_ONLY, message)

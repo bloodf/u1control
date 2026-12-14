@@ -57,6 +57,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "spoolman_refresh_s": 30,
          "overrides_migrated": False,   # profile_overrides copied into matches.json once (filmatch); then read no more
          "show_preset_match": True,   # the toolhead cards show the preset each head gets (off: hidden, still used)
+         "external_print_setup": False,   # give another plugin both shared names on the next launch (#266)
          "show_tab_after_print": False,   # a print U1 Control started brings its tab forward (OrcaSlicer with show_page)
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "multiace_preflight": False,   # opt-in return-only remote head preflight; never enabled by Automagic

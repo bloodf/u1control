@@ -16,6 +16,11 @@ def _m(pt, es, de, zh):
 
 
 MESSAGES = {
+    "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": _m(
+        "O envio pelo U1 Control está desativado para usar uma configuração de impressão externa. Use um perfil de rede local direta com os agentes de impressora desativados.",
+        "Se desactivaron los envíos de U1 Control para usar una configuración de impresión externa. Usa un perfil de red local directa con los agentes de impresora desactivados.",
+        "Für die externe Druckeinrichtung sind Uploads über U1 Control deaktiviert. Verwenden Sie ein direktes LAN-Profil ohne Druckeragenten.",
+        "使用外部打印设置时，U1 Control 会停用上传。请关闭打印机代理，使用直连局域网的打印机预设。"),
     "U1 print setup already done for this G-code; nothing sent again": _m(
         "o preparo da impressão na U1 já foi feito para este G-code; nada foi enviado de novo",
         "la preparación de impresión de la U1 ya se hizo para este G-Code; no se envió nada de nuevo",

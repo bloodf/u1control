@@ -64,6 +64,7 @@ MAX_ORIGINS = 16   # printers and Spoolman addresses remembered for the load-tim
 _store = None
 _store_lock = threading.Lock()
 _page_ref = lambda: None   # the U1 Control tab once loaded (weakref)
+_external_setup = False   # registrations in this process only change when the plugin reloads
 _pipeline_done = set()   # process presets whose U1 print setup write is running or failed this session (U1-029)
 _host_done = set()       # printer preset plans running, failed or only told (a notice) this session: a written one
                          # is planned again on the next selection, so after OrcaSlicer's Discard it is offered again
@@ -886,7 +887,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     del changes["api_key"]  # the masked value the page was shown
                 changes.pop("ai_control", None)   # only its own message changes it (Settings > AI assistants)
                 changes.pop("preset_hosts", None)   # only host_plan keeps them, never the page
-                if browser and set(changes) & {"printers", "bridge_used"}:
+                if browser and set(changes) & {"printers", "bridge_used", "external_print_setup"}:
                     raise TabOnly()
                 before = self._settings().effective()
                 after = self._settings().update(changes)
@@ -1168,7 +1169,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         cfg["multiace_text"] = {k: tr(v) for k, v in multiace_preflight.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
-                "spooler": spooler, "version": VERSION, "pipeline": pipeline_state(),
+                "spooler": spooler, "version": VERSION, "pipeline": None if external_setup(cfg) else pipeline_state(),
+                "external_setup_active": _external_setup if self._settings().path else None,
                 "can_show_page": callable(getattr(self, "show_page", None))}   # Settings offers show_tab_after_print
 
     @staticmethod
@@ -1348,6 +1350,14 @@ def other_copies():
 
 # ====================================================================== print setup
 
+EXTERNAL_SETUP = "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off."
+
+
+def external_setup(cfg):
+    """Don't claim a second upload path during a change of owner, in either direction."""
+    return _external_setup or cfg.get("external_print_setup") is True
+
+
 def ensure_pipeline(cfg):
     """pipeline_plan then apply_pipeline, on one thread (tests and callers that are already off the UI thread)."""
     return apply_pipeline(pipeline_plan(cfg))
@@ -1358,7 +1368,7 @@ def pipeline_plan(cfg):
     the selected U1 process preset (again on each selection when a Discard dropped it; a failed write is not
     retried this session), else None. Only reads presets: OrcaSlicer's
     preset bundle is read on the UI thread, never on a plugin thread."""
-    if not cfg.get("auto_add_pipeline"):
+    if external_setup(cfg) or not cfg.get("auto_add_pipeline"):
         return None
     bundle = orca.host.preset_bundle()
     printer = bundle.current_printer_preset()
@@ -1379,6 +1389,10 @@ def apply_pipeline(plan):
         return None
     name, value = plan
     tx = orca.host.preset.process.begin_update("")
+    # begin_update can wait on the UI. Both the selection and who manages it may have changed.
+    if getattr(tx, "target_name", name) != name or external_setup(get_store(None).effective()):
+        _pipeline_done.discard(name)
+        return None
     tx.set("slicing_pipeline_plugin", value)
     tx.commit()
     _pipeline_done.discard(name)   # written: a Discard that drops it again is planned again (U1-029)
@@ -1414,6 +1428,8 @@ def host_plan(cfg):
     A system preset is never changed: its plan has values {} and a notice (+ the notice's argument). Planned again
     on each selection once written (a Discard drops it); a notice or a failed write once per session. None when
     there is nothing to do."""
+    if external_setup(cfg):
+        return None
     bundle = orca.host.preset_bundle()
     printer = bundle.current_printer_preset()
     if not is_u1_name(printer.config_value("printer_model"), printer.name, printer.config_value("inherits")):
@@ -1495,7 +1511,7 @@ def apply_host(plan):
         return None
     name, values, notice = plan[:3]
     tx = orca.host.preset.printer.begin_update("")
-    if tx.target_name != name:   # the user switched printer meanwhile: leave the other preset alone
+    if tx.target_name != name or external_setup(get_store(None).effective()):
         _host_done.discard((name, values.get("print_host", ""), notice))
         return None
     if len(plan) > 3:   # the preset's own U1, kept before the preset loses it (host_plan)
@@ -2234,6 +2250,8 @@ def _check_rows(host):
 def _send_rows():
     """The guide's Print and Send step: who fills in the U1 printer preset's address, and the print bridge."""
     cfg = get_store(None).effective()
+    if external_setup(cfg):
+        return [(tr("U1 printer preset"), False, tr(EXTERNAL_SETUP))]
     auto = bool(cfg.get("auto_add_pipeline"))
     rows = [(tr("U1 printer preset"), auto, tr("U1 Control fills in its address when you select it.") if auto
              else tr("Expert mode: set the preset's address yourself, or turn on its automation in Settings."))]
@@ -2460,6 +2478,8 @@ from plugin_scripts import (  # noqa: E402,F401  (moved out to keep plugin.py un
 @orca.plugin
 class U1Control(orca.base):
     def register_capabilities(self):
+        global _external_setup
+        _external_setup = False
         # Network I/O runs on the plugin's own worker threads; downloads are saved under ~/Downloads/u1control.
         # "<folder>/*" covers the folder and every file in it (a bare folder only itself: each new .part and final
         # name was its own audited open, refused off the UI thread, GitHub #248). Nothing outside that folder.
@@ -2471,7 +2491,9 @@ class U1Control(orca.base):
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control") + "/*"]}
         folder = _storage() or _package_storage()   # 2.5.3 answers storage() only once the callbacks run
         try:   # the guide's language: Settings', else OrcaSlicer's (read only: no store is kept before permissions)
-            i18n.use(i18n.resolve(load_settings(self)["ui_language"], _host_language()))
+            stored = load_settings(self)
+            _external_setup = stored.get("external_print_setup") is True
+            i18n.use(i18n.resolve(stored["ui_language"], _host_language()))
         except Exception as e:
             log("language not read (%s)" % e)
         join_mesh(folder)
@@ -2489,8 +2511,10 @@ class U1Control(orca.base):
         mesh_ready()
         offer_mcp()
         orca.register_capability(U1ControlPage)
-        orca.register_capability(U1PrintSetup)
-        orca.register_capability(CheckConnection)
+        # Set & Send 1.0.12 registers the same pipeline and script. Saved presets use the exact names.
+        if not _external_setup:
+            orca.register_capability(U1PrintSetup)
+            orca.register_capability(CheckConnection)
         orca.register_capability(SyncHeadsToProject)
         orca.register_capability(ApplyForkTuning)
         orca.register_capability(U1Agent)

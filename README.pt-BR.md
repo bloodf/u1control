@@ -190,7 +190,9 @@ O agente de impressora lê dali o trabalho fatiado: `<temp>/orcaslicer_<id do us
 <details>
 <summary>O OrcaSlicer diz "Capability collision" (ou "Capability conflict") para "U1 print setup". O que houve?</summary>
 
-Confira se há uma segunda instalação em **Plugins** e em **U1 Control > Ajustes > Sobre > Requisitos**. Isso pode acontecer com uma instalação por arquivo e outra pelo Orca Cloud ou com um segundo download salvo como `u1control_any (1).whl`. Se encontrar duas cópias, mantenha uma, remova a outra em **Plugins** e reinicie o OrcaSlicer. Para atualizar por arquivo, mantenha o nome original. Se só houver uma cópia, [verifique os outros plugins e o registro de inicialização](docs/features.md#troubleshooting-a-capability-collision) antes de alterar o perfil.
+Confira se há uma segunda instalação em **Plugins** e em **U1 Control > Ajustes > Sobre > Requisitos**. Isso pode acontecer com uma instalação por arquivo e outra pelo Orca Cloud ou com um segundo download salvo como `u1control_any (1).whl`. Se encontrar duas cópias, mantenha uma, remova a outra em **Plugins** e reinicie o OrcaSlicer. Para atualizar por arquivo, mantenha o nome original.
+
+Se você também usa o **Set & Send**, comece com esse plugin desativado. Em **U1 Control > Ajustes > Impressão**, ative **Usar outro plugin de preparação de impressão**, salve e reinicie todas as janelas do OrcaSlicer. [Confira o perfil de rede local e conclua a troca](docs/features.md#troubleshooting-a-capability-collision) antes de imprimir.
 </details>
 
 <details>

@@ -344,19 +344,32 @@ won't resolve a startup collision.
 1. Check **Plugins** and **U1 Control > Settings > About > Requirements** for a local wheel alongside
    an Orca Cloud subscription, or a second download such as `u1control_any (1).whl`. Remove only a
    confirmed extra copy in **Plugins**, restart OrcaSlicer and check the startup log.
-2. If there's only one copy, disable the other slicing or sending plugin temporarily and restart.
-   Check whether registration succeeds before sending anything. Re-enable it and restart to compare.
-   Use one upload path per job. **Process > Others > Slicing Pipeline Plugin** shows the saved order.
-3. If the collision persists, include the exact message, OrcaSlicer build, plugin versions, installation
-   sources, process entries in order and the results of both restarts in the report. Remove user names,
-   paths, printer addresses, serial numbers, keys and tokens from any log excerpts.
+2. With one copy, disable the other slicing or sending plugin and restart. Confirm that the message
+   disappears. If the other plugin is Set & Send, follow the steps below before activating it again.
+3. If the collision persists, report the exact message, OrcaSlicer build, plugin versions, installation
+   sources and process entries in order. Remove user names, paths, printer addresses, serial numbers,
+   keys and tokens from log excerpts.
 
-[Issue #266](https://github.com/bloodf/u1control/issues/266) reports
-`Capability collision for type Slicing Pipeline and name 'U1 print setup'` on Windows with an
-OrcaSlicer 2.6.0 development build, U1 Control 0.39.1 over LAN and LayerLab Set & Send 1.0.12.
-The report doesn't establish which installation or plugin registered the name first. Keeping a
-second pipeline entry in a preset is separate from registering a capability twice.
-Sending a file for later stores it on the U1. U1 Control doesn't schedule a timed start with the computer off.
+### Using Set & Send with U1 Control
+
+[Set & Send](https://layerlab.store/pages/set-and-send) 1.0.12 registers both **U1 print setup**
+and **Check U1 connection**. One plugin must own both names. This explains the collision reported
+in [#266](https://github.com/bloodf/u1control/issues/266). The setting below is off by default.
+
+1. With Set & Send **disabled**, open the U1 Control tab. Under **Settings > Printing** turn on
+   **Use another print setup plugin** and save. The choice needs local settings storage.
+2. Quit all OrcaSlicer windows and reopen OrcaSlicer. Check that **Printing** shows external setup
+   as active. U1 Control leaves your saved presets untouched. It no longer adds the pipeline, changes
+   the printer address or handles uploads through its print bridge or printer agent.
+3. For Set & Send, use a U1 preset with a direct LAN connection and printer agents off. If your
+   preset points to the local U1 Control bridge, use a separate saved copy with the printer's own
+   address and credentials. Check **Process > Others > Slicing Pipeline Plugin** for a single
+   **U1 print setup** entry. Activate Set & Send and follow its setup instructions before sending.
+4. To go back, disable Set & Send first. Turn off **Use another print setup plugin**, save and
+   restart all windows. Check the destination printer and process preset before printing.
+
+You can still follow a print from the U1 Control tab. Sending a file for later stores it on the U1.
+U1 Control doesn't schedule a timed start with the computer off.
 
 ## Filament colours in the project
 

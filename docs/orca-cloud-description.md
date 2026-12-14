@@ -13,6 +13,8 @@ Set up a Snapmaker U1 print in OrcaSlicer, check the toolheads and follow the jo
 2. Select a saved copy of the Snapmaker U1 printer preset. In the U1 Control tab choose **Use** beside your printer or enter its address with the Wi-Fi button next to the preset. Save the preset.
 3. In Automagic mode, save the process preset with **U1 print setup**. Slice and use **Print** or **Send** with the print host. **Export G-code** skips setup.
 
+For **Set & Send**, start with it disabled. In **U1 Control > Settings > Printing** turn on **Use another print setup plugin**, save and restart all windows. Use a direct LAN preset with printer agents off, then activate Set & Send.
+
 ![The U1 print setup window: four filaments matched to the toolheads T1 to T4](https://raw.githubusercontent.com/bloodf/u1control/main/assets/orca-cloud/u1control-feature-01-setup-en.png){align=center}
 
 Review the destination, filament matches and nozzle warnings before sending. With several U1s, check the printer beside the send button.

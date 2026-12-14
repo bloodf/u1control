@@ -167,7 +167,9 @@ No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, ti
 <details>
 <summary>OrcaSlicer says "Capability collision" (or "Capability conflict") for "U1 print setup". What is wrong?</summary>
 
-Check **Plugins** and **U1 Control > Settings > About > Requirements** for a second installation. A local wheel and an Orca Cloud subscription, or a second download named `u1control_any (1).whl`, can register the same capability twice. If you find two copies, keep one, remove the extra copy in **Plugins** and restart OrcaSlicer. For local updates, keep the original file name. If you have only one copy, [check the other plugins and the startup log](docs/features.md#troubleshooting-a-capability-collision) before changing a preset.
+Check **Plugins** and **U1 Control > Settings > About > Requirements** for a second installation. A local wheel and an Orca Cloud subscription, or a second download named `u1control_any (1).whl`, can register the same capability twice. If you find two copies, keep one, remove the extra copy in **Plugins** and restart OrcaSlicer. For local updates, keep the original file name.
+
+If you also use **Set & Send**, start with that plugin disabled. In **U1 Control > Settings > Printing**, turn on **Use another print setup plugin**, save and restart all OrcaSlicer windows. [Check your LAN preset and finish switching](docs/features.md#troubleshooting-a-capability-collision) before printing.
 </details>
 
 <details>
