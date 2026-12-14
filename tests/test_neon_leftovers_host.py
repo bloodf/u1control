@@ -205,6 +205,7 @@ class AgentTests(unittest.TestCase):
         self.addCleanup(self.fake.close)
         self.orca = fakes.install_orca()
         self.ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, self.ns)
         self.ns["U1Control"]().register_capabilities()
         self.agent = self.ns["U1Agent"]()
         self.addCleanup(self.agent.on_unload)

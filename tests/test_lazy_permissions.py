@@ -45,7 +45,7 @@ class LazyPermissions(unittest.TestCase):
         self.ns = ns = fakes.load_wheel(self.artifact)
         ns["log"] = lambda *a: None
         ns["bridge"].DEFAULT_PORT = 0   # a free port: never the real one an OrcaSlicer may hold
-        self.addCleanup(ns["stop_bridge"])
+        self.addCleanup(fakes.unload_page, self, ns)
         self.page, self.posted = ns["U1ControlPage"](), []
         self.page.post_message = self.posted.append
         self.store = ns["get_store"](self.page)

@@ -505,6 +505,7 @@ class PluginTests(unittest.TestCase):
     def load(self, answer=None, preset=None, filament_names=()):
         orca = fakes.install_orca(answer, preset, filament_names)
         ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, ns)
         return orca, ns
 
     def setUp(self):

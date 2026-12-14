@@ -105,7 +105,7 @@ class BridgeRefused(unittest.TestCase):
                                                "print_host": "127.0.0.1:0"})
         self.ns = ns = fakes.load_wheel(self.artifact)
         ns["bridge"].DEFAULT_PORT = 0   # a free port: never the real one an OrcaSlicer may hold
-        self.addCleanup(ns["stop_bridge"])
+        self.addCleanup(fakes.unload_page, self, ns)
         self.page = ns["U1ControlPage"]()
         self.page.posted = []
         self.two = [{"name": "Left", "host": self.a.host, "api_key": ""}, {"name": "Right", "host": self.b.host, "api_key": ""}]

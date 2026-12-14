@@ -395,11 +395,12 @@ class PrintSetupAnswerTests(unittest.TestCase):
         fake = fakes.FakePrinter()
         self.addCleanup(fake.close)
         fd, path = tempfile.mkstemp(suffix=".gcode")
-        os.close(fd)
-        with open(path, "w") as f:
+        self.addCleanup(os.remove, path)
+        with os.fdopen(fd, "w") as f:
             f.write(test_u1control.SAMPLE)
         fakes.install_orca(answer={"map": {"0": True}, "prefs": {}, "purifier": "auto"})
         ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, ns)
         ctx = type("Ctx", (), {"step": "post", "gcode_path": path, "host": "OctoPrint", "output_name": "part.gcode",
                                "config_value": staticmethod(lambda k: {"print_host": fake.host}.get(k, ""))})()
         result = ns["U1PrintSetup"]().execute(ctx)

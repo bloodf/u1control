@@ -94,6 +94,7 @@ class PipelineTests(unittest.TestCase):
             f.write(SAMPLE)
         self.orca = fakes.install_orca()
         self.ns = fakes.load_wheel(self.artifact)
+        self.ns["bridge"].DEFAULT_PORT = 0   # isolate parallel fake printers from any real print bridge
         self.addCleanup(fakes.unload_page, self, self.ns)
         self.cap = self.ns["U1PrintSetup"]()
         self.store = self.ns["get_store"](self.cap)

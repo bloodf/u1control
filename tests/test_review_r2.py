@@ -252,9 +252,9 @@ class BridgeTests(PluginCase):
         self.addCleanup(self.fake.close)
         fakes.install_orca(storage=storage.name)
         self.ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, self.ns)
         self.ns["log"] = lambda *a: None
         self.ns["U1Control"]().register_capabilities()
-        self.addCleanup(self.ns["stop_bridge"])
         self.path = os.path.join(storage.name, "job.gcode")
         with open(self.path, "w", newline="") as f:
             f.write(SAMPLE)
@@ -270,7 +270,7 @@ class BridgeTests(PluginCase):
                     + "\n")
 
     def upload(self):
-        with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.client}):
+        with mock.patch("u1control.cloud_client", lambda cfg: self.client):
             return self.ns["_bridge_upload"](self.path, "part.gcode", 1, True, cancelled=lambda: False)
 
     def test_a_print_set_up_for_another_cloud_printer_is_refused(self):

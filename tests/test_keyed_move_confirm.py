@@ -29,6 +29,7 @@ class KeyedMove(unittest.TestCase):
     def setUp(self):
         self.orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1"})
         self.ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, self.ns)
         self.ns["log"] = lambda *a: None
         self.page, self.posted = self.ns["U1ControlPage"](), []
         self.page.post_message = self.posted.append

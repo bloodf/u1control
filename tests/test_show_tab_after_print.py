@@ -35,9 +35,9 @@ class ShowTabAfterPrintTests(unittest.TestCase):
         self.ns["log"] = lambda m: self.logged.append(str(m))
         self.ns["U1Control"]().register_capabilities()
         self.agent = self.ns["U1Agent"]()
-        self.addCleanup(self.agent.on_unload)
-        self.addCleanup(self.ns["stop_bridge"])
         self.page = self.ns["U1ControlPage"]()
+        self.addCleanup(self.page.on_unload)
+        self.addCleanup(self.agent.on_unload)
         self.page.show_page = mock.Mock()
         self.ns["_page_ref"] = lambda: self.page
         fd, self.path = tempfile.mkstemp(suffix=".gcode")

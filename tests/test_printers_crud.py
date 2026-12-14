@@ -157,7 +157,7 @@ class PageCrud(unittest.TestCase):
         self.add("Garage", self.b.host)
         self.store.update({"spoolman_url": "http://" + self.b.host})
         self.b.spools[0]["location"] = "Garage U1 T2"
-        link = types.SimpleNamespace(presence=types.SimpleNamespace(locations=None))
+        link = types.SimpleNamespace(presence=types.SimpleNamespace(locations=None, stop=lambda: None))
         self.ns["_link"] = link
         self.page._select(self.ns["service"]())   # the open tab is connected (to the preset's printer)
         self.send(type="printer_edit", host=self.b.host, name="Shed", address=self.b.host)

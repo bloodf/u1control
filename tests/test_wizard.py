@@ -381,6 +381,7 @@ class Guide(Base):
         self.assertEqual(self.ns["SetUpU1Control"]().execute().status, "success")
         self.assertEqual(len(self.orca.guides), 1)
         page = self.page()
+        self.addCleanup(page.on_unload)
         page.on_message({"type": "open_wizard", "id": 3})
         self.assertEqual([m for m in page.posted if m.get("id") == 3][0]["result"], {"opened": False})   # already open
         page.handle({"type": "open_wizard", "id": 4}, browser=True)   # the Device tab's page: its own tab only

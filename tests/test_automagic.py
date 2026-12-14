@@ -353,10 +353,12 @@ class DialogFlowTests(PluginBase):
         self.addCleanup(fake.close)
         fd, path = tempfile.mkstemp(suffix=".gcode")
         os.close(fd)
+        self.addCleanup(os.remove, path)
         write(path, SAMPLE)
         ctx = type("X", (), dict(step="post", gcode_path=path, host="OctoPrint", output_name="p.gcode",
                                  config_value=lambda self, k: {"print_host": fake.host}.get(k, "")))()
         orca, ns = self.load(answer={"map": {}, "prefs": {}, "purifier": "auto"})
+        self.addCleanup(fakes.unload_page, self, ns)
         cap = ns["U1PrintSetup"]()
         self.assertEqual(cap.execute(ctx).status, "success")
         self.assertEqual(len(orca.windows), 1)  # first print
