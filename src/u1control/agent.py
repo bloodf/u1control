@@ -135,12 +135,7 @@ def tray_type(ftype, sub_type=""):
 def material_family(material):
     """OrcaFilamentLibrary family of a material, or None: the table, else the longest family named in it as a
     whole word. A nylon grade (PA6, PA12-CF) is its nylon: Generic PA / PA-CF, never an empty id (Generic PLA)."""
-    return filmatch.generic_family(_ungraded(material), FILAMENT_FAMILIES)
-
-
-def _ungraded(material):
-    """'PA6-CF' / 'PA12' -> 'PA-CF' / 'PA': the grade number dropped, the filler kept."""
-    return re.sub(r"(?i)\b(P?PA)(?:6|11|12|66|612)(?=\b|-)", r"\1", " ".join(str(material or "").split()))
+    return filmatch.generic_family(material, FILAMENT_FAMILIES)   # filmatch resolves nylon grades (ui-foundation 5.27)
 
 
 # filament_id of Snapmaker's own "@U1" presets (OrcaSlicer resources/profiles/Snapmaker/filament), by the type and
@@ -175,7 +170,7 @@ def generic_filament_id(material, sub_type=""):
         suffix = _SUB_TYPES.get(sub, "")
         if suffix and not material.endswith(suffix):
             material += suffix
-    return filmatch.generic_filament_id(_ungraded(material), FILAMENT_FAMILIES)
+    return filmatch.generic_filament_id(material, FILAMENT_FAMILIES)
 
 
 def _rgba(colour):

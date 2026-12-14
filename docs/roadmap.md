@@ -13,6 +13,4 @@ Follow-ups the owner chose to do later (from the 2026-12 review). Not promised f
 - **Toolhead map sent from the print bridge** (U1-026): sending the map and print options from the bridge right
   before the print starts would change what Send does; not planned for now. Today a bridged file without U1 print
   setup is stored, not started.
-- **Smaller wheel without the Open Filament Database client** (U1-078): a slim `filmatch.py` from ui-foundation for
-  plugins that don't use it.
 - **More than four colours through a BMCU** (U1-072): mapping stops at T1-T4.

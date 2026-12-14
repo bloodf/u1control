@@ -29,35 +29,6 @@ def tempdir(test):
     return path
 
 
-def refuse(bundle):
-    raise ValueError("refused")
-
-
-class Filmatch(unittest.TestCase):
-    def setUp(self):
-        self.root = tempdir(self)
-        self.filament = os.path.join(self.root, "user", "1", "_local", "b", "filament")
-        os.makedirs(self.filament)
-
-    def test_file_names_stay_in_the_bundle(self):
-        outside = os.path.join(self.root, "user", "victim.json")
-        for name in ("../../../victim.json", outside, "sub/a.json", "..", ""):
-            with self.assertRaises(ValueError, msg=name):
-                filmatch.install_bundle(self.root, ["1"], "b", "B", "1", {name: {}}, lambda b: None)
-        self.assertFalse(os.path.exists(outside))
-
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
-    def test_an_unreadable_preset_is_never_removed(self):
-        path = os.path.join(self.filament, "a.json")
-        with open(path, "w") as f:
-            f.write("{}")
-        os.chmod(path, 0)
-        self.addCleanup(lambda: os.path.exists(path) and os.chmod(path, 0o600))
-        with self.assertRaises(PermissionError):
-            filmatch.install_bundle(self.root, ["1"], "b", "B", "1", {"a.json": {"name": "new"}}, refuse)
-        self.assertTrue(os.path.exists(path))
-
-
 class Mesh(unittest.TestCase):
     def test_two_threads_updating_different_fields_keep_both(self):
         saved = sys.modules.pop(mesh.REGISTRY, None)   # an empty registry, as a new OrcaSlicer would have

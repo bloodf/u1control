@@ -39,8 +39,9 @@ console.log(JSON.stringify(info));
 // The shared filament matcher (Python) ships in the foundation package; the plugin keeps a committed copy among its
 // modules, with LF line ends (a git checkout on Windows may give CRLF).
 // projectsync (the project filament sync) imports filmatch and ships beside it.
-// mesh and wizard (the plugin mesh and the start wizard): the foundation's slim copies (no docstrings or comments).
-const SLIM = new Set(['mesh', 'wizard']);
+// filmatch, mesh and wizard: the foundation's slim copies (no docstrings or comments; filmatch without the Open
+// Filament Database client, which U1 Control does not use: U1-078).
+const SLIM = new Set(['filmatch', 'mesh', 'wizard']);
 for (const name of ['filmatch', 'projectsync', 'pagehost', 'mesh', 'wizard']) {
   const from = SLIM.has(name) ? `slim/${name}` : name;
   const text = await readFile(new URL(`../node_modules/@orca-plugins/ui-foundation/python/${from}.py`, import.meta.url), 'utf8');

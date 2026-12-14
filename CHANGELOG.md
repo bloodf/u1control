@@ -2,7 +2,22 @@
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-14
+
+**Please test**
+- With Spooler installed: open the Spools tab. It shows Spooler's stock with its low-stock and use-first marks, and
+  in a second OrcaSlicer window it no longer says Spooler runs "in another window". Link a spool to a toolhead in U1
+  Control: Spooler's tab shows the change at once.
+- Print through Snapmaker Cloud: a normal print still starts; if the U1 can't fetch the file, the upload fails within
+  about 20 s with the U1's reason instead of waiting 15 minutes.
+- Settings > Connection & Spoolman: the "Mirror loaded spools to Spoolman location" switch works in Automagic too.
+- Files > Print on a U1 that still holds a toolhead map from an earlier print setup: the question shows the map.
+- Rename the printer in Settings: its spools' Spoolman locations follow the new name.
+- Several OrcaSlicer windows with several saved U1s: Print works from the second window too.
+
 ### Changed
+- Shared UI (ui-foundation) 5.27.0; the bundled filament matcher no longer carries the unused Open Filament
+  Database client (U1-078).
 - **`profile_overrides` is documented as what it is: imported into `matches.json` once.** To pin a preset, use
   **Change** on the toolhead card (docs/settings.md, README, README.pt-BR; Fable review U1-022).
 - **Docs match the product.** SECURITY.md, the README privacy text and the Orca Cloud description now say what the
@@ -53,7 +68,7 @@
 - **Settings > Printing: the print setup note says it is added again after OrcaSlicer's Discard** (U1-029).
 - **Spooler contract: how peers compare printer addresses** (host and port when both give a port, else host only;
   several printers on one host publish their ports), as Spooler #215 does.
-- **docs/roadmap.md lists the follow-ups chosen for later** (U1-011, U1-026, U1-064, U1-068, U1-072, U1-078).
+- **docs/roadmap.md lists the follow-ups chosen for later** (U1-011, U1-026, U1-064, U1-068, U1-072).
 
 ### Fixed
 - **OrcaSlicer's own U1 printer preset with no address now gets a notice with the address to type.** U1 Control

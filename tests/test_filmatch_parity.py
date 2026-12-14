@@ -45,12 +45,12 @@ class FilmatchParityTest(unittest.TestCase):
                          [want for _, want in g["override_cases"]])
 
     def test_committed_copy_is_the_foundations(self):
-        """filmatch, projectsync and pagehost, and the slim mesh and wizard (python/slim/), as npm run build copies them;
+        """projectsync and pagehost, and the slim filmatch, mesh and wizard (python/slim/), as npm run build copies them;
         the start wizard's toolhead art (assets/toolhead/) too."""
         self.assertTrue(os.path.exists(SHARED), "run npm ci in ui/")
         python = os.path.dirname(SHARED)
         for name in ("filmatch.py", "projectsync.py", "pagehost.py", "mesh.py", "wizard.py"):
-            shared = os.path.join(python, "slim" if name in ("mesh.py", "wizard.py") else "", name)
+            shared = os.path.join(python, "slim" if name in ("filmatch.py", "mesh.py", "wizard.py") else "", name)
             self.assertEqual(_read(os.path.join(ROOT, "src", "u1control", name)), _read(shared),
                              "src/u1control/%s differs from ui-foundation's; run `npm run build` in ui/" % name)
         art = os.path.join(os.path.dirname(python), "assets", "toolhead")

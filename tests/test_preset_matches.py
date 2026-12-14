@@ -205,7 +205,7 @@ class NoOfdTests(PresetMatchBase):
         effective = self.ns["settings"].Store(path=path).effective()
         self.assertNotIn("ofd_enabled", effective)
         self.assertFalse(effective["show_preset_match"])
-        self.assertNotIn(filmatch.OFD_ORIGIN, self.ns["network_grants"](type("Cap", (), {})()))
+        self.assertFalse(any("openfilamentdatabase" in g for g in self.ns["network_grants"](type("Cap", (), {})())))
         self.assertNotIn("ofd_status", self.ns)
         self.assertNotIn("install_ofd", self.ns)
 

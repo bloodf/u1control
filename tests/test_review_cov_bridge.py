@@ -327,8 +327,9 @@ class ChannelTests(unittest.TestCase):
         self.channel = pagehost.Channel(clock=self.clock)
 
     def test_an_idle_session_is_forgotten(self):
+        # ui-foundation 5.27.0: a page's queue is kept SESSION_KEEP seconds (a laptop asleep keeps its replies)
         self.channel.incoming("a" * 32, {})
-        self.clock.now = pagehost.SESSION_IDLE + 1
+        self.clock.now = pagehost.SESSION_KEEP + 1
         self.channel.incoming("b" * 32, {})
         self.assertEqual(list(self.channel._sessions), ["b" * 32])
 
@@ -467,7 +468,8 @@ class PageHostTests(unittest.TestCase):
         self.host.channel.incoming(SID, {})
         self.host.channel.push({"type": "status"})
         handler = self.call(path="/orca/poll")
-        self.assertEqual(json.loads(handler.wfile.getvalue()), {"messages": [{"type": "status"}]})
+        # ui-foundation 5.27.0: a batch carries its seq and is sent again until the page acknowledges it
+        self.assertEqual(json.loads(handler.wfile.getvalue()), {"messages": [{"type": "status"}], "seq": 1})
 
     def test_page_gets_a_nonce_and_csp(self):
         handler = self.call(path="/", X_Api_Key=None, Sec_Fetch_Site="none")
