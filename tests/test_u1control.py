@@ -398,6 +398,19 @@ class PrinterTests(unittest.TestCase):
         self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
         self.assertEqual(self.fake.started, ["b.gcode"])
 
+    def test_files_print_refuses_an_acknowledgement_after_the_map_disappears(self):
+        svc, pub = self._service()
+        for current in ([0, 1, 2, 3] + [0] * 28, None, [2, 1]):
+            with self.subTest(current=current):
+                self.fake.task["extruder_map_table"] = current
+                with self.assertRaisesRegex(RuntimeError, "toolhead map"):
+                    self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
+                self.assertEqual(self.fake.started, [])
+        # Older firmware can omit the table. There was no earlier map to acknowledge here.
+        self.fake.task.pop("extruder_map_table")
+        self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        self.assertEqual(self.fake.started, ["b.gcode"])
+
     def test_extended_config(self):
         self.fake.extended, self.fake.version = True, "2.0.0-paxx12-24"
         svc, pub = self._service()

@@ -50,7 +50,7 @@ import wizard
 from filmatch import override_name, pick_filament_preset  # noqa: F401  (shared with Spooler and Kobra Control)
 from i18n import tr
 from moonraker import Moonraker, PrinterError, UploadCancelled, permission_origin
-from service import Service, Target
+from service import STALE, Service, Target
 
 VERSION = "0.0.0-dev"
 
@@ -737,9 +737,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 svc.ack_frame()
             elif kind == "cmd":
                 svc.touch()
-                gen = data.get("gen")
-                svc.submit(data.get("id"), data.get("cmd"), data.get("args") or {},
-                           gen if isinstance(gen, int) and not isinstance(gen, bool) else None)
+                cmd, gen = data.get("cmd"), data.get("gen")
+                if type(gen) is not int:
+                    # A page left open across a printer change can send another file action before its next hello.
+                    if cmd in ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete"):
+                        raise PrinterError(tr(STALE))
+                    gen = None
+                svc.submit(data.get("id"), cmd, data.get("args") or {}, gen)
             elif kind == "sync_project":
                 rid = data.get("id")
 

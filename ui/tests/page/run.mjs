@@ -2131,6 +2131,63 @@ const FILES_OPEN = `
   const folderEl = id => q('[data-folder="' + id + '"]');
   const bar = () => q('.oui-files-bar');
 `;
+for (const action of ['delete', 'move']) for (const phase of ['connecting', 'connected']) for (const ok of [true, false]) {
+  test(`files: stop batch ${action} while ${phase} to another printer after ${ok ? 'success' : 'failure'}`, `
+    ${FILES_OPEN}
+    await tick(row('a')); await tick(row('b'));
+    if ('${action}' === 'delete') {
+      await click(btn('Delete', bar()));
+      await until(dialogOpen);
+      await click(q('[data-dlg="confirm"]', dialogEl()));
+    } else await pick(q('.oui-files-move'), 'Print files / sub');
+    await until(() => cmds('${action}').length === 1, 'first request sent');
+    const first = cmds('${action}')[0];
+    eq([first.args.path, first.gen], ['gcodes/a.gcode', 1], 'first request on the original printer');
+    await post({type: 'selection_changed'});
+    if ('${phase}' === 'connected') await connect('stock', 2);
+    const before = cmds('files').length;
+    if (${ok}) await reply(first, true);
+    else await fail(first, 'the selected printer changed');
+    await settle();
+    eq(cmds('${action}').length, 1, 'no further change, with or without a new generation');
+    eq(cmds('files').length, before, 'an obsolete batch cannot reload the new device');
+  `);
+}
+
+test('files: stop batch delete on unmount, even with the same printer selected', `
+  ${FILES_OPEN}
+  await tick(row('a')); await tick(row('b'));
+  await click(btn('Delete', bar()));
+  await until(dialogOpen);
+  await click(q('[data-dlg="confirm"]', dialogEl()));
+  await until(() => cmds('delete').length === 1);
+  await post({type: 'config', settings: {snapmaker_cloud: true, cloud_text: {read_only: 'Read only'}}});
+  await until(() => byTest('files-read-only'));
+  await reply(cmds('delete')[0], true);
+  await settle();
+  eq(cmds('delete').length, 1, 'no second delete in read-only mode');
+`);
+
+for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhead map invalidates the previous confirmation`, `
+  ${source === 'Files' ? FILES_OPEN : 'await connect();'}
+  const show = extruder_map => post({type: 'status', data: VIEW({state: 'complete', filename: 'a.gcode', progress: 1, extruder_map})});
+  await show([2, 1, 0, 3]);
+  if ('${source}' === 'Files') await click(row('a'));
+  const start = () => click(byTest('${source === 'Files' ? 'file-print' : 'print-again'}'));
+  await start();
+  await until(dialogOpen);
+  assert(dialogText().includes('T1→T3, T3→T1'), 'first map shown');
+  await show([1, 0, 2, 3]);
+  await yes();
+  eq(cmds('print_file').length, 0, 'cannot confirm a different map');
+  assert(toasts().includes('toolhead map'), 'explains why printing did not start');
+  await start();
+  await until(dialogOpen);
+  assert(dialogText().includes('T1→T2, T2→T1'), 'new map shown');
+  await yes();
+  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
+`);
+
 test('files: a tree of the printer\'s folders, several files selected, moved by the menu and by dragging onto a folder', `
   ${FILES_OPEN}
   eq(cmds('folders').map(m => [m.args.root, m.gen]).sort(), [['camera', 1], ['gcodes', 1]], 'one walk a root, for the selected printer');
@@ -2677,6 +2734,58 @@ const TL_OPEN = `
   const panel = byTest('timelapses');
   const row = file => q('[data-timelapse="timelapse/' + file + '"]', panel);
 `;
+
+test('files: replacing a file discards its preview, including late pictures, and keeps unrelated pictures', `
+  ${FILES_OPEN}
+  await click(q('[data-files-view="grid"]'));
+  const rows = [
+    {name: 'a.gcode', thumb: '.thumbs/a.png', modified: 100, size: 500},
+    {name: 'b.gcode', thumb: '.thumbs/b.png', modified: 80, size: 250},
+  ];
+  const refresh = async (files = rows) => {
+    await tab('dash'); await tab('files');
+    await again(TREE, {...${JSON.stringify(ABC)}, files});
+  };
+  const shots = n => cmds('thumbnail').filter(m => m.args.path === 'gcodes/' + n + '.gcode');
+  const img = n => q('img', row(n));
+  await refresh();
+  await until(() => shots('a').length && shots('b').length);
+  for (const shot of cmds('thumbnail')) await reply(shot, ${JSON.stringify(PIXEL)});
+  await until(() => img('a') && img('b'), 'both previews shown');
+  rows[0].modified++;
+  await refresh();
+  assert(!img('a') && img('b'), 'only the modified file loses its old preview');
+  await until(() => shots('a').length === 2, 'a new preview requested');
+  const late = shots('a')[1];
+  rows[0].thumb = '.thumbs/new.png';
+  await refresh();
+  await reply(late, ${JSON.stringify(PIXEL)});
+  assert(!img('a'), 'the earlier reply cannot supply the replacement');
+  await until(() => shots('a').some(m => m.args.thumb === '.thumbs/new.png'), 'replacement thumb requested');
+  await reply(shots('a').at(-1), ${JSON.stringify(PIXEL)});
+  await until(() => img('a'));
+  rows[0].size++;
+  await refresh();
+  assert(!img('a'), 'a size change also invalidates the preview');
+  await until(() => shots('a').length === 4, 'preview after resizing');
+  await reply(shots('a').at(-1), ${JSON.stringify(PIXEL)});
+  await until(() => img('a'));
+  eq(shots('b').length, 1, 'the unchanged file is still cached');
+  await refresh(rows.slice(0, 1));
+  await refresh();
+  assert(!img('b'), 're-adding a removed file must fetch a new preview');
+  await until(() => shots('b').length === 2, 'request a fresh preview for a removed and re-added file');
+`);
+
+test('time-lapses: a context menu cannot follow a printer change', `
+  ${TL_OPEN}
+  await reply(last('cmd', 'timelapses'), ${JSON.stringify(TL)});
+  row('benchy_20261116130921.mp4').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 30, clientY: 40}));
+  await until(() => q('.oui-menu [role=menuitem]'));
+  await post({type: 'selection_changed'});
+  await connect('stock', 2);
+  assert(!q('.oui-menu [role=menuitem]'), 'no actions from the previous printer');
+`);
 
 test('time-lapses: one row per video with its cover; saving says where the file went', `
   ${TL_OPEN}

@@ -3,6 +3,7 @@ the U1 is "tiskárna", so it takes feminine forms ("U1 je zaneprázdněná"). Pl
 Machine-assisted; a native speaker's review is welcome."""
 
 CS = {
+    "The toolhead map changed or is unavailable. Check it before printing again.": "Mapa tiskových hlav se změnila nebo není k dispozici. Před dalším tiskem ji zkontroluj.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 má mapu tiskových hlav %s z dřívějšího nastavení tisku; tiskni znovu a potvrď ji, nebo restartuj U1, aby se vymazala',
     '%s is now at %s': '%s je teď na %s',
     "the U1 still holds a toolhead map from a print that didn't start; restart the U1 (or start and cancel any print on it), then print again": 'U1 má stále mapu tiskových hlav z tisku, který nezačal; restartuj U1 (nebo na ní spusť a zruš libovolný tisk) a pak tiskni znovu',

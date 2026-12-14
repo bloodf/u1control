@@ -465,6 +465,7 @@ export const ru: Record<RussianKey, string> = {
   'confirm.print.text': 'Напечатать {name} на {printer}? Назначение головок и параметры печати остаются такими, как их в последний раз задали на принтере.',
   'confirm.print.yes': 'Начать печать',
   'confirm.print.map': 'U1 всё ещё хранит карту головок {map} от прежней настройки печати, и эта печать будет по ней.',
+  'confirm.print.changed': 'Карта головок изменилась или недоступна. Проверьте её перед повторной печатью.',
   'console.title': 'Консоль G-code',
   'console.placeholder': 'например, M105 или GET_PRINT_TASK_CONFIG',
   'console.send': 'Отправить',

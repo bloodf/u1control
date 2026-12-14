@@ -453,6 +453,7 @@ export const en = {
   'confirm.print.text': 'Print {name} on {printer}? Toolhead mapping and print options stay as last set on the printer.',
   'confirm.print.yes': 'Start print',
   'confirm.print.map': 'The U1 still holds the toolhead map {map} from an earlier print setup, and this print follows it.',
+  'confirm.print.changed': 'The toolhead map changed or is unavailable. Check it before printing again.',
 
   'console.title': 'G-code console',
   'console.placeholder': 'e.g. M105 or GET_PRINT_TASK_CONFIG',
@@ -1429,6 +1430,7 @@ export const ptBR: Record<MessageKey, string> = {
   'confirm.print.text': 'Imprimir {name} em {printer}? O mapeamento de cabeças e as opções de impressão ficam como definidos por último na impressora.',
   'confirm.print.yes': 'Iniciar impressão',
   'confirm.print.map': 'A U1 ainda tem o mapa de cabeças {map} de uma configuração de impressão anterior, e esta impressão o segue.',
+  'confirm.print.changed': 'O mapa de cabeças mudou ou está indisponível. Confira o mapa antes de imprimir de novo.',
 
   'console.title': 'Console G-code',
   'console.placeholder': 'ex.: M105 ou GET_PRINT_TASK_CONFIG',

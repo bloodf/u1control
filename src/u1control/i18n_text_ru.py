@@ -3,6 +3,7 @@ page; the U1 is "принтер", so it takes masculine forms. Shared terms: п�
 таймлапс. Placeholders keep their order. Machine-assisted; a native speaker's review is welcome."""
 
 RU = {
+    "The toolhead map changed or is unavailable. Check it before printing again.": "Карта головок изменилась или недоступна. Проверьте её перед повторной печатью.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 хранит карту головок %s от прежней настройки печати; запустите печать снова и подтвердите её или перезапустите U1, чтобы сбросить её',
     '%s is now at %s': '%s: новый адрес %s',
     'U1 print setup already done for this G-code; nothing sent again': 'настройка печати U1 для этого G-code уже выполнена; повторно ничего не отправлено',

@@ -18,6 +18,7 @@ interface Video { path: string; file: string; name: string; size?: number | null
 const state = ref<'idle' | 'loading' | 'ok' | 'error'>('idle');
 const error = ref('');
 const videos = ref<Video[]>([]);
+const menu = ref<InstanceType<typeof OuiMenu>>();
 const supported = ref(true);
 const coverGen = ref(covers.reset());
 let asked = 0;
@@ -32,6 +33,7 @@ async function load() {
   try {
     const r = await bridge.command('timelapses', {}, s.info.generation);
     if (mine !== asked) return;
+    menu.value?.close();
     videos.value = r.videos ?? []; supported.value = r.supported !== false;
     state.value = 'ok';
   } catch (e) {
@@ -42,7 +44,7 @@ async function load() {
 let shownEpoch = s.epoch;
 watch(() => [s.tab, s.epoch, s.phase], () => {
   // Another printer: none of the old rows or covers, and an answer still on its way for the old one is dropped.
-  if (s.epoch !== shownEpoch) { shownEpoch = s.epoch; asked++; state.value = 'idle'; videos.value = []; coverGen.value = covers.reset(); }
+  if (s.epoch !== shownEpoch) { shownEpoch = s.epoch; asked++; menu.value?.close(); state.value = 'idle'; videos.value = []; coverGen.value = covers.reset(); }
   // Only a connected printer is asked: a drop to unreachable keeps the rows instead of an error panel.
   if (s.tab === 'files' && s.phase === 'connected') void load();
 }, { immediate: true });
@@ -52,9 +54,11 @@ async function save(v: Video) {
   if (r.ok) tracker.notify('success', t('ok.saved', { path: r.result }));
 }
 async function del(v: Video) {
+  const epoch = s.epoch;
   if (!await ask({ title: t('files.delete'), text: t('confirm.timelapseDelete.text', { name: v.file }), yes: t('confirm.delete.yes'), no: t('common.goBack'), danger: true })) return;
+  if (epoch !== s.epoch || !videos.value.includes(v)) return;
   const r = await run({ key: delKey(v), label: t('act.timelapseDelete'), cmd: 'timelapse_delete', args: { path: v.path }, okText: t('ok.delete') });
-  if (!r.ok && r.reason === 'busy') return;
+  if (epoch !== s.epoch || (!r.ok && r.reason === 'busy')) return;
   await load();   // also after a failure: some of its pictures may be gone
   await nextTick();
   // Delete was off while it ran, so the focus fell to the page: it goes back to the row's Delete when the video is
@@ -63,8 +67,6 @@ async function del(v: Video) {
   (document.querySelector<HTMLElement>(`[data-timelapse="${CSS.escape(v.path)}"] .tl-del`) ?? document.querySelector<HTMLElement>('[data-timelapse] .tl-del')
     ?? document.querySelector<HTMLElement>('[data-test="files-refresh"]'))?.focus();
 }
-// A time-lapse's context menu: what its row's buttons do.
-const menu = ref<InstanceType<typeof OuiMenu>>();
 // The page's Refresh reads the time-lapses again too (FilesView).
 defineExpose({ reload: load, loading: computed(() => state.value === 'loading') });
 const rowMenu = (event: MouseEvent, v: Video) => menu.value?.open(event, [
@@ -85,7 +87,7 @@ const rowMenu = (event: MouseEvent, v: Video) => menu.value?.open(event, [
           <th scope="col" class="tl-wide">{{ t('tl.col.date') }}</th><th scope="col" class="tl-wide oui-num">{{ t('files.col.size') }}</th>
           <th scope="col" class="oui-end"><span class="oui-sr">{{ t('files.col.actions') }}</span></th></tr></thead>
         <tbody>
-          <tr v-for="v in videos" :key="`${v.path}|${v.cover ?? ''}`" :data-timelapse="v.path" @contextmenu="rowMenu($event, v)">
+          <tr v-for="v in videos" :key="`${v.path}|${v.cover ?? ''}|${v.modified}|${v.size}`" :data-timelapse="v.path" @contextmenu="rowMenu($event, v)">
             <td class="tl-cover-col"><TimelapseCover :gen="coverGen" :path="lanOnly ? null : v.cover" /></td>
             <td :title="v.file"><div class="tl-name oui-strong">{{ v.name }}</div>
               <div class="tl-narrow oui-meta">{{ [when(v), fmt.bytes(v.size)].filter(Boolean).join(' · ') }}</div></td>

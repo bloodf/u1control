@@ -454,6 +454,7 @@ export const zhCN: Record<MessageKey, string> = {
   'confirm.print.text': '在 {printer} 上打印 {name}？工具头映射和打印选项保持打印机上次的设置。',
   'confirm.print.yes': '开始打印',
   'confirm.print.map': 'U1 仍保留着之前打印设置的打印头映射 {map}，此次打印将按它进行。',
+  'confirm.print.changed': '打印头映射已更改或不可用。请在重新打印前检查映射。',
 
   'console.title': 'G-code 控制台',
   'console.placeholder': '例如 M105 或 GET_PRINT_TASK_CONFIG',

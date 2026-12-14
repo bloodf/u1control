@@ -1165,6 +1165,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 raise PrinterError(tr(u1.MAP_LEFT_OVER))
             if extruder_map != list(view["extruder_map"][:4]):
                 raise PrinterError(tr(u1.MAP_NOT_CONFIRMED) % u1.map_text(view))
+        elif extruder_map is not None:
+            live = view.get("extruder_map")
+            if not isinstance(live, list) or len(live) < 4 or live[:4] != extruder_map:
+                raise PrinterError(tr("The toolhead map changed or is unavailable. Check it before printing again."))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
     def cmd_save_pa(self, head):

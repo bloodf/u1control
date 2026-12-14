@@ -187,10 +187,13 @@ export const leftMap = computed(() => {
 /** Files > Print and Print again: asked first; a left-over toolhead map is shown in the question and, once accepted,
  *  sent back so the plugin starts it only on that very map (U1-039). */
 export async function printFile(label: string, name: string, path: string): Promise<void> {
-  const map = leftMap.value;
+  const epoch = s.epoch, map = leftMap.value;
+  const confirmed = map ? s.status?.extruder_map?.slice(0, 4) : undefined;
   const text = t('confirm.print.text', { name, printer: printerName.value }) + (map ? ' ' + t('confirm.print.map', { map }) : '');
   if (!await ask({ title: label, text, yes: t('confirm.print.yes'), no: t('common.goBack') })) return;
-  await run({ key: 'print', label, cmd: 'print_file', args: { path, ...(map ? { extruder_map: s.status?.extruder_map?.slice(0, 4) } : {}) },
+  if (epoch !== s.epoch) return;
+  if (map !== leftMap.value) { tracker.notify('info', t('confirm.print.changed')); return; }
+  await run({ key: 'print', label, cmd: 'print_file', args: { path, ...(confirmed ? { extruder_map: confirmed } : {}) },
     okText: t('ok.print'), timeoutMs: 60000 });
 }
 /** Why the guided toolhead commands (Edit, Load, Unload) are off, or ''. */

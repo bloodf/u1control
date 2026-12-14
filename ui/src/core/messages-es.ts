@@ -454,6 +454,7 @@ export const es: Record<MessageKey, string> = {
   'confirm.print.text': '¿Imprimir {name} en {printer}? La asignación de cabezales y las opciones de impresión quedan como se fijaron por última vez en la impresora.',
   'confirm.print.yes': 'Iniciar impresión',
   'confirm.print.map': 'La U1 aún tiene el mapa de cabezales {map} de una configuración de impresión anterior, y esta impresión lo sigue.',
+  'confirm.print.changed': 'La asignación de cabezales cambió o no está disponible. Compruébela antes de volver a imprimir.',
 
   'console.title': 'Consola de G-Code',
   'console.placeholder': 'p. ej. M105 o GET_PRINT_TASK_CONFIG',

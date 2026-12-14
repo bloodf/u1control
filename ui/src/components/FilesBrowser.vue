@@ -21,7 +21,11 @@ interface Listed extends OuiFile { time?: number; weight?: number | null; rel?: 
 const READ_ONLY = ['camera'];
 const rootLabel = (r: string) => (r === 'gcodes' ? t('files.root.gcodes') : t('tl.title'));
 const nameOf = (id: string) => id.slice(id.lastIndexOf('/') + 1);
-const command = (cmd: string, args: Record<string, unknown>) => bridge.command(cmd, args, s.info?.generation);
+// This browser belongs to one connection. A batch may still be awaiting an answer when the browser is gone.
+const epoch = s.epoch, generation = s.info?.generation;
+let mounted = true;
+const current = () => mounted && epoch === s.epoch && generation !== undefined && generation === s.info?.generation;
+const command = (cmd: string, args: Record<string, unknown>) => bridge.command(cmd, args, generation);
 const disk = ref('');
 let gen = 0;   // the newest listing's turn in the picture queue (app/thumbs): pictures asked for an older one are dropped
 
@@ -29,7 +33,11 @@ let gen = 0;   // the newest listing's turn in the picture queue (app/thumbs): p
 // still go; one message says how many were done. Rejects when any failed: the list is read again either way.
 async function each(ids: string[], done: string, send: (id: string) => Promise<{ ok: boolean }>): Promise<void> {
   let ok = 0;
-  for (const id of ids) if ((await send(id)).ok) ok++;
+  for (const id of ids) {
+    if (!current()) return;
+    if ((await send(id)).ok) ok++;
+  }
+  if (!current()) return;
   if (ok) tracker.notify('success', tn(done, ok));
   if (ok < ids.length) throw new Error(`${ok} of ${ids.length}`);
 }
@@ -37,8 +45,9 @@ const backend: OuiFileBackend = {
   // ponytail: the plugin walks a root one folder at a time (cmd_folders, at most 200 folders a root); the open folder's
   // files are read beside it. One flat server.files.list a root would be a single request, but it leaves empty folders out.
   // A root that can't be walked is still listed: opening it says what is wrong.
-  folders: async () => folderTree((await Promise.all(['gcodes', 'camera'].map(root => command('folders', { root }).then(l => (Array.isArray(l) ? l as string[] : [root]), () => [root])))).flat(), rootLabel, READ_ONLY),
+  folders: async () => current() ? folderTree((await Promise.all(['gcodes', 'camera'].map(root => command('folders', { root }).then(l => (Array.isArray(l) ? l as string[] : [root]), () => [root])))).flat(), rootLabel, READ_ONLY) : [],
   async list(folder) {
+    if (!current()) return [];   // the backend reloads after a batch, even one interrupted by a switch
     gen = newFolder();
     const r = await command('files', { path: folder });
     disk.value = r.disk ? t('files.free', { size: fmt.bytes(r.disk.free) }) : '';
@@ -77,8 +86,16 @@ const browser = ref<InstanceType<typeof OuiFileBrowser>>();
 
 const root = computed(() => rootOf(files.folder));
 const filter = ref('');
-const thumbs = ref<Record<string, string>>({});
-watch(() => files.folder, () => { thumbs.value = {}; filter.value = ''; });
+watch(() => files.folder, () => { filter.value = ''; });
+// Keep a preview only for the same version of a file in consecutive listings. A late thumbnail writes to its
+// original row, never to a different file which now has the same name.
+watch(() => files.files, (rows, before) => {
+  const cache = new Map((before as Listed[]).filter(f => f.thumb).map(f => [f.id, f]));
+  for (const f of rows as Listed[]) {
+    const old = cache.get(f.id);
+    if (old && f.rel === old.rel && f.modified === old.modified && f.size === old.size) f.thumb = old.thumb;
+  }
+});
 // The filter is fuzzy (case, accents and separators do not matter; the letters in order): best match first, matches marked.
 const ranked = computed(() => !!filter.value.trim());
 // The kind tag only tells files apart in a folder that holds more than one kind (print files are all G-code).
@@ -87,7 +104,7 @@ const shown = computed<OuiFile[]>(() => {
   const found = ranked.value ? fuzzyFilter(files.files as Listed[], filter.value, f => f.name) : (files.files as Listed[]).map(item => ({ item, match: null }));
   return found.map(({ item: f, match }) => ({ match: match?.hits,
     id: f.id, name: f.name, size: f.size, sizeText: fmt.bytes(f.size) || undefined, modified: f.modified, modifiedText: f.modified ? fmt.dateTime(f.modified) : undefined,
-    kind: mixed.value ? fileKind(f.name) : undefined, thumb: thumbs.value[f.id] ?? null,
+    kind: mixed.value ? fileKind(f.name) : undefined, thumb: f.thumb ?? null,
     facts: root.value === 'gcodes' ? [{ label: t('files.col.time'), value: f.time ? fmt.duration(f.time) : null }, { label: t('files.col.weight'), value: f.weight ? fmt.grams(f.weight) : null }] : [],
   }));
 });
@@ -110,16 +127,16 @@ const wrap = ref<HTMLElement>();
 let unwatch: (() => void)[] = [];
 function watchRows() {
   unwatch.forEach(stop => stop()); unwatch = [];
-  if (root.value !== 'gcodes' || lanOnly.value) return;   // Snapmaker Cloud: no previews (the U1's web server)
+  if (!current() || root.value !== 'gcodes' || lanOnly.value) return;   // Snapmaker Cloud: no previews (the U1's web server)
   for (const f of files.files as Listed[]) {
-    const el = f.rel && !thumbs.value[f.id] ? wrap.value?.querySelector(`[data-file="${CSS.escape(f.id)}"]`) : null;
-    if (el) unwatch.push(watchThumb(el, gen, { path: f.id, thumb: f.rel }, src => { thumbs.value = { ...thumbs.value, [f.id]: src }; }));
+    const el = f.rel && !f.thumb ? wrap.value?.querySelector(`[data-file="${CSS.escape(f.id)}"]`) : null;
+    if (el) unwatch.push(watchThumb(el, gen, { path: f.id, thumb: f.rel }, src => { f.thumb = src; }));
   }
 }
 watch([() => files.files, () => files.loading, filter], () => void nextTick(watchRows), { flush: 'post' });
 // The grid draws new elements for the same files: their pictures are watched again.
 const onView = () => void nextTick(watchRows);
-onBeforeUnmount(() => unwatch.forEach(stop => stop()));
+onBeforeUnmount(() => { mounted = false; unwatch.forEach(stop => stop()); });
 
 // One rule for the Print button, the menu item and opening a file (double-click, Enter): the guided commands' (U1-059).
 const printWhy = guidedWhy;

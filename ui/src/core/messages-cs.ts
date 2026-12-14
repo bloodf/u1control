@@ -446,6 +446,7 @@ export const cs: Record<CzechKey, string> = {
   'confirm.print.text': 'Tisknout {name} na {printer}? Mapování hlav a volby tisku zůstanou tak, jak byly naposledy nastaveny na tiskárně.',
   'confirm.print.yes': 'Spustit tisk',
   'confirm.print.map': 'U1 má stále mapu tiskových hlav {map} z dřívějšího nastavení tisku a tento tisk se jí bude řídit.',
+  'confirm.print.changed': 'Mapa tiskových hlav se změnila nebo není k dispozici. Před dalším tiskem ji zkontroluj.',
   'console.title': 'G-code konzole',
   'console.placeholder': 'např. M105 nebo GET_PRINT_TASK_CONFIG',
   'console.send': 'Odeslat',

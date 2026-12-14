@@ -1126,6 +1126,11 @@ MESSAGES = {
         'la U1 aún tiene un mapa de cabezales de una impresión que no empezó; reinicie la U1 (o inicie y cancele cualquier impresión en ella) y vuelva a imprimir',
         'die U1 hat noch eine Druckkopf-Zuordnung von einem Druck, der nicht gestartet wurde; starten Sie die U1 neu (oder starten Sie einen beliebigen Druck darauf und brechen Sie ihn ab) und drucken Sie dann erneut',
         'U1 仍保留着一个未开始的打印的打印头映射；请重启 U1（或在其上启动并取消任意一次打印），然后再次打印'),
+    "The toolhead map changed or is unavailable. Check it before printing again.": _m(
+        "O mapa de cabeças mudou ou está indisponível. Confira o mapa antes de imprimir de novo.",
+        "La asignación de cabezales cambió o no está disponible. Compruébela antes de volver a imprimir.",
+        "Die Druckkopf-Zuordnung hat sich geändert oder ist nicht verfügbar. Prüfen Sie sie, bevor Sie erneut drucken.",
+        "打印头映射已更改或不可用。请在重新打印前检查映射。"),
     "the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it": _m(
         'a U1 tem o mapa de cabeças %s de uma configuração de impressão anterior; imprima de novo e confirme-o, ou reinicie a U1 para limpá-lo',
         'la U1 tiene el mapa de cabezales %s de una configuración de impresión anterior; vuelva a imprimir y confírmelo, o reinicie la U1 para borrarlo',

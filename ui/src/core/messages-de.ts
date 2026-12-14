@@ -455,6 +455,7 @@ export const de: Record<MessageKey, string> = {
   'confirm.print.text': '{name} auf {printer} drucken? Werkzeugkopf-Zuordnung und Druckoptionen bleiben so, wie sie zuletzt am Drucker eingestellt wurden.',
   'confirm.print.yes': 'Druck starten',
   'confirm.print.map': 'Die U1 hat noch die Druckkopf-Zuordnung {map} von einer früheren Druckeinrichtung, und dieser Druck folgt ihr.',
+  'confirm.print.changed': 'Die Druckkopf-Zuordnung hat sich geändert oder ist nicht verfügbar. Prüfen Sie sie, bevor Sie erneut drucken.',
 
   'console.title': 'G-Code-Konsole',
   'console.placeholder': 'z. B. M105 oder GET_PRINT_TASK_CONFIG',

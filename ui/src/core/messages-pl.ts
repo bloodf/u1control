@@ -450,6 +450,7 @@ export const pl: Record<PolishKey, string> = {
   'confirm.print.text': 'Wydrukować {name} na drukarce {printer}? Przypisanie głowic i opcje druku pozostaną takie, jak ostatnio ustawiono w drukarce.',
   'confirm.print.yes': 'Rozpocznij druk',
   'confirm.print.map': 'U1 wciąż ma mapę głowic {map} z wcześniejszego ustawienia wydruku i ten wydruk się do niej zastosuje.',
+  'confirm.print.changed': 'Mapa głowic zmieniła się lub jest niedostępna. Sprawdź ją przed ponownym wydrukiem.',
   'console.title': 'Konsola G-code',
   'console.placeholder': 'np. M105 lub GET_PRINT_TASK_CONFIG',
   'console.send': 'Wyślij',
