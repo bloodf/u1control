@@ -542,3 +542,13 @@ def load_wheel(path):
     sys.path_importer_cache.pop(str(path), None)
     importlib.invalidate_caches()
     return vars(importlib.import_module("u1control"))
+
+
+def unload_page(test, ns):
+    """The agent, picker and print bridge can start the shared service without ever displaying the tab."""
+    service = ns["_service"]
+    ns["U1ControlPage"]().on_unload()
+    test.assertIsNone(ns["_service"])
+    if service is not None:
+        workers = service.worker, service.monitor, service.thumb_worker, service.tracker
+        test.assertEqual([worker.name for worker in workers if worker.is_alive()], [])

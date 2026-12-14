@@ -94,6 +94,7 @@ class PipelineTests(unittest.TestCase):
             f.write(SAMPLE)
         self.orca = fakes.install_orca()
         self.ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, self.ns)
         self.cap = self.ns["U1PrintSetup"]()
         self.store = self.ns["get_store"](self.cap)
         self.windows = []

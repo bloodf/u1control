@@ -467,16 +467,6 @@ class FakeJobTests(unittest.TestCase):
         self.assertIn("; u1control", self.fake.uploads[name].decode())
 
 
-def unload_page(test):
-    # Both the agent and print setup fixtures can start a service without showing the tab.
-    service = test.ns["_service"]
-    test.ns["U1ControlPage"]().on_unload()
-    test.assertIsNone(test.ns["_service"])
-    if service is not None:
-        workers = service.worker, service.monitor, service.thumb_worker, service.tracker
-        test.assertEqual([worker.name for worker in workers if worker.is_alive()], [])
-
-
 class PluginAgentTests(unittest.TestCase):
     """The agent class in the built wheel, against a fake orca module and FakePrinter."""
 
@@ -492,7 +482,7 @@ class PluginAgentTests(unittest.TestCase):
         self.ns = fakes.load_wheel(self.artifact)
         self.ns["U1Control"]().register_capabilities()
         self.agent = self.ns["U1Agent"]()
-        self.addCleanup(unload_page, self)
+        self.addCleanup(fakes.unload_page, self, self.ns)
         self.addCleanup(self.agent.on_unload)
         fd, self.path = tempfile.mkstemp(suffix=".gcode")
         with os.fdopen(fd, "w", newline="") as f:

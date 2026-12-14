@@ -266,6 +266,7 @@ class PrintHostMode(unittest.TestCase):
         self.orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1",
                                                "slicing_pipeline_plugin": '"U1 print setup"'})
         self.ns = fakes.load_wheel(self.artifact)
+        self.addCleanup(fakes.unload_page, self, self.ns)
         self.ns["bridge"].DEFAULT_PORT = 0   # a free port: never the real one an OrcaSlicer may hold
         self.cap = self.ns["U1PrintSetup"]()
         self.store = self.ns["get_store"](self.cap)
@@ -273,7 +274,6 @@ class PrintHostMode(unittest.TestCase):
                                         {"name": "Right", "host": self.b.host, "api_key": ""}],
                            "spoolman_url": "http://spoolman.test:7912"})
         self.ns["sync_bridge"]()
-        self.addCleanup(self.ns["stop_bridge"])
         self.port, self.key = self.ns["_bridge"].port, self.ns["bridge_key"]()
         self.windows = []
 
@@ -427,9 +427,9 @@ class AutomagicBridge(unittest.TestCase):
                 return p
             bundle.current_printer_preset = current
         page = ns["U1ControlPage"]()
+        self.addCleanup(page.on_unload)
         page._settings().update({"printers": printers})
         ns["sync_bridge"]()
-        self.addCleanup(ns["stop_bridge"])
         return orca, ns, page
 
     TWO = [{"name": "Left", "host": "10.0.0.5", "api_key": "a"}, {"name": "Right", "host": "10.0.0.6", "api_key": "b"}]
