@@ -733,8 +733,8 @@ class MeshDiscoveryTest(DiscoveryTest):
 class MultiPrinterTest(JointCase):
     """Several U1s in U1 Control (the preset's printer plus saved "Garage" and "Office") sharing one Spoolman:
     U1 Control publishes each printer's location prefix in its presence, Spooler reads it, and both plugins
-    bind, link and book every printer's toolheads alike, never another printer's spool. Spooler compares
-    addresses by host name only, so each printer gets its own: the preset's 127.0.0.1 (also Spoolman), Office
+    bind, link and book every printer's toolheads alike, never another printer's spool. Spooler before 0.43
+    compares host names only, so the shared fixtures use the preset's 127.0.0.1 (also Spoolman), Office
     at localhost (a second fake U1, reachable for its booking), Garage at a documentation address never
     contacted."""
 
@@ -790,16 +790,43 @@ class MultiPrinterTest(JointCase):
         return {i: t["spool_id"] for i, t in enumerate(doc["print"]["ams"]["ams"][0]["tray"])
                 if t.get("linked") == "u1control"}
 
+    @property
+    def reads_ports(self):
+        # Check the contract of the reader under test, including the 0.42 release fixture.
+        return tuple(map(int, self.sp.PLUGIN_VERSION.split(".")[:2])) >= (0, 43)
+
     def test_presence_lists_every_printer_and_spooler_reads_it(self):
         presence = json.loads((self.data / "u1control" / "presence.json").read_text())
         self.assertEqual(presence["locations"], [{"host": h, "name": n} for n, h in self.hosts.items()])
         self.assertEqual(sorted(self.sp.peer_locations(presence, "u1control")),
-                         sorted((h.split(":")[0], n) for n, h in self.hosts.items()))
+                         sorted((h if self.reads_ports else h.split(":")[0], n) for n, h in self.hosts.items()))
         for name, host in self.hosts.items():
             names = self.sp.location_names(U1_TARGET, "http://" + host)
             self.assertEqual(names[0], name)          # the published name first...
             self.assertFalse({n for n in self.hosts if n != name} & set(names), names)   # ...never another's
             self.assertEqual(self.sp.location_write(U1_TARGET, "http://" + host), name)
+
+    def test_two_u1s_on_one_host_publish_distinct_ports_and_link_names(self):
+        first, second = "192.0.2.10:7125", "192.0.2.10:7126"
+        cfg = {"host": first, "printer_name": "Garage U1", "printers": self.u1ns["settings"].clean_printers([
+            {"name": "Office", "host": second, "api_key": ""}])}
+        self.u1ns["publish_locations"](cfg)
+        self.u1ns["_link"].presence.write()
+        presence = json.loads((self.data / "u1control" / "presence.json").read_text())
+        self.assertEqual(presence["locations"], [{"host": first, "name": "Garage U1"}, {"host": second, "name": "Office U1"}])
+        peers = self.sp.peer_locations(presence, "u1control")
+        if not self.reads_ports:
+            # Both entries survive, but a legacy reader cannot select between them by port.
+            self.assertEqual(peers, [("192.0.2.10", "Garage U1"), ("192.0.2.10", "Office U1")])
+            return
+        self.assertEqual(peers, [(first, "Garage U1"), (second, "Office U1")])
+        self.sp.watch_peer_links()
+        for address, name, other in [(first, "Garage U1", "Office U1"), (second, "Office U1", "Garage U1")]:
+            with self.subTest(address=address):
+                names = self.sp.location_names(U1_TARGET, "http://" + address)
+                self.assertEqual(names[0], name)
+                self.assertNotIn(other, names)
+                self.assertEqual(self.sp.location_write(U1_TARGET, "http://" + address), name)
 
     def test_each_printer_binds_its_own_spools_in_both_plugins(self):
         expected = {"Snapmaker U1": {1: 23}, "Garage U1": {0: 21, 1: 23, 2: 25}, "Office U1": {0: 22, 1: 23}}
