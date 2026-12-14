@@ -8,6 +8,7 @@ import tempfile
 import time
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -487,6 +488,7 @@ class PluginTests(unittest.TestCase):
         self.addCleanup(self.fake.close)
         fd, self.path = tempfile.mkstemp(suffix=".gcode")
         os.close(fd)
+        self.addCleanup(Path(self.path).unlink, missing_ok=True)
         with open(self.path, "w") as f:
             f.write(SAMPLE)
 
@@ -616,13 +618,14 @@ class PluginTests(unittest.TestCase):
         pre-print script reaches the busy U1 (OrcaSlicer's own upload stores it; the U1 doesn't start a second print)."""
         self.fake.state = "printing"
         _, ns = self.load()
-        before = open(self.path).read()
+        before = Path(self.path).read_text(encoding="utf-8")
         result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint"))
         self.assertEqual(result.status, "success", result.message)
         self.assertIn("the printer decides", result.message)   # OrcaSlicer uploads it itself: never "nothing is started"
         self.assertEqual(self.fake.scripts, [])
-        self.assertNotEqual(open(self.path).read(), before)   # the G-code fixes are in the file
-        self.assertNotIn("; u1control: print setup done", open(self.path).read())   # a resend once free asks again
+        after = Path(self.path).read_text(encoding="utf-8")
+        self.assertNotEqual(after, before)   # the G-code fixes are in the file
+        self.assertNotIn("; u1control: print setup done", after)   # a resend once free asks again
 
     def test_cancel(self):
         _, ns = self.load(answer={"cancelled": True})

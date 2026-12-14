@@ -327,6 +327,7 @@ class LedgerFileTests(unittest.TestCase):
         with mock.patch.object(threading.Thread, "start", lambda t: None):   # no tracker thread; driven by hand
             svc = Service(self.pub.append, log=self.logs.append, client_factory=__import__("test_corrections").MemClient,
                           ledger_path=self.path)
+        self.addCleanup(svc.ledger.store.close)
         svc.set_target(Target("printer-A", "key-A", spoolman_url="http://box:7912"))
         svc.firmware, svc.firmware_sure = {"kind": "stock", "version": ""}, True   # as cmd_connect leaves it
         svc.bindings = {0: 7, 1: 9}

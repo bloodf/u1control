@@ -63,6 +63,7 @@ class LinkSessionTests(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         self.link = cloudlink.Link(self.account, SN, folder, client_factory=lambda *a, **kw: FakeMqtt(self, *a, **kw))
+        self.addCleanup(self.link.close)
         for name in ("_context", ):
             patch = mock.patch.object(cloudlink.Link, name, lambda link, cert: None)
             patch.start()

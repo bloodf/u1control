@@ -192,7 +192,10 @@ class UsageLedger(unittest.TestCase):
     write over the other's: the window that has it first owns it; another keeps its jobs in memory only."""
 
     def setUp(self):
-        self.path = os.path.join(tempfile.mkdtemp(), "usage_ledger.json")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "usage_ledger.json")
+        self.addCleanup(locks.release, self.path + ".lock")
         self.logs = []
 
     def job(self, name="part.gcode"):

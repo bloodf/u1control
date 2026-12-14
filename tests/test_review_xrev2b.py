@@ -6,6 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,11 +37,11 @@ class BusyPrintSetup(unittest.TestCase):
     def test_the_name_the_u1_is_printing_is_refused_before_anything_is_written(self):
         self.fake.state = "printing"   # FakePrinter prints a.gcode
         _, ns = self.load()
-        before = open(self.path).read()
+        before = Path(self.path).read_text(encoding="utf-8")
         result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint", "a.gcode"))
         self.assertEqual(result.status, "failure")
         self.assertIn("a.gcode", result.message)
-        self.assertEqual(open(self.path).read(), before)   # OrcaSlicer is stopped before it uploads over it
+        self.assertEqual(Path(self.path).read_text(encoding="utf-8"), before)   # no overwrite before upload
         self.assertEqual(self.fake.scripts, [])
 
     def test_another_name_on_a_busy_u1_says_the_printer_decides_about_starting(self):
@@ -114,6 +115,7 @@ class SecondWindowLedger(unittest.TestCase):
             json.dump({"version": usage.LEDGER_VERSION, "jobs": [theirs.to_dict()], "unconfirmed": []}, f)
         owner = OtherWindow(self, self.path + ".lock")
         ledger = usage.Ledger(usage.LedgerStore(self.path, log=lambda m: None))
+        self.addCleanup(ledger.store.close)
         mine = self.job("mine.gcode")
         ledger.add(mine)
         self.assertFalse(ledger.begin_use(mine, 0, 2.0))   # no durable record: nothing may be sent to Spoolman

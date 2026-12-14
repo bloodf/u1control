@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -186,7 +187,7 @@ class DetailTextTests(unittest.TestCase):
                     self.assertNotEqual(i18n.tr(detail), detail)
 
     def test_the_details_are_passed_through_tr(self):
-        sources = "".join(open(os.path.join(ROOT, "src", "u1control", n), encoding="utf-8").read()
+        sources = "".join(Path(ROOT, "src", "u1control", n).read_text(encoding="utf-8")
                           for n in ("snapid.py", "cloudlink.py"))
         for detail in self.DETAILS:
             with self.subTest(detail=detail):

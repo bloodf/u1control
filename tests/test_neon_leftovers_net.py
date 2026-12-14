@@ -26,9 +26,11 @@ import settings  # noqa: E402
 from moonraker import Moonraker, PrinterError, normalize_host  # noqa: E402
 
 
-def serve(handler):
+def serve(test, handler):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    test.addCleanup(srv.server_close)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    test.addCleanup(srv.shutdown)
     return srv
 
 
@@ -47,8 +49,7 @@ class Redirects(unittest.TestCase):
 
             def log_message(self, *a):
                 pass
-        thief = serve(Thief)
-        self.addCleanup(thief.shutdown)
+        thief = serve(self, Thief)
 
         class Printer(Thief):
             def do_GET(self):
@@ -56,8 +57,7 @@ class Redirects(unittest.TestCase):
                 self.send_header("Location", "http://127.0.0.1:%d/steal" % thief.server_port)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
-        printer = serve(Printer)
-        self.addCleanup(printer.shutdown)
+        printer = serve(self, Printer)
         with mock.patch.object(moonraker, "ask_host_wide"):
             with self.assertRaises(PrinterError):
                 Moonraker("127.0.0.1:%d" % printer.server_port, api_key="TOP-SECRET", timeout=3).raw("GET", "/x")

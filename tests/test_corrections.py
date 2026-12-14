@@ -425,6 +425,7 @@ class UsageLedgerTests(unittest.TestCase):
         good = {**stuck, "id": "g", "spoolman_url": SPOOLMAN, "retry_at": None}
         Path(path).write_text(__import__("json").dumps({"version": 1, "jobs": [stuck, off, good], "unconfirmed": []}))
         ledger = usage.Ledger(usage.LedgerStore(path, log=lambda m: None))
+        self.addCleanup(ledger.store.close)
         self.assertEqual([j.id for j in ledger.pending()], ["g"])
         self.assertEqual(ledger.restore_notice, "")
         self.assertEqual([j["id"] for j in __import__("json").loads(Path(path).read_text())["jobs"]], ["g"])
