@@ -2364,9 +2364,16 @@ def _mesh_beat():
                  "connected": live and settings.same_printer(p["host"], target.host)}
                 for p in (link.presence.locations if link is not None else [])]
     try:
-        m.update(printers=printers)
+        m.update(printers=printers, caps=mesh_caps(link))
     except (RuntimeError, TypeError, ValueError) as e:
         log("mesh: printers not published (%s)" % e)
+
+
+def mesh_caps(link):
+    """What U1 Control offers on the mesh: its printers, and "slot_links" (when it last linked or unlinked a spool),
+    which Spooler 0.39.17+ reads from a mesh companion instead of its presence file (U1-001)."""
+    return {"printers": {"v": 1, "family": MESH_FAMILY},
+            "slot_links": link.slot_links() if link is not None else {"v": 1, "links": 0}}
 
 
 def join_mesh(folder):
@@ -2384,7 +2391,7 @@ def join_mesh(folder):
 def mesh_ready():
     """register_capabilities, after request_permissions: joined, and the guide opened once after a new install."""
     _mesh.ready()
-    _mesh.join(caps={"printers": {"v": 1, "family": MESH_FAMILY}}, page={"kind": "tab"},
+    _mesh.join(caps=mesh_caps(_link), page={"kind": "tab"},
                wizard={"done": bool(_guide and _guide.state().get("done")), "version": guide.VERSION})
     if _guide is not None:
         if _fresh and GUIDE_AFTER_INSTALL:   # only a new install can need it: no waiting thread for anyone else

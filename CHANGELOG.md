@@ -33,7 +33,7 @@
 - **Release workflow: the code that builds and tests the wheel no longer holds the release rights.** A read-only
   `build` job runs npm, the tests and the wheel build; a separate `publish` job downloads the wheel, checks
   `SHA256SUMS`, attests, attaches it to the release and posts it to Orca Cloud, running no npm, Node or Chrome. The
-  GitHub token is set only on the step that calls `gh`. Every GitHub Action is pinned by commit, and Renovate keeps
+  GitHub token is set only on the steps that call `gh`. Every GitHub Action is pinned by commit, and Renovate keeps
   the pins current (it now also handles action updates alone; Dependabot is gone) (U1-020, U1-096).
 - **CI, the release workflow and the local validation check every generated file after the page build**, not only
   the page: the vendored foundation modules and images may not drift either (U1-076).
@@ -87,6 +87,11 @@
   (PPS, PA-GF, a third-party tag's name) (U1-062).
 - **Printer screen: the remote says it needs a mouse or touch** (U1-069). The features guide says the Extended
   Firmware card's texts stay in English except in Czech (U1-068).
+- **Spooler's stock and link changes work again with both plugins on the plugin mesh.** U1 Control now reads
+  Spooler's stock (low-stock and use-first marks included) and its Spoolman from Spooler's mesh entry, so the Spools
+  tab no longer falls back to its own read, a second OrcaSlicer window no longer says Spooler runs "in another
+  window", and Spooler sees a bind or unbind made in U1 Control at once. The joint tests now run against Spooler
+  v0.42.0 and with both plugins on the mesh (U1-001, U1-004, U1-005).
 - **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
   spool in one head no longer rewrites the location of a spool that stayed in another head, so a location you edited
   by hand stays. Duplicate spool ids on several heads are left alone instead of alternating, incomplete printer

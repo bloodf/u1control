@@ -195,32 +195,51 @@ def parse_stock(doc, presence, now=None):
     "key" names the Spooler run and Spoolman source the rows come from; an assignment made from a list
     with another key is refused. "mismatch": the file is from an earlier Spooler run or source.
     """
-    now = time.time() if now is None else now
-    out = {"state": "missing", "code": "waiting", "text": "Waiting for Spooler's stock list…", "rows": [], "key": "",
-           "ts": None, "origin": "", "source": "", "low_stock_grams": None}
     if doc is None:
-        return out
+        return dict(_WAITING)
     if doc.get("schema") != STOCK_SCHEMA or doc.get("version") != STOCK_VERSION:
-        return {**out, "state": "error", "code": "format", "text": "Spooler's stock list has a format U1 Control doesn't read."}
+        return {**_WAITING, "state": "error", "code": "format", "text": "Spooler's stock list has a format U1 Control doesn't read."}
     origin = doc.get("origin") if isinstance(doc.get("origin"), dict) else {}
-    gen, session = origin.get("gen"), doc.get("session")
+    session = doc.get("session")
+    out = _stock_answer(origin.get("gen"), session, origin.get("url"), origin.get("source"), doc.get("ts"),
+                        doc.get("low_stock_grams"), doc.get("error"), doc.get("spools"), now)
+    if out["code"] != "no_origin" and (presence or {}).get("session") != session:
+        return {**out, "key": "", "rows": [], "state": "mismatch", "code": "earlier_run",
+                "text": "Spooler's stock list is from an earlier run; waiting for a new one."}
+    return out
+
+
+def parse_source(cap, session, now=None):
+    """Spooler's "spool_source" capability on the plugin mesh (Spooler 0.39.17+), as parse_stock answers: the same
+    rows stock.json carries, published in memory on every Spoolman read. "ts" 0: not read yet (code "waiting")."""
+    if not isinstance(cap, dict):
+        return dict(_WAITING)
+    out = _stock_answer(cap.get("gen"), session, cap.get("origin"), cap.get("source"), cap.get("ts"),
+                        cap.get("low_stock_grams"), cap.get("error"), cap.get("rows"), now)
+    if out["code"] in ("ok", "stale") and (not out["ts"] or not out["rows"]):
+        return {**out, "key": "", "rows": [], "state": "missing", "code": "waiting", "text": _WAITING["text"]}
+    return out
+
+
+_WAITING = {"state": "missing", "code": "waiting", "text": "Waiting for Spooler's stock list…", "rows": [], "key": "",
+            "ts": None, "origin": "", "source": "", "low_stock_grams": None}
+
+
+def _stock_answer(gen, session, url, source, ts, low, error, spools, now=None):
+    now = time.time() if now is None else now
+    out = dict(_WAITING)
     if not isinstance(gen, int) or isinstance(gen, bool) or not isinstance(session, str) or not session:
         return {**out, "state": "error", "code": "no_origin", "text": "Spooler's stock list doesn't say where it came from."}
-    out.update(origin=normalize_origin(origin.get("url")), source=_text(origin.get("source")),
-               ts=_num(doc.get("ts")), low_stock_grams=_num(doc.get("low_stock_grams")))
-    if (presence or {}).get("session") != session:
-        return {**out, "state": "mismatch", "code": "earlier_run", "text": "Spooler's stock list is from an earlier run; waiting for a new one."}
-    out["key"] = "%s:%d" % (session, gen)
+    out.update(origin=normalize_origin(url), source=_text(source), ts=_num(ts), low_stock_grams=_num(low),
+               key="%s:%d" % (session, gen))
     if out["source"] != "spoolman":
         return {**out, "key": "", "state": "error", "code": "not_spoolman", "text": "Spooler's spool source isn't Spoolman, so it has no stock to share."}
-    if doc.get("error"):
-        return {**out, "state": "error", "code": "spoolman_error", "detail": _text(doc.get("error")),
-                "text": "Spooler couldn't read Spoolman: %s" % _text(doc.get("error"))}
-    spools = doc.get("spools")
+    if error:
+        return {**out, "state": "error", "code": "spoolman_error", "detail": _text(error),
+                "text": "Spooler couldn't read Spoolman: %s" % _text(error)}
     if not isinstance(spools, list):
         return {**out, "key": "", "state": "error", "code": "no_list", "text": "Spooler's stock list holds no spools list."}
-    rows = [r for r in (_row(s) for s in spools[:STOCK_MAX]) if r]
-    out["rows"] = rows
+    out["rows"] = [r for r in (_row(s) for s in spools[:STOCK_MAX]) if r]
     age = None if out["ts"] is None else now - out["ts"]
     if age is None or age > STOCK_STALE or age < -FUTURE_SLACK:
         out.update(state="stale", code="stale", text="Spooler's stock list may be out of date.")
@@ -342,17 +361,58 @@ class SpoolerLink:
             if refresh:
                 self.stock_request += 1
         self.presence.poke()
+        if refresh:   # Spooler on the mesh: ask it to read Spoolman again now (its "refresh" mailbox action)
+            self._mesh_send("refresh")
 
     def links_changed(self):
-        """A spool link changed here: say so in the presence now, so Spooler's open tab re-reads Spoolman."""
+        """A spool link changed here: say so now, so Spooler's open tab re-reads Spoolman. The presence's "links"
+        and, on the mesh, the "slot_links" capability carry it (the plugin publishes slot_links() on each beat)."""
         self.presence.links = int(self.clock() * 1000)
         self.presence.poke()
 
+    def slot_links(self):
+        """The "slot_links" capability Spooler reads from a mesh companion (Spooler 0.39.17+)."""
+        return {"v": 1, "links": self.presence.links}
+
+    def _mesh_send(self, action):
+        m = self.presence.mesh
+        if m is None:
+            return
+        try:
+            m.send(SPOOLER, action)
+        except Exception as e:   # Spooler not on the mesh, or an older mesh: the presence file still asks
+            self.presence.log("u1control: mesh %s not sent to Spooler (%r)" % (action, e))
+
+    def _mesh_spooler(self):
+        """Spooler as this process's plugin mesh has it, while it runs here; None otherwise (or off the mesh). The mesh
+        is per process, so a Spooler found here runs in this OrcaSlicer window, whichever window writes the files."""
+        m = self.presence.mesh
+        if m is None:
+            return None
+        try:
+            peer = m.peer(SPOOLER, legacy=False)
+        except Exception:
+            return None
+        return peer if peer is not None and peer.running else None
+
     def spooler(self):
         """{"state", "text", "detail", "version", "session", "origin", "links"} of the Spooler plugin. "links" moves
-        whenever Spooler linked or unlinked a spool (0 from a Spooler that doesn't say)."""
+        whenever Spooler linked or unlinked a spool (0 from a Spooler that doesn't say).
+
+        A Spooler on this process's mesh is read from there first (U1-001, U1-004): its "spool_source" capability
+        names its Spoolman and carries the stock. Spooler writes its presence file from one OrcaSlicer window only, so
+        in the other windows that file names another process; the mesh says whether Spooler runs in this one."""
         doc, _ = read_json(peer_file(self.root, SPOOLER))
         state, detail = peer_status(doc, self.clock())
+        links = _num((doc or {}).get("links")) or 0 if state in ("active", "other_process") else 0
+        mine = self._mesh_spooler()
+        source = mine.cap("spool_source") if mine is not None else None
+        if source is not None:
+            return {"state": "active", "text": STATE_TEXT["active"], "detail": "", "version": _text(mine.version),
+                    "session": mine.session, "origin": normalize_origin(source.get("origin")), "links": links,
+                    "source": source}
+        if mine is not None and state == "other_process":   # on the mesh without spool_source: the leader's files
+            state, detail = "active", ""
         spoolman = (doc or {}).get("spoolman") if isinstance((doc or {}).get("spoolman"), dict) else {}
         provides = (doc or {}).get("provides") if isinstance((doc or {}).get("provides"), dict) else {}
         if state == "active" and provides.get("stock") != STOCK_VERSION:
@@ -361,13 +421,16 @@ class SpoolerLink:
                 "version": _text((doc or {}).get("plugin_version")),
                 "session": (doc or {}).get("session") if state == "active" else "",
                 "origin": normalize_origin(spoolman.get("origin")) if state == "active" else "",
-                "links": _num((doc or {}).get("links")) or 0 if state == "active" else 0}
+                "links": links if state == "active" else 0}
 
     def stock(self):
-        """(spooler, stock): the peer and, while it runs, its stock list."""
+        """(spooler, stock): the peer and, while it runs, its stock list (from the mesh, else stock.json)."""
         peer = self.spooler()
         if peer["state"] != "active":
             return peer, {**parse_stock(None, None), "state": "unavailable", "code": "unavailable", "text": peer["text"]}
+        source = peer.pop("source", None)
+        if source is not None:
+            return peer, parse_source(source, peer["session"], self.clock())
         doc, problem = read_json(peer_file(self.root, SPOOLER, STOCK_FILE))
         if doc is None and problem != "missing":
             return peer, {**parse_stock(None, None), "state": "error", "code": "unreadable", "text": "Spooler's stock list is unreadable."}
