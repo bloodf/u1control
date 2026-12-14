@@ -164,6 +164,40 @@ test('editing a tagged head asks before FORCE', `
   eq(cmds('set_filament')[1].args.force, false, 'untagged head: no FORCE');
 `);
 
+test('Edit: a head type outside the 14 offered is shown and kept (U1-062)', `
+  await connect();
+  const v = VIEW(); v.heads[0] = {...v.heads[0], type: 'PPS'};
+  await post({type: 'status', data: v});
+  await click(q('[data-edit="0"]'));
+  assert(text(q('.hc-form')).includes('PPS'), 'the head type shown: ' + text(q('.hc-form')));
+  await click(btn('Save', q('.hc-form')));
+  await until(() => cmds('set_filament').length, 'saved');
+  eq(cmds('set_filament')[0].args.type, 'PPS', 'and kept');
+`);
+
+test('Print again: a toolhead map the U1 still holds is shown and confirmed with the print (U1-039)', `
+  await connect();
+  await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
+  await click(byTest('print-again'));
+  await until(dialogOpen, 'asks first');
+  assert(dialogText().includes('T1→T3, T3→T1'), 'the map shown: ' + dialogText());
+  await yes();
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
+  await reply(last('cmd', 'print_file'), true);
+  await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [0, 1, 2, 3].concat(Array(28).fill(0))})});
+  await click(byTest('print-again'));
+  await until(dialogOpen, 'asks again');
+  assert(!dialogText().includes('→'), 'the U1 own map: nothing to say: ' + dialogText());
+  await yes();
+  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode'}, 'no map sent');
+`);
+
+test('printer screen: the remote says it needs a mouse or touch (U1-069)', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW()});
+  assert(text(byTest('screen-card')).includes('mouse or touch'), text(byTest('screen-card')));
+`);
+
 test('feeder: a spool unloaded from the head but still in the feeder says so', `
   await connect();
   await post({type: 'status', data: VIEW({feed: [{state: 'preload_finish', detected: true}, {state: 'load_finish', detected: true}, {state: 'wait_insert'}, {}]})});
@@ -869,6 +903,17 @@ test('setup: auto mapping, plugin settings, print preferences and the top-cover 
   const s0 = __t.submits[0];
   eq([s0.prefs.tangle_level, s0.prefs.exhaust_fan], ['high', 0], 'chosen preferences sent');
 `, { mode: 'setup', data: SETUP_FULL });
+
+test('setup: Heads settings show and keep a head type outside the 14 offered (U1-062)', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  await click(byTest('heads'));
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  await reply(last('cmd', 'spools'), {spools: [], bindings: {}});
+  assert(text(q('[data-head="0"]')).includes('PPS'), 'shown: ' + text(q('[data-head="0"]')));
+  await click(q('[data-head="0"] button[type="submit"]'));
+  await until(() => cmds('set_filament').length, 'saved');
+  eq(cmds('set_filament')[0].args.type, 'PPS', 'kept');
+`, { mode: 'setup', data: {...SETUP_FULL, heads: SETUP_FULL.heads.map(h => (h.index === 0 ? {...h, type: 'PPS'} : h))} });
 
 test('setup: Heads settings ask before overwriting a tagged spool; a set fan speed of 60 % stays set', `
   await until(() => sent().some(m => m.ready), 'ready posted');

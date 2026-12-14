@@ -4,7 +4,7 @@ import Button from 'primevue/button';
 import { OuiEmpty, OuiIcon, OuiJob, OuiPanel, OuiReadout, OuiStatus, type OuiState } from '@orca-plugins/ui-foundation/src/components';
 import { calendar, clock, files, hourglass, layers, pause as pauseIcon, play, x } from '@orca-plugins/ui-foundation/src/icons';
 import PrinterFigure from './PrinterFigure.vue';
-import { s, run, tracker, controlsOff, guidedWhy, printing, printerName, stale } from '../app/store';
+import { s, run, tracker, controlsOff, guidedWhy, printing, printerName, stale, printFile } from '../app/store';
 import { ask } from '../core/dialog';
 import { t, tMaybe, fmt } from '../core/i18n';
 
@@ -41,8 +41,7 @@ const againWhy = computed(() => guidedWhy.value || (tracker.isBusy('print') ? t(
 async function again() {
   const name = st.value?.filename;
   if (!name || againWhy.value) return;
-  if (!await ask({ title: t('act.printAgain'), text: t('confirm.print.text', { name: name.split('/').pop(), printer: printerName.value }), yes: t('confirm.print.yes'), no: t('common.goBack') })) return;
-  await run({ key: 'print', label: t('act.printAgain'), cmd: 'print_file', args: { path: `gcodes/${name}` }, okText: t('ok.print'), timeoutMs: 60000 });
+  await printFile(t('act.printAgain'), name.split('/').pop() ?? name, `gcodes/${name}`);
 }
 async function cancel() {
   if (!await ask({ title: t('confirm.cancel.title'), text: t('confirm.cancel.text', { printer: printerName.value }),

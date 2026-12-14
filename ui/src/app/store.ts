@@ -178,6 +178,21 @@ export async function checkRequirements(): Promise<void> {
   loadRequirements(true);
   if (targetKnown.value) await loadSpools(true);
 }
+/** The toolhead map the U1 holds when it is not its own, as "T1→T3, T3→T1" (the next file printed follows it), else ''. */
+export const leftMap = computed(() => {
+  const m = s.status?.extruder_map;
+  if (!Array.isArray(m) || m.length < 4) return '';
+  return m.slice(0, 4).map((v, i) => (v === i ? '' : `T${i + 1}→T${typeof v === 'number' ? v + 1 : '?'}`)).filter(Boolean).join(', ');
+});
+/** Files > Print and Print again: asked first; a left-over toolhead map is shown in the question and, once accepted,
+ *  sent back so the plugin starts it only on that very map (U1-039). */
+export async function printFile(label: string, name: string, path: string): Promise<void> {
+  const map = leftMap.value;
+  const text = t('confirm.print.text', { name, printer: printerName.value }) + (map ? ' ' + t('confirm.print.map', { map }) : '');
+  if (!await ask({ title: label, text, yes: t('confirm.print.yes'), no: t('common.goBack') })) return;
+  await run({ key: 'print', label, cmd: 'print_file', args: { path, ...(map ? { extruder_map: s.status?.extruder_map?.slice(0, 4) } : {}) },
+    okText: t('ok.print'), timeoutMs: 60000 });
+}
 /** Why the guided toolhead commands (Edit, Load, Unload) are off, or ''. */
 export const guidedWhy = computed(() => controlsOff.value || (busy.value ? t('reason.busy') : ''));
 

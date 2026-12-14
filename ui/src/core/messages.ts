@@ -229,6 +229,7 @@ export const en = {
   'scr.connecting': 'Connecting to the screen…',
   'scr.hint': 'Click the picture to tap the touchscreen (Extended Firmware remote screen).',
   'scr.alt': 'Printer touchscreen: click to tap',
+  'scr.pointer': 'The remote screen needs a mouse or touch; the keyboard can’t operate it.',
 
   'heads.title': 'Toolheads',
   'heads.empty': 'Empty',
@@ -451,6 +452,7 @@ export const en = {
   'confirm.delete.yes': 'Delete',
   'confirm.print.text': 'Print {name} on {printer}? Toolhead mapping and print options stay as last set on the printer.',
   'confirm.print.yes': 'Start print',
+  'confirm.print.map': 'The U1 still holds the toolhead map {map} from an earlier print setup, and this print follows it.',
 
   'console.title': 'G-code console',
   'console.placeholder': 'e.g. M105 or GET_PRINT_TASK_CONFIG',
@@ -671,7 +673,7 @@ export const en = {
   'conn.printers': 'Printers',
   'conn.printersHelp': 'Several U1s on one printer preset: add each one here, then switch between them with the printer choice at the top or in the print setup.',
   'ai.title': 'AI assistants',
-  'ai.help': 'Lets an AI assistant use U1 Control through OrcaSlicer 2.6’s MCP server (Preferences > General > AI features). Reading is always allowed; each printer’s choice sets the rest.',
+  'ai.help': 'Lets an AI assistant use U1 Control through OrcaSlicer 2.6’s MCP server (Preferences > General > AI features). Reading is always allowed, except the camera, which needs Pause and cancel or Full; each printer’s choice sets the rest.',
   'ai.needs': 'Needs OrcaSlicer 2.6 or newer.',
   'ai.warn': 'Full lets whoever reaches OrcaSlicer’s MCP server start prints and heat this printer unattended. That server can also press buttons here, this choice included.',
   'ai.noPrinters': 'Add a printer in Printers first.',
@@ -1203,6 +1205,7 @@ export const ptBR: Record<MessageKey, string> = {
   'scr.connecting': 'Conectando à tela…',
   'scr.hint': 'Clique na imagem para tocar na tela (tela remota do Extended Firmware).',
   'scr.alt': 'Tela da impressora: clique para tocar',
+  'scr.pointer': 'A tela remota precisa de mouse ou toque; o teclado não a opera.',
 
   'heads.title': 'Cabeças',
   'heads.empty': 'Vazia',
@@ -1425,6 +1428,7 @@ export const ptBR: Record<MessageKey, string> = {
   'confirm.delete.yes': 'Excluir',
   'confirm.print.text': 'Imprimir {name} em {printer}? O mapeamento de cabeças e as opções de impressão ficam como definidos por último na impressora.',
   'confirm.print.yes': 'Iniciar impressão',
+  'confirm.print.map': 'A U1 ainda tem o mapa de cabeças {map} de uma configuração de impressão anterior, e esta impressão o segue.',
 
   'console.title': 'Console G-code',
   'console.placeholder': 'ex.: M105 ou GET_PRINT_TASK_CONFIG',
@@ -1645,7 +1649,7 @@ export const ptBR: Record<MessageKey, string> = {
   'conn.printers': 'Impressoras',
   'conn.printersHelp': 'Várias U1 num só perfil de impressora: adicione cada uma aqui e troque entre elas pela escolha de impressora no topo ou no preparo da impressão.',
   'ai.title': 'Assistentes de IA',
-  'ai.help': 'Permite que um assistente de IA use o U1 Control pelo servidor MCP do OrcaSlicer 2.6 (Preferências > Geral > Recursos de IA). Ler é sempre permitido; a escolha de cada impressora define o resto.',
+  'ai.help': 'Permite que um assistente de IA use o U1 Control pelo servidor MCP do OrcaSlicer 2.6 (Preferências > Geral > Recursos de IA). Ler é sempre permitido, exceto a câmera, que precisa de Pausar e cancelar ou Completo; a escolha de cada impressora define o resto.',
   'ai.needs': 'Requer o OrcaSlicer 2.6 ou mais novo.',
   'ai.warn': 'Completo deixa quem alcançar o servidor MCP do OrcaSlicer iniciar impressões e aquecer esta impressora sem ninguém olhando. Esse servidor também aperta botões aqui, inclusive esta escolha.',
   'ai.noPrinters': 'Adicione antes uma impressora em Impressoras.',

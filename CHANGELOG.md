@@ -16,6 +16,22 @@
   `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 ### Fixed
+- **Spoolman location mirror: its own switch in Settings > Connection & Spoolman, used in both modes.** It was an
+  Expert-only automation, so in Automagic it never ran; a choice made earlier in Expert mode is kept (U1-021).
+- **Spoolman location mirror: the first synchronization is retried when Spoolman does not answer at first** (still
+  starting, asleep), instead of waiting for the next toolhead change (U1-045).
+- **Several printers: a removed or renamed printer's spools no longer show as linked on every printer left.** With
+  two or more known printers, only the plain names "U1" and "Snapmaker U1" link a spool to any of them (U1-011).
+- **Files > Print and Print again: a toolhead map the U1 still holds from an earlier print setup is shown in the
+  question** ("T1→T3, T3→T1") and the print starts only on that confirmed map, never silently (U1-039).
+- **A saved printer that follows its serial number to a new address is always said** ("Garage is now at
+  10.0.0.8"), also when the search ran from the setup guide or Print and Send (U1-044).
+- **AI assistants: a camera picture needs AI control Pause and cancel or Full**, not Off. The picture comes back in
+  the reply and is saved in `~/Downloads/u1control` only with `save: true` (U1-049).
+- **Edit and print setup's Heads settings show and keep a head's filament type that is not one of the 14 offered**
+  (PPS, PA-GF, a third-party tag's name) (U1-062).
+- **Printer screen: the remote says it needs a mouse or touch** (U1-069). The features guide says the Extended
+  Firmware card's texts stay in English except in Czech (U1-068).
 - **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
   spool in one head no longer rewrites the location of a spool that stayed in another head, so a location you edited
   by hand stays. Duplicate spool ids on several heads are left alone instead of alternating, incomplete printer

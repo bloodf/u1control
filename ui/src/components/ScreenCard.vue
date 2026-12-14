@@ -75,7 +75,7 @@ function up(e: PointerEvent) {
     </template>
     <!-- Off: the same centred state as the camera beside it, with the way on in it. On official firmware it says what
          it needs, with the way to the requirements. -->
-    <OuiEmpty v-if="!s.scrOn || off" class="u1-scr-off" :icon="hand" :title="t('scr.off')" :text="off || undefined" data-test="screen-card">
+    <OuiEmpty v-if="!s.scrOn || off" class="u1-scr-off" :icon="hand" :title="t('scr.off')" :text="off || t('scr.pointer')" data-test="screen-card">
       <template #actions>
         <Button v-if="needsExt && !remoteWhy" severity="secondary" :label="t('scr.requirements')" data-test="screen-req" @click="openSettings('requirements')" />
         <Button v-else severity="secondary" :label="t('scr.show')" :disabled="!!off" data-focus-key="screen" data-test="screen-show" @click="toggle">

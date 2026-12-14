@@ -231,6 +231,7 @@ export const de: Record<MessageKey, string> = {
   'scr.connecting': 'Verbindung zum Bildschirm wird hergestellt…',
   'scr.hint': 'Klicken Sie auf das Bild, um auf den Touchscreen zu tippen (Remote-Bildschirm der Extended Firmware).',
   'scr.alt': 'Touchscreen des Druckers: zum Tippen klicken',
+  'scr.pointer': 'Der Fernbildschirm braucht Maus oder Touch; mit der Tastatur lässt er sich nicht bedienen.',
 
   'heads.title': 'Werkzeugköpfe',
   'heads.empty': 'Leer',
@@ -453,6 +454,7 @@ export const de: Record<MessageKey, string> = {
   'confirm.delete.yes': 'Löschen',
   'confirm.print.text': '{name} auf {printer} drucken? Werkzeugkopf-Zuordnung und Druckoptionen bleiben so, wie sie zuletzt am Drucker eingestellt wurden.',
   'confirm.print.yes': 'Druck starten',
+  'confirm.print.map': 'Die U1 hat noch die Druckkopf-Zuordnung {map} von einer früheren Druckeinrichtung, und dieser Druck folgt ihr.',
 
   'console.title': 'G-Code-Konsole',
   'console.placeholder': 'z. B. M105 oder GET_PRINT_TASK_CONFIG',
@@ -673,7 +675,7 @@ export const de: Record<MessageKey, string> = {
   'conn.printers': 'Drucker',
   'conn.printersHelp': 'Mehrere U1 mit einem Druckerprofil: Fügen Sie jeden hier hinzu und wechseln Sie oben oder in der Druckvorbereitung über die Druckerauswahl zwischen ihnen.',
   'ai.title': 'KI-Assistenten',
-  'ai.help': 'Lässt einen KI-Assistenten U1 Control über den MCP-Server von OrcaSlicer 2.6 nutzen (Einstellungen > Allgemein > KI-Funktionen). Lesen ist immer erlaubt; den Rest legt die Wahl je Drucker fest.',
+  'ai.help': 'Lässt einen KI-Assistenten U1 Control über den MCP-Server von OrcaSlicer 2.6 nutzen (Einstellungen > Allgemein > KI-Funktionen). Lesen ist immer erlaubt, außer der Kamera, die Pausieren und abbrechen oder Vollständig braucht; den Rest legt die Wahl je Drucker fest.',
   'ai.needs': 'Benötigt OrcaSlicer 2.6 oder neuer.',
   'ai.warn': '„Vollständig“ lässt jeden, der den MCP-Server von OrcaSlicer erreicht, an diesem Drucker unbeaufsichtigt Drucke starten und heizen. Dieser Server drückt auch hier Schaltflächen, auch diese Wahl.',
   'ai.noPrinters': 'Fügen Sie zuerst unter Drucker einen Drucker hinzu.',

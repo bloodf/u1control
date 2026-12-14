@@ -14,6 +14,8 @@ export interface Status {
   feed?: { state?: string; detected?: boolean }[]; busy?: boolean; machine_state?: string; bindings?: Record<string, number>;
   light?: boolean | null; speed_factor?: number; power_loss?: boolean; reprint?: unknown; exceptions?: unknown[];
   firmware?: { kind: string; version?: string }; ace?: Ace | null;
+  /** filament -> toolhead the next print follows (extruder_map_table); [0, 1, 2, 3, …] is the U1's own. */
+  extruder_map?: number[] | null;
   read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
   lan_only?: string;    // why the camera and touchscreen are off: Snapmaker Cloud (they need the U1's own web server)
 }
