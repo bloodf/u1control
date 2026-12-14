@@ -37,6 +37,7 @@ class OtherCopiesTests(unittest.TestCase):
     def test_alone(self):
         here = install(os.path.join(self.plugins, "u1control_any.whl"), "u1control_any.whl")
         install(os.path.join(self.plugins, "spooler_any.whl"), "spooler_any.whl", package="spooler")
+        install(os.path.join(self.plugins, "set_send.whl"), "set_send.whl", package="set_send")
         os.makedirs(os.path.join(self.plugins, "plugin_data", "u1control_any.whl"))
         self.assertEqual(copies.other_copies(here), [])
 

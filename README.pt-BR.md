@@ -120,7 +120,7 @@ Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em
 1. No OrcaSlicer, selecione a sua Snapmaker U1. Abra a aba do U1 Control: ela lista as U1s da sua rede; escolha a sua com **Usar** (o OrcaSlicer pode perguntar uma vez se o U1 Control pode acessá-la). Você ainda pode informar o endereço IP (o ícone de Wi-Fi ao lado do nome da impressora). Sem endereço o OrcaSlicer só oferece **Exportar G-code**; no modo Automágico o U1 Control preenche com a U1 que você escolheu, num perfil de impressora que você salvou. O perfil "Snapmaker U1" do próprio OrcaSlicer nunca é alterado: o U1 Control mostra o endereço a digitar (ou salve uma cópia do perfil e selecione-a). Uma U1 que ganha outro endereço depois de reiniciar é seguida pelo número de série.
 2. Abra a aba **U1 Control**, ao lado de Prepare, Preview e Device. O **Painel** mostra a impressão, a mesa e as quatro cabeças. **Ligar câmera** liga a imagem.
 3. No modo Automágico o plugin acrescenta **U1 print setup** ao seu perfil de processo da U1. Salve o perfil para manter. No modo Especialista, acrescente você mesmo em **Process > Others > Slicing Pipeline Plugin**.
-4. Fatie e aperte **Imprimir**. Quando é preciso escolher, a janela **Preparar impressão na U1** abre: confira o **Mapeamento de filamentos** e as opções de impressão e aperte **Aplicar e continuar**.
+4. Fatie e aperte **Imprimir**. Por padrão, a janela **Preparar impressão na U1** abre a cada novo fatiamento enviado. Confira o **Mapeamento de filamentos** e as opções de impressão e aperte **Aplicar e continuar**.
 5. Acompanhe a impressão no **Painel**, onde ficam **Pausar**, **Retomar**, **Cancelar impressão** e **Parada de emergência**. **Arquivos** lista o que está na impressora.
 
 <p align="center">
@@ -130,7 +130,7 @@ Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em
   </picture>
 </p>
 
-Automágico é o modo padrão: tudo o que pode rodar sozinho roda, e a janela só abre na primeira impressão, com uma cabeça vazia, com outro material, com dois filamentos para a mesma cabeça ou sem material exatamente igual. O modo Especialista transforma cada etapa em um ajuste, e as suas escolhas ficam guardadas enquanto o Automágico está ligado.
+O modo **Automágico** escolhe as cabeças e abre a janela de preparo mesmo quando todos os materiais coincidem. Para pular a janela, mude para **Especialista** e desligue **Mostrar o preparo antes de enviar**. Suas escolhas ficam guardadas enquanto o Automágico está ligado. Se o G-code já tiver a marca de preparo do U1 Control, reenviar o arquivo não abre outra janela.
 
 Para usar a janela Imprimir do próprio OrcaSlicer, marque **Use printer agents instead of print hosts** em **Preferências > Developer > Experimental Features**, reinicie o OrcaSlicer e defina **Printer Agent** como `u1control` numa cópia do perfil de impressora da U1. **Ajustes > Sobre > Requisitos** na aba U1 Control mostra se o OrcaSlicer usa o agente. O preparo da impressão do U1 Control abre em seguida, já com os slots escolhidos lá. [Os passos e o que cada caixa faz](docs/features.md#printer-agent).
 
@@ -166,7 +166,7 @@ Não. Adicione cada U1 em **Ajustes > Impressoras** na aba do U1 Control (**Proc
 <details>
 <summary>Por que aparecem duas janelas quando clico em Imprimir?</summary>
 
-O OrcaSlicer sempre abre a própria janela Imprimir primeiro, e nenhum plugin pode substituí-la. O preparo da impressão do U1 Control abre em seguida, já preenchido com o que você escolheu, para conferir as cabeças e as opções antes de enviar. Para pular, mude para Especialista e desligue **Mostrar o preparo antes de enviar**; um material diferente ou uma U1 ocupada continuam sendo recusados.
+O OrcaSlicer abre primeiro a própria janela Imprimir. O preparo da impressão do U1 Control abre em seguida com as suas escolhas já preenchidas. Para pular a segunda janela, mude para Especialista e desligue **Mostrar o preparo antes de enviar**. Um material diferente ainda impede a impressão. Com a U1 ocupada, **Enviar** pelo host de impressão pode guardar o arquivo para depois, mas outra impressão não pode começar.
 </details>
 
 <details>
@@ -190,7 +190,7 @@ O agente de impressora lê dali o trabalho fatiado: `<temp>/orcaslicer_<id do us
 <details>
 <summary>O OrcaSlicer diz "Capability collision" (ou "Capability conflict") para "U1 print setup". O que houve?</summary>
 
-Duas cópias do U1 Control estão instaladas e o OrcaSlicer roda só uma. Isso acontece depois de instalar de um arquivo e também assinar no Orca Cloud, ou de instalar um segundo download que o navegador salvou como `u1control_any (1).whl`. Fique com uma: na janela **Plugins** do OrcaSlicer, remova a outra cópia e reinicie o OrcaSlicer. **Ajustes > Sobre > Requisitos** na aba U1 Control mostra onde a outra cópia está instalada. Para atualizar uma instalação por arquivo, instale o novo `u1control_any.whl` com o mesmo nome de arquivo, para que ele substitua a cópia antiga.
+Confira se há uma segunda instalação em **Plugins** e em **U1 Control > Ajustes > Sobre > Requisitos**. Isso pode acontecer com uma instalação por arquivo e outra pelo Orca Cloud ou com um segundo download salvo como `u1control_any (1).whl`. Se encontrar duas cópias, mantenha uma, remova a outra em **Plugins** e reinicie o OrcaSlicer. Para atualizar por arquivo, mantenha o nome original. Se só houver uma cópia, [verifique os outros plugins e o registro de inicialização](docs/features.md#troubleshooting-a-capability-collision) antes de alterar o perfil.
 </details>
 
 <details>

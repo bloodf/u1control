@@ -127,7 +127,7 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
 1. In OrcaSlicer, select your Snapmaker U1 printer. Open the U1 Control tab: it lists the U1s on your network; pick yours with **Use** (OrcaSlicer may ask once whether U1 Control can reach it). You can still enter the IP address yourself (the Wi-Fi icon next to the printer name). Without an address OrcaSlicer offers only **Export G-code**; in Automagic mode U1 Control fills it in from the U1 you picked, in a printer preset you saved yourself. OrcaSlicer's own "Snapmaker U1" preset is never changed: U1 Control shows the address to enter instead (or save a copy of the preset and select it). A U1 that gets a new address after a reboot is followed by its serial.
 2. Open the **U1 Control** tab next to Prepare, Preview and Device. The **Dashboard** shows the print, the bed and the four toolheads. **Start camera** turns the picture on.
 3. In Automagic mode the plugin adds **U1 print setup** to your U1 process preset. Save the preset to keep it. In Expert mode, add it yourself under **Process > Others > Slicing Pipeline Plugin**.
-4. Slice and press **Print**. When a choice is needed, the **U1 print setup** window opens: check **Filament mapping** and the print options, then press **Apply & continue**.
+4. Slice and press **Print**. By default, **U1 print setup** opens for each newly sliced job. Check **Filament mapping** and the print options, then press **Apply & continue**.
 5. Follow the print on the **Dashboard**, where **Pause**, **Resume**, **Cancel print** and **Emergency stop** are. **Files** lists what is on the printer.
 
 <p align="center">
@@ -137,7 +137,7 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
   </picture>
 </p>
 
-Automagic is the default mode: everything that can run by itself does, and the window opens only for the first print, an empty toolhead, another material, two filaments for one toolhead, or no exact material match. Expert turns each step into a setting, and your Expert choices are kept while Automagic is on.
+**Automagic** matches the toolheads for you and opens print setup even when every material matches. To skip the window, switch to **Expert** and turn off **Show print setup before sending**. Your Expert choices are saved while Automagic is on. If the G-code already carries U1 Control's print setup marker, sending it again skips the second window.
 
 Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's printer agents. They are optional. To use OrcaSlicer's own Print dialog instead, tick **Use printer agents instead of print hosts** in **Preferences > Developer > Experimental Features**, restart OrcaSlicer, then set **Printer Agent** to `u1control` in a copy of your U1 printer preset. **Settings > About > Requirements** in the U1 Control tab shows whether OrcaSlicer uses the agent. The U1 Control print setup window then opens after OrcaSlicer's dialog, starting from the slots you picked there. [The steps and what each box does](docs/features.md#printer-agent).
 
@@ -167,13 +167,13 @@ No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, ti
 <details>
 <summary>OrcaSlicer says "Capability collision" (or "Capability conflict") for "U1 print setup". What is wrong?</summary>
 
-Two copies of U1 Control are installed, and OrcaSlicer runs only one. This happens after installing from a file and also subscribing on Orca Cloud, or after installing a second download that the browser saved as `u1control_any (1).whl`. Keep one: in OrcaSlicer's **Plugins** dialog, remove the other copy, then restart OrcaSlicer. **Settings > About > Requirements** in the U1 Control tab shows where the other copy is installed. To update a file install, install the new `u1control_any.whl` under the same file name, so it replaces the old copy.
+Check **Plugins** and **U1 Control > Settings > About > Requirements** for a second installation. A local wheel and an Orca Cloud subscription, or a second download named `u1control_any (1).whl`, can register the same capability twice. If you find two copies, keep one, remove the extra copy in **Plugins** and restart OrcaSlicer. For local updates, keep the original file name. If you have only one copy, [check the other plugins and the startup log](docs/features.md#troubleshooting-a-capability-collision) before changing a preset.
 </details>
 
 <details>
 <summary>Why do I see two windows when I press Print?</summary>
 
-OrcaSlicer always opens its own Print dialog first, and no plugin can replace it. U1 Control's print setup opens next, already filled in from what you picked, so you can check the heads and options before anything is sent. To skip it, switch to Expert and turn off **Show print setup before sending**; a different material or a busy U1 is still refused.
+OrcaSlicer opens its Print dialog first. U1 Control's print setup opens next with your choices filled in. To skip the second window, switch to Expert and turn off **Show print setup before sending**. A material mismatch still blocks the print. While the U1 is busy, **Send** through the print host can store the file for later, but a second print cannot start.
 </details>
 
 <details>

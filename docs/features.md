@@ -41,13 +41,14 @@ file leaves OrcaSlicer, the way Snapmaker Orca does.
   `pressure_advance_matrix` extra field (`{"0.4_standard": 0.032}`, the schema of SpoolLink's pressure advance,
   paxx12 Extended Firmware PR #649, and of multiACE).
 
-The window (**U1 Control — print setup**) opens before every print while **Show print setup before
+The window (**U1 Control — print setup**) opens for every newly sliced job while **Show print setup before
 sending** is on, which is the default. It shows the print and the printer, one card per filament with the head
 it prints from, a top view coloured by head, **Refresh**, **Auto mapping** and **Heads settings**, the print
 options, **Print preferences** and the top-cover fans. Each option appears only when the printer's command
-list (Moonraker `/printer/gcode/help`) has its command. While the U1 is busy the settings can't change and
-nothing is sent. With the setting off (Expert), the file goes out with the toolheads u1control matched, and a
-different material, an empty toolhead or a busy U1 is refused.
+list (Moonraker `/printer/gcode/help`) has its command. Turning off the window in Expert keeps the
+material and empty-toolhead checks. While the U1 is busy, **Send** through the print host can store a file
+for later without changing print options or starting a second print. When resending G-code that already
+carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
 
 Print setup runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**).
 It does not run for **Export G-code** or for **Print** on the U1 Control Files page (when the U1 still holds a toolhead
@@ -325,11 +326,35 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
 
 ## Automagic and Expert
 
-<img src="../assets/diagrams/automagic-vs-expert.png" alt="Automagic does each step for you; Expert makes each step a setting">
+| Mode | What happens when you send a freshly sliced job |
+|---|---|
+| Automagic (default) | U1 Control matches the toolheads and opens print setup even when every material matches. |
+| Expert | Print setup opens by default. Turn off **Show print setup before sending** to skip it. |
 
-Automagic is the default: everything that can run by itself does, and the print pop-up only opens
-when a decision is needed. Expert turns each step into a setting. Your Expert choices are kept while
-Automagic is on. See [settings.md](settings.md) for every setting.
+U1 Control keeps your [Expert settings](settings.md) while Automagic is on.
+
+## Troubleshooting a capability collision
+
+OrcaSlicer registers plugins at startup. A collision for `U1 print setup` means that the name was
+already registered. Saved process presets refer to that exact name. Renaming the entry in a preset
+won't resolve a startup collision.
+
+1. Check **Plugins** and **U1 Control > Settings > About > Requirements** for a local wheel alongside
+   an Orca Cloud subscription, or a second download such as `u1control_any (1).whl`. Remove only a
+   confirmed extra copy in **Plugins**, restart OrcaSlicer and check the startup log.
+2. If there's only one copy, disable the other slicing or sending plugin temporarily and restart.
+   Check whether registration succeeds before sending anything. Re-enable it and restart to compare.
+   Use one upload path per job. **Process > Others > Slicing Pipeline Plugin** shows the saved order.
+3. If the collision persists, include the exact message, OrcaSlicer build, plugin versions, installation
+   sources, process entries in order and the results of both restarts in the report. Remove user names,
+   paths, printer addresses, serial numbers, keys and tokens from any log excerpts.
+
+[Issue #266](https://github.com/bloodf/u1control/issues/266) reports
+`Capability collision for type Slicing Pipeline and name 'U1 print setup'` on Windows with an
+OrcaSlicer 2.6.0 development build, U1 Control 0.39.1 over LAN and LayerLab Set & Send 1.0.12.
+The report doesn't establish which installation or plugin registered the name first. Keeping a
+second pipeline entry in a preset is separate from registering a capability twice.
+Sending a file for later stores it on the U1. U1 Control doesn't schedule a timed start with the computer off.
 
 ## Filament colours in the project
 

@@ -115,6 +115,23 @@ class PipelineTests(PluginBase):
         self.assertIsNone(ns["ensure_pipeline"](page._config()))  # guard
         self.assertEqual(len(orca.process_calls), 1)
 
+    def test_one_registration_and_other_sending_step_keeps_its_place(self):
+        """#266: a preset entry is a fixture, not an activation of the other plugin."""
+        other = "LayerLab Set & Send"
+        orca, ns, page = self.page({"slicing_pipeline_plugin": [other]})
+        self.addCleanup(page.on_unload)
+        ns["U1Control"]().register_capabilities()
+        self.assertEqual(orca.registered.count(ns["U1PrintSetup"]), 1)
+        name = ns["U1PrintSetup"]().get_name()
+        self.assertEqual(name, "U1 print setup")
+        self.assertEqual(ns["settings"].PIPELINE_NAME, name)
+        ns["ensure_pipeline"](page._config())
+        self.assertEqual(len(orca.process_calls), 1)
+        saved = orca.process_calls[0][1]["slicing_pipeline_plugin"]
+        self.assertEqual(ns["settings"].parse_strings(saved), [other, name])
+        self.assertIsNone(ns["settings"].with_pipeline(saved))
+        self.assertIsNone(ns["settings"].with_pipeline([name, other]))
+
     def test_printer_preset_gets_u1_controls_address_so_print_is_offered(self):
         """OrcaSlicer greys out Print (only Export G-code) while the printer preset has no print_host; the address
         typed in U1 Control's Settings fills it once, unsaved like the pipeline step."""

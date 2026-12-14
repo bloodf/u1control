@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Fixed
+- File moves and deletions stop if the printer changes or you leave Files. Print and Print again ask
+  you to review a changed toolhead map before proceeding. Replaced files and time-lapses get fresh previews.
+- Switching printers clears pending spool reads, link changes and preset suggestions. A late response
+  can no longer undo a newer choice or leave the new printer waiting.
+- Printer search keeps a typed API key only for the same visible connection prompt. Screen readers
+  identify each action by printer and address. Edits made while saving settings stay in the form.
+
+### Added
+- Confirmed stock-firmware filament deductions provide local receipts to compatible Spooler versions
+  for Statistics without a second weight change ([#270](https://github.com/bloodf/u1control/issues/270)).
+
+### Documentation
+- Clarified when print setup opens and [how to check for a capability collision](docs/features.md#troubleshooting-a-capability-collision)
+  without changing saved process presets ([#266](https://github.com/bloodf/u1control/issues/266)).
+
 ## [0.40.0] - 2026-12-14
 
 **Please test**
