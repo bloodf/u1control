@@ -275,9 +275,10 @@ class CloudPrintSetupTests(PluginCase):
             result = self.run_setup()
             self.assertEqual(result.status, "success", result.message)
             self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.fake.scripts))
-            with open(self.path) as f:   # the account's U1 by its serial, never a LAN address
+            with open(self.path) as f:   # the account's U1 by an opaque id (U1-056), never a LAN address or its serial
                 last = f.read().splitlines()[-1]
-            self.assertTrue(last.startswith(self.ns["bridge"].ROUTE + snapcloud.HOST + "/" + SN + " #"), last)
+            self.assertEqual(last, self.ns["bridge"].route_line(snapcloud.HOST + "/" + SN, self.key, snapcloud.HOST + "/"))
+            self.assertNotIn(SN, last)
             with open(self.path, "rb") as f:
                 self.assertEqual(post(self.port, self.key, f.read(), True)[0], 201)
         self.assertEqual(self.fake.started, ["part.gcode"])
@@ -336,7 +337,7 @@ class BridgeCloudTests(PluginCase):
         with self.assertRaises(self.ns["bridge"].Refused) as e:
             self.upload(lambda: False)
         self.assertEqual(e.exception.status, 403)
-        self.assertIn("files.example.com", str(e.exception))
+        self.assertEqual(str(e.exception), "Allow the request OrcaSlicer shows, then send again")   # U1-052
 
     def test_the_clouds_own_reason_is_said(self):
         self.client.upload = mock.Mock()
