@@ -970,6 +970,21 @@ MESSAGES = {
         '%s ahora envía a la nueva dirección de red de la U1; guarde el perfil para conservarlo',
         '%s sendet jetzt an die neue Netzwerkadresse des U1; speichern Sie das Profil, um das beizubehalten',
         '%s 现在发送到 U1 的新网络地址；保存预设以保留此更改'),
+    "The U1 of %s moved: click the Wi-Fi icon next to the printer and enter %s": _m(
+        'A U1 de %s mudou de endereço: clique no ícone de Wi-Fi ao lado da impressora e digite %s',
+        'La U1 de %s cambió de dirección: haga clic en el icono de Wi-Fi junto a la impresora e introduzca %s',
+        'Der U1 von %s hat eine neue Adresse: Klicken Sie auf das WLAN-Symbol neben dem Drucker und geben Sie %s ein',
+        '%s 的 U1 已更换地址：点击打印机旁的 Wi-Fi 图标并输入 %s'),
+    "Allow the request OrcaSlicer shows, then send again": _m(
+        'Permita a solicitação que o OrcaSlicer mostra e envie novamente',
+        'Permita la solicitud que muestra OrcaSlicer y vuelva a enviar',
+        'Erlauben Sie die Anfrage, die OrcaSlicer anzeigt, und senden Sie dann erneut',
+        '允许 OrcaSlicer 显示的请求，然后重新发送'),
+    "The spools linked to %s were not moved to %s (%s): link them again on the toolhead cards": _m(
+        'Os carretéis vinculados a %s não foram movidos para %s (%s): vincule-os de novo nos cartões dos cabeçotes',
+        'Las bobinas vinculadas a %s no se movieron a %s (%s): vuelva a vincularlas en las tarjetas de los cabezales',
+        'Die mit %s verknüpften Spulen wurden nicht nach %s verschoben (%s): Verknüpfen Sie sie erneut auf den Druckkopfkarten',
+        '链接到 %s 的料卷未移到 %s（%s）：请在打印头卡片上重新链接'),
     # ------------------------------------------------------------ the setup guide (guide.py, wizard window)
     "Set up U1 Control": _m(
         "Configurar o U1 Control",

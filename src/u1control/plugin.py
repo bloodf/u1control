@@ -64,8 +64,9 @@ MAX_ORIGINS = 16   # printers and Spoolman addresses remembered for the load-tim
 _store = None
 _store_lock = threading.Lock()
 _page_ref = lambda: None   # the U1 Control tab once loaded (weakref)
-_pipeline_done = set()   # process presets U1 print setup was already offered for this session
-_host_done = set()       # printer presets given U1 Control's address (or told how) this session
+_pipeline_done = set()   # process presets whose U1 print setup write is running or failed this session (U1-029)
+_host_done = set()       # printer preset plans running, failed or only told (a notice) this session: a written one
+                         # is planned again on the next selection, so after OrcaSlicer's Discard it is offered again
 _presets_lock = threading.Lock()   # preset edits (begin_update/commit) run one at a time, off the UI thread
 _queue_on_main = None    # OrcaSlicer's queue_on_main, once it hands it to the printer agent
 UI_WAIT = 5.0            # seconds a script's worker thread waits for the UI thread to read the presets
@@ -887,12 +888,19 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 changes.pop("preset_hosts", None)   # only host_plan keeps them, never the page
                 if browser and set(changes) & {"printers", "bridge_used"}:
                     raise TabOnly()
-                self._settings().update(changes)
+                before = self._settings().effective()
+                after = self._settings().update(changes)
+                old_label, new_label = (settings.printer_label(c.get("printer_name")) for c in (before, after))
                 result = {"saved": True}
                 try:
                     self._select(svc)
                 except Exception as e:   # saved, but the new settings name no usable U1
                     result["connect_error"] = str(e)
+                if old_label.casefold() != new_label.casefold() and not any(   # U1-028: its links follow the name
+                        p["name"] and settings.printer_label(p["name"]).casefold() == old_label.casefold()
+                        for p in after["printers"]):   # a saved printer named so keeps its links
+                    threading.Thread(target=self._move_links, args=(svc, old_label, new_label),
+                                     name="u1control-printer-rename", daemon=True).start()
                 self._post(self._config_message())
                 self._post({"type": "reply", "id": data.get("id"), "result": result})
                 if not browser:   # Snapmaker Cloud on or off, a cloud U1 chosen: the bridge first, as for "printers"
@@ -1045,15 +1053,22 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         config = self._config_message()   # here: it reads OrcaSlicer's presets, which only the UI thread may
 
         def finish():
-            if old_label.casefold() != new_label.casefold():
-                try:
-                    log("printer renamed: %d spool links moved" % sm.relabel(svc._spoolman(), old_label, new_label))
-                except Exception as e:   # Spoolman away: the links keep the old name until linked again
-                    log("printer renamed: spool links not moved (%r)" % e)
+            self._move_links(svc, old_label, new_label)
             self._post(config)
             self._post({"type": "reply", "id": data.get("id"), "result": {"saved": True}})
             self._post({"type": "selection_changed"})
         threading.Thread(target=finish, name="u1control-printer-edit", daemon=True).start()
+
+    def _move_links(self, svc, old_label, new_label):
+        """A printer renamed: its Spoolman links ("<old> T<n>") follow. Any thread but the UI thread (Spoolman I/O).
+        A move that fails is said on the page (U1-028), not only logged: the toolheads show no spools until then."""
+        if old_label.casefold() == new_label.casefold():
+            return
+        try:
+            log("printer renamed: %d spool links moved" % sm.relabel(svc._spoolman(), old_label, new_label))
+        except Exception as e:   # Spoolman away: the links keep the old name until linked again
+            log("printer renamed: spool links not moved (%r)" % e)
+            self._post({"type": "notice", "text": tr(LINKS_NOT_MOVED) % (old_label, new_label, e)})
 
     def _discover(self, rid, force):
         store = self._settings()
@@ -1188,11 +1203,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         except Exception as e:
             log("printer preset address not checked: %r" % e)
             hplan = None
-        if hplan is not None and hplan[2] == HOST_ADDED and not cfg.get("auto_add_pipeline"):   # Expert: say how, write nothing
-            self._post({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
+        if hplan is not None and hplan[2] in (HOST_ADDED, HOST_MOVED) and not cfg.get("auto_add_pipeline"):
+            # Expert: say how, write nothing (U1-030: a U1 that moved too)
+            self._post({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"] if hplan[2] == HOST_ADDED
+                        else tr(MOVED_BY_HAND) % (hplan[0], hplan[1]["print_host"])})
             hplan = None
         elif hplan is not None and not hplan[1]:   # a system preset: say how, never change it
-            self._post({"type": "notice", "text": tr(hplan[2])})
+            self._post({"type": "notice", "text": tr(hplan[2]) % hplan[3] if len(hplan) > 3 else tr(hplan[2])})
             hplan = None
         message = self._config_message()   # the Settings page says whether this preset runs it
 
@@ -1338,7 +1355,8 @@ def ensure_pipeline(cfg):
 
 def pipeline_plan(cfg):
     """UI thread: (process preset name, new slicing_pipeline_plugin value) when "U1 print setup" should be added to
-    the selected U1 process preset (once per preset name per session), else None. Only reads presets: OrcaSlicer's
+    the selected U1 process preset (again on each selection when a Discard dropped it; a failed write is not
+    retried this session), else None. Only reads presets: OrcaSlicer's
     preset bundle is read on the UI thread, never on a plugin thread."""
     if not cfg.get("auto_add_pipeline"):
         return None
@@ -1347,12 +1365,10 @@ def pipeline_plan(cfg):
     if not is_u1_name(printer.config_value("printer_model"), printer.name, printer.config_value("inherits")):
         return None
     name = bundle.current_process_preset().name
-    if name in _pipeline_done:
-        return None
-    _pipeline_done.add(name)  # before trying: a failure must not retry on every event
     value = settings.with_pipeline(bundle.full_config_value("slicing_pipeline_plugin"))
-    if value is None:
+    if value is None or name in _pipeline_done:
         return None
+    _pipeline_done.add(name)  # before trying: a failure must not retry on every event (apply_pipeline clears it)
     return name, value
 
 
@@ -1365,6 +1381,7 @@ def apply_pipeline(plan):
     tx = orca.host.preset.process.begin_update("")
     tx.set("slicing_pipeline_plugin", value)
     tx.commit()
+    _pipeline_done.discard(name)   # written: a Discard that drops it again is planned again (U1-029)
     try:
         ui = orca.host.ui
         ui.push_notification(ui.NotificationLevel.RegularNotificationLevel,
@@ -1381,6 +1398,7 @@ BRIDGE_ADDED = ("%s now sends through U1 Control, so Print and Send go to the U1
                 "preset to keep it")
 BRIDGE_REMOVED = "%s sends straight to your U1 again; save the preset to keep it"
 HOST_MOVED = "%s now sends to the U1's new network address; save the preset to keep it"
+MOVED_BY_HAND = "The U1 of %s moved: click the Wi-Fi icon next to the printer and enter %s"
 BRIDGE_SYSTEM = ("To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: "
                  "U1 Control leaves OrcaSlicer's own presets as they are")
 
@@ -1393,7 +1411,9 @@ def host_plan(cfg):
     - The preset on the bridge but at most one saved U1: back to that U1's own address.
     - No address at all: Settings > Printer address, else the saved U1 in use (one found on the network). Without print_host OrcaSlicer greys out Print and
       offers only Export G-code (MainFrame::can_send_gcode), so U1 print setup never runs.
-    Once per preset and wanted address per session; None when there is nothing to do."""
+    A system preset is never changed: its plan has values {} and a notice (+ the notice's argument). Planned again
+    on each selection once written (a Discard drops it); a notice or a failed write once per session. None when
+    there is nothing to do."""
     bundle = orca.host.preset_bundle()
     printer = bundle.current_printer_preset()
     if not is_u1_name(printer.config_value("printer_model"), printer.name, printer.config_value("inherits")):
@@ -1418,11 +1438,17 @@ def host_plan(cfg):
         if len(values) > 2 or not (current == values["print_host"] and preset_value(bundle, printer, "printhost_apikey") == key):
             plan = (printer.name, {} if getattr(printer, "is_system", False) else values,
                     BRIDGE_SYSTEM if getattr(printer, "is_system", False) else BRIDGE_ADDED)
+            own = {"host": current, "api_key": clean(preset_value(bundle, printer, "printhost_apikey"))}
             if plan[1] and current and not on_bridge(current) and not clean(cfg.get("host")) and not cfg.get("printers"):
                 # its U1 is known from this preset alone: kept for this preset (never as Settings > Printer address,
                 # which every preset would then use), so switching Snapmaker Cloud off gives it back (BRIDGE_REMOVED)
-                plan += ({settings.preset_key(printer.name): {"host": current,
-                                         "api_key": clean(preset_value(bundle, printer, "printhost_apikey"))}},)
+                plan += ({"preset_hosts": {settings.preset_key(printer.name): own}},)
+            elif plan[1] and current and not on_bridge(current) and cfg.get("printers") \
+                    and not any(settings.same_printer(p["host"], current) for p in cfg["printers"]) \
+                    and not settings.same_printer(clean(cfg.get("host")), current):
+                # U1-032: a U1 only this preset knew joins the saved printers (named after the preset), so the
+                # print setup still offers it once the preset sends through the bridge
+                plan += ({"printer": {"name": printer.name, **own}},)
     elif cfg.get("auto_add_pipeline") and on_bridge(current) and len(cfg.get("printers") or []) <= 1 \
             and not cloud_chosen(cfg):
         own = kept_host(cfg, printer.name)
@@ -1432,7 +1458,9 @@ def host_plan(cfg):
     elif current and not on_bridge(current) and moved_to(current):
         if not getattr(printer, "is_system", False):
             plan = (printer.name, {"print_host": discover.with_host(current, moved_to(current))}, HOST_MOVED)
-    elif not current and bridge_target(cfg) and not getattr(printer, "is_system", False):   # Settings > Printer address, else the saved U1 in use (found ones)
+    elif not current and bridge_target(cfg) and getattr(printer, "is_system", False):
+        plan = (printer.name, {}, NO_PRESET_HOST, bridge_target(cfg)["host"])   # U1-008: the address to type
+    elif not current and bridge_target(cfg):   # Settings > Printer address, else the saved U1 in use (found ones)
         direct = bridge_target(cfg)
         values = {"print_host": direct["host"]}
         key = direct["api_key"]
@@ -1448,6 +1476,18 @@ def host_plan(cfg):
     return plan
 
 
+def _keep_own_u1(store, keep):
+    """host_plan's 4th item kept: {"preset_hosts": {...}} for this preset, or {"printer": {...}} added to the saved
+    printers. True when the store holds it afterwards."""
+    if "printer" not in keep:
+        return all(k in store.update(keep)["preset_hosts"] for k in keep["preset_hosts"])
+    host = keep["printer"]["host"]
+    saved = store.effective()["printers"]
+    if not any(settings.same_printer(p["host"], host) for p in saved):
+        saved = store.update({"printers": saved + [keep["printer"]]})["printers"]
+    return any(settings.same_printer(p["host"], host) for p in saved)
+
+
 def apply_host(plan):
     """Plugin thread (begin_update blocks until the UI thread applied it): write a host_plan into the selected
     printer preset, unsaved like a hand edit. Returns the preset name when written."""
@@ -1459,8 +1499,8 @@ def apply_host(plan):
         _host_done.discard((name, values.get("print_host", ""), notice))
         return None
     if len(plan) > 3:   # the preset's own U1, kept before the preset loses it (host_plan)
-        try:   # an address clean_preset_hosts refuses isn't kept: the preset then keeps it too
-            kept = all(k in get_store(None).update({"preset_hosts": plan[3]})["preset_hosts"] for k in plan[3])
+        try:   # an address clean_preset_hosts/clean_printers refuses isn't kept: the preset then keeps it too
+            kept = _keep_own_u1(get_store(None), plan[3])
         except Exception as e:   # another window holds the settings: the preset stays as it is, tried again later
             kept = False
             log("printer preset %s: its address could not be kept (%s)" % (name, e))
@@ -1471,8 +1511,8 @@ def apply_host(plan):
     for k, v in values.items():
         tx.set(k, v)
     tx.commit()
-    for other in [d for d in _host_done if d[0] == name and d != (name, values.get("print_host", ""), notice)]:
-        _host_done.discard(other)   # the preset changed: going back to an earlier address is planned again
+    for other in [d for d in _host_done if d[0] == name]:
+        _host_done.discard(other)   # written (U1-029): planned again after a Discard, as is an earlier address
     if notice == BRIDGE_ADDED:
         get_store(None).update({"bridge_used": True})   # the bridge runs from now on, even with one U1 left
     try:
@@ -1499,6 +1539,8 @@ PORT_TAKEN = ("another program uses port %d, so U1 Control's print bridge can't 
               "the U1; close that program, then restart OrcaSlicer")
 CLOUD_ROUTE = snapcloud.HOST + "/"   # bridge.route_line of a print set up for the account's U1: + its serial
 CLOUD_MOVED = "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again"
+ALLOW_THEN_SEND = "Allow the request OrcaSlicer shows, then send again"
+LINKS_NOT_MOVED = "The spools linked to %s were not moved to %s (%s): link them again on the toolhead cards"
 
 
 MAP_CHANGED = ("the U1's toolhead map changed during the upload; the file is on the U1, nothing was started. Check the "
@@ -1555,7 +1597,7 @@ from plugin_bridge import (  # noqa: E402,F401  (moved out to keep plugin.py und
     SentElsewhere, remember_printer, cover_fans, known_commands, printer_commands, setup_pa,
     setup_job, rfid_flags, setup_spools, doing, remember_choice, open_setup,
     _run_setup_command, show_settings_tab, show_tab_after_print, _clean_answer, ask_setup, _post_top_view,
-    _still_valid, setup_sent, setup_sent_line, _tail_lines)
+    _still_valid, setup_sent, setup_sent_line, _tail_lines, _route_hosts)
 # ====================================================================== printer agent
 
 pa = orca.printer_agent
@@ -2186,6 +2228,12 @@ def _send_rows():
     auto = bool(cfg.get("auto_add_pipeline"))
     rows = [(tr("U1 printer preset"), auto, tr("U1 Control fills in its address when you select it.") if auto
              else tr("Expert mode: set the preset's address yourself, or turn on its automation in Settings."))]
+    if auto and _guide_preset["system"] and (bridge_wanted(cfg) or not _guide_preset["host"]):
+        # U1-008: OrcaSlicer's own U1 preset is never changed: say what to do instead of a green row
+        target = bridge_target(cfg)
+        rows[0] = (tr("U1 printer preset"), False, tr(BRIDGE_SYSTEM) if bridge_wanted(cfg) else
+                   tr(NO_PRESET_HOST) % target["host"] if target else
+                   tr("Select your Snapmaker U1 printer and set its IP (Wi-Fi icon next to the printer)."))
     if bridge_wanted(cfg):
         problem = bridge_problem()
         rows.append((tr("Print bridge"), not problem, problem or tr("Running: you pick the U1 in the print setup.")))
@@ -2225,9 +2273,22 @@ def _guide_ask_printer(args):
             raise ValueError(tr(NOT_ALLOWED) % host) from None
 
 
+_guide_preset = {"system": False, "host": ""}   # the selected printer preset, read for the guide's Print and Send
+
+
 def _guide_ask_send(args):
-    """The guide window's UI thread, before its Print and Send check: the print bridge's address."""
+    """The guide window's UI thread, before its Print and Send check: the print bridge's address, and the selected
+    printer preset (read here: never off the UI thread) for _send_rows."""
     ask_bridge()
+    try:
+        bundle = orca.host.preset_bundle()
+        printer = bundle.current_printer_preset()
+        u1_preset = is_u1_name(printer.config_value("printer_model"), printer.name, printer.config_value("inherits"))
+        _guide_preset.update(system=bool(u1_preset and getattr(printer, "is_system", False)),
+                             host=clean(preset_value(bundle, printer, "print_host")))
+    except Exception as e:   # no preset to read: the row says what Automagic does
+        log("setup guide: printer preset not read (%r)" % e)
+        _guide_preset.update(system=False, host="")
 
 
 GUIDE_BEFORE = {"find_printers": _guide_ask, "check_printer": _guide_ask_printer, "check_send": _guide_ask_send}

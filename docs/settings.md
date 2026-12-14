@@ -56,9 +56,9 @@ These settings are the same in Automagic and Expert mode.
 |---|---|---|
 | `host` | `""` | Printer address. Blank uses the address of the selected U1 printer preset. |
 | `api_key` | `""` | Moonraker API key, only when the printer requires one. Never sent to the page. |
-| `printer_name` | `Snapmaker U1` | Prefix of the Spoolman location that links a spool to a toolhead. Always ends in "U1". |
+| `printer_name` | `Snapmaker U1` | Prefix of the Spoolman location that links a spool to a toolhead. Always ends in "U1". Changing it moves the spools linked under the old name; if Spoolman can't be reached, a notice says to link them again. |
 | `spoolman_url` | `""` | Spoolman address. Blank uses the printer's own Spoolman link when it has one. |
-| `profile_overrides` | `{}` | Map from a tag to an exact OrcaSlicer filament preset, see below. |
+| `profile_overrides` | `{}` | Map from a tag to an exact OrcaSlicer filament preset, imported into `matches.json` once, see below. |
 | `printers` | `[]` | Saved U1s (`name`, `host`, `api_key`), see below. Empty: everything works as above. |
 | `active_printer` | `""` | Address of the printer in use; the tab and the next print setup start on it. |
 
@@ -153,8 +153,10 @@ There's no fallback to your LAN printer while Snapmaker Cloud is on; turn it off
 
 ## Profile overrides
 
-`profile_overrides` picks an exact filament preset for a tag, ahead of the automatic choice. Keys are
-checked in this order and are not case sensitive; a key only counts when the preset exists.
+To pin an exact filament preset for a tag, use **Change** on the toolhead card: the choice is kept in
+`matches.json` and wins over the automatic one. `profile_overrides` is read once: U1 Control imports it into
+`matches.json` the first time it matches presets and sets `overrides_migrated`; a key added or changed afterwards
+is ignored. Keys are checked in this order and are not case sensitive; a key only counts when the preset exists.
 
 ```json
 {

@@ -51,7 +51,7 @@ class FileTests(unittest.TestCase):
     def test_route_counts_only_with_this_installs_key(self):   # M9
         path = os.path.join(self.dir, "a.gcode")
         write(path, "G1 X1\n" + bridge.route_line("10.0.0.6", "k1") + "\n")
-        self.assertEqual(bridge.routed_host(path, "k1"), "10.0.0.6")
+        self.assertEqual(bridge.resolve_route(bridge.routed_host(path, "k1"), "k1", ["10.0.0.6"]), "10.0.0.6")
         self.assertEqual(bridge.routed_host(path, "k2"), "")   # written by another install: not routed
         write(path, "G1 X1\n" + bridge.ROUTE + "10.0.0.6\n")   # a downloaded file naming a printer
         self.assertEqual(bridge.routed_host(path, "k1"), "")
@@ -82,7 +82,7 @@ class PluginTests(unittest.TestCase):
         ns = fakes.load_wheel(self.artifact)
         return orca, ns
 
-    def test_empty_print_host_never_fills_a_system_preset(self):   # M5
+    def test_empty_print_host_never_fills_a_system_preset(self):   # M5; U1-008: says the address to type
         orca, ns = self.load(preset={"name": "Snapmaker U1 (0.4 nozzle)", "printer_model": "Snapmaker U1",
                                      "slicing_pipeline_plugin": '"U1 print setup"'})
         page = ns["U1ControlPage"]()
@@ -95,7 +95,10 @@ class PluginTests(unittest.TestCase):
             p.is_system = True
             return p
         bundle.current_printer_preset = system
-        self.assertIsNone(ns["host_plan"](page._config()))
+        self.assertEqual(ns["host_plan"](page._config()),
+                         ("Snapmaker U1 (0.4 nozzle)", {}, ns["NO_PRESET_HOST"], "192.168.1.5"))
+        self.assertIsNone(ns["apply_host"](("Snapmaker U1 (0.4 nozzle)", {}, ns["NO_PRESET_HOST"], "192.168.1.5")))
+        self.assertEqual(orca.printer_calls, [])
 
     def test_sync_project_keeps_the_heads_type_when_the_tag_has_none(self):   # L14
         _, ns = self.load(filament_names=["Generic PLA @U1"])

@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Changed
+- **`profile_overrides` is documented as what it is: imported into `matches.json` once.** To pin a preset, use
+  **Change** on the toolhead card (docs/settings.md, README, README.pt-BR; Fable review U1-022).
 - **Docs match the product.** SECURITY.md, the README privacy text and the Orca Cloud description now say what the
   opt-in Snapmaker Cloud mode contacts, and list the print bridge, printer search, Snapmaker Orca's local helper and
   the AI assistant operations. README, features, settings and architecture docs use the page's current menu names,
@@ -16,6 +18,23 @@
   `i18n_text_multiace.py`. Same behaviour; the build and the tests now refuse any module over 150 kB (U1-003).
 
 ### Fixed
+- **OrcaSlicer's own U1 printer preset with no address now gets a notice with the address to type.** U1 Control
+  still never changes a system preset, but it no longer stays silent while Print is greyed out, and the setup guide's
+  Print and Send row is no longer green for it (Fable review U1-008).
+- **Changing Settings > Printer name moves the spools' Spoolman links**, as renaming a saved printer does. When the
+  move fails (Spoolman away), either way, a notice says to link the spools again instead of only a log line (U1-028).
+- **Print setup and the preset address are offered again after OrcaSlicer's Discard.** A written change is planned
+  again on the next preset selection; only a failed write is not retried in the session (U1-029).
+- **Expert mode no longer rewrites the printer preset when a U1 moves to a new address**: a notice gives the new
+  address instead, as for a preset without one (U1-030).
+- **A U1 known only from its printer preset joins the saved printers** (named after the preset) before the preset
+  is pointed at the print bridge, so the print setup still offers it (U1-032).
+- **The first cloud Print or Send while OrcaSlicer asks for the storage host says what to do**: "Allow the request
+  OrcaSlicer shows, then send again" (U1-052).
+- **Sliced G-code no longer carries the printer's address or the cloud U1's serial number.** The bridge's route line
+  now holds an opaque id (an HMAC of the address under the bridge key) that the bridge resolves against the saved
+  printers and the chosen cloud U1; an unknown id is refused as an unknown address was. Files made by earlier
+  versions still route (U1-056).
 - **Extended Firmware location mirror: manual Spoolman locations survive unrelated toolhead changes.** Changing the
   spool in one head no longer rewrites the location of a spool that stayed in another head, so a location you edited
   by hand stays. Duplicate spool ids on several heads are left alone instead of alternating, incomplete printer
