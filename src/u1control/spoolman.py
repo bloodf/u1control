@@ -286,10 +286,15 @@ def on_other_printer(location, others):
     return bool(m and others) and m.group(1) in {_location_key(o) for o in others}
 
 
+PLAIN_NAMES = ("u1", "snapmaker u1")   # location prefixes any U1 may claim (location_score)
+
+
 def location_score(location, printer_name, head, others=()):
     """How surely a Spoolman location binds toolhead index `head` (0-based) of this printer, the same
     rule Spooler uses: 2 for "<printer name> T<n>", 1 for any name ending in the word "U1" (the old
-    "U1 T<n>" included) unless it is exactly one of `others` (the other known printers' prefixes), 0 for none."""
+    "U1 T<n>" included) unless it is exactly one of `others` (the other known printers' prefixes), 0 for none.
+    With other known printers only the plain model names ("U1", "Snapmaker U1") score 1: a removed or renamed
+    printer's "<name> U1 T<n>" would otherwise bind on every printer left (U1-011)."""
     key, suffix = _location_key(location), " t%d" % (head + 1)
     if not key.endswith(suffix):
         return 0
@@ -298,6 +303,8 @@ def location_score(location, printer_name, head, others=()):
         return 2
     if name in {_location_key(o) for o in others}:
         return 0
+    if others:
+        return 1 if name in PLAIN_NAMES else 0
     return 1 if re.fullmatch(r"(?:.*\s)?u1", name) else 0
 
 

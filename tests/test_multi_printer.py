@@ -43,6 +43,20 @@ class LocationRules(unittest.TestCase):
         self.assertEqual(sm.bindings_from_locations(spools, "Office U1"), {0: 7, 1: 9})
         self.assertEqual(sm.bindings_from_locations(spools, "Office U1", [GARAGE]), {1: 9})
 
+    def test_removed_printers_spools_bind_on_no_printer_left(self):
+        """U1-011 (repro p2/t2.py): Garage removed, Lab added; Garage's spool binds on neither."""
+        spools = [spool(7, "Garage U1 T1")]
+        cfg = {"printers": settings.clean_printers([{"name": "Office", "host": "10.0.0.2", "api_key": ""},
+                                                    {"name": "Lab", "host": "10.0.0.3", "api_key": ""}]),
+               "printer_name": "Snapmaker U1"}
+        known = settings.printer_locations(cfg)
+        for p in known:
+            self.assertEqual(sm.bindings_from_locations(spools, p["name"], settings.other_labels(known, p["host"])),
+                             {}, p["name"])
+        # the plain model names still bind on any of them
+        plain = [spool(8, "U1 T2"), spool(9, "snapmaker  u1 T3")]
+        self.assertEqual(sm.bindings_from_locations(plain, "Office U1", ["Lab U1"]), {1: 8, 2: 9})
+
     def test_best_spool_leaves_spools_on_another_printer(self):
         head = {"type": "PLA", "colour": "#111111", "vendor": ""}
         spools = [spool(7, "Garage U1 T1"), spool(9, "", colour="151515")]
