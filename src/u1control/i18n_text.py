@@ -1126,6 +1126,16 @@ MESSAGES = {
         'la U1 aún tiene un mapa de cabezales de una impresión que no empezó; reinicie la U1 (o inicie y cancele cualquier impresión en ella) y vuelva a imprimir',
         'die U1 hat noch eine Druckkopf-Zuordnung von einem Druck, der nicht gestartet wurde; starten Sie die U1 neu (oder starten Sie einen beliebigen Druck darauf und brechen Sie ihn ab) und drucken Sie dann erneut',
         'U1 仍保留着一个未开始的打印的打印头映射；请重启 U1（或在其上启动并取消任意一次打印），然后再次打印'),
+    "the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it": _m(
+        'a U1 tem o mapa de cabeças %s de uma configuração de impressão anterior; imprima de novo e confirme-o, ou reinicie a U1 para limpá-lo',
+        'la U1 tiene el mapa de cabezales %s de una configuración de impresión anterior; vuelva a imprimir y confírmelo, o reinicie la U1 para borrarlo',
+        'die U1 hat die Druckkopf-Zuordnung %s von einer früheren Druckeinrichtung; drucken Sie erneut und bestätigen Sie sie, oder starten Sie die U1 neu, um sie zu löschen',
+        'U1 仍保留着之前打印设置的打印头映射 %s；请再次打印并确认它，或重启 U1 以清除它'),
+    "%s is now at %s": _m(
+        '%s mudou para %s',
+        '%s cambió a %s',
+        '%s ist jetzt unter %s',
+        '%s 已移至 %s'),
     "The setup guide is already open.": _m(
         "O guia de configuração já está aberto.",
         "La guía de configuración ya está abierta.",

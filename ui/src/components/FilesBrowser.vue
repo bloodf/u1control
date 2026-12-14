@@ -10,9 +10,8 @@ import InputText from 'primevue/inputtext';
 import { fuzzyFilter, OuiFileBrowser, OuiHint, OuiIcon, useFileBackend, type OuiFile, type OuiFileBackend, type OuiFileBrowserLabels, type OuiFileMenuItem } from '@orca-plugins/ui-foundation/src/components';
 import { download as downloadIcon, folderMove, printer, rename, trash } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';
-import { s, run, tracker, printerName, lanOnly, guidedWhy } from '../app/store';
+import { s, run, tracker, lanOnly, guidedWhy, printFile } from '../app/store';
 import { newFolder, watchThumb } from '../app/thumbs';
-import { ask } from '../core/dialog';
 import { t, tn, fmt } from '../core/i18n';
 import { fileKind, folderTree, rootOf } from '../core/logic';
 
@@ -126,8 +125,7 @@ onBeforeUnmount(() => unwatch.forEach(stop => stop()));
 const printWhy = guidedWhy;
 async function print(id: string) {
   if (printWhy.value) { tracker.notify('info', printWhy.value); return; }
-  if (!await ask({ title: t('act.print'), text: t('confirm.print.text', { name: nameOf(id), printer: printerName.value }), yes: t('confirm.print.yes'), no: t('common.goBack') })) return;
-  await run({ key: 'print', label: t('act.print'), cmd: 'print_file', args: { path: id }, okText: t('ok.print'), timeoutMs: 60000 });
+  await printFile(t('act.print'), nameOf(id), id);
 }
 async function download(id: string) {
   const r = await run({ key: `dl:${id}`, label: t('act.download'), cmd: 'download', args: { path: id }, timeoutMs: 120000 });

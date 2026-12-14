@@ -17,7 +17,7 @@ OrcaSlicer 2.5 has no MCP server for plugins. There, nothing on this page applie
 
 ## What the assistant can do
 
-Reading is always allowed, at every AI control level:
+Reading is always allowed, at every AI control level, except the camera:
 
 | Operation | What it gives |
 |---|---|
@@ -26,12 +26,12 @@ Reading is always allowed, at every AI control level:
 | `toolheads` | The filament in each of the four toolheads (type, vendor, colour), RFID tag, nozzle, temperature |
 | `filament_mapping` | The OrcaSlicer filament preset U1 Control matches to each loaded toolhead |
 | `files` | The G-code files on the U1, newest first |
-| `camera_snapshot` | A camera picture, saved in `~/Downloads/u1control` (and returned as base64 with `inline: true`) |
 
 Control depends on the printer's AI control level:
 
 | Operation | Off | Pause and cancel | Full |
 |---|---|---|---|
+| `camera_snapshot` (a picture of the room, returned as base64; also saved in `~/Downloads/u1control` with `save: true`) | no | yes | yes |
 | `pause`, `cancel` | no | yes | yes |
 | `resume` | no | no | yes |
 | `upload` (a `.gcode` file from `~/Downloads/u1control` or OrcaSlicer's slicing folder; never starts it) | no | no | yes |

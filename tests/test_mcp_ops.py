@@ -5,6 +5,7 @@ orca.register_operation records what is offered, OrcaSlicer 2.5.3 (no register_o
 level is changed only by its own page message from the U1 Control tab. Never a real printer.
 Run: python3 -m unittest tests/test_mcp_ops.py -v"""
 
+import base64
 import json
 import os
 import pathlib
@@ -25,7 +26,7 @@ KEY = "secret-api-key-123"
 JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
 # operation -> (level needed, arguments that make it succeed on an idle fake U1)
 CASES = {
-    "status": ("off", {}), "toolheads": ("off", {}), "files": ("off", {}), "camera_snapshot": ("off", {}),
+    "status": ("off", {}), "toolheads": ("off", {}), "files": ("off", {}), "camera_snapshot": ("pause", {}),
     "filament_mapping": ("off", {}),
     "pause": ("pause", {}), "cancel": ("pause", {}),
     "resume": ("full", {}), "print_start": ("full", {"file": "a.gcode"}),
@@ -68,7 +69,7 @@ class Ops(unittest.TestCase):
     def test_every_operation_is_offered_with_its_read_or_change_flag(self):
         self.assertEqual(set(self.ops_by_name), set(CASES) | {"printers"})
         for name, (need, _) in CASES.items():
-            self.assertEqual(self.ops_by_name[name][1], need != "off", name)
+            self.assertEqual(self.ops_by_name[name][1], need != "off" and name != "camera_snapshot", name)   # it reads
             self.assertEqual(self.ops_by_name[name][2]["type"], "object")
 
     def test_each_operation_at_each_level(self):
@@ -168,12 +169,18 @@ class Ops(unittest.TestCase):
         self.run_op("print_start", {"file": "a.gcode"})
         self.assertEqual(self.fake.started, ["a.gcode"])
 
-    def test_camera_snapshot_is_saved_and_optionally_inline(self):
-        reply = self.run_op("camera_snapshot", {"inline": True})
+    def test_camera_snapshot_needs_pause_is_inline_and_saved_only_when_asked(self):
+        """U1-049: not at "Off"; the picture comes back inline and a file is written only with save: true."""
+        with self.assertRaises(mcp_ops.Refused):
+            self.run_op("camera_snapshot", {})
+        self.set_level("pause")
+        reply = self.run_op("camera_snapshot", {})
+        self.assertEqual((reply["mime"], base64.b64decode(reply["base64"])), ("image/jpeg", JPEG))
+        self.assertNotIn("path", reply)
+        self.assertEqual(os.listdir(self.tmp), ["part.gcode"])
+        reply = self.run_op("camera_snapshot", {"save": True})
         with open(reply["path"], "rb") as f:
             self.assertEqual(f.read(), JPEG)
-        self.assertEqual(reply["mime"], "image/jpeg")
-        self.assertNotIn("base64", self.run_op("camera_snapshot", {}))
 
     def test_files_and_toolheads(self):
         files = self.run_op("files", {"limit": 1})

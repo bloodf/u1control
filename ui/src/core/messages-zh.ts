@@ -230,6 +230,7 @@ export const zhCN: Record<MessageKey, string> = {
   'scr.connecting': '正在连接屏幕…',
   'scr.hint': '点击画面即可点按触摸屏（Extended Firmware 的远程屏幕）。',
   'scr.alt': '打印机触摸屏：点击即可点按',
+  'scr.pointer': '远程屏幕需要鼠标或触控操作，无法用键盘操作。',
 
   'heads.title': '工具头',
   'heads.empty': '空',
@@ -452,6 +453,7 @@ export const zhCN: Record<MessageKey, string> = {
   'confirm.delete.yes': '删除',
   'confirm.print.text': '在 {printer} 上打印 {name}？工具头映射和打印选项保持打印机上次的设置。',
   'confirm.print.yes': '开始打印',
+  'confirm.print.map': 'U1 仍保留着之前打印设置的打印头映射 {map}，此次打印将按它进行。',
 
   'console.title': 'G-code 控制台',
   'console.placeholder': '例如 M105 或 GET_PRINT_TASK_CONFIG',
@@ -672,7 +674,7 @@ export const zhCN: Record<MessageKey, string> = {
   'conn.printers': '打印机',
   'conn.printersHelp': '多台 U1 共用一个打印机预设：在此逐台添加，然后通过顶部或打印准备中的打印机选择在它们之间切换。',
   'ai.title': 'AI 助手',
-  'ai.help': '让 AI 助手通过 OrcaSlicer 2.6 的 MCP 服务器使用 U1 Control（偏好设置 > 通用 > AI 功能）。读取始终允许；其余由每台打印机的选择决定。',
+  'ai.help': '让 AI 助手通过 OrcaSlicer 2.6 的 MCP 服务器使用 U1 Control（偏好设置 > 通用 > AI 功能）。读取始终允许，但摄像头除外，它需要“暂停和取消”或“完全”；其余由每台打印机的选择决定。',
   'ai.needs': '需要 OrcaSlicer 2.6 或更新版本。',
   'ai.warn': '“完全”允许任何能访问 OrcaSlicer MCP 服务器的人在无人看管时让此打印机开始打印和加热。该服务器也能点击这里的按钮，包括此选择。',
   'ai.noPrinters': '请先在“打印机”中添加打印机。',

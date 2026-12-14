@@ -12,7 +12,7 @@ import { presetLabel } from '../core/match';
 import { ask } from '../core/dialog';
 import { t, fmt, tMaybe } from '../core/i18n';
 import { spoolName } from '../core/spool-name';
-import { family } from '../core/logic';
+import { family, typeOptions } from '../core/logic';
 import { AT_INLET, headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
 import type { Spool, Tag } from '../app/types';
 
@@ -20,7 +20,6 @@ import type { Spool, Tag } from '../app/types';
 // Spoolman spool, the spool chooser, its nozzle heater, and Load / Unload / Park (when picked up) / Edit / Read RFID.
 const props = defineProps<{ index: number }>();
 const i = props.index, n = i + 1;
-const TYPES = ['PLA', 'PLA+', 'PLA-CF', 'PETG', 'PETG-CF', 'PCTG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'PC', 'PVA', 'HIPS'];
 
 const head = computed(() => s.status?.heads[i]);
 const tag = computed<Tag | null>(() => s.status?.rfid?.[i] ?? null);
@@ -229,7 +228,7 @@ async function savePa() {
       <p class="oui-strong hc-form-title">{{ t('edit.title', { n }) }}<OuiHint v-if="tagged" :label="t('heads.tag')" :text="t('edit.rfidNote')" /></p>
       <div class="hc-grid">
         <label :for="`e${i}-v`">{{ t('edit.vendor') }}</label><InputText :id="`e${i}-v`" v-model="form.vendor" size="small" />
-        <label :id="`e${i}-tl`">{{ t('edit.type') }}</label><Select v-model="form.type" :options="TYPES" :aria-labelledby="`e${i}-tl`" size="small" />
+        <label :id="`e${i}-tl`">{{ t('edit.type') }}</label><Select v-model="form.type" :options="typeOptions(head?.type)" :aria-labelledby="`e${i}-tl`" size="small" />
         <label :for="`e${i}-s`">{{ t('edit.subtype') }}</label><InputText :id="`e${i}-s`" v-model="form.sub" size="small" />
         <span :id="`e${i}-cl`" class="hc-label">{{ t('edit.colour') }}</span>
         <div class="hc-colours" role="group" :aria-labelledby="`e${i}-cl`">

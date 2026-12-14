@@ -734,7 +734,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     for t, sid in enumerate(old):
                         if sid and old.count(sid) == 1 and sid not in now:
                             self.mirror_clear[sid] = t
-                self.mirrored = now
+                # the very first snapshot is the baseline only once Spoolman was read for it (or nothing needs a
+                # read): a Spoolman still starting would otherwise skip the first synchronization for good (U1-045)
+                if old is not None or not fresh:
+                    self.mirrored = now
             self.mirror_clear = {sid: t for sid, t in self.mirror_clear.items()
                                  if sid not in now and (not now[t] or counts[now[t]] == 1)}
             if time.monotonic() < self.mirror_retry_at:
@@ -748,6 +751,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             listed = {s["id"]: sm._location_key(s.get("location")) for s in smc.spools()
                       if isinstance(s, dict) and type(s.get("id")) is int}
             with self.lock:
+                if gen == self.generation and self.target is target and self.mirrored is None and old is None:
+                    self.mirrored = now   # U1-045: the first snapshot's read answered, so it is the baseline now
                 if gen != self.generation or self.target is not target or self.mirrored != now:
                     return
                 for sid, t in fresh.items():
@@ -1147,14 +1152,19 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                         self.screen_at = 0.0
         return True
 
-    def cmd_print_file(self, path):
+    def cmd_print_file(self, path, extruder_map=None):
+        """Start a file already on the U1. A toolhead map other than the U1's own (map_left_over) starts only when
+        the caller confirmed exactly that map (extruder_map: the page showed it in its question, U1-039)."""
         multiace_preflight.refuse_staged_reprint(path)
         path = _safe_path(path, (GCODE_ROOT,))
         if "/" not in path:   # the gcodes folder itself, not a file
             raise ValueError(tr("bad path %r") % path)
         view = self._require_idle()
-        if u1.multiace(view) and u1.map_left_over(view):
-            raise PrinterError(tr(u1.MAP_LEFT_OVER))
+        if u1.map_left_over(view):
+            if u1.multiace(view):
+                raise PrinterError(tr(u1.MAP_LEFT_OVER))
+            if extruder_map != list(view["extruder_map"][:4]):
+                raise PrinterError(tr(u1.MAP_NOT_CONFIRMED) % u1.map_text(view))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
     def cmd_save_pa(self, head):

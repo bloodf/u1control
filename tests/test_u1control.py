@@ -383,6 +383,21 @@ class PrinterTests(unittest.TestCase):
         self._call(svc, pub, "print_file", path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
 
+    def test_files_print_starts_a_left_over_map_only_once_it_was_confirmed(self):
+        """U1-039: without multiACE a map other than the U1's own is never started silently; the page shows it and
+        sends back exactly the map it showed."""
+        import u1
+        self.fake.task["extruder_map_table"] = [2, 1, 0, 3] + [0] * 28
+        self.assertEqual(u1.map_text({"extruder_map": [2, 1, 0, 3]}), "T1→T3, T3→T1")
+        svc, pub = self._service()
+        with self.assertRaisesRegex(RuntimeError, "T1→T3, T3→T1"):
+            self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        with self.assertRaisesRegex(RuntimeError, "toolhead map"):   # another map than the one the U1 holds
+            self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[0, 1, 2, 3])
+        self.assertEqual(self.fake.started, [])
+        self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
+        self.assertEqual(self.fake.started, ["b.gcode"])
+
     def test_extended_config(self):
         self.fake.extended, self.fake.version = True, "2.0.0-paxx12-24"
         svc, pub = self._service()

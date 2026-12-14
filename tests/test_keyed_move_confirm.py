@@ -124,6 +124,22 @@ class KeyedMove(unittest.TestCase):
         self.assertEqual(self.saved()[0]["host"], "10.0.0.7")
         self.assertEqual(self.ns["_moved"], {"10.0.0.5": "10.0.0.7"})
 
+    def test_every_automatic_move_is_said_once(self):
+        """U1-044: a keyless U1 that follows its serial is a notice on the open page, whoever searched; the tab's own
+        search says it in its reply instead (one line, not two)."""
+        import weakref
+        self.ns["_page_ref"] = weakref.ref(self.page)
+        keyless = {**KEYED, "api_key": ""}
+        notices = lambda: [m["text"] for m in self.posted if m.get("type") == "notice"]   # noqa: E731
+        self.store.update({"printers": [dict(keyless)], "active_printer": "10.0.0.5"})
+        self.assertEqual(self.ns["relocated"](dict(keyless))["host"], "10.0.0.7")   # Print and Send's search
+        self.assertEqual(notices(), ["Workshop is now at 10.0.0.7"])
+        self.posted.clear()
+        self.store.update({"printers": [dict(keyless)], "active_printer": "10.0.0.5"})
+        reply = self.send(type="discover", force=True)
+        self.assertEqual(reply["result"]["moved"], [{"name": "Workshop", "ip": "10.0.0.7"}])
+        self.assertEqual(notices(), [])
+
     def test_print_and_send_never_moves_a_keyed_u1(self):
         self.keyed()
         self.assertIsNone(self.ns["relocated"](dict(KEYED)))   # the upload's own error stands

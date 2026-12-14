@@ -133,3 +133,9 @@ export function withLink(bindings: Record<string, number>, head: number, spool: 
   const next = Object.fromEntries(Object.entries(bindings).filter(([h, id]) => h !== String(head) && id !== spool));
   return spool ? { ...next, [String(head)]: spool } : next;
 }
+
+/** The filament types Edit and print setup's Heads settings offer; a head's own type that is not one of them is offered
+ *  first, so it is shown and kept (U1-062: PPS, PA-GF, a third-party tag's name...). */
+export const FILAMENT_TYPES = ['PLA', 'PLA+', 'PLA-CF', 'PETG', 'PETG-CF', 'PCTG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'PC', 'PVA', 'HIPS'];
+export const typeOptions = (current?: string | null): string[] =>
+  (current && !FILAMENT_TYPES.includes(current) ? [current, ...FILAMENT_TYPES] : FILAMENT_TYPES);

@@ -26,7 +26,6 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | Bind a spool when a toolhead changes | `spoolman_auto` | on | on / off | Picks the closest Spoolman spool. |
 | Report filament use to Spoolman | `spoolman_report_usage` | on | on / off | Deducts each head's grams when a print finishes. |
 | Write the bound spool to the toolhead | `spoolman_write_printer` | on | on / off | Sends the spool's vendor, material and colour to the head. |
-| Mirror loaded spools to Spoolman location (Extended Firmware) | `spoolman_mirror_location` | off | on / off | Synchronizes unique ids on the first complete snapshot, then mirrors confirmed head changes to the spool's Spoolman location, `"<printer name> T<n>"`, whenever the printer reports a change (this page, an RFID scan, the touchscreen). A failed write is retried only while the printer still reports the same ids (at most four assignments and four clears); a change seen while Spoolman is down is not replayed, and an abandoned clear can leave a stale location. See [Spooler contract](spooler-contract.md). |
 | Print option: auto bed leveling | `bed_level` | on | on / off | Default for the print setup. |
 | Print option: flow calibration | `flow_calibrate` | on | on / off | Default for the print setup. |
 | Print option: time-lapse | `time_lapse_camera` | off | on / off | Default for the print setup. |
@@ -46,6 +45,7 @@ These settings are the same in Automagic and Expert mode.
 | multiACE preflight | `multiace_preflight` | off | on / off | Opt-in check of the heads before a multiACE print. Never turned on by Automagic. |
 | Spool selection | `multiace_select` | auto | auto / on mismatch / manual | How the preflight picks spools. Same in both modes. |
 | Colour tolerance | `multiace_tolerance` | exact | exact / near / material only | How close a colour must be (near: up to a colour difference of 25). Same in both modes. |
+| Mirror loaded spools to Spoolman location (Extended Firmware) | `spoolman_mirror_location` | off | on / off | Settings > Connection & Spoolman. Synchronizes unique ids on the first complete snapshot (retried until Spoolman answers once), then mirrors confirmed head changes to the spool's Spoolman location, `"<printer name> T<n>"`, whenever the printer reports a change (this page, an RFID scan, the touchscreen). A failed write is retried only while the printer still reports the same ids (at most four assignments and four clears); a change seen while Spoolman is down is not replayed, and an abandoned clear can leave a stale location. See [Spooler contract](spooler-contract.md). A choice made earlier in Expert mode is kept. |
 | AI control | `ai_control` | off per printer | off / pause and cancel / full | What an AI assistant may do per printer. See [mcp.md](mcp.md). |
 | Dashboard layouts | `dashboard` | page default | | Your named Dashboard layouts, saved by **Edit layout**. |
 | Stored pressure advance | `stored_pa` | off | on / off | Remembers whether you ticked the stored pressure advance in the print setup, so it starts on that choice next time. |

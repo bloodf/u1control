@@ -910,6 +910,13 @@ def multiace(view):
     return bool((view or {}).get("ace"))
 
 
+def map_text(view):
+    """The toolheads map_left_over found, as the page shows it: "T1→T3, T3→T1" (filament n -> toolhead)."""
+    table = list((view or {}).get("extruder_map") or [])[:4]
+    return ", ".join("T%d→T%s" % (i + 1, t + 1 if type(t) is int else "?") for i, t in enumerate(table) if t != i)
+
+
+MAP_NOT_CONFIRMED = "the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it"
 MAP_LEFT_OVER = ("the U1 still holds a toolhead map from a print that didn't start; restart the U1 (or start and "
                  "cancel any print on it), then print again")
 

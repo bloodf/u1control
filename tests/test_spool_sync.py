@@ -115,6 +115,24 @@ class ServiceSync(unittest.TestCase):
         self.assertEqual(self.svc.peers.links_changed.call_count, 2)
 
 
+class MirrorSettingStore(unittest.TestCase):
+    def test_mirror_switch_is_kept_and_applies_in_both_modes(self):
+        """U1-021: its own switch on Settings > Connection & Spoolman, not an Automagic step; an Expert choice
+        made before it moved is kept."""
+        self.assertNotIn("spoolman_mirror_location", [a[0] for a in settings.AUTOMATIONS])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "settings.json")
+            with open(path, "w") as f:
+                json.dump({"mode": "expert", "spoolman_mirror_location": True}, f)
+            store = settings.Store(path)
+            for mode in ("automagic", "expert"):
+                self.assertIs(store.update({"mode": mode})["spoolman_mirror_location"], True, mode)
+            self.assertIs(store.update({"mode": "automagic", "spoolman_mirror_location": False})
+                          ["spoolman_mirror_location"], False)
+            self.assertIs(store.update({"spoolman_mirror_location": "yes"})["spoolman_mirror_location"], False)
+            self.assertIs(store.update({"spoolman_mirror_location": True})["spoolman_mirror_location"], True)
+
+
 class ExtendedLocationMirror(unittest.TestCase):
     """spoolman_mirror_location: Extended Firmware's filament_spool_id copied to Spoolman's location on each status,
     whoever changed it (this page, an RFID/NFC scan, the touchscreen). Best effort: never breaks the status loop."""
@@ -231,9 +249,29 @@ class ExtendedLocationMirror(unittest.TestCase):
         self.assertEqual(self.loc(7), "", "waits out the back-off")
         svc.mirror_retry_at = 0.0
         self.status([0, 0, 7, 0])
-        self.assertEqual(self.loc(7), "", "no ownership baseline: failed read is not replayed")
+        self.assertEqual(self.loc(7), self.slot(3), "first snapshot: synchronized once Spoolman answers (U1-045)")
         self.status([0, 0, 9, 0])   # a new confirmed transition can reconcile normally
         self.assertEqual(self.loc(9), self.slot(3))
+
+    def test_first_synchronization_is_retried_when_spoolman_fails_the_first_read(self):
+        """U1-045: the first snapshot stays unbaselined until one Spoolman read succeeded."""
+        fake, svc = self._setup()
+        self.set_loc(7, "Drawer")
+        real, calls = sm.Spoolman.spools, []
+
+        def flaky(smc):
+            calls.append(1)
+            if len(calls) == 1:
+                raise sm.SpoolmanError("still starting")
+            return real(smc)
+        with mock.patch.object(sm.Spoolman, "spools", flaky):
+            self.status([7, 0, 0, 0])
+            self.assertEqual(self.loc(7), "Drawer")
+            self.assertIsNone(svc.mirrored)
+            svc.mirror_retry_at = 0.0
+            self.status([7, 0, 0, 0])
+        self.assertEqual(self.loc(7), self.slot(1))
+        self.assertEqual(svc.mirrored, (7, 0, 0, 0))
 
     def test_cmd_bind_spool_itself_survives_spoolman_down(self):
         fake, svc = self._setup()
@@ -367,7 +405,8 @@ class ExtendedLocationMirror(unittest.TestCase):
         self.set_loc(9, "Shelf")
         self.svc.mirror_retry_at = 0.0
         self.status([7, 9, 0, 0])
-        self.assertEqual(self.loc(9), "Shelf")
+        # U1-045: no read answered yet, so this is still the first synchronization, of the latest snapshot
+        self.assertEqual((self.loc(7), self.loc(9)), (self.slot(1), self.slot(2)))
 
     def test_failed_clear_retries_on_same_complete_snapshot(self):
         fake, svc = self._setup()
@@ -403,7 +442,7 @@ class ExtendedLocationMirror(unittest.TestCase):
                 self.assertLessEqual(len(svc.mirror_clear), 4)
                 self.assertLessEqual(len(svc.mirror_assign), 4)
             self.status([0, 0, 0, 0])
-            self.assertEqual(set(svc.mirror_clear), set(range(496, 500)))
+            self.assertEqual(svc.mirror_clear, {})   # never baselined (no read answered): nothing of ours to clear
         fake.patches.clear()
         svc.mirror_retry_at = 0.0
         self.status([0, 0, 0, 0])
@@ -427,14 +466,15 @@ class ExtendedLocationMirror(unittest.TestCase):
         self.status([7, 0, 0, 0])
         self.assertEqual(self.loc(7), self.slot(1))
 
-    def test_failed_initial_read_does_not_replay_manual_location(self):
+    def test_failed_initial_read_is_retried_as_the_first_synchronization(self):
+        # U1-045 (owner decision): no baseline before a read answered, so no manual edit after it to keep
         self._setup()
         with mock.patch.object(sm.Spoolman, "spools", side_effect=sm.SpoolmanError("down")):
             self.status([7, 0, 0, 0])
         self.set_loc(7, "Shelf")
         self.svc.mirror_retry_at = 0.0
         self.status([7, 0, 0, 0])
-        self.assertEqual(self.loc(7), "Shelf")
+        self.assertEqual(self.loc(7), self.slot(1))
 
     def test_failed_assignment_obsolete_before_retry(self):
         self._setup()
