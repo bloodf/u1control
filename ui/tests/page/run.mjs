@@ -460,6 +460,67 @@ test('spool chooser: the saved list shows before Spoolman answers; a pick shows 
   assert(!q('.hc .oui-slot-amount'), 'refused: the old link is back');
 `);
 
+for (const ok of [true, false]) test(`spool links: ignore a late ${ok ? 'success' : 'failure'} after switching printers`, `
+  const spool = {...ROWS[0], initial: 1000};
+  const setup = async gen => {
+    await connect('stock', gen);
+    await post({type: 'status', data: VIEW()});
+    await reply(last('cmd', 'spools'), {spools: [spool], bindings: {}, via: 'direct'});
+  };
+  const link = async () => {
+    await click(q('[data-pick="0"]'));
+    await until(() => q('[data-pick-panel="0"] [data-colour="#111111"]'));
+    await click(q('[data-pick-panel="0"] [data-colour="#111111"]'));
+    await yes();
+  };
+  await setup(1);
+  await link();
+  const first = last('cmd', 'bind_spool');
+  await post({type: 'selection_changed'});
+  await setup(2);
+  assert(!q('[data-pick="0"]').disabled, 'the previous printer cannot block this chooser');
+  if (${ok}) await reply(first, {bindings: {'0': 7}});
+  else await fail(first, 'the selected printer changed');
+  assert(!q('.hc .oui-slot-amount'), 'no stale binding');
+  await post({type: 'status', data: VIEW({bindings: {'0': 7}})});
+  assert(q('.hc .oui-slot-amount'), 'a fresh binding from the new printer');
+  await post({type: 'status', data: VIEW()});
+  await link();
+  eq(cmds('bind_spool').map(m => m.gen), [1, 2], 'new assignment on the new printer');
+  await reply(last('cmd', 'bind_spool'), {bindings: {'0': 7}});
+  assert(q('.hc .oui-slot-amount'), 'new link applied');
+`);
+
+test('spool links: Stock ignores a late assignment from another printer', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await reply(last('cmd', 'stock'), STOCK());
+  await tab('stock');
+  await click(q('[data-stock="7"]')); await yes();
+  const pending = last('cmd', 'stock_assign');
+  await post({type: 'selection_changed'});
+  await connect('stock', 2);
+  await post({type: 'status', data: VIEW()});
+  await reply(last('cmd', 'stock'), STOCK());
+  await reply(pending, {bindings: {'0': 7}});
+  assert(!q('[data-linked="7"]') && q('[data-stock="7"]'), 'stale Stock link not applied');
+  await click(q('[data-stock="7"]')); await yes();
+  eq(cmds('stock_assign').map(m => m.gen), [1, 2], 'second printer accepts a new assignment');
+  await reply(last('cmd', 'stock_assign'), {bindings: {'0': 7}});
+  await reply(last('cmd', 'spools'), {spools: ROWS, bindings: {}, via: 'direct'});
+  assert(q('[data-linked="7"]'), 'a read started before the Stock assignment cannot undo it');
+`);
+
+test('spool links: a failed read on the old printer cannot suppress the next one with polling off', `
+  await post({type: 'config', settings: {spoolman_refresh_s: 0}});
+  await connect();
+  const first = last('cmd', 'spools');
+  await post({type: 'selection_changed'});
+  await connect('stock', 2);
+  await fail(first, 'stale selection');
+  eq(cmds('spools').map(m => m.gen), [1, 2], 'one immediate read for each printer');
+`);
+
 test('the printer photo: spools in the Spoolman colour, else the printer colour, else empty; the active spool lit', `
   await connect();
   await post({type: 'status', data: VIEW({state: 'printing', filename: 'cube.gcode', progress: 0.5, extruders: [0, 1, 2, 3].map(i => ({temp: 20, target: 0, active: i === 1})),
@@ -3216,6 +3277,28 @@ test('toolhead cards: the matched preset can be hidden in Settings, and comes ba
   await until(() => q('[data-match="0"]'), 'back when switched on');
   await tab('settings');
   await until(() => byTest('match-show'), 'the switch in Settings');
+`);
+
+test('toolhead cards: a late preset lookup cannot relabel a changed material', `
+  await connect();
+  const change = async type => {
+    const old = last('preset_matches');
+    const data = VIEW(); data.heads[0] = head(type, {index: 0});
+    await post({type: 'status', data});
+    await until(() => last('preset_matches') !== old);
+    return last('preset_matches');
+  };
+  const match = name => ({matches: [{head: 0, name, source: 'auto', score: 35, reasons: [], confident: true, candidates: [], remembered_key: ''}]});
+  const pla = await change('PLA');
+  const petg = await change('PETG');
+  await reply(petg, match('Generic PETG @U1'));
+  await until(() => q('[data-match="0"]'));
+  await reply(pla, match('Generic PLA @U1'));
+  assert(text(q('[data-match="0"]')).includes('Generic PETG'), 'PETG still shown');
+  const abs = await change('ABS');
+  assert(!q('[data-match="0"]'), 'no obsolete material while looking up ABS');
+  await fail(abs, 'no presets available');
+  assert(!q('[data-match="0"]'), 'no obsolete material after a failed lookup');
 `);
 
 test('toolhead cards: the OrcaSlicer preset Apply gives each head, without score or reasons; Change remembers another', `

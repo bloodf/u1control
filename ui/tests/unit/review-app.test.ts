@@ -236,6 +236,45 @@ test('loadSpools: a read that answers after the printer changed is ignored', asy
   assert.deepEqual(s.spools, []);
 });
 
+test('loadSpools: each connection reads once even while a previous read is pending', async () => {
+  answers.spools = 'hang';
+  await store.hello();
+  answers.hello = { result: info({ generation: 4 }) };
+  await store.hello();
+  assert.deepEqual(sent('spools').map(x => x.gen), [3, 4]);
+  const [a, b] = sent('spools');
+  deliver({ type: 'reply', id: a.id, error: 'stale printer' });
+  await flush();
+  assert.equal(await store.loadSpools(false), true);
+  assert.equal(sent('spools').length, 2, 'the stale reply did not release the current lock');
+  assert.equal(s.spoolsError, '');
+  deliver({ type: 'reply', id: b.id, ...spoolsAnswer() });
+  await flush();
+  assert.deepEqual(s.bindings, { 0: 5 });
+});
+
+for (const ok of [true, false]) test(`relink: a stale ${ok ? 'success' : 'refusal'} cannot finish another printer's assignment`, async () => {
+  await store.hello(); await flush();
+  let previous!: (v: { ok: boolean; result?: unknown }) => void;
+  const a = store.relink(1, 13, () => new Promise(r => { previous = r; }));
+  answers.hello = { result: info({ generation: 4 }) };
+  answers.spools = spoolsAnswer({ bindings: { 0: 7 } });
+  await store.hello(); await flush();
+  let current!: (v: { ok: boolean; result?: unknown }) => void;
+  const b = store.relink(1, 9, () => new Promise(r => { current = r; }));
+  previous({ ok, result: { bindings: { 0: 5, 1: 13 } } });
+  await a;
+  assert.deepEqual(s.bindings, { 0: 7, 1: 9 });
+  assert.equal(s.binding, 1);
+  assert.equal(sent('spools').length, 2, 'no refresh from a stale refusal');
+  assert.equal(sent('preset_matches').length, 0, 'no lookup from a stale success');
+  current({ ok: true, result: { bindings: { 1: 9 } } });
+  await b;
+  assert.equal(s.binding, 0);
+  await store.loadSpools(true);
+  assert.deepEqual(s.bindings, { 0: 7 }, 'subsequent reads continue updating links');
+});
+
 test('relink: the new link shows at once; the plugin\'s answer wins and the presets are read again', async () => {
   await store.hello(); await flush();
   posted.length = 0;
@@ -436,6 +475,33 @@ test('presets: matches are kept by head; a failed read leaves them alone', async
   answers.preset_matches = { result: null };
   await store.loadMatches();
   assert.deepEqual(s.matches, {});
+});
+
+test('presets: a manual choice takes precedence over an earlier lookup', async () => {
+  answers.preset_matches = 'hang';
+  const stale = store.loadMatches();
+  answers.preset_pick = { result: { matches: [{ head: 0, name: 'PLA Silk' }] } };
+  await store.pickPreset(0, 'PLA Silk');
+  deliver({ type: 'reply', id: sent('preset_matches')[0].id, result: { matches: [{ head: 0, name: 'PLA' }] } });
+  await stale;
+  assert.equal(s.matches['0'].name, 'PLA Silk');
+});
+
+test('presets: changing printers discards an old manual answer without releasing the next pick', async () => {
+  answers.preset_pick = 'hang';
+  const old = store.pickPreset(0, 'PLA');
+  await store.hello(); await flush();
+  assert.equal(s.matchBusy, false);
+  assert.deepEqual(s.matches, {});
+  const fresh = store.pickPreset(0, 'ABS');
+  deliver({ type: 'reply', id: sent('preset_pick')[0].id, result: { matches: [{ head: 0, name: 'PLA' }] } });
+  await old;
+  assert.equal(s.matchBusy, true);
+  assert.deepEqual(s.matches, {});
+  deliver({ type: 'reply', id: sent('preset_pick')[1].id, result: { matches: [{ head: 0, name: 'ABS' }] } });
+  await fresh;
+  assert.equal(s.matchBusy, false);
+  assert.equal(s.matches['0'].name, 'ABS');
 });
 
 test('pickPreset: one at a time; a refusal is an error toast', async () => {

@@ -10,7 +10,7 @@ import VirtualScroller from 'primevue/virtualscroller';
 import { longList, OuiBanner, OuiDisclosure, OuiEmpty, OuiHint, OuiIcon, OuiLevel, OuiPageHeader, OuiPanel, OuiSpool, OuiStatus, OuiToolbar } from '@orca-plugins/ui-foundation/src/components';
 import { boxes, link as linkIcon, refresh, settings as settingsIcon } from '@orca-plugins/ui-foundation/src/icons';
 import { headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
-import { s, run, tracker, loadStock, loadSpools, busy, controlsOff, targetKnown, printerName, reqStatus, openSettings } from '../app/store';
+import { s, run, tracker, loadStock, loadSpools, relink, busy, controlsOff, targetKnown, printerName, reqStatus, openSettings } from '../app/store';
 import { ask } from '../core/dialog';
 import { t, tn, tMaybe, fmt } from '../core/i18n';
 import { spoolName } from '../core/spool-name';
@@ -92,16 +92,20 @@ function onRow(r: Spool, e: MouseEvent) {
 }
 
 async function link(r: Spool) {
-  const i = head.value, n = i + 1, key = sk.value?.key;
+  const i = head.value, n = i + 1, key = sk.value?.key, epoch = s.epoch;
   if (!key || why.value) return;
   const force = !!(s.status?.heads[i]?.official || s.status?.rfid?.[i]);
   const name = `${r.vendor} ${r.name}`.trim();
   if (!await ask({ title: t('act.stockLink'), text: force ? t('confirm.bind.force', { n, spool: name || spoolName([r], r.id, t('usage.spool')) })
     : t('confirm.stockLink.text', { name: name || spoolName([r], r.id, t('usage.spool')), material: r.material, n, printer: printerName.value }),
     yes: t('stock.linkBtn', { n }), no: t('common.goBack'), danger: force })) return;
-  const res = await run({ key: `bind:${i}`, label: t('act.stockLink'), cmd: 'stock_assign', args: { head: i, spool_id: r.id, key, force },
-    okText: t('ok.bind', { n, spool: name || spoolName([r], r.id, t('usage.spool')) }), timeoutMs: 60000 });
-  if (res.ok) { s.bindings = res.result.bindings; void loadSpools(true); }
+  if (epoch !== s.epoch) return;
+  const ok = await relink(i, r.id, () => run({ key: `bind:${i}`, label: t('act.stockLink'), cmd: 'stock_assign', args: { head: i, spool_id: r.id, key, force }, timeoutMs: 60000 }));
+  if (epoch !== s.epoch) return;
+  if (ok) {
+    tracker.notify('success', t('ok.bind', { n, spool: name || spoolName([r], r.id, t('usage.spool')) }));
+    void loadSpools(true);
+  }
   void loadStock(false);
 }
 // The spool list is the tab's one scroller: it gets the window's height under what is above it.

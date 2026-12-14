@@ -201,6 +201,10 @@ export const guidedWhy = computed(() => controlsOff.value || (busy.value ? t('re
 
 function reset(): void {
   s.epoch++;
+  // The new printer gets its own read and link controls. Tracker finishes by request identity, so an old
+  // answer cannot clear the next request with the same key. Commands already sent are never retried here.
+  for (const key of tracker.pending.keys()) if (key === 'spools' || key.startsWith('bind:')) tracker.pending.delete(key);
+  clearMatches();
   Object.assign(s, { info: null, error: '', offline: '', offlineKind: '', seenAt: 0, status: null, statusAt: 0, history: {}, historyAt: 0, spools: [], bindings: {}, spoolsVia: '',
     spoolsError: '', spoolsLoaded: false, spoolsStale: false, binding: 0, frame: '', camError: '', screen: '', screenError: '', usageError: '' });
   if (s.stock) s.stock = { ...s.stock, bindings: {}, same_spoolman: null, usage: 'unknown' };
@@ -235,16 +239,31 @@ export async function syncProject(): Promise<void> {
 
 // ------------------------------------------------------------------ toolhead presets (filmatch)
 // Read again whenever what a toolhead holds changes (filament, RFID tag, linked spool); Change remembers another preset.
+let matchSeq = 0;
+function clearMatches(): void {
+  matchSeq++;
+  s.matches = {};
+  s.matchBusy = false;
+}
 const takeMatches = (r: any) => { s.matches = Object.fromEntries(((r?.matches ?? []) as PresetMatch[]).map(m => [String(m.head), m])); };
 export async function loadMatches(): Promise<void> {
-  try { takeMatches(await bridge.request({ type: 'preset_matches' })); } catch { /* the cards just show no preset line */ }
+  if (s.matchBusy) return;   // an explicit choice for these heads takes priority
+  const mine = ++matchSeq;
+  try {
+    const r = await bridge.request({ type: 'preset_matches' });
+    if (mine === matchSeq) takeMatches(r);
+  } catch { /* new material has no preset line until a lookup succeeds */ }
 }
 export async function pickPreset(head: number, name: string | null): Promise<void> {
   if (s.matchBusy) return;
+  const mine = ++matchSeq;
   s.matchBusy = true;
-  try { takeMatches(await bridge.request({ type: 'preset_pick', head, name })); }
-  catch (e) { tracker.notify('error', t('msg.failed', { action: t('match.change'), error: message(e) })); }
-  finally { s.matchBusy = false; }
+  try {
+    const r = await bridge.request({ type: 'preset_pick', head, name });
+    if (mine === matchSeq) takeMatches(r);
+  } catch (e) {
+    if (mine === matchSeq) tracker.notify('error', t('msg.failed', { action: t('match.change'), error: message(e) }));
+  } finally { if (mine === matchSeq) s.matchBusy = false; }
 }
 const holds = () => JSON.stringify([(s.status?.heads ?? []).map(h => [h.loaded, h.type, h.vendor, h.sub_type, h.colour]),
   (s.status?.rfid ?? []).map(g => g && [g.uid, g.sku, g.vendor, g.manufacturer, g.type, g.sub_type]), s.bindings]);
@@ -308,15 +327,17 @@ export async function addFound(f: Found, apiKey = ''): Promise<void> {
 /** Link (or, with null, unlink) a spool: the page shows it at once, `go` asks the plugin; on a refusal the old links come
  *  back and Spoolman is read again. */
 let bindSeq = 0;
-export async function relink(head: number, spool: number | null, go: () => Promise<{ ok: boolean; result?: any }>): Promise<void> {
-  const before = s.bindings;
+export async function relink(head: number, spool: number | null, go: () => Promise<{ ok: boolean; result?: any }>): Promise<boolean> {
+  const before = s.bindings, epoch = s.epoch;
   bindSeq++; s.binding++;
   s.bindings = withLink(before, head, spool);
   try {
     const r = await go();
+    if (epoch !== s.epoch) return false;
     if (r.ok) { s.bindings = r.result.bindings; void loadMatches(); }   // the preset matches follow the link
     else { s.bindings = before; void loadSpools(true); }
-  } finally { s.binding--; }
+    return r.ok;
+  } finally { if (epoch === s.epoch) s.binding--; }
 }
 
 /** Spools and toolhead links from Spoolman; false when the read failed. */
@@ -448,7 +469,10 @@ export function start(): () => void {
   const offCfg = onConfig(m => { const v = cleanEvery(m.settings?.spoolman_refresh_s); if (v !== s.refreshS) { s.refreshS = v; auto.restart(); } });
   // Spooler says right away when it linked or unlinked a spool (its presence's "links"): re-read without waiting.
   const offLinks = watch(() => s.stock?.spooler?.links, (now, was) => { if (was !== undefined && now !== was) void loadSpools(true); });
-  const offHolds = watch(holds, (now, was) => { if (now !== was && s.status && !s.binding) void loadMatches(); });
+  const offHolds = watch(holds, () => {
+    clearMatches();
+    if (s.status && !s.binding) void loadMatches();
+  });
   void hello();
   return () => { off(); offCfg(); offLinks(); offHolds(); auto.stop(); document.removeEventListener('visibilitychange', onVis); timers.forEach(clearInterval); };
 }
