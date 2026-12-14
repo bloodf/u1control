@@ -506,7 +506,7 @@ export const pl: Record<PolishKey, string> = {
   'ps.on': 'Ustawienia druku U1 działają dla profilu procesu „{preset}”: każdy wydruk wysłany do U1 ma filamenty dopasowane do głowic.',
   'ps.chipOn': 'Włączone',
   'ps.off': 'Ustawień druku U1 nie ma w profilu procesu „{preset}”, więc wydruki trafiają do U1 bez wyboru głowic.',
-  'ps.offAuto': 'U1 Control dodaje je raz na sesję OrcaSlicer, gdy po raz pierwszy zobaczy dany profil procesu U1; zapisz profil, aby je zachować. Możesz też dodać je sam w Proces > Inne > Slicing Pipeline Plugin i zapisać profil.',
+  'ps.offAuto': 'U1 Control dodaje je, gdy wybierzesz profil procesu U1, także ponownie po Odrzuć w OrcaSlicer; zapisz profil, aby je zachować. Możesz też dodać je sam w Proces > Inne > Slicing Pipeline Plugin i zapisać profil.',
   'ps.offManual': 'Automatyczne dodawanie jest wyłączone: dodaj je w Proces > Inne > Slicing Pipeline Plugin i zapisz profil.',
   'ps.dialog.auto': 'Okno otwiera się tylko wtedy, gdy trzeba coś wybrać: przy pierwszym wydruku, pustej głowicy lub innym materiale, dwóch filamentach na jedną głowicę, braku dokładnego dopasowania materiału albo opcjach druku, których drukarka nie zgłosiła. W pozostałych przypadkach wydruk jest wysyłany z głowicami dopasowanymi przez U1 Control według materiału i koloru. Aby wybierać głowice za każdym razem, przełącz na tryb ekspercki i ustaw okno ustawień druku na zawsze.',
   'ps.dialog.always': 'Okno otwiera się przy każdym wydruku wysłanym do U1.',

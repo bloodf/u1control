@@ -46,6 +46,13 @@
   the Device tab test that waited 106 s takes a few (U1-075, U1-095). The bug form lists Snapmaker Cloud, multiACE,
   several printers / print bridge, printer agent and AI assistants (U1-096).
 
+- **Release: a GitHub release becomes "latest" only after its wheel is attached and Orca Cloud took it**, and a re-run
+  of a publish that already reached Orca Cloud sends nothing again. Releases are created as pre-releases
+  (docs/release.md; U1-077). The release checklist asks for the manual three-OS CI run when a release touches paths,
+  locks, sockets or permissions (U1-024) and for the PrimeUI licence renewal before August 2027 (U1-090).
+- **Settings > Printing: the print setup note says it is added again after OrcaSlicer's Discard** (U1-029).
+- **docs/roadmap.md lists the follow-ups chosen for later** (U1-011, U1-026, U1-064, U1-068, U1-072, U1-078).
+
 ### Fixed
 - **OrcaSlicer's own U1 printer preset with no address now gets a notice with the address to type.** U1 Control
   still never changes a system preset, but it no longer stays silent while Print is greyed out, and the setup guide's

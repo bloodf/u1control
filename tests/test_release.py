@@ -114,11 +114,22 @@ class Workflows(unittest.TestCase):
         for code in ("npm", "node", "chrome", "unittest", "scripts/", "actions/checkout@"):
             self.assertNotIn(code, publish.lower(), code)
         self.assertIn("sha256sum -c SHA256SUMS", publish)
-        # the token only where gh runs
-        self.assertEqual(PUBLISH.count("GH_TOKEN:"), 1)
-        gh_step = publish[publish.index("GH_TOKEN:"):]
-        gh_step = gh_step[:gh_step.find("\n      - ") if "\n      - " in gh_step else None]
-        self.assertIn("gh release upload", gh_step)
+        # the token only where gh runs, never in the step that holds the Orca Cloud token
+        steps = re.split(r"\n      - ", publish)
+        with_token = [step for step in steps if "GH_TOKEN:" in step]
+        self.assertEqual(len(with_token), PUBLISH.count("GH_TOKEN:"))
+        self.assertEqual(len(with_token), 3)
+        for step in with_token:
+            self.assertIn("gh release ", step)
+            self.assertNotIn("audience=orcacloud", step)
+
+    def test_release_becomes_latest_only_after_orca_cloud_and_reruns_send_nothing(self):
+        # U1-077: created as a pre-release; the last step marks it published and makes it latest.
+        publish = job(PUBLISH, "publish")
+        self.assertIn("if: steps.done.outputs.published != 'true'", publish)
+        self.assertLess(publish.index("orcacloud-published.txt"), publish.index("audience=orcacloud"))
+        self.assertLess(publish.index("audience=orcacloud"), publish.index("--prerelease=false --latest"))
+        self.assertIn("--prerelease", (ROOT / "docs" / "release.md").read_text("utf-8"))
 
     def test_publish_attests_the_wheel_before_uploading_it(self):
         publish = job(PUBLISH, "publish")

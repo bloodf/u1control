@@ -513,7 +513,7 @@ export const de: Record<MessageKey, string> = {
   'ps.on': 'Die U1-Druckvorbereitung läuft für das Prozessprofil „{preset}“: Bei jedem an den U1 gesendeten Druck werden die Filamente den Werkzeugköpfen zugeordnet.',
   'ps.chipOn': 'Ein',
   'ps.off': 'Die U1-Druckvorbereitung ist nicht im Prozessprofil „{preset}“; Drucke gehen daher ohne Wahl der Werkzeugköpfe an den U1.',
-  'ps.offAuto': 'U1 Control fügt sie einmal pro OrcaSlicer-Sitzung hinzu, wenn es ein U1-Prozessprofil zum ersten Mal sieht; speichern Sie das Profil, um sie zu behalten. Sie können sie auch selbst unter Prozess > Sonstiges > Slicing-Pipeline-Plugin hinzufügen und das Profil speichern.',
+  'ps.offAuto': 'U1 Control fügt sie hinzu, wenn Sie ein U1-Prozessprofil wählen, auch erneut nach „Verwerfen“ in OrcaSlicer; speichern Sie das Profil, um sie zu behalten. Sie können sie auch selbst unter Prozess > Sonstiges > Slicing-Pipeline-Plugin hinzufügen und das Profil speichern.',
   'ps.offManual': 'Das automatische Hinzufügen ist aus: Fügen Sie sie unter Prozess > Sonstiges > Slicing-Pipeline-Plugin hinzu und speichern Sie das Profil.',
   'ps.dialog.auto': 'Das Fenster öffnet sich nur, wenn eine Entscheidung nötig ist: beim ersten Druck, bei einem leeren Werkzeugkopf oder anderem Material, bei zwei Filamenten für einen Werkzeugkopf, wenn kein Material genau passt oder wenn der Drucker Druckoptionen nicht gemeldet hat. Sonst wird der Druck mit den Werkzeugköpfen gesendet, die U1 Control nach Material und Farbe zugeordnet hat. Um die Werkzeugköpfe jedes Mal zu wählen, wechseln Sie zu Experte und stellen Sie das Fenster der Druckvorbereitung auf immer.',
   'ps.dialog.always': 'Das Fenster öffnet sich bei jedem an den U1 gesendeten Druck.',

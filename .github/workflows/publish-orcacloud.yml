@@ -146,7 +146,19 @@ jobs:
           if [ -z "$(gh release view "$TAG" --json body --jq .body)" ]; then
             gh release edit "$TAG" --notes-file dist/notes-full.md
           fi
+      - name: Already on Orca Cloud?
+        # A re-run after a successful publish finds the marker the last step attached, and sends nothing again (U1-077).
+        id: done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq orcacloud-published.txt; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG is already on Orca Cloud; nothing sent again." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Publish to Orca Cloud
+        if: steps.done.outputs.published != 'true'
         run: |
           set -euo pipefail
           oidc_token="$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
@@ -168,3 +180,12 @@ jobs:
             exit 1
           fi
           echo "Published $TAG to Orca Cloud." >> "$GITHUB_STEP_SUMMARY"
+      - name: Mark it published and make it the latest release
+        # Created as a pre-release (docs/release.md), so "latest" moves only once the wheel is attached and on Orca Cloud.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo "$TAG published to Orca Cloud by run $GITHUB_RUN_ID" > orcacloud-published.txt
+          gh release upload "$TAG" orcacloud-published.txt --clobber
+          gh release edit "$TAG" --prerelease=false --latest

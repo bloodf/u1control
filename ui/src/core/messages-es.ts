@@ -512,7 +512,7 @@ export const es: Record<MessageKey, string> = {
   'ps.on': 'La preparación de impresión de la U1 se ejecuta con el perfil de proceso «{preset}»: a cada impresión enviada a la U1 se le asignan sus filamentos a los cabezales.',
   'ps.chipOn': 'Activado',
   'ps.off': 'La preparación de impresión de la U1 no está en el perfil de proceso «{preset}», así que las impresiones van a la U1 sin elegir cabezales.',
-  'ps.offAuto': 'La añade una vez por sesión de OrcaSlicer, la primera vez que ve cada perfil de proceso de la U1; guarde el perfil para conservarla. También puede añadirla usted en Proceso > Otros > Plugin de la canalización de laminado y guardar el perfil.',
+  'ps.offAuto': 'La añade cuando selecciona un perfil de proceso de la U1, de nuevo tras Descartar en OrcaSlicer; guarde el perfil para conservarla. También puede añadirla usted en Proceso > Otros > Plugin de la canalización de laminado y guardar el perfil.',
   'ps.offManual': 'Añadirla automáticamente está desactivado: añádala en Proceso > Otros > Plugin de la canalización de laminado y guarde el perfil.',
   'ps.dialog.auto': 'La ventana se abre solo cuando hay que elegir: la primera impresión, un cabezal vacío u otro material, dos filamentos para un mismo cabezal, ningún material que coincida exactamente u opciones de impresión que la impresora no comunicó. En los demás casos la impresión se envía con los cabezales que U1 Control asignó por material y color. Para elegir los cabezales cada vez, cambie a Experto y ponga la ventana de preparación de la impresión en siempre.',
   'ps.dialog.always': 'La ventana se abre en cada impresión enviada a la U1.',

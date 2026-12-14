@@ -30,17 +30,27 @@ GitHub": `on: release: types: [published]`, `id-token: write`, audience `orcaclo
 2. On Orca Cloud the u1control plugin is connected to this repository under Edit plugin > GitHub publishing (one
    repository publishes to exactly one plugin). A 401 from the publish step means this is missing.
 3. The version is higher than the one the hub lists (check the hub page).
-4. GitHub Actions is enabled and the release is not a draft.
+4. GitHub Actions is enabled and the release is not a draft (a pre-release is fine: it is published).
 
 ## Steps
 
 1. On `main`, the commit to release has `pyproject.toml`, `ui/package.json` and `ui/package-lock.json` at the new
    version and a dated changelog section. Run the local gates below and note the commit hash.
 2. Tag exactly that commit and push the tag: `git tag vX.Y.Z <commit> && git push origin vX.Y.Z`.
-3. Publish the release, which starts the workflow:
-   `python3 scripts/release_notes.py X.Y.Z --limit 0 | gh release create vX.Y.Z --verify-tag --title "U1 Control X.Y.Z" --notes-file -`
+3. Publish the release as a **pre-release**, which starts the workflow without making it "latest" yet:
+   `python3 scripts/release_notes.py X.Y.Z --limit 0 | gh release create vX.Y.Z --verify-tag --prerelease --title "U1 Control X.Y.Z" --notes-file -`
+   The workflow's last step makes it the latest release once the wheel is attached and Orca Cloud took it, so
+   `releases/latest` never points at a release without `u1control_any.whl`.
 4. Wait for the "Publish to Orca Cloud" run to finish (a queued run is not a publication). Re-running a run that
-   already published is safe; fix the cause and re-run if a step failed.
+   already published is safe: after a 201 the run attaches `orcacloud-published.txt` to the release, and a re-run
+   that finds it sends nothing to Orca Cloud again. Fix the cause and re-run if a step failed.
+
+## Before each release
+
+- If the release touches paths, file locks, sockets or permissions, run the manual CI workflow (`ci.yml`, all three
+  operating systems) on the release commit and put the run's address in the release PR (Fable review U1-024).
+- The page bundles a PrimeUI licence key (ui-foundation) that expires on 2027-11-13: renew it in ui-foundation
+  before August 2027 (U1-090).
 
 ## Verify afterwards
 

@@ -2856,7 +2856,7 @@ test('settings: says whether the process preset runs the toolhead choice and whe
   await cfg({preset: '0.20 Standard @U1', on: false}, false);
   assert(byTest('ps-off') && text(byTest('ps-off')).includes('0.20 Standard @U1') && text(byTest('ps-off')).includes('without choosing toolheads'), 'missing step is a warning: ' + text(byTest('ps-off')));
   assert(byTest('ps-off').classList.contains('oui-banner') && byTest('ps-off').dataset.tone === 'warn', 'shown as a warning');
-  assert(text(byTest('ps-off')).includes('once per OrcaSlicer session'), 'auto-add on: says when it is added');
+  assert(text(byTest('ps-off')).includes('again after OrcaSlicer\'s Discard'), 'auto-add on: says when it is added');
   await cfg({preset: '0.20 Standard @U1', on: false}, false, false);
   assert(text(byTest('ps-off')).includes('Adding it automatically is off') && !text(byTest('ps-off')).includes('U1 Control adds it'), 'auto-add off: no promise it is added: ' + text(byTest('ps-off')));
   assert(text(byTest('ps-rule')).includes('never opens'), 'off: the never rule (NEON M12, the plugin sends a boolean): ' + text(byTest('ps-rule')));

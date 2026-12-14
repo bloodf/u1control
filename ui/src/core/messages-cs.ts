@@ -502,7 +502,7 @@ export const cs: Record<CzechKey, string> = {
   'ps.on': 'Příprava tisku U1 běží pro profil procesu „{preset}“: každému tisku odeslanému na U1 se spárují filamenty s hlavami.',
   'ps.chipOn': 'Zapnuto',
   'ps.off': 'Příprava tisku U1 není v profilu procesu „{preset}“, takže tisky jdou na U1 bez výběru hlav.',
-  'ps.offAuto': 'U1 Control ji přidá jednou za relaci OrcaSliceru při prvním použití profilu procesu U1; ulož profil pro zachování. Můžeš ji přidat i ručně v Proces > Ostatní > Slicing Pipeline Plugin.',
+  'ps.offAuto': 'U1 Control ji přidá, když vybereš profil procesu U1, znovu i po Zahodit v OrcaSliceru; ulož profil pro zachování. Můžeš ji přidat i ručně v Proces > Ostatní > Slicing Pipeline Plugin.',
   'ps.offManual': 'Automatické přidání je vypnuté: přidej ji v Proces > Ostatní > Slicing Pipeline Plugin a profil ulož.',
   'ps.dialog.auto': 'Okno se otevře jen když je potřeba volba: první tisk, prázdná hlava nebo jiný materiál, dva filamenty pro jednu hlavu, žádná přesná shoda materiálu nebo chybějící volby z tiskárny. Jinak se tisk odešle s hlavami vybranými podle materiálu a barvy. Pro výběr při každém tisku přepni na Expert.',
   'ps.dialog.always': 'Okno se otevře pro každý tisk odeslaný na U1.',
