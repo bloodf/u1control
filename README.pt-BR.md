@@ -117,7 +117,7 @@ Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em
 <a id="-como-usar"></a>
 ## 🛠️ Como usar
 
-1. No OrcaSlicer, selecione a sua Snapmaker U1. Abra a aba do U1 Control: ela lista as U1s da sua rede; escolha a sua com **Usar** (o OrcaSlicer pode perguntar uma vez se o U1 Control pode acessá-la). Você ainda pode informar o endereço IP (o ícone de Wi-Fi ao lado do nome da impressora). Sem endereço o OrcaSlicer só oferece **Exportar G-code**; no modo Automágico o U1 Control preenche com a U1 que você escolheu. Uma U1 que ganha outro endereço depois de reiniciar é seguida pelo número de série.
+1. No OrcaSlicer, selecione a sua Snapmaker U1. Abra a aba do U1 Control: ela lista as U1s da sua rede; escolha a sua com **Usar** (o OrcaSlicer pode perguntar uma vez se o U1 Control pode acessá-la). Você ainda pode informar o endereço IP (o ícone de Wi-Fi ao lado do nome da impressora). Sem endereço o OrcaSlicer só oferece **Exportar G-code**; no modo Automágico o U1 Control preenche com a U1 que você escolheu, num perfil de impressora que você salvou. O perfil "Snapmaker U1" do próprio OrcaSlicer nunca é alterado: o U1 Control mostra o endereço a digitar (ou salve uma cópia do perfil e selecione-a). Uma U1 que ganha outro endereço depois de reiniciar é seguida pelo número de série.
 2. Abra a aba **U1 Control**, ao lado de Prepare, Preview e Device. O **Painel** mostra a impressão, a mesa e as quatro cabeças. **Ligar câmera** liga a imagem.
 3. No modo Automágico o plugin acrescenta **U1 print setup** ao seu perfil de processo da U1. Salve o perfil para manter. No modo Especialista, acrescente você mesmo em **Process > Others > Slicing Pipeline Plugin**.
 4. Fatie e aperte **Imprimir**. Quando é preciso escolher, a janela **Preparar impressão na U1** abre: confira o **Mapeamento de filamentos** e as opções de impressão e aperte **Aplicar e continuar**.
@@ -142,7 +142,7 @@ Por padrão, o U1 Control fala só com a sua impressora e, se você configurar, 
 |---|---|
 | Lê | O status, os arquivos e a câmera da impressora pelo Moonraker. O G-code que o OrcaSlicer está exportando. Os arquivos `profiles.json`, `keep_slots.json` e de ajustes do Spooler, que ele nunca grava. O perfil de máquina Snapmaker U1 do OrcaSlicer, para o id de modelo da U1. |
 | Envia | Comandos, arquivos e opções de impressão para a impressora por HTTP simples na sua rede, como o OrcaSlicer faz. Vínculos de bobina e consumo de filamento para o Spoolman. |
-| Guarda | Os ajustes na pasta do próprio plugin. Uma chave de API, se você informar, fica ali e na memória; nunca vai para a página nem para os logs. Imagens e timelapses salvos vão para `Downloads/u1control`. |
+| Guarda | Os ajustes na pasta do próprio plugin. Uma chave de API, se você informar, fica ali e na memória; nunca vai para a página nem para os logs. Imagens e timelapses salvos vão para `Downloads/u1control`. Com a ponte de impressão, a última linha de um G-code fatiado (`; u1control: send to id:…`) indica a U1 escolhida por um id opaco, nunca pelo endereço ou pelo número de série. |
 | Nunca | Inicia uma impressão enquanto a U1 está imprimindo, carregando, calibrando ou atualizando. Substitui um arquivo: renomear ou mover para um nome que já existe é recusado, e um download nunca sobrescreve. Sobrescreve uma bobina RFID sem a sua confirmação. |
 
 Apagar arquivos, carregar ou descarregar filamento, calibrar, a parada de emergência e mudanças no Extended Firmware sempre perguntam antes. Durante uma impressão, os ajustes de firmware que reiniciam o Klipper ou a impressora esperam ela terminar. Use o plugin em uma rede em que você confia: a conexão com a impressora não é criptografada.
@@ -210,7 +210,7 @@ Não. Os dois plugins concordam sobre qual bobina está em qual cabeça e regist
 
 Sim. Para uma bobina do Spoolman, coloque o nome do perfil no campo extra do Spoolman `orca_filament_preset` (na bobina, ou no filamento para todas as bobinas dele; o valor da bobina vence). **Aplicar aos filamentos do projeto** passa a escolher esse perfil para o cabeçote com a bobina. Ele precisa ser um perfil de usuário seu, compatível com a impressora selecionada; se não for encontrado, o U1 Control avisa uma vez e escolhe um perfil como antes. O **Sincronizar filamentos** da aba Dispositivo do OrcaSlicer só carrega esse perfil se ele for independente (sem perfil pai). Configuração e limites: [docs/features.md](docs/features.md#your-own-filament-preset-for-a-spoolman-spool).
 
-Para uma etiqueta RFID, no modo Especialista, `profile_overrides` escolhe um perfil de filamento exato pelo UID da etiqueta, pelo SKU ou por marca e material ([como](docs/settings.md#profile-overrides)).
+Para fixar um perfil de filamento exato para uma etiqueta, use **Trocar** no cartão da cabeça; a escolha fica em `matches.json`. Um mapa `profile_overrides` no arquivo de ajustes (pelo UID da etiqueta, pelo SKU ou por marca e material) é importado para `matches.json` uma vez e não é lido de novo ([como](docs/settings.md#profile-overrides)).
 </details>
 
 <details>

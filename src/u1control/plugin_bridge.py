@@ -106,10 +106,20 @@ def _recheck_after_upload(client, before, name, label):
     return after
 
 
+def _route_hosts(cfg):
+    """Every address a route line's id may name (bridge.resolve_route): Settings > Printer address, the saved U1s,
+    the U1s printer presets sent to before the bridge, and the Snapmaker Cloud U1s (CLOUD_ROUTE + serial)."""
+    sn = (cfg.get("cloud_printer") or {}).get("sn")
+    return ([P.clean(cfg.get("host"))] + [p["host"] for p in cfg.get("printers") or []]
+            + [k.get("host", "") for k in (cfg.get("preset_hosts") or {}).values()]
+            + [P.CLOUD_ROUTE + s for s in ([sn] if sn else []) + list(cfg.get("cloud_links_moved") or [])])
+
+
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     cfg = P.get_store(None).effective()
-    routed = P.bridge.routed_host(path, P.bridge_key())
+    key = P.bridge_key()
+    routed = P.bridge.resolve_route(P.bridge.routed_host(path, key), key, P._route_hosts(cfg))
     set_up = bool(routed)   # through U1 Control's print setup (its route line)
     routed_sn = routed[len(P.CLOUD_ROUTE):] if routed.startswith(P.CLOUD_ROUTE) else ""
     if routed_sn:   # set up for the account's U1: only that one takes it (another choice since: send again)
@@ -210,7 +220,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             client.print_start(name)
             P.show_tab_after_print()
     except PermissionError as e:   # OrcaSlicer's network permission (the cloud's file storage) is still being asked
-        raise P.bridge.Refused(403, str(e)) from None
+        # its dialog opens only after this upload failed (U1-052): say plainly what to do; a file's errno stays as is
+        raise P.bridge.Refused(403, str(e) if e.errno is not None else P.tr(P.ALLOW_THEN_SEND)) from None
     except P.UploadCancelled as e:   # the bridge's clock ran out (or OrcaSlicer hung up) during the multiACE preparation
         if preparing and isinstance(e, P.multiace_preflight.PickCancelled):   # the user cancelled or closed the picker
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.PICK_CANCELLED)) from None
@@ -475,7 +486,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         if not ace or bridged:
             P.gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else
                                                    [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)])
-                        + ([P.bridge.route_line(host if cloud is None else P.cloud_route(cloud), P.bridge_key())]
+                        + ([P.bridge.route_line(host, P.bridge_key()) if cloud is None else
+                            P.bridge.route_line(P.cloud_route(cloud), P.bridge_key(), P.CLOUD_ROUTE)]
                            if bridged else []), newline)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself.
             # Stored, never started: this step isn't told whether Print or Send was pressed (the bridge is).

@@ -62,7 +62,7 @@ class BridgeModule(unittest.TestCase):
         self.addCleanup(os.remove, path)
         with open(path, "w") as f:
             f.write("G1 X1\n" * 5000 + bridge.route_line("10.0.0.6", "k") + "\n")
-        self.assertEqual(bridge.routed_host(path, "k"), "10.0.0.6")
+        self.assertEqual(bridge.resolve_route(bridge.routed_host(path, "k"), "k", ["10.0.0.6"]), "10.0.0.6")
         with open(path, "w") as f:
             f.write("G1 X1\n")
         self.assertEqual(bridge.routed_host(path, "k"), "")
@@ -306,7 +306,9 @@ class PrintHostMode(unittest.TestCase):
         self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
         self.assertEqual((self.a.scripts, self.a.uploads, self.b.uploads), ([], {}, {}))   # OrcaSlicer uploads next
         with open(self.path) as f:
-            self.assertTrue(f.read().rstrip().endswith(bridge.route_line(self.b.host, self.key)))
+            text = f.read().rstrip()
+        self.assertTrue(text.endswith(bridge.route_line(self.b.host, self.key)))
+        self.assertNotIn("127.0.0.1", text.splitlines()[-1])   # U1-056: an opaque id, never the address
         self.assertEqual(self.orca_uploads()[0], 201)
         self.assertIn("part.gcode", self.b.uploads)
         self.assertEqual(self.b.started, ["part.gcode"])

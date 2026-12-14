@@ -104,16 +104,28 @@ def _route_tag(host, key):
     return hmac.new(key.encode("utf-8"), host.encode("utf-8"), "sha256").hexdigest()[:16]
 
 
-def route_line(host, key):
-    """The G-code line naming the U1 the print setup picked; the bridge sends the upload there. Signed with the
-    bridge key: a downloaded G-code naming one of the user's printers is not routed (routed_host)."""
-    host = "".join(str(host).split())
-    return "%s%s #%s" % (ROUTE, host, _route_tag(host, key))
+ROUTE_ID = "id:"   # a route line's opaque printer id (route_id), never the address or serial itself (U1-056)
+_ROUTE_ID_RE = re.compile(r"(.*?)id:([0-9a-f]{16})")
+
+
+def route_id(host, key):
+    """The opaque id a route line names `host` by: the first 16 hex digits of HMAC(bridge key, host)."""
+    return _route_tag("".join(str(host).split()), key)
+
+
+def route_line(host, key, scope=""):
+    """The G-code line naming the U1 the print setup picked; the bridge sends the upload there. It carries only
+    route_id (after `scope`, e.g. the Snapmaker Cloud prefix, kept so the bridge can tell a cloud route), never the
+    address: an exported or shared file names no printer. Signed with the bridge key: a downloaded G-code is not
+    routed (routed_host)."""
+    text = "%s%s%s" % (scope, ROUTE_ID, route_id(host, key))
+    return "%s%s #%s" % (ROUTE, text, _route_tag(text, key))
 
 
 def routed_host(path, key, tail=4096):
-    """The U1 a routed G-code names (route_line, in its last lines, signed with this key), else "" (not routed: the
-    default printer)."""
+    """What a routed G-code's route line (in its last lines, signed with this key) names, else "" (not routed: the
+    default printer): "[scope]id:<route_id>" (resolve_route turns it into an address), or the address itself in a
+    file made by an earlier version."""
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
         f.seek(max(0, f.tell() - tail))
@@ -121,6 +133,17 @@ def routed_host(path, key, tail=4096):
     line = next((line[len(ROUTE):].strip() for line in reversed(lines) if line.startswith(ROUTE)), "")
     host, _, tag = line.rpartition(" #")
     return host if key and host and hmac.compare_digest(tag, _route_tag(host, key)) else ""
+
+
+def resolve_route(routed, key, known):
+    """routed_host's answer as an address: the one of `known` (the addresses U1 Control knows) its id names. An id
+    none of them matches comes back as it is, which names no printer, so the upload is refused as for an unknown
+    address. An old line's address is returned unchanged."""
+    m = _ROUTE_ID_RE.fullmatch(routed or "")
+    if not m or not key:
+        return routed
+    return next((h for h in known if h and str(h).startswith(m.group(1))
+                 and hmac.compare_digest(route_id(h, key), m.group(2))), routed)
 
 
 PREFLIGHT = "; u1control multiACE: "
@@ -133,7 +156,7 @@ def preflight_line(host, key, prefs, commands, path):
     with open(path, "rb") as src:
         while chunk := src.read(256 * 1024):
             digest.update(chunk)
-    payload = base64.urlsafe_b64encode(json.dumps({"v": 1, "host": host, "prefs": prefs,
+    payload = base64.urlsafe_b64encode(json.dumps({"v": 1, "host": ROUTE_ID + route_id(host, key), "prefs": prefs,
                                                  "size": os.path.getsize(path), "sha256": digest.hexdigest(),
                                                  "commands": sorted(commands) if commands else []},
                                                 sort_keys=True, separators=(",", ":")).encode()).decode()
@@ -163,11 +186,13 @@ def preflight_copy(source, dest, key, host):
                     data = json.loads(base64.b64decode(payload, altchars=b"-_", validate=True))
                 except (ValueError, TypeError):
                     raise Refused(409, tr(BAD_PREFLIGHT)) from None
-                if envelope is not None or not isinstance(data, dict) or data.get("v") != 1 or data.get("host") != host \
+                # the printer by its route_id (U1-056); the address itself in a file made by an earlier version
+                if envelope is not None or not isinstance(data, dict) or data.get("v") != 1 \
+                        or data.get("host") not in (host, ROUTE_ID + route_id(host, key)) \
                         or set(data) != {"v", "host", "prefs", "commands", "size", "sha256"}:
                     raise Refused(409, tr(BAD_PREFLIGHT))
                 envelope = data
-            elif text == route_line(host, key):
+            elif text in (route_line(host, key), "%s%s #%s" % (ROUTE, host, _route_tag(host, key))):   # new, earlier
                 continue
             else:
                 out.write(line)

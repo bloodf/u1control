@@ -1133,7 +1133,8 @@ class BridgeEntryTests(JobEntryBase):
     def test_print_host_signs_the_job_and_the_bridge_prepares_and_starts_it(self):
         self.assertEqual(self.post(), self.plugin.tr(self.plugin.MULTIACE_DEFERRED))
         self.assertTrue(self.bridge.has_preflight(self.path))
-        self.assertEqual(self.bridge.routed_host(self.path, self.key), self.picked["host"])
+        self.assertEqual(self.bridge.resolve_route(self.bridge.routed_host(self.path, self.key), self.key,
+                                                   [self.picked["host"]]), self.picked["host"])
         self.assertEqual(self.client.events, [])   # nothing sent at slice time
         self.bridge_job(True)
         self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])

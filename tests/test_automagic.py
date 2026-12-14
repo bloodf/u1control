@@ -138,6 +138,16 @@ class PipelineTests(PluginBase):
         self.assertTrue(wait_for(lambda: any("Wi-Fi icon" in m.get("text", "") for m in page.posted)))
         self.assertEqual(orca.printer_calls, [])
 
+    def test_expert_mode_says_a_moved_u1s_address_and_writes_nothing(self):   # U1-030
+        orca, ns, page = self.page({"slicing_pipeline_plugin": '"U1 print setup"', "print_host": "10.0.0.5"})
+        page._settings().update({"mode": "expert", "auto_add_pipeline": False})
+        ns["_moved"]["10.0.0.5"] = "10.0.0.9"
+        page._auto_pipeline()
+        self.assertTrue(wait_for(lambda: any("10.0.0.9" in m.get("text", "") and "Wi-Fi icon" in m["text"]
+                                             for m in page.posted if m.get("type") == "notice")))
+        time.sleep(0.2)
+        self.assertEqual(orca.printer_calls, [])
+
     def test_config_says_whether_the_preset_runs_print_setup(self):
         _, _, page = self.page({"slicing_pipeline_plugin": ["Other"], "name": "My process"})
         self.assertEqual(page._config_message()["pipeline"], {"preset": "My process", "on": False})

@@ -420,7 +420,8 @@ toolhead reports, and only if that preset is its own base:
    and Linux: the small **▾** arrow next to **File** at the top left of the window, then **Plugins**).
 2. Tick **Activate** and allow the background thread when OrcaSlicer asks.
 3. Select your Snapmaker U1 printer and enter its IP address (the Wi-Fi icon next to the printer name). Without it
-   OrcaSlicer offers only **Export G-code**; in Automagic mode u1control fills it in from its own Settings.
+   OrcaSlicer offers only **Export G-code**; in Automagic mode u1control fills it in from its own Settings in a
+   preset you saved. OrcaSlicer's own U1 preset is never changed: u1control shows the address to enter instead.
 4. In Automagic mode u1control adds **U1 print setup** to your U1 process preset. Save the preset to
    keep it. In Expert mode, add it yourself under **Process > Others > Slicing Pipeline Plugin**.
 

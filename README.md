@@ -124,7 +124,7 @@ Every detail is in [docs/features.md](docs/features.md), and every setting in [d
 <a id="-how-to-use"></a>
 ## 🛠️ How to use
 
-1. In OrcaSlicer, select your Snapmaker U1 printer. Open the U1 Control tab: it lists the U1s on your network; pick yours with **Use** (OrcaSlicer may ask once whether U1 Control can reach it). You can still enter the IP address yourself (the Wi-Fi icon next to the printer name). Without an address OrcaSlicer offers only **Export G-code**; in Automagic mode U1 Control fills it in from the U1 you picked. A U1 that gets a new address after a reboot is followed by its serial.
+1. In OrcaSlicer, select your Snapmaker U1 printer. Open the U1 Control tab: it lists the U1s on your network; pick yours with **Use** (OrcaSlicer may ask once whether U1 Control can reach it). You can still enter the IP address yourself (the Wi-Fi icon next to the printer name). Without an address OrcaSlicer offers only **Export G-code**; in Automagic mode U1 Control fills it in from the U1 you picked, in a printer preset you saved yourself. OrcaSlicer's own "Snapmaker U1" preset is never changed: U1 Control shows the address to enter instead (or save a copy of the preset and select it). A U1 that gets a new address after a reboot is followed by its serial.
 2. Open the **U1 Control** tab next to Prepare, Preview and Device. The **Dashboard** shows the print, the bed and the four toolheads. **Start camera** turns the picture on.
 3. In Automagic mode the plugin adds **U1 print setup** to your U1 process preset. Save the preset to keep it. In Expert mode, add it yourself under **Process > Others > Slicing Pipeline Plugin**.
 4. Slice and press **Print**. When a choice is needed, the **U1 print setup** window opens: check **Filament mapping** and the print options, then press **Apply & continue**.
@@ -149,7 +149,7 @@ By default, U1 Control talks only to your printer and, if you set one up, to you
 |---|---|
 | Reads | The printer's status, files and camera through Moonraker. The G-code OrcaSlicer is exporting. Spooler's `profiles.json`, `keep_slots.json` and settings file, which it never writes. OrcaSlicer's Snapmaker U1 machine profile, for the U1's model id. |
 | Sends | Commands, files and print options to the printer over plain HTTP on your network, the way OrcaSlicer does. Spool links and filament use to Spoolman. |
-| Stores | Its settings in the plugin's own folder. An API key, if you enter one, stays there and in memory; it is never sent to the page or written to logs. Saved pictures and time-lapses go to `Downloads/u1control`. |
+| Stores | Its settings in the plugin's own folder. An API key, if you enter one, stays there and in memory; it is never sent to the page or written to logs. Saved pictures and time-lapses go to `Downloads/u1control`. With the print bridge, the last line of a sliced G-code (`; u1control: send to id:…`) names the U1 you picked by an opaque id, never its address or serial number. |
 | Never | Starts a print while the U1 is printing, loading, calibrating or updating. Replaces a file: a rename or move onto an existing name is refused, and a download never overwrites. Overwrites an RFID spool without your confirmation. |
 
 Deleting files, loading or unloading filament, calibration, emergency stop and Extended Firmware changes all ask first. While a print runs, the firmware settings that restart Klipper or reboot the printer wait until it ends. Use the plugin on a network you trust: the connection to the printer is not encrypted.
@@ -217,7 +217,7 @@ No. The two plugins agree on which spool is in which toolhead and record filamen
 
 Yes. For a Spoolman spool, put the preset's name in the Spoolman extra field `orca_filament_preset` (on the spool, or on its filament for all its spools; the spool's value wins). **Apply to project filaments** then picks that preset for the toolhead holding the spool. It must be your own user preset, compatible with the selected printer; if it isn't found, U1 Control says so once and picks a preset as before. OrcaSlicer's **Sync filaments** from the Device tab loads it only if it is a standalone preset (no parent). Setup and limits: [docs/features.md](docs/features.md#your-own-filament-preset-for-a-spoolman-spool).
 
-For an RFID tag, in Expert mode `profile_overrides` picks an exact filament preset by tag UID, SKU, or brand and material ([how](docs/settings.md#profile-overrides)).
+To pin an exact filament preset for a tag, use **Change** on the toolhead card; the choice is kept in `matches.json`. A `profile_overrides` map in the settings file (by tag UID, SKU, or brand and material) is imported into `matches.json` once and not read again ([how](docs/settings.md#profile-overrides)).
 </details>
 
 <details>
