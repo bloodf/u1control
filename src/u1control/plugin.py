@@ -1060,7 +1060,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
         def job():
             try:
-                offers, moved = scan_network(store, force)
+                offers, moved = scan_network(store, force, say=False)   # the reply's "moved" says them
             except Exception as e:   # no network: the page says so and keeps its address form
                 log("discovery failed: %r" % e)
                 self._post({"type": "reply", "id": rid, "error": str(e)})
@@ -1806,6 +1806,7 @@ _moved = {}           # old host name -> new address, for presets still sending 
 _pending = {}         # new address -> {"name", "old", "ip", "serial"}: a saved U1 with an API key found there, held
 _ignored = set()      # (serial, new address) the owner ignored in the banner: not raised again this session
 NOT_OFFERED = "that U1 was not among the ones found; search again"
+MOVED_NOTICE = "%s is now at %s"   # a saved printer followed its serial to a new address (_apply_scan)
 NOT_ALLOWED = "OrcaSlicer did not allow U1 Control to reach %s"
 SEARCH_NOT_ALLOWED = "OrcaSlicer did not allow U1 Control to search the network; search again to be asked again, or " \
                      "type the U1's address"
@@ -1878,10 +1879,11 @@ def _saved_key(store, ip):
     return next((p["api_key"] for p in store.effective()["printers"] if discover.host_name(p["host"]) == ip), "")
 
 
-def scan_network(store, force=False, search=None, probe=None):
+def scan_network(store, force=False, search=None, probe=None, say=True):
     """Search the network for U1s; probe the reachable ones; saved printers follow their serial to a new address.
     Returns (offers, moved): the page's list ({ip, name, state, needs_allow}) and [(old, new)] saved printers that
-    moved. At most one search per SCAN_EVERY seconds unless forced; meanwhile the last offers."""
+    moved. At most one search per SCAN_EVERY seconds unless forced; meanwhile the last offers. say: each move is a
+    notice on the open pages (False: the caller's reply says it, as the tab's own search does)."""
     search = search or discover.search
     probe = probe or (lambda ip, key="": discover.probe(Moonraker(ip, key, timeout=3)))
     if not reachable(discover.MDNS_GROUP):   # never a dialog from here (Print and Send, a worker): allow_search first
@@ -1910,12 +1912,12 @@ def scan_network(store, force=False, search=None, probe=None):
                     log("discovery: %s skipped (%s)" % (f["ip"], e))
                     continue
             found.append(f)
-        return _apply_scan(store, found)
+        return _apply_scan(store, found, say=say)
     finally:
         _scan_lock.release()
 
 
-def _apply_scan(store, found, merge=False, held=True):
+def _apply_scan(store, found, merge=False, held=True, say=True):
     """reconcile's changes saved; returns (offers, moved: [{"name", "ip"}] for the page's note). held: a move that takes
     a saved API key to a new address waits in _pending for the page's banner (accept_move) instead."""
     global _pending
@@ -1942,6 +1944,10 @@ def _apply_scan(store, found, merge=False, held=True):
         publish_locations(store.effective())
     _scan["offers"] = {**(_scan["offers"] if merge else {}), **{o["ip"]: o for o in offers}}
     moved = {discover.host_name(now): name for old, now, name in moves if discover.host_name(old) != discover.host_name(now)}
+    if say and new is not None:   # every automatic move is said, whoever searched (U1-044)
+        page = _page_ref()
+        for ip, name in moved.items():
+            to_pages({"type": "notice", "text": tr(MOVED_NOTICE) % (name, ip)}, page.post_message if page is not None else None)
     return offers, [{"name": name, "ip": ip} for ip, name in moved.items()] if new is not None else []
 
 
