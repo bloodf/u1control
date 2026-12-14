@@ -95,7 +95,9 @@ class LinkTests(unittest.TestCase):
         self.addCleanup(cloudlink.configure, None, None, "")
 
     def link(self):
-        return cloudlink.Link(self.account, SN, self.folder, client_factory=lambda *a, **kw: FakeMqtt(self, *a, **kw))
+        link = cloudlink.Link(self.account, SN, self.folder, client_factory=lambda *a, **kw: FakeMqtt(self, *a, **kw))
+        self.addCleanup(link.close)
+        return link
 
     def test_a_certificate_ssl_cannot_load_is_not_kept(self):
         link, loads = self.link(), []
