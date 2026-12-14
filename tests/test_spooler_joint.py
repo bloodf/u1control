@@ -142,6 +142,10 @@ class JointCase(unittest.TestCase):
         plugin_dir = self.data / "orca_plugins" / "spooler"
         plugin_dir.mkdir()
 
+        # One OrcaSlicer process per test: the plugin mesh's in-memory registry starts empty (another test module that
+        # loaded U1 Control and never unloaded it would otherwise still be "on the mesh" here).
+        sys.modules.pop("orca_plugin_mesh", None)
+        self.addCleanup(sys.modules.pop, "orca_plugin_mesh", None)
         self.orca = fakes.install_orca(preset={"name": U1_TARGET, "printer_model": PRINTER_NAME}, storage=str(self.storage))
         self.orca.host.preset.bundles.reload_local = lambda bundle: None
         self.orca.PluginType = types.SimpleNamespace(Pages="Pages")
