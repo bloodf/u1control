@@ -45,9 +45,6 @@ AUTOMATIONS = [
     ("spoolman_report_usage", "Report filament use to Spoolman", "Deducts each head's grams when a print finishes.", True, "bool"),
     ("spoolman_write_printer", "Write the bound spool to the toolhead",
      "Sends the spool's vendor, material and colour to the head.", True, "bool"),
-    ("spoolman_mirror_location", "Mirror loaded spools to Spoolman location (Extended Firmware)",
-     "Sets each loaded spool's Spoolman location to \"<printer name> T<n>\" when the printer reports a change, and "
-     "clears it when the spool leaves the head. The printer's own link stays the one used.", False, "bool"),
     ("bed_level", "Print option: auto bed leveling", "Default for the print setup.", True, "bool"),
     ("flow_calibrate", "Print option: flow calibration", "Default for the print setup.", True, "bool"),
     ("time_lapse_camera", "Print option: time-lapse", "Default for the print setup.", False, "bool"),
@@ -66,6 +63,9 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          # how the preflight picks spools: Settings > Printing beside multiace_preflight, kept in both modes (#259)
          "multiace_select": "auto",   # MULTIACE_SELECT_CHOICES: auto takes multiACE's match; on_mismatch/manual open the picker
          "multiace_tolerance": "exact",   # MULTIACE_TOLERANCE_CHOICES: exact colour, near (ΔE up to 25), material only
+         # Extended Firmware's spool ids copied to Spoolman locations: Settings > Connection & Spoolman, both modes;
+         # a choice made in Expert before it left AUTOMATIONS is kept (U1-021)
+         "spoolman_mirror_location": False,
          "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
          "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
          "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)

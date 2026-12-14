@@ -734,7 +734,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     for t, sid in enumerate(old):
                         if sid and old.count(sid) == 1 and sid not in now:
                             self.mirror_clear[sid] = t
-                self.mirrored = now
+                # the very first snapshot is the baseline only once Spoolman was read for it (or nothing needs a
+                # read): a Spoolman still starting would otherwise skip the first synchronization for good (U1-045)
+                if old is not None or not fresh:
+                    self.mirrored = now
             self.mirror_clear = {sid: t for sid, t in self.mirror_clear.items()
                                  if sid not in now and (not now[t] or counts[now[t]] == 1)}
             if time.monotonic() < self.mirror_retry_at:
@@ -748,6 +751,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             listed = {s["id"]: sm._location_key(s.get("location")) for s in smc.spools()
                       if isinstance(s, dict) and type(s.get("id")) is int}
             with self.lock:
+                if gen == self.generation and self.target is target and self.mirrored is None and old is None:
+                    self.mirrored = now   # U1-045: the first snapshot's read answered, so it is the baseline now
                 if gen != self.generation or self.target is not target or self.mirrored != now:
                     return
                 for sid, t in fresh.items():

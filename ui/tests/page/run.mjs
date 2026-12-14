@@ -3454,6 +3454,21 @@ test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_J
   eq([last('save_settings').settings.multiace_select, last('save_settings').settings.multiace_tolerance], ['manual', 'near'], 'spool choices saved from Automagic');
 `);
 
+test('Spoolman location mirror: its own switch in Connection & Spoolman, saved from Automagic (U1-021)', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'automagic', spoolman_mirror_location: false}});
+  await tab('settings');
+  await click(link('connection'));
+  const sw = () => q('#sm-mirror-location');
+  await until(sw, 'the switch on Connection & Spoolman');
+  assert(!sw().checked && !sw().disabled, 'off and editable in Automagic');
+  assert(text(q('#connection')).includes('Mirror loaded spools'), 'labelled');
+  await click(sw());
+  await click(byTest('save'));
+  eq(last('save_settings').settings.spoolman_mirror_location, true, 'saved from Automagic');
+`);
+
 test('switch to the U1 Control tab after a print: offered only when OrcaSlicer can, off by default, saved when turned on', PAGES_JS + `
   await connect();
   const showCfg = (can, on) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],

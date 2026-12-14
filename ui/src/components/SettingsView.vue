@@ -295,6 +295,9 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
       <OuiFormRow :label="t('match.show')" for="match-show" :hint="t('match.showHelp')">
         <ToggleSwitch input-id="match-show" :model-value="valueOf('show_preset_match') !== false" data-test="match-show"
                       @update:model-value="setDraft('show_preset_match', $event)" /></OuiFormRow>
+      <OuiFormRow :label="t('auto.spoolman_mirror_location')" :hint="t('autohelp.spoolman_mirror_location')" for="sm-mirror-location">
+        <ToggleSwitch input-id="sm-mirror-location" :model-value="valueOf('spoolman_mirror_location') === true" data-test="sm-mirror-location"
+                      @update:model-value="setDraft('spoolman_mirror_location', $event)" /></OuiFormRow>
       <OuiFormRow :label="t('sm.refresh')" :hint="t('sm.refreshHelp')">
         <Select :model-value="s.refreshS" :options="REFRESH" option-label="label" option-value="value" :aria-label="t('sm.refresh')" data-test="sm-refresh"
                 @update:model-value="setRefresh($event as number)" />
