@@ -51,6 +51,8 @@
   (docs/release.md; U1-077). The release checklist asks for the manual three-OS CI run when a release touches paths,
   locks, sockets or permissions (U1-024) and for the PrimeUI licence renewal before August 2027 (U1-090).
 - **Settings > Printing: the print setup note says it is added again after OrcaSlicer's Discard** (U1-029).
+- **Spooler contract: how peers compare printer addresses** (host and port when both give a port, else host only;
+  several printers on one host publish their ports), as Spooler #215 does.
 - **docs/roadmap.md lists the follow-ups chosen for later** (U1-011, U1-026, U1-064, U1-068, U1-072, U1-078).
 
 ### Fixed

@@ -206,6 +206,12 @@ printer, or `[]` while its address is unknown). It changes only when those do.
 `host` is the address as configured (scheme and port as typed; compare without scheme, case and trailing `/`).
 A spool at `"<name> T<n>"` sits on toolhead n of the printer at `host`.
 
+Comparing addresses (Spooler 0.43+, spooler #215): two addresses are the same printer when their host names match
+and, if both give a port, their ports match too; when either has no port, the host name alone decides. A plugin that
+lists several printers on one host must publish each `locations` / mesh `printers` host with its port. U1 Control
+publishes the address as typed, so two U1s saved on one host with different ports carry their ports; one U1 per
+host, the usual case, needs none.
+
 `session` is new on every load, so a reloaded plugin is a different run. Any other `schema`, `version`
 or `provides.stock` counts as incompatible and is said so in the tab. The Spoolman address is written
 without user name or password.
