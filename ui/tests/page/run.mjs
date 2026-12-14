@@ -3824,6 +3824,65 @@ const CLOUD_TEXT = "{title: 'Snapmaker Cloud (experimental)', help: 'Help.', ena
   "account_help: 'Never kept.', email: 'Email', password: 'Password', code: 'Code from the email', region: 'Region', region_global: 'Global', " +
   "region_cn: 'China mainland', sign_in: 'Sign in', send_code: 'Email me a code', code_sent: 'Code sent.', use_password: 'Use my password', " +
   "signed_in_as: 'Signed in as %s', sign_out: 'Sign out', printer: 'Printer', choose_printer: 'Choose your U1', no_printers: 'No printer.', reload: 'Reload'}";
+test('Snapmaker Cloud: account setup has a direct path from the Dashboard without an external slicer', PAGES_JS + `
+  await until(() => last('hello'));
+  const cfg = gateway => post({type:'config', mode:'automagic', stored:{}, version:'t', spooler:{}, automations:[],
+    settings:{mode:'automagic', snapmaker_cloud:true, snapmaker_gateway:gateway, cloud_text:{...${CLOUD_TEXT},
+       gateway:'Also allow the read-only Snapmaker Orca connection', gateway_help:'Read only when it is open.', read_only:'Sign in to continue.'}}});
+  await cfg(false);
+  await fail(last('hello'), 'Sign in to continue.', {no_target:true});
+  const first = byTest('target-banner');
+  assert(text(first).includes('Snapmaker Cloud') && text(first).includes('Sign in to continue.'), text(first));
+  assert(!sent().some(m=>m.type==='discover'), 'no automatic network discovery during cloud setup');
+  await click(btn('Open Settings', first));
+  await until(() => last('cloud_state'), 'goes straight to the account page');
+  eq(shown(), ['cloud'], 'no LAN setup');
+  assert(!q('#heads-why'), 'do not repeat a stale sign-in warning above the live cloud form');
+  await reply(last('cloud_state'), {state:'sign_in',text:'Sign in below.',signed_in:false, email:'', region:'global'});
+  await until(() => byTest('cloud-login'), 'direct login shown');
+  eq(byTest('cloud-chip').dataset.state, 'idle', 'first use is neutral');
+  assert(!q('#c-gateway').checked, 'gateway off by default');
+  await type(byTest('cloud-email'),'owner@example.invalid');
+  await type(byTest('cloud-password'),'temporary');
+  await click(q('#c-gateway'));
+  await until(() => last('save_settings'), 'explicit fallback');
+  eq(last('save_settings').settings, {snapmaker_gateway:true}, 'the choice alone');
+  await reply(last('save_settings'), {saved:true});
+  await cfg(true);
+  await until(() => sent().filter(m=>m.type==='cloud_state').length===2, 'reread optional status');
+  await reply(last('cloud_state'), {state:'not_running',text:'Sign in here.',signed_in:false});
+  assert(q('#c-gateway').checked, 'explicit choice confirmed');
+  assert(!JSON.stringify(sent()).includes('temporary'), 'no password in ordinary messages');
+  await cfg(false);
+  await post({type:'config',mode:'automagic',stored:{},version:'t',spooler:{},automations:[],settings:{mode:'automagic',snapmaker_cloud:false,cloud_text:${CLOUD_TEXT}}});
+  await cfg(false);
+  await until(()=>sent().filter(m=>m.type==='cloud_state').length>=3, 'another direct state');
+  await reply(last('cloud_state'), {state:'sign_in',text:'Sign in here.',signed_in:false});
+  await until(()=>byTest('cloud-login'), 'form again');
+  eq(byTest('cloud-password').value,'','password cleared when cloud disabled');
+`, { lastPage:'about', width:380 });
+test('Snapmaker Cloud: only the current account can supply a selection, including a late reload', PAGES_JS + `
+  await connect();
+  const cfg = choice => post({type:'config', mode:'automagic',stored:{},version:'t',spooler:{},automations:[],
+    settings:{mode:'automagic', snapmaker_cloud:true,cloud_printer:choice,cloud_text:${CLOUD_TEXT}}});
+  await cfg({sn:'U1SN0001',id:'1',name:'Earlier'});
+  await tab('settings');
+  await click(link('cloud'));
+  await until(()=>last('cloud_state'), 'state');
+  await reply(last('cloud_state'), {state:'no_printer',text:'The account is signed in. Choose the printer to use in Snapmaker Cloud.',signed_in:true,email:'long.printer.account.owner.for.layout.check@example.invalid',region:'global'});
+  await until(()=>last('cloud_printers'), 'list');
+  for (const node of [byTest('cloud-account'), q('.oui-status-label', byTest('cloud-chip'))]) {
+    const r = node.getBoundingClientRect();
+    assert(r.left >= 0 && r.right <= innerWidth && node.scrollWidth <= node.clientWidth + 1, 'readable cloud details: ' + text(node));
+  }
+  const owner='a'.repeat(64);
+  await reply(last('cloud_printers'), {printers:[{id:'2',sn:'SN2',name:'Shop',model:'U1',owner,online:true}]});
+  await click(byTest('cloud-printer')); await until(()=>q('.p-select-overlay'), 'options');
+  eq(qa('.p-select-overlay [role=option]').map(text),['Shop (SN2)'],'old account disappears from a complete list');
+  await click(q('.p-select-overlay [role=option]'));
+  await until(()=>last('save_settings'),'choice');
+  eq(last('save_settings').settings.cloud_printer,{sn:'SN2',id:'2',name:'Shop',owner},'selection includes account binding');
+`, { lastPage:'about', width:280 });
 test('Snapmaker Cloud: sign in with email and password, choose the U1; the password is never kept in the page', PAGES_JS + `
   await connect();
   const cfg = (printer, ro) => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic',

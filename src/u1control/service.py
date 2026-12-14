@@ -107,10 +107,14 @@ class Target:
 
 
 def connect(host, api_key=""):
-    """The client for a target. snapcloud.HOST: the U1 through the user's Snapmaker account (cloudlink) when signed in
-    and one is chosen, else Snapmaker Orca's read-only connection. Any other host: the U1's Moonraker."""
+    """Connect to the selected account session, the explicitly enabled helper, or a LAN printer."""
     if printer_ident(host) == printer_ident(snapcloud.HOST):   # a job kept in the ledger has it as http://snapmaker-cloud
-        return cloudlink.current() or snapcloud.Gateway()
+        if api_key == snapcloud.GATEWAY_KEY:
+            return snapcloud.Gateway()
+        client = cloudlink.current()
+        if client is None or (api_key and client.link.target_key != api_key):
+            raise snapcloud.OtherU1(tr(snapcloud.OTHER_U1))
+        return client
     sn = snapcloud.serial_of(host)
     if sn:   # a job of one of the account's U1s: only through the account, and only while that U1 is the chosen one
         cloud = cloudlink.current()

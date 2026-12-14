@@ -121,16 +121,20 @@ and nothing changes. It's under **Settings > Printing**.
 
 ## Snapmaker Cloud (experimental)
 
-Off by default. **Use Snapmaker Cloud** switches the U1 Control tab to your U1 through Snapmaker Cloud, so it also
-works away from your network.
+Keep OrcaSlicer open. You can leave Snapmaker Orca closed or uninstalled. Turn on **Use Snapmaker Cloud**
+(off by default) to reach your U1 outside your local network. Choose a printer after you sign in. If you upgrade
+from a version that saved the printer without an account, choose it again once. Switching accounts or regions
+requires a matching choice. Signing back in to the same account can reuse that choice.
 
 **Your Snapmaker account.** Sign in with your email and password, or ask for a code by email and enter it. Pick
 *China mainland* if your account is on Snapmaker's Chinese server. Then choose your U1 from the printers on the
 account. The tab shows and controls that U1: status, temperatures, toolheads, pause, resume, stop, the emergency
 stop, G-code, fans and lights, the Files tab's list, folders, renames and deletes, and printing a file on the U1.
-OrcaSlicer's Print and Send go to it as well: U1 Control points the printer preset at its print bridge, uploads the
-file to Snapmaker's file storage, and the U1 downloads it from there. The camera, the touchscreen view, file
-previews and file downloads need the U1's own web server, so they stay on your network.
+Use a user preset with the U1 Control print bridge for OrcaSlicer's Print and Send. With automatic setup on, the
+plugin can set up the bridge on an editable U1 preset. A preset still pointing at a LAN address cannot send a
+cloud print through the print setup. The bridge uploads the file to Snapmaker's storage and the U1 fetches it.
+If the server requests a multipart transfer, the plugin stops the upload. Use LAN for that file. The camera,
+touchscreen view, file previews and file downloads also require a LAN connection.
 
 - The password is sent to Snapmaker only as the one-way code Snapmaker's own sign-in uses, and never kept.
 - The sign-in (access and refresh tokens) is kept in `snapmaker_account.json` in U1 Control's data folder, in your
@@ -143,14 +147,16 @@ previews and file downloads need the U1's own web server, so they stay on your n
 
 The status chip says whether the U1 answers through the cloud, or what's missing.
 
-**Not signed in.** The tab falls back to the U1 selected in Snapmaker Orca's Device tab, read-only, while Snapmaker
-Orca is open and signed in on this computer: status, temperatures, progress, time left and toolheads. Every command
+**While signed out**, the tab directs you back to sign-in. It does not look for Snapmaker Orca unless you turn on
+**Allow read-only access through Snapmaker Orca**. This optional mode needs Snapmaker Orca open and signed in
+on this computer. It shows status, temperatures, progress, time left and toolheads for the U1 selected in
+Snapmaker Orca's Device tab. Every command
 is refused with "Not available through Snapmaker Orca's connection". U1 Control reads Snapmaker Orca's local helper
 on 127.0.0.1 (its lock file `snapmaker_control/data/snapmaker_control.lock`, `/api/health`, `/api/account`,
 `/api/cache/all`), as described by [Snapmaker Orca's open source](https://github.com/Snapmaker/OrcaSlicer)
 (AGPL-3.0). Snapmaker Orca's sign-in token is in that answer but is never kept or shown.
 
-There's no fallback to your LAN printer while Snapmaker Cloud is on; turn it off to use the printer on your network.
+To use your LAN printer, switch off Snapmaker Cloud. The tab never falls back to another printer automatically.
 
 ## Profile overrides
 

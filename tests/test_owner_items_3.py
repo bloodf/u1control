@@ -334,7 +334,8 @@ class PluginTargetTests(unittest.TestCase):
             target = self.target()
         self.assertEqual(target.name, settings.cloud_label(SN1))
 
-    def test_signed_out_it_keeps_the_printer_name_and_every_link(self):
+    def test_signed_out_the_optional_gateway_keeps_the_printer_name_and_every_link(self):
+        self.store.update({'snapmaker_gateway': True})
         with mock.patch.dict(self.ns, {"cloud_use": lambda cfg: ""}):
             target = self.page._target()
         self.assertEqual((target.name, target.moved_to, target.others), (OLD, "", ()))

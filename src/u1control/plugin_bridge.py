@@ -132,8 +132,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             raise P.bridge.Refused(409, P.tr(P.CLOUD_MOVED))
     # Snapmaker Cloud on with the account's U1 chosen: Print and Send go there, unless the print setup named a U1
     cloud = P.cloud_client(cfg) if not routed else None
-    if cloud is None and P.cloud_chosen(cfg) and not routed:
-        raise P.bridge.Refused(409, P.tr(P.snapid.SIGNED_OUT))
+    if cloud is None and cfg.get("snapmaker_cloud") and not routed:
+        raise P.bridge.Refused(409, P.cloud_setup_reason())
     picked = {"name": cloud.hostname, "host": P.snapcloud.HOST, "api_key": ""} if cloud is not None \
         else P.bridge_default(cfg, routed)
     if picked is None:
@@ -380,13 +380,14 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         if sending and P.external_setup(options):
             raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
         bridged = P.on_bridge(preset_host)   # OrcaSlicer uploads to U1 Control, which sends to the U1 picked here
+        cloud = P.cloud_client(options) if sending and P.cloud_chosen(options) else None
+        if sending and options.get("snapmaker_cloud") and cloud is None:
+            raise P.PrinterError(P.cloud_setup_reason())
+        if cloud is not None and not bridged:   # the host would upload to the preset's LAN printer
+            raise P.PrinterError(P.tr(P.snapcloud.CLOUD_BRIDGE))
         problem = P.bridge_problem() if bridged else ""
         if problem:   # stop before OrcaSlicer's upload fails with "Connection refused" on port 8766
             raise P.PrinterError(problem)
-        # Snapmaker Cloud with the account's U1 chosen: the bridge sends it there (_bridge_upload), so it is set up here
-        cloud = P.cloud_client(options) if bridged and sending and P.cloud_chosen(options) else None
-        if bridged and sending and P.cloud_chosen(options) and cloud is None:
-            raise P.PrinterError(P.tr(P.snapid.SIGNED_OUT))
         if cloud is not None:
             host, key = P.snapcloud.HOST, ""
         elif bridged:

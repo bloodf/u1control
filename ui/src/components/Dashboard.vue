@@ -19,7 +19,7 @@ import AceCard from './AceCard.vue';
 import UsageCard from './UsageCard.vue';
 import SpoolerHint from './SpoolerHint.vue';
 import FoundPrinters from './FoundPrinters.vue';
-import { s, openSettings, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease, cloudOffline, cloudElsewhere, cloudAccount } from '../app/store';
+import { s, openSettings, cloudSetup, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease, cloudOffline, cloudElsewhere, cloudAccount } from '../app/store';
 import { deviceTab } from '../core/host';
 import { exceptionParts, reprintParts } from '../core/logic';
 import { config } from '../app/settings';
@@ -144,14 +144,14 @@ async function powerDiscard() {
   <!-- No printer chosen yet: one thing to do, and nothing else on the page. -->
   <template v-if="s.phase === 'noTarget'">
     <OuiPanel :id="s.tab === 'dash' ? 'heads-why' : undefined" class="u1-first" flush role="status" :data-test="s.tab === 'dash' ? 'target-banner' : undefined">
-      <OuiEmpty :image="firstRunArt" :title="t('target.none.title')" :text="t('target.none.body')">
+      <OuiEmpty :image="firstRunArt" :title="cloudSetup ? t('cloud.title') : t('target.none.title')" :text="cloudSetup ? s.error : t('target.none.body')">
         <template #actions>
-          <Button :label="t('common.openSettings')" @click="openSettings('connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
+          <Button :label="t('common.openSettings')" @click="openSettings(cloudSetup ? 'cloud' : 'connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
           <Button severity="secondary" :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
         </template>
       </OuiEmpty>
       <!-- Zero config: the U1s on the network, offered; one picked is saved and used (Settings > Printers). -->
-      <FoundPrinters v-if="!deviceTab" class="u1-first-found" auto />
+      <FoundPrinters v-if="!deviceTab && !cloudSetup" class="u1-first-found" auto />
     </OuiPanel>
     <SpoolerHint />
   </template>

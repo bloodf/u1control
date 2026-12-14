@@ -21,8 +21,8 @@ network. It sends nothing to the internet. The one exception is the opt-in Snapm
   talk to. It needs the key in `bridge_key.txt` in the plugin's data folder, readable only by you.
 - **Printer search:** the Printers search sends an mDNS question (multicast to `224.0.0.251:5353`) on your local
   network to find U1s.
-- **Snapmaker Orca:** when you are not signed in to Snapmaker Cloud, it reads Snapmaker Orca's lock file and its
-  local helper on `127.0.0.1`, read-only.
+- **Snapmaker Orca** is optional. Only if you enable read-only access and are signed out here does U1 Control
+  read Snapmaker Orca's lock file and query its local helper on `127.0.0.1`.
 - **AI assistants (MCP):** with OrcaSlicer's MCP server on, an assistant can use U1 Control's operations. Camera
   pictures and reading the printer and its files work at every AI control level, including the default **Off**;
   pausing, cancelling and everything else need a higher level you set per printer. See docs/mcp.md.
@@ -30,7 +30,10 @@ network. It sends nothing to the internet. The one exception is the opt-in Snapm
   servers (`https://id.snapmaker.com/api`, or `https://api.snapmaker.cn/api` for a China mainland account), the
   Snapmaker Cloud connection of your U1 (AWS IoT, MQTT over TLS on port 8883) and Snapmaker's file storage, where
   files you print that way are uploaded. The access and refresh tokens are kept in `snapmaker_account.json` in the
-  plugin's data folder, readable only by you, and deleted by **Sign out**.
+  plugin's data folder, with owner-only file permissions on macOS and Linux. **Sign out** removes this file
+  for all OrcaSlicer windows. Saved printer choices include the serial, device ID, name and a SHA-256 digest of
+  the region and normalized account email. This digest matches a choice to the right account. It is not a
+  credential and does not anonymize the address. Settings and the printer choice remain after sign-out.
 
 Deleting files, loading or unloading filament, calibration, emergency stop and Extended Firmware
 changes all ask first.

@@ -35,6 +35,9 @@ class FetchingU1:
         self.account = FakeAccount({})
         self.modified = lambda u: float(u.reads)
 
+    def _check_account(self):
+        pass   # this fixture models one stable login
+
     def take_pull_news(self):   # this U1 sends no fetch notices: the status and the file tell
         return None
 

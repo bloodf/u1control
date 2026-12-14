@@ -380,10 +380,13 @@ RU_CLOUD = {
     "See and control your U1 through your Snapmaker account, also away from your network.":
         "Следите за своим U1 и управляйте им через аккаунт Snapmaker, в том числе вне своей сети.",
     "Use Snapmaker Cloud": "Использовать Snapmaker Cloud",
-    "Camera and touchscreen stay on your network. Not signed in: the U1 selected in Snapmaker Orca, read-only, while "
-    "Snapmaker Orca is open and signed in.":
-        "Камера и сенсорный экран доступны только в вашей сети. Без входа: U1, выбранный в Snapmaker Orca, только для "
-        "чтения, пока Snapmaker Orca открыт и в нём выполнен вход.",
+    "Sign in here and choose your U1. Snapmaker Orca can stay closed. The camera and touchscreen need LAN.":
+        "Войдите здесь и выберите свой U1. Snapmaker Orca можно не открывать. Для камеры и сенсорного экрана нужна локальная сеть.",
+    "Select a user preset with the U1 Control print bridge to print through Snapmaker Cloud.": "Для печати через Snapmaker Cloud выберите пользовательский профиль с мостом печати U1 Control.",
+    "Allow read-only access through Snapmaker Orca":
+        "Разрешить доступ только для чтения через Snapmaker Orca",
+    "Only while signed out here. This option requires Snapmaker Orca to be open and signed in.":
+        "Только когда вы вышли из аккаунта здесь. Для этого откройте Snapmaker Orca и войдите в него.",
     "Snapmaker account": "Аккаунт Snapmaker",
     "U1 Control sends your password to Snapmaker only as a one-way code and never keeps it; it keeps the sign-in on "
     "this computer.":

@@ -1,20 +1,20 @@
 {
   "app.html": {
     "file": "src/u1control/ui/app.html",
-    "sha256": "6dd8c271dc65199021430b9d3dc55d011f2149473ca3fc04b97c8b50311779b4",
+    "sha256": "ec1df980f39fd174cb2c70741466b3aec32aeb8220a6c5fb4d18a0bb0614f63b",
     "bytes": 12235,
     "gzip": 5314
   },
   "app.js": {
     "file": "src/u1control/ui/app.js",
-    "sha256": "acf5b32edc369bc35b9acba233d5a8e9ad93e6f00677de1f727e02b7dfa2d437",
-    "bytes": 1404132,
-    "gzip": 472164
+    "sha256": "3cb8b16fecd36eb2a8f4acb11e362ed207a01c8c93413d8937079e170d818709",
+    "bytes": 1405055,
+    "gzip": 472379
   },
   "app.css": {
     "file": "src/u1control/ui/app.css",
-    "sha256": "9fd68d5a49d23df0802ff5b541b4e0cb96330f030fafc9358dadf28c2e083c5b",
-    "bytes": 133913,
-    "gzip": 41592
+    "sha256": "45b0eca0b3e8dbba35989346fc0bacefcd7e2161b6255bc7af296049afb74862",
+    "bytes": 134255,
+    "gzip": 41643
   }
 }

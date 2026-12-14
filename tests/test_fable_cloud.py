@@ -35,6 +35,9 @@ class FakeU1:
         self.reads, self.calls, self._news = 0, [], None
         self.account = FakeAccount({})
 
+    def _check_account(self):
+        pass   # this fixture models one stable login
+
     def take_pull_news(self):
         news, self._news = self._news, None
         return news
@@ -291,14 +294,14 @@ class PluginTests(unittest.TestCase):
         snap = self.ns["snapcloud"]
         for state in ("not_running", "no_access"):
             with mock.patch.object(snap.Gateway, "state", lambda self, s=state: {"state": s, "name": ""}):
-                chip = self.ns["cloud_state"](types.SimpleNamespace(signed_in=False))
+                chip = self.ns["cloud_state"](types.SimpleNamespace(signed_in=False), gateway=True)
             self.assertEqual(chip["text"], snap.SIGN_IN_HERE)
         with mock.patch.object(snap.Gateway, "state", lambda self: {"state": "no_printer", "name": ""}):
-            chip = self.ns["cloud_state"](types.SimpleNamespace(signed_in=False))
+            chip = self.ns["cloud_state"](types.SimpleNamespace(signed_in=False), gateway=True)
         self.assertEqual(chip["text"], snap.NO_PRINTER, "Snapmaker Orca found: its own words")
 
     def test_snapmaker_orcas_lock_is_asked_for_only_while_signed_out(self):   # U1-053
-        self.store.update({"snapmaker_cloud": True})
+        self.store.update({"snapmaker_cloud": True, "snapmaker_gateway": True})
         with mock.patch.dict(self.ns, cloud_account=lambda: types.SimpleNamespace(signed_in=True)):
             self.assertEqual(self.ns["cloud_reads"](self.page), [])
         with mock.patch.dict(self.ns, cloud_account=lambda: types.SimpleNamespace(signed_in=False)):

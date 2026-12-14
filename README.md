@@ -110,14 +110,15 @@ Most of it works on the stock firmware:
 | Firmware settings | no | yes |
 | Power-loss resume | yes | yes |
 
-**Snapmaker Cloud (experimental, off by default).** Sign in to your Snapmaker account in Settings > Snapmaker Cloud,
-with your email and password or a code sent to your email, and choose your U1. The tab then shows and controls that
-U1 through Snapmaker Cloud, also away from your network: status, temperatures, toolheads, pause, resume, stop, the
-emergency stop, G-code, files, and OrcaSlicer's Print and Send. Snapmaker Orca isn't needed. The camera, the
-touchscreen view and file previews stay on your network. U1 Control sends your password to Snapmaker only as the
-one-way code Snapmaker's own sign-in uses and never keeps it; it keeps the sign-in (tokens) in its data folder,
-readable only by you. Not signed in, it falls back to the read-only view of the U1 selected in Snapmaker Orca, while
-Snapmaker Orca is open and signed in.
+**Snapmaker Cloud (experimental, off by default).** Keep OrcaSlicer open. Snapmaker Orca can stay closed.
+In Settings > Snapmaker Cloud, sign in with your email and password or an emailed code. Choose your U1.
+If you chose it in an older version, confirm it once so the plugin can match it to your account and region.
+
+The tab can show status, temperatures and toolheads, manage files and send controls remotely.
+For Print and Send, use a user preset with the U1 Control print bridge. Cloud transfers use Snapmaker's
+storage and require a single upload URL. Camera, touchscreen, file previews and downloads need the local network.
+The plugin keeps the sign-in tokens in its data folder and never saves the password.
+While signed out, you can enable read-only access through an open, signed-in Snapmaker Orca.
 
 Every detail is in [docs/features.md](docs/features.md), and every setting in [docs/settings.md](docs/settings.md).
 
@@ -143,7 +144,7 @@ Everything above works with OrcaSlicer as it comes: you don't need OrcaSlicer's 
 
 ## 🔒 Privacy and safety
 
-By default, U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network, and sends nothing to the internet. With Snapmaker Cloud turned on and your Snapmaker account signed in, it talks to Snapmaker's sign-in and account servers and the Snapmaker Cloud connection of your U1, and uploads the files you print that way to Snapmaker's file storage. Not signed in, it only reads Snapmaker Orca's local connection on this computer (127.0.0.1) and its lock file, and sends nothing there.
+By default, U1 Control talks only to your printer and, if you set one up, to your Spoolman server, on your local network, and sends nothing to the internet. With Snapmaker Cloud turned on and your Snapmaker account signed in, it talks to Snapmaker's sign-in and account servers and the Snapmaker Cloud connection of your U1, and uploads the files you print that way to Snapmaker's file storage. Only the optional read-only setting accesses Snapmaker Orca's lock file and local helper on this computer (127.0.0.1), and only while signed out here.
 
 | Action | Detail |
 |---|---|

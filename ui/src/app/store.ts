@@ -115,6 +115,8 @@ export const fwText = computed(() => {
   return s.info.firmware.kind === 'extended' ? t('fw.extended', { version: v })
     : s.info.firmware.kind === 'stock' ? t('fw.stock', { version: v }) : t('fw.unknown');
 });
+/** Start in the account settings when Cloud is selected, even before the first connection. */
+export const cloudSetup = computed(() => s.phase === 'noTarget' && s.config?.settings.snapmaker_cloud === true);
 export const targetKnown = computed(() => s.phase === 'connected' || s.phase === 'unreachable');
 export const statusAge = computed(() => (s.statusAt ? (s.now - s.statusAt) / 1000 : Infinity));
 /** Last known values of a printer the page no longer hears from: drawn grey, never as live. */

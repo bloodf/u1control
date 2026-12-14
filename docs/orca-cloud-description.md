@@ -35,7 +35,7 @@ Review the destination, filament matches and nozzle warnings before sending. Wit
 
 Use your local network by default. Spoolman is optional. When you track usage, compatible Spooler versions can read confirmed weights, file names and printer labels from local plugin storage for Statistics.
 
-**Snapmaker Cloud** is experimental and off by default. Signing in here enables remote control and uploads cloud print files to Snapmaker. Sign-in tokens stay in the plugin data folder until you sign out. Camera, screen and file previews still need a local connection. Without direct sign-in, an open, signed-in Snapmaker Orca can provide a read-only cloud view.
+**Snapmaker Cloud** is experimental and off by default. Sign in here and choose your U1. Snapmaker Orca can stay closed. Remote prints use Snapmaker's storage and require a single upload URL. Sign-in tokens stay in the plugin data folder until you sign out. Camera, touchscreen, file previews and downloads need LAN. An optional read-only mode uses an open, signed-in Snapmaker Orca.
 
 No telemetry. Independent project, not made or supported by Snapmaker. English, Português, Español, Deutsch, 简体中文, Polski, Čeština, Русский.
 

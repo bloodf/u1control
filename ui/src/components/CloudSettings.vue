@@ -13,18 +13,19 @@ import { deviceTab } from '../core/host';
 import { useSnapBack } from '../core/snapback';
 import { t } from '../core/i18n';
 // Snapmaker Cloud (src/u1control/snapid.py, cloudlink.py): signed in to the user's own Snapmaker account, the tab
-// controls the chosen U1 through it; signed out, Snapmaker Orca's read-only connection (snapcloud.py). Its texts come
+// controls the chosen U1 directly. The optional helper is read-only and only runs while signed out. Texts come
 // translated with the config (settings.cloud_text), so the page carries no copy of them per language.
 // The password and code only pass through here on their way to the plugin; the page never gets a token back.
 interface CloudState {
-  state: 'not_running' | 'signed_out' | 'no_printer' | 'no_answer' | 'no_access' | 'offline' | 'connected'; text: string;
+  state: 'sign_in' | 'not_running' | 'signed_out' | 'no_printer' | 'no_answer' | 'no_access' | 'offline' | 'connected'; text: string;
   signed_in?: boolean; email?: string; region?: string;
 }
-interface CloudPrinter { id: string; sn: string; name: string; model: string; online: boolean }
+interface CloudPrinter { owner?: string; id: string; sn: string; name: string; model: string; online: boolean }
 /** shown: this page is the one open in Settings. The chip is read again each time it is, so it never shows an old state. */
 const props = defineProps<{ shown?: boolean }>();
 const text = computed<Record<string, string>>(() => config.value?.settings.cloud_text ?? {});
 const saved = computed(() => config.value?.settings.snapmaker_cloud === true);
+const gateway = computed(() => config.value?.settings.snapmaker_gateway === true);
 const chosen = computed<Partial<CloudPrinter>>(() => config.value?.settings.cloud_printer ?? {});
 const state = ref<CloudState | null>(null);
 // A U1 that is off is a state (grey), not a warning. Signed out with no Snapmaker Orca to fall back on, the sign-in
@@ -33,7 +34,7 @@ const tone = computed(() => {
   const st = state.value;
   if (st?.state === 'connected') return 'ok';
   if (st?.state === 'offline') return 'offline';
-  return !st?.signed_in && (st?.state === 'not_running' || st?.state === 'no_access') ? 'idle' : 'warn';
+  return !st?.signed_in && (st?.state === 'sign_in' || st?.state === 'not_running' || st?.state === 'no_access') ? 'idle' : 'warn';
 });
 const account = computed(() => (state.value?.signed_in ? state.value : null));
 let asked = 0;   // only the newest answer is shown: an older one arriving late (switch flipped meanwhile) is dropped
@@ -50,7 +51,7 @@ const regions = computed(() => [{ value: 'global', label: text.value.region_glob
 const signedInAs = (email: string) => (text.value.signed_in_as ? text.value.signed_in_as.replace('%s', () => email) : t('cloud.signedInAs', { email }));
 const printerOptions = computed(() => {
   const list = printers.value ?? [];
-  const known = list.some(p => p.sn === chosen.value.sn) || !chosen.value.sn ? list
+  const known = printers.value !== null || !chosen.value.sn ? list
     : [{ id: chosen.value.id ?? '', sn: chosen.value.sn, name: chosen.value.name || chosen.value.sn, model: '', online: false }, ...list];
   return known.map(p => ({ value: p.sn, label: p.name === p.sn ? p.sn : `${p.name} (${p.sn})` }));
 });
@@ -64,7 +65,10 @@ async function check(): Promise<void> {
   try {
     const answer = await bridge.request({ type: 'cloud_state' }) as CloudState;
     if (mine === asked && saved.value) {
-      if (signedAs(answer) !== signedAs(state.value)) { listed++; printers.value = null; }   // signed in or out here or elsewhere
+      if (signedAs(answer) !== signedAs(state.value)) {
+        listed++; printers.value = null;
+        Object.assign(login, { password: '', code: '', codeSent: false });
+      }   // signed in or out here or elsewhere
       state.value = answer;
       if (!busy.value) problem.value = '';   // read again fine: an earlier failure is over (a running action says its own)
       if (answer.signed_in && printers.value === null) void loadPrinters();
@@ -73,8 +77,9 @@ async function check(): Promise<void> {
     if (mine === asked && saved.value) { state.value = null; problem.value = message(e); }
   }
 }
-watch([saved, () => props.shown !== false], ([on, look], old) => {
-  if (on !== old?.[0]) { asked++; state.value = null; problem.value = ''; }   // switched: nothing of the other setting stays on screen
+watch([saved, () => props.shown !== false, gateway], ([on, look], old) => {
+  if (!on || !look) Object.assign(login, { password: '', code: '', codeSent: false });
+  if (on !== old?.[0]) { asked++; listed++; state.value = null; printers.value = null; problem.value = ''; }   // switched: nothing of the other setting stays on screen
   if (on && look) void check();
 }, { immediate: true });
 const onVisible = () => { if (!document.hidden && saved.value && props.shown !== false) void check(); };
@@ -83,7 +88,10 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
 
 /** The switch is saved at once, like choosing a printer: the tab moves to (or away from) the cloud's U1. */
 // Only this setting is sent: whatever is typed but unsaved elsewhere in Settings stays a draft (saveOnly).
-const enable = useSnapBack(), printerPick = useSnapBack();
+const enable = useSnapBack(), printerPick = useSnapBack(), fallback = useSnapBack();
+function toggleGateway(on: boolean): void {
+  void saveOnly({ snapmaker_gateway: on }).then(ok => (ok ? undefined : fallback.snap()));
+}
 function toggle(on: boolean): void {
   void saveOnly({ snapmaker_cloud: on }).then(ok => (ok ? undefined : enable.snap()));
 }
@@ -136,15 +144,15 @@ function loadPrinters(): Promise<void> {
 function choose(sn: string): void {
   const p = (printers.value ?? []).find(x => x.sn === sn);
   if (!p) return;
-  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name } }).then(ok => (ok ? check() : printerPick.snap()));
+  void saveOnly({ cloud_printer: { sn: p.sn, id: p.id, name: p.name, ...(p.owner && { owner: p.owner }) } }).then(ok => (ok ? check() : printerPick.snap()));
 }
 </script>
 
 <template>
   <OuiFormSection id="cloud" :icon="external" tone="teal" :title="text.title ?? t('cloud.title')" :aria-label="text.title ?? t('cloud.title')" :description="text.help">
-    <template v-if="saved && state" #status><OuiStatus :state="tone" data-test="cloud-chip">{{ state.text }}</OuiStatus></template>
+    <template v-if="saved && state" #status><OuiStatus class="cloud-status" :state="tone" data-test="cloud-chip">{{ state.text }}</OuiStatus></template>
     <OuiFormRow :label="text.enable" for="c-cloud" :hint="text.note">
-      <ToggleSwitch :key="enable.key.value" :model-value="saved" input-id="c-cloud" :disabled="saving" data-test="cloud-enable" @update:model-value="toggle($event as boolean)" />
+      <ToggleSwitch :key="enable.key.value" :model-value="saved" input-id="c-cloud" :disabled="saving || busy" data-test="cloud-enable" @update:model-value="toggle($event as boolean)" />
     </OuiFormRow>
     <template v-if="saved && state">
       <template v-if="account">
@@ -187,6 +195,10 @@ function choose(sn: string): void {
           </span>
         </OuiFormRow>
       </form>
+      <OuiFormRow v-if="!account && !deviceTab && text.gateway" :label="text.gateway" for="c-gateway" :hint="text.gateway_help">
+        <ToggleSwitch :key="fallback.key.value" input-id="c-gateway" :model-value="gateway" :disabled="saving || busy"
+                      data-test="cloud-gateway" @update:model-value="toggleGateway($event as boolean)" />
+      </OuiFormRow>
     </template>
     <p v-if="saved && problem" class="cloud-problem" role="alert" data-test="cloud-problem">{{ problem }}</p>
     <OuiFormRow v-if="saved && !state && problem" label="">
@@ -196,7 +208,10 @@ function choose(sn: string): void {
 </template>
 
 <style scoped>
-.cloud-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--oui-s2); }
+.cloud-row { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: var(--oui-s2); }
 .cloud-login { display: contents; }
-.cloud-problem { margin: 0; color: var(--oui-danger); font-size: 0.875rem; }
+.cloud-row > * { min-width: 0; max-width: 100%; }
+.cloud-status { height: auto; min-height: 22px; padding-block: 4px; }
+.cloud-status :deep(.oui-status-label) { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.cloud-problem { overflow-wrap: anywhere; margin: 0; color: var(--oui-danger); font-size: 0.875rem; }
 </style>

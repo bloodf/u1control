@@ -185,7 +185,7 @@ class U1Agent(P.pa.PrinterAgentBase):
         if bridged:   # through the print bridge: the U1 it sends to by default (followed by _poll: _bridge_target)
             cfg = self._settings().effective()
             cloud = P.cloud_client(cfg)   # Snapmaker Cloud with the account's U1 chosen: that one, through the account
-            signed_out = cloud is None and (P.cloud_chosen(cfg) or P.host_of(given) == P.snapcloud.HOST)
+            signed_out = cloud is None and (cfg.get("snapmaker_cloud") or P.host_of(given) == P.snapcloud.HOST)
             # signed out: no client until a sign-in (never the LAN U1 instead)
             (given, key), port = ((P.snapcloud.HOST, ""), "") if cloud is not None or signed_out \
                 else (P.direct_address(given, key, preset), "")
@@ -231,7 +231,7 @@ class U1Agent(P.pa.PrinterAgentBase):
             return None
         cfg = self._settings().effective()
         cloud = P.cloud_client(cfg)
-        if cloud is not None or P.cloud_chosen(cfg):
+        if cloud is not None or cfg.get("snapmaker_cloud"):
             if (cloud is None and client is None) or (cloud is not None and getattr(client, "link", None) is cloud.link):
                 return None
             return cloud, P.snapcloud.HOST, "", P.base_url(P.snapcloud.HOST)
@@ -629,13 +629,19 @@ class U1Agent(P.pa.PrinterAgentBase):
         address = P.clean(getattr(params, "dev_ip", ""))
         address = "" if P.on_bridge(address) else address   # the bridge stands for the connected U1
         asked = P.host_of(address)
+        cfg = self._settings().effective()
         with self._lock:
             connected, key, base, current = self.host, self.api_key, self.base, self.client
+        if cfg.get("snapmaker_cloud") and asked in ("", P.snapcloud.HOST):
+            cloud = P.cloud_client(cfg)
+            if cloud is None:
+                raise P.PrinterError(P.cloud_setup_reason())
+            if connected != P.snapcloud.HOST or getattr(current, "link", None) is not cloud.link:
+                raise P.PrinterError(P.tr(P.CLOUD_MOVED))
+            return connected, "", cloud
         host = asked or connected
         if not host:
             raise P.PrinterError(P.tr(P.NO_ADDRESS))
-        if host == connected and getattr(current, "remote", False) is True:   # Snapmaker Cloud: the account's U1
-            return host, "", current
         if host == P.snapcloud.HOST:   # the cloud printer, but this agent isn't connected through the account (any more)
             raise P.PrinterError(P.tr(P.snapid.SIGNED_OUT))
         if host != connected:   # another U1: its own address and key from the job

@@ -114,19 +114,34 @@ CLOUD = {
         "Sleduj a ovládej svou U1 přes účet Snapmaker, i mimo svou síť."),
     "Use Snapmaker Cloud": _c("Usar o Snapmaker Cloud", "Usar Snapmaker Cloud", "Snapmaker Cloud verwenden",
                               "使用 Snapmaker Cloud", "Używaj Snapmaker Cloud", "Používat Snapmaker Cloud"),
-    "Camera and touchscreen stay on your network. Not signed in: the U1 selected in Snapmaker Orca, read-only, while "
-    "Snapmaker Orca is open and signed in.": _c(
-        "Câmera e tela sensível ao toque ficam na sua rede. Sem login: a U1 selecionada no Snapmaker Orca, só leitura, "
-        "enquanto o Snapmaker Orca estiver aberto e conectado.",
-        "La cámara y la pantalla táctil quedan en tu red. Sin sesión: la U1 elegida en Snapmaker Orca, solo lectura, "
-        "mientras Snapmaker Orca esté abierto y con sesión iniciada.",
-        "Kamera und Touchscreen bleiben im eigenen Netzwerk. Ohne Anmeldung: der in Snapmaker Orca gewählte U1, nur "
-        "lesend, solange Snapmaker Orca geöffnet und angemeldet ist.",
-        "摄像头和触摸屏仅限本地网络。未登录时：只读显示 Snapmaker Orca 中选中的 U1（需 Snapmaker Orca 已打开并登录）。",
-        "Kamera i ekran dotykowy działają tylko w twojej sieci. Bez logowania: U1 wybrana w Snapmaker Orca, tylko do "
-        "odczytu, gdy Snapmaker Orca jest otwarty i zalogowany.",
-        "Kamera a dotyková obrazovka zůstávají ve tvé síti. Bez přihlášení: U1 vybraná ve Snapmaker Orca, jen pro čtení, "
-        "když je Snapmaker Orca otevřený a přihlášený."),
+    "Sign in here and choose your U1. Snapmaker Orca can stay closed. The camera and touchscreen need LAN.": _c(
+        "Entre aqui e escolha sua U1. O Snapmaker Orca pode ficar fechado. A câmera e a tela sensível ao toque exigem rede local.",
+        "Inicia sesión aquí y elige tu U1. Snapmaker Orca puede permanecer cerrado. La cámara y la pantalla táctil necesitan la red local.",
+        "Melden Sie sich hier an und wählen Sie Ihren U1. Snapmaker Orca kann geschlossen bleiben. Kamera und Touchscreen benötigen das lokale Netzwerk.",
+        "在此登录并选择您的 U1。无需打开 Snapmaker Orca。摄像头和触摸屏需要局域网。",
+        "Zaloguj się tutaj i wybierz swoją U1. Snapmaker Orca może pozostać zamknięty. Kamera i ekran dotykowy wymagają sieci lokalnej.",
+        "Přihlas se tady a vyber svou U1. Snapmaker Orca může zůstat zavřený. Kamera a dotyková obrazovka vyžadují místní síť."),
+    "Select a user preset with the U1 Control print bridge to print through Snapmaker Cloud.": _c(
+        "Selecione um perfil de usuário com a ponte de impressão do U1 Control para imprimir pelo Snapmaker Cloud.",
+        "Elige un perfil de usuario con el puente de impresión de U1 Control para imprimir mediante Snapmaker Cloud.",
+        "Wählen Sie zum Drucken über Snapmaker Cloud ein Benutzerprofil mit der Druckbrücke von U1 Control.",
+        "请选择使用 U1 Control 打印桥接的用户预设，以通过 Snapmaker Cloud 打印。",
+        "Aby drukować przez Snapmaker Cloud, wybierz profil użytkownika z mostkiem druku U1 Control.",
+        "Pro tisk přes Snapmaker Cloud vyber uživatelský profil s tiskovým mostem U1 Control."),
+    "Allow read-only access through Snapmaker Orca": _c(
+        "Permitir acesso somente leitura pelo Snapmaker Orca",
+        "Permitir acceso de solo lectura a través de Snapmaker Orca",
+        "Schreibgeschützten Zugriff über Snapmaker Orca zulassen",
+        "允许通过 Snapmaker Orca 进行只读访问",
+        "Zezwól na dostęp tylko do odczytu przez Snapmaker Orca",
+        "Povolit přístup jen pro čtení přes Snapmaker Orca"),
+    "Only while signed out here. This option requires Snapmaker Orca to be open and signed in.": _c(
+        "Só funciona quando você não está conectado aqui. Abra o Snapmaker Orca e entre na sua conta nele.",
+        "Solo mientras no hayas iniciado sesión aquí. Requiere que Snapmaker Orca esté abierto y con la sesión iniciada.",
+        "Nur wenn Sie hier abgemeldet sind. Dazu muss Snapmaker Orca geöffnet sein und Sie müssen dort angemeldet sein.",
+        "仅在此处未登录时可用。需要打开 Snapmaker Orca 并登录。",
+        "Tylko po wylogowaniu tutaj. Otwórz Snapmaker Orca i zaloguj się w nim.",
+        "Jen po odhlášení tady. Otevři Snapmaker Orca a přihlas se v něm."),
     "Snapmaker account": _c("Conta Snapmaker", "Cuenta Snapmaker", "Snapmaker-Konto", "Snapmaker 账号",
                             "Konto Snapmaker", "Účet Snapmaker"),
     "U1 Control sends your password to Snapmaker only as a one-way code and never keeps it; it keeps the sign-in on "

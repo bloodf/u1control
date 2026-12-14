@@ -67,8 +67,9 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          # Extended Firmware's spool ids copied to Spoolman locations: Settings > Connection & Spoolman, both modes;
          # a choice made in Expert before it left AUTOMATIONS is kept (U1-021)
          "spoolman_mirror_location": False,
-         "snapmaker_cloud": False,   # the tab shows the U1 through Snapmaker Cloud (cloudlink; signed out: snapcloud, read-only)
-         "cloud_printer": {},   # {"sn", "id", "name"} of the account's U1 the tab uses (clean_cloud_printer)
+         "snapmaker_cloud": False,  # direct account connection, independent of Snapmaker Orca
+         "snapmaker_gateway": False,  # explicit read-only fallback while signed out
+         "cloud_printer": {},   # {"sn", "id", "name", "owner"} of the account's U1 the tab uses (clean_cloud_printer)
          "cloud_links_moved": [],   # serials whose spools left the shared printer name for cloud_label once (only grows)
          "preset_hosts": {},   # printer preset name -> {"host", "api_key"}: the U1 it sent to before Snapmaker Cloud put it on the bridge
          "purifier_last": "",   # the top cover mode last picked with "Remember these options" ("" = none; "auto" stays auto)
@@ -306,13 +307,18 @@ def clean_preset_hosts(value):
 
 
 def clean_cloud_printer(value):
-    """{"sn", "id", "name"} (short strings, sn required) or {}; None when it can't be used."""
+    """A serial, id, name and optional account digest. Only bound choices can connect."""
     if value == {}:
         return {}
     if not isinstance(value, dict) or not isinstance(value.get("sn"), str) \
             or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value["sn"]):   # an MQTT topic part: no / + # or spaces
         return None
-    return {k: " ".join(value[k].split())[:64] if isinstance(value.get(k), str) else "" for k in ("sn", "id", "name")}
+    result = {k: " ".join(value[k].split())[:64] if isinstance(value.get(k), str) else "" for k in ("sn", "id", "name")}
+    if "owner" in value:   # old settings have no owner, never turn a broken one into an unbound selection
+        if not isinstance(value["owner"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["owner"]):
+            return None
+        result["owner"] = value["owner"]
+    return result
 
 
 def automagic_values():

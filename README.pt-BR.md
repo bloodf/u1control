@@ -110,7 +110,9 @@ Quase tudo funciona no firmware original:
 | Ajustes do firmware | não | sim |
 | Retomar após queda de energia | sim | sim |
 
-**Snapmaker Cloud (experimental, desligado por padrão).** Conecte a sua conta Snapmaker em Ajustes > Snapmaker Cloud, com e-mail e senha ou com um código enviado ao seu e-mail, e escolha a sua U1. A aba passa a mostrar e controlar essa U1 pelo Snapmaker Cloud, também fora da sua rede: status, temperaturas, cabeças, pausar, retomar, parar, a parada de emergência, G-code, arquivos e o Imprimir e o Enviar do OrcaSlicer. O Snapmaker Orca não é necessário. A câmera, a tela da impressora e as prévias de arquivos continuam na sua rede. O U1 Control envia a senha à Snapmaker só como o código de mão única que o próprio login da Snapmaker usa e nunca a guarda; o login (tokens) fica na pasta de dados dele, legível só por você. Sem conexão, ele volta à visão somente leitura da U1 selecionada no Snapmaker Orca, enquanto o Snapmaker Orca está aberto e conectado.
+**Snapmaker Cloud (experimental, desligado por padrão).** Mantenha o OrcaSlicer aberto. O Snapmaker Orca pode ficar fechado. Em Configurações > Snapmaker Cloud, entre com e-mail e senha ou com um código enviado por e-mail. Escolha sua U1. Se você já tinha escolhido a impressora numa versão anterior, confirme-a uma vez para associá-la à sua conta e região.
+
+A aba mostra o estado da impressora, as temperaturas e os cabeçotes e permite gerenciar arquivos e enviar comandos remotamente. Para Imprimir e Enviar, use um perfil de usuário com a ponte de impressão do U1 Control. A transferência usa o armazenamento da Snapmaker e exige uma única URL de envio. A câmera, a tela, as prévias e o download de arquivos exigem rede local. O plugin salva os tokens na pasta de dados e nunca guarda a senha. Quando você sai da conta, pode ativar o acesso somente leitura pelo Snapmaker Orca aberto e conectado.
 
 Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em [docs/settings.md](docs/settings.md) (em inglês).
 
@@ -136,7 +138,7 @@ Para usar a janela Imprimir do próprio OrcaSlicer, marque **Use printer agents 
 
 ## 🔒 Privacidade e segurança
 
-Por padrão, o U1 Control fala só com a sua impressora e, se você configurar, com o seu servidor Spoolman, na sua rede local. Por padrão não envia nada para a internet. Com o Snapmaker Cloud ligado (Configurações > Snapmaker Cloud, experimental) e a sua conta Snapmaker conectada, ele também fala com os servidores de login e de conta da Snapmaker e com a conexão de nuvem da sua U1, e envia os arquivos que você imprime assim para o armazenamento de arquivos da Snapmaker. A senha só vai para a Snapmaker como o código de mão única que o próprio login da Snapmaker usa e nunca é guardada; o login fica na pasta de dados do U1 Control, legível só por você.
+Por padrão, o U1 Control fala só com a sua impressora e, se você configurar, com o seu servidor Spoolman, na sua rede local. Por padrão não envia nada para a internet. Com o Snapmaker Cloud ligado (Configurações > Snapmaker Cloud, experimental) e a sua conta Snapmaker conectada, ele também fala com os servidores de login e de conta da Snapmaker e com a conexão de nuvem da sua U1, e envia os arquivos que você imprime assim para o armazenamento de arquivos da Snapmaker. A senha só vai para a Snapmaker como o código de mão única que o próprio login da Snapmaker usa e nunca é guardada; os tokens ficam na pasta de dados do U1 Control. Somente a opção de leitura pelo Snapmaker Orca acessa o arquivo de bloqueio e o serviço local desse aplicativo, e apenas quando não há uma sessão ativa no plugin.
 
 | Ação | Detalhe |
 |---|---|

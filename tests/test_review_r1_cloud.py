@@ -147,6 +147,9 @@ class FakeCloudPrinter:
         self.statuses, self.calls, self.sn = iter(statuses), [], SN
         self.meta = lambda: {}
 
+    def _check_account(self):
+        pass   # this fixture models one stable login
+
     def take_pull_news(self):   # no fetch notices: the status and the file tell
         return None
 

@@ -25,7 +25,8 @@ from i18n import tr
 from moonraker import PrinterError, _NoRedirect
 
 APP_DIR = "Snapmaker_Orca"
-HOST = "snapmaker-cloud"   # the target host of the printer seen this way (Service makes a Gateway for it)
+HOST = "snapmaker-cloud"
+GATEWAY_KEY = "snapmaker-orca-read-only"   # only an explicit opt-in may use the local helper
 LOCK = os.path.join("snapmaker_control", "data", "snapmaker_control.lock")
 TIMEOUT = 3          # s: /api/health and /api/account
 CACHE_TIMEOUT = 8    # s: /api/cache/all, every Moonraker object of the printer
@@ -59,6 +60,7 @@ def serial_of(host):
 NO_PRINTER = "Select your U1 in Snapmaker Orca's Device tab."
 NO_ANSWER = "Snapmaker Orca isn't answering. U1 Control keeps trying."
 NO_ACCESS = "OrcaSlicer didn't let U1 Control read Snapmaker Orca's connection. Restart OrcaSlicer and allow it."
+CLOUD_BRIDGE = "Select a user preset with the U1 Control print bridge to print through Snapmaker Cloud."
 CHOOSE = "Signed in. Choose your U1 below."
 SIGN_IN_HERE = "Sign in below to use your Snapmaker account."   # signed out, and no Snapmaker Orca found to help
 REASONS = {"not_running": NOT_RUNNING, "signed_out": SIGNED_OUT, "no_printer": NO_PRINTER, "no_answer": NO_ANSWER,
@@ -68,8 +70,9 @@ CONNECTED = "Connected to %s"
 TEXT = {"title": "Snapmaker Cloud (experimental)",
         "help": "See and control your U1 through your Snapmaker account, also away from your network.",
         "enable": "Use Snapmaker Cloud",
-        "note": "Camera and touchscreen stay on your network. Not signed in: the U1 selected in Snapmaker Orca, "
-                "read-only, while Snapmaker Orca is open and signed in.",
+        "note": "Sign in here and choose your U1. Snapmaker Orca can stay closed. The camera and touchscreen need LAN.",
+        "gateway": "Allow read-only access through Snapmaker Orca",
+        "gateway_help": "Only while signed out here. This option requires Snapmaker Orca to be open and signed in.",
         "account": "Snapmaker account",
         "account_help": "U1 Control sends your password to Snapmaker only as a one-way code and never keeps it; "
                         "it keeps the sign-in on this computer.",
@@ -81,6 +84,10 @@ TEXT = {"title": "Snapmaker Cloud (experimental)",
         "reload": "Reload"}
 
 _LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())   # never a proxy or a redirect
+
+
+class SetupRequired(PrinterError):
+    """Account mode is on, but there is no printer yet. Keep the other connections out of it."""
 
 
 class ReadOnly(PrinterError):

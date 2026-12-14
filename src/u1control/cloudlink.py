@@ -207,6 +207,11 @@ class Link:
         self._probed_at = None
 
     @property
+    def target_key(self):
+        """Bind a tab selection to exactly this printer and sign-in."""
+        return "%s@%s#%d" % (self.sn, self.email, self.session)
+
+    @property
     def connected(self):
         return self._client is not None and self._client.connected
 
@@ -550,7 +555,9 @@ class Cloud:
         """Through the account's cloud storage: the file goes up, then the U1 fetches it into gcodes (as Snapmaker's
         own cloud print does, server.files.pull). Returns once the U1 has it, shaped as Moonraker's upload answer."""
         size = os.path.getsize(local_path)
+        self.link._check_account()
         url = self.link.account.upload(self.device_id, local_path, name, cancelled, progress)
+        self.link._check_account()
         if cancelled and cancelled():   # never ask the U1 to fetch a file OrcaSlicer no longer sends
             raise UploadCancelled()
         if progress:
@@ -650,6 +657,7 @@ def configure(account, sn, folder, device_id="", name=""):
         link = _current["link"]
         if link is not None and (not sn or not signed_in or link.sn != sn or link.account is not account
                                  or link._closed or not _same_account(link)):
+            link._closed = True   # revoke the old target now, even if the close worker waits behind a login
             old, link = link, None
         if sn and signed_in and link is None:
             link = Link(account, sn, folder)

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import Button from 'primevue/button';
 import { OuiBanner, OuiIcon } from '@orca-plugins/ui-foundation/src/components';
 import { refresh, settings } from '@orca-plugins/ui-foundation/src/icons';
-import { s, openSettings, tracker, hello, printerName, printing, statusAge, controlsOff, busy, cloudOffline, cloudElsewhere, cloudAccount, STALE_STATUS_S } from '../app/store';
+import { s, openSettings, cloudSetup, tracker, hello, printerName, printing, statusAge, controlsOff, busy, cloudOffline, cloudElsewhere, cloudAccount, STALE_STATUS_S } from '../app/store';
 import { t, fmt } from '../core/i18n';
 import { deviceTab, hostState } from '../core/host';
 import { post } from '../core/bridge';
@@ -31,7 +31,7 @@ const addr = computed(() => s.info?.address ?? '');
 const show = computed(() => ({
   offline: offline.value && !cloudOffline.value && !cloudAccount.value,
   account: cloudAccount.value,
-  none: s.phase === 'noTarget',
+  none: s.phase === 'noTarget' && !(cloudSetup.value && s.tab === 'settings'),   // Cloud Settings shows its own live state
   connecting: !offline.value && s.phase === 'connecting',
   noStatus: !offline.value && s.phase === 'connected' && !s.status,
   stale: !offline.value && s.phase === 'connected' && !!s.status && statusAge.value > STALE_STATUS_S,
@@ -59,10 +59,10 @@ const close = computed(() => t('common.close'));
         <template #actions><Button v-if="s.tab !== 'settings'" size="small" severity="secondary" :label="t('common.openSettings')" @click="openSettings('cloud')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button></template>
       </OuiBanner>
       <!-- On the Dashboard's first run the Dashboard says it itself: hidden there, kept mounted so a dismissal holds. -->
-      <OuiBanner :show="show.none" :id="firstRun ? undefined : 'heads-why'" :style="firstRun ? 'display: none' : undefined" role="none" tone="warn" dismissible dismiss-key="no-target" :close-label="close" :title="t('target.none.title')">
-        {{ t('target.none.body') }}
+      <OuiBanner :show="show.none" :id="firstRun ? undefined : 'heads-why'" :style="firstRun ? 'display: none' : undefined" role="none" tone="warn" dismissible dismiss-key="no-target" :close-label="close" :title="cloudSetup ? t('cloud.title') : t('target.none.title')">
+        {{ cloudSetup ? s.error : t('target.none.body') }}
         <template #actions>
-          <Button v-if="s.tab !== 'settings'" size="small" severity="secondary" :label="t('common.openSettings')" @click="openSettings('connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
+          <Button v-if="s.tab !== 'settings'" size="small" severity="secondary" :label="t('common.openSettings')" @click="openSettings(cloudSetup ? 'cloud' : 'connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
           <Button size="small" severity="secondary" :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
         </template>
       </OuiBanner>

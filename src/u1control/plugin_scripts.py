@@ -22,9 +22,9 @@ def _selected_u1():
         cloud = P.cloud_client(cfg)
         if cloud is not None:
             return cloud
-        if P.cloud_chosen(cfg):
-            raise ValueError(P.tr(P.snapid.SIGNED_OUT))
-        return P.snapcloud.Gateway()   # as the tab: Snapmaker Orca's read-only connection until a U1 is chosen
+        if P.gateway_enabled(cfg):
+            return P.snapcloud.Gateway()
+        raise ValueError(P.cloud_setup_reason())
     if P.on_bridge(host) or P.host_of(host) == P.snapcloud.HOST:   # as the bridge sends: the account's U1 when chosen
         cloud = P.cloud_client(cfg)
         if cloud is not None:

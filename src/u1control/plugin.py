@@ -655,9 +655,14 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
     def _target(self):
         cfg = self._config()
         name, serial, moved_to = cfg.get("printer_name"), "", ""
-        if cfg["snapmaker_cloud"]:   # the account's U1 (cloudlink), else Snapmaker Orca's, read-only; never the LAN
+        if cfg["snapmaker_cloud"]:
             host, key, known, host_known = snapcloud.HOST, cloud_use(cfg), [], snapcloud.HOST
-            serial = cfg["cloud_printer"].get("sn", "") if key else ""   # its jobs and spool links are its own
+            if not key:
+                if not gateway_enabled(cfg):
+                    raise snapcloud.SetupRequired(cloud_setup_reason())
+                key = snapcloud.GATEWAY_KEY
+            else:
+                serial = cfg["cloud_printer"]["sn"]   # its jobs and spool links are its own
             if serial:   # its own Spoolman location (moved to once); the LAN U1s' spools are never its own
                 known, host_known = lan_locations(cfg), snapcloud.host_for(serial)
                 name, moved_to = settings.cloud_names(cfg, serial, [p["name"] for p in known])
@@ -665,6 +670,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     _cloud_links_moved(serial)   # so prints and later starts use its own name too, whatever preset
                 known = known + settings.printer_locations({**cfg, "printers": []})   # other cloud U1s
         else:
+            cloudlink.configure(None, None, "")   # switching to LAN releases the account's broker for other windows
             host, key, choices = self._choices(cfg)
             known = settings.printer_locations(cfg, host)
             picked = settings.chosen_printer(cfg, choices)
@@ -890,14 +896,22 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     del changes["api_key"]  # the masked value the page was shown
                 changes.pop("ai_control", None)   # only its own message changes it (Settings > AI assistants)
                 changes.pop("preset_hosts", None)   # only host_plan keeps them, never the page
-                if browser and set(changes) & {"printers", "bridge_used", "external_print_setup"}:
+                if browser and set(changes) & {"printers", "bridge_used", "external_print_setup", "snapmaker_gateway"}:
                     raise TabOnly()
+                if changes.get("cloud_printer"):
+                    owner = cloud_owner(cloud_account())
+                    pick = settings.clean_cloud_printer(changes["cloud_printer"])
+                    if not owner or not pick or pick.get("owner") != owner:
+                        raise snapcloud.SetupRequired(cloud_setup_reason())
+                    changes["cloud_printer"] = {**pick, "owner": owner}
                 before = self._settings().effective()
                 after = self._settings().update(changes)
                 old_label, new_label = (settings.printer_label(c.get("printer_name")) for c in (before, after))
                 result = {"saved": True}
                 try:
                     self._select(svc)
+                except snapcloud.SetupRequired:
+                    pass   # enabling account mode before signing in is the normal first step
                 except Exception as e:   # saved, but the new settings name no usable U1
                     result["connect_error"] = str(e)
                 if old_label.casefold() != new_label.casefold() and not any(   # U1-028: its links follow the name
@@ -959,9 +973,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     account.send_code(data.get("email"), region)
                     result = {"sent": True}
                 elif kind == "cloud_printers":
-                    result = {"printers": account.devices()}
+                    owner = cloud_owner(account)
+                    printers = account.devices()
+                    if not owner or owner != cloud_owner(account):
+                        raise snapcloud.SetupRequired(cloud_setup_reason())
+                    result = {"printers": [{**p, "owner": owner} for p in printers]}
                 else:
-                    result = {**cloud_state(account), **cloud_account_view(account)}
+                    result = {**cloud_state(account, gateway_enabled(self._config())), **cloud_account_view(account)}
                     remember_origins(self._settings(), *account.origins)
                 self._post({"type": "reply", "id": rid, "result": result})
             except Exception as e:   # never the request itself: it carries the password or the tokens
@@ -1166,9 +1184,12 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                        for k, label, hint, value, kind in settings.AUTOMATIONS if k != "mode"]
         cfg["ai"] = ai_state(cfg)
         account = cloud_account()
-        own = account is not None and account.signed_in and bool(cfg["cloud_printer"].get("sn"))
-        cfg["cloud_text"] = {**{k: tr(v) for k, v in snapcloud.TEXT.items()},   # the page's reason before the first status:
-                             "read_only": "" if own else tr(snapcloud.READ_ONLY)}   # Snapmaker Orca's connection only
+        owner = cloud_owner(account)
+        if not owner or cfg["cloud_printer"].get("owner") != owner:
+            cfg["cloud_printer"] = {}   # no printer from another account in the picker
+        reason = tr(snapcloud.READ_ONLY) if gateway_enabled(cfg) else cloud_setup_reason()
+        cfg["cloud_text"] = {**{k: tr(v) for k, v in snapcloud.TEXT.items()},
+                             "read_only": "" if owner and cfg["cloud_printer"] else reason}
         cfg["multiace_text"] = {k: tr(v) for k, v in multiace_preflight.TEXT.items()}
         return {"type": "config", "settings": cfg, "automations": automations, "mode": cfg["mode"],
                 "stored": {k: v for k, v in self._settings().raw().items() if k in settings.automagic_values()},
@@ -1456,7 +1477,7 @@ def host_plan(cfg):
     A system preset is never changed: its plan has values {} and a notice (+ the notice's argument). Planned again
     on each selection once written (a Discard drops it); a notice or a failed write once per session. None when
     there is nothing to do."""
-    if external_setup(cfg):
+    if external_setup(cfg) or (cfg.get("snapmaker_cloud") and not cloud_chosen(cfg)):
         return None
     bundle = orca.host.preset_bundle()
     printer = bundle.current_printer_preset()
@@ -1692,7 +1713,7 @@ def network_grants(cap):
         cfg = load_settings(cap)
         addresses += [clean(cfg.get("host")), clean(cfg.get("spoolman_url"))] + cfg["network_origins"] \
             + [p["host"] for p in cfg["printers"]] + (["http://" + bridge.HOST] if bridge_wanted(cfg) else []) \
-            + (["http://127.0.0.1"] if cfg["snapmaker_cloud"] else []) + cloud_grants(cfg)
+            + (["http://127.0.0.1"] if gateway_enabled(cfg) else []) + cloud_grants(cfg)
     except Exception as e:
         log("network permission: settings not readable at load (%s)" % e)
     return _origins(addresses)
@@ -1732,15 +1753,38 @@ def cloud_account():
     return _cloud_account
 
 
+def cloud_owner(account):
+    """Bind a device choice to its account and region without keeping an email in settings."""
+    if account is None or not account.signed_in:
+        return ""
+    value = account.region + "\n" + account.email.strip().casefold()
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def gateway_enabled(cfg):
+    """The optional read-only helper is never probed for a direct account."""
+    if not cfg.get("snapmaker_cloud") or not cfg.get("snapmaker_gateway"):
+        return False
+    account = cloud_account()
+    return account is None or not account.signed_in
+
+
+def cloud_setup_reason():
+    account = cloud_account()
+    return tr(snapcloud.CHOOSE if account is not None and account.signed_in else snapid.SIGNED_OUT)
+
+
 def cloud_use(cfg):
     """Point cloudlink at the signed-in account's chosen U1. The target's key names that printer and account, so a
-    sign-in, sign-out or another choice makes a new client; "" = Snapmaker Orca's read-only connection instead."""
+    sign-in, sign-out or another choice makes a new client. An empty key means no account connection."""
     account, pick = cloud_account(), cfg["cloud_printer"]
-    sn = pick.get("sn") if account is not None and account.signed_in else ""
+    owner = cloud_owner(account)
+    # Older settings have no account identifier. Confirm the printer once before using it again.
+    sn = pick.get("sn") if cfg.get("snapmaker_cloud") and owner and pick.get("owner") == owner else ""
     folder = os.path.join(os.path.dirname(account.path), "snapmaker_cloud") if sn else ""
     link = cloudlink.configure(account, sn or None, folder, pick.get("id", ""), pick.get("name", ""))
     # + the session: signed out and in again (same printer, same email) is a new Link the client must follow
-    return "%s@%s#%d" % (sn, account.email, link.session) if link is not None else ""
+    return link.target_key if link is not None else ""
 
 
 def job_host(host, client):
@@ -1808,8 +1852,9 @@ def cloud_client(cfg):
     """The cloudlink client of the chosen printer when cloud_chosen and signed in, else None."""
     if not cloud_chosen(cfg):
         return None
-    cloud_use(cfg)
-    return cloudlink.current()
+    key = cloud_use(cfg)
+    client = cloudlink.current() if key else None
+    return client if client is not None and client.link.target_key == key else None
 
 
 def cloud_account_view(account):
@@ -1817,9 +1862,11 @@ def cloud_account_view(account):
     return {"signed_in": account.signed_in, "email": account.email, "region": account.region}
 
 
-def cloud_state(account):
-    """Settings' chip: {"state", "text"}. Signed in: the chosen U1 through the account; else Snapmaker Orca's."""
+def cloud_state(account, gateway=False):
+    """Settings chip for the direct connection or the optional read-only helper."""
     if not account.signed_in:
+        if not gateway:
+            return {"state": "sign_in", "text": tr(snapcloud.SIGN_IN_HERE)}
         state = snapcloud.Gateway().state()
         if state["state"] in ("not_running", "no_access"):   # no Snapmaker Orca to help: the sign-in here is the way
             return {**state, "text": tr(snapcloud.SIGN_IN_HERE)}
@@ -1857,8 +1904,7 @@ def cloud_reads(cap):
     """Snapmaker Orca's lock file (its local connection's port), for the load-time request when the setting is on and
     no account is signed in here (only then is Snapmaker Orca's connection read: cloud_state)."""
     try:
-        account = cloud_account()
-        wanted = load_settings(cap)["snapmaker_cloud"] and not (account is not None and account.signed_in)
+        wanted = gateway_enabled(load_settings(cap))
     except Exception:
         return []
     return [os.path.join(d, snapcloud.LOCK) for d in snapcloud.data_dirs()] if wanted else []
