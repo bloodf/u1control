@@ -175,14 +175,16 @@ class Ops:
                 "more": max(0, len(listing["files"]) - limit)}
 
     def camera_snapshot(self, printer, args):
+        """The picture inline; kept in ~/Downloads/u1control only with save: true (U1-049: polling fills no folder)."""
         data = self._picture(self._client(printer))
-        name = _local_name("%s %s.jpg" % (printer["name"].replace("/", "_"), time.strftime("%Y-%m-%d %H-%M-%S")))
-        path, out = _new_file(download_folder(), name)
-        with out:
-            out.write(data)
-        reply = {"printer": printer["name"], "path": path, "bytes": len(data)}
-        if args.get("inline"):
-            reply.update(mime="image/jpeg", base64=base64.b64encode(data).decode())
+        reply = {"printer": printer["name"], "bytes": len(data), "mime": "image/jpeg",
+                 "base64": base64.b64encode(data).decode()}
+        if args.get("save") is True:
+            name = _local_name("%s %s.jpg" % (printer["name"].replace("/", "_"), time.strftime("%Y-%m-%d %H-%M-%S")))
+            path, out = _new_file(download_folder(), name)
+            with out:
+                out.write(data)
+            reply["path"] = path
         return reply
 
     @staticmethod
@@ -303,9 +305,11 @@ OPERATIONS = [
     ("files", "off", "The G-code files on a U1, newest first.",
      {"folder": {"type": "string", "description": "A folder under gcodes; default: gcodes itself"},
       "limit": {"type": "integer", "minimum": 1, "maximum": FILES_LIMIT}}, False),
-    ("camera_snapshot", "off", "Take a picture with a U1's camera. It is saved in ~/Downloads/u1control; the reply "
-     "names the file, and holds the JPEG as base64 with inline: true.",
-     {"inline": {"type": "boolean"}}, False),
+    # a look into the room: not "Off" (U1-049); still no change to the printer
+    ("camera_snapshot", "pause", "Take a picture with a U1's camera; the reply holds the JPEG as base64. With save: "
+     "true it is also kept in ~/Downloads/u1control and the reply names the file. Needs AI control Pause and cancel "
+     "or Full.",
+     {"save": {"type": "boolean"}}, False),
     ("pause", "pause", "Pause a U1's print. Needs AI control Pause and cancel or Full.", {}, True),
     ("cancel", "pause", "Cancel a U1's print. Needs AI control Pause and cancel or Full.", {}, True),
     ("resume", "full", "Resume a paused print. Needs AI control Full.", {}, True),
