@@ -853,6 +853,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._accept_move(data.get("id"), ip)
             elif kind in ("printers", "active_printer"):   # Settings > Printers and the header's printer select
                 store = self._settings()
+                update_preset = kind == "printers"
                 if kind == "printers":
                     notes = []
                     if settings.clean_printers(data.get("value"), notes) is None:
@@ -870,7 +871,6 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     problem = bridge_problem() if bridge_wanted(store.effective()) else ""
                     if problem:   # the second U1 needs the bridge: say now why it can't run
                         self._post({"type": "notice", "text": problem})
-                    self._auto_pipeline()   # several U1s: the preset sends through the bridge (Automagic)
                 else:
                     address = data.get("value")
                     if isinstance(address, str) and address.strip():
@@ -878,8 +878,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         store.update({"active_printer": address.strip(), "snapmaker_cloud": False})
                         if was_cloud and not browser:   # the preset goes back to the bridge, as Cloud switched off
                             sync_bridge()
-                            self._auto_pipeline()
+                            update_preset = True
+                # Publish this snapshot before a quick preset write can deliver a newer list of printers.
                 self._post(self._config_message())
+                if update_preset:
+                    self._auto_pipeline()
                 self._post({"type": "selection_changed"})   # the page says hello again: the new printer
             elif kind == "save_settings":
                 changes = dict(data.get("settings") or {})

@@ -165,6 +165,20 @@ class PageCrud(unittest.TestCase):
     def test_refused_preset_queue_uses_cached_host_reads_and_current_settings(self):
         self.add("Garage", self.b.host)
         readers, real = [], self.orca.host.preset_bundle
+        apply, read, release = self.ns["apply_host"], self.page._config_message, threading.Event()
+
+        def after_snapshot(plan):
+            if not release.wait(5):
+                raise AssertionError("initial config never read")
+            return apply(plan)
+
+        def snapshot():
+            message = read()
+            if threading.current_thread() is threading.main_thread():
+                # If a worker already started, let its reply arrive before returning this older snapshot.
+                release.set()
+                self.assertTrue(wait_for(lambda: not self.ns["_presets_lock"].locked()))
+            return message
 
         def bundle():
             readers.append(threading.current_thread())
@@ -176,7 +190,8 @@ class PageCrud(unittest.TestCase):
 
         self.orca.host.preset_bundle = bundle
         self.ns["_queue_on_main"] = refuse
-        self.add("Office", B["host"])
+        with mock.patch("u1control.apply_host", after_snapshot), mock.patch.object(self.page, "_config_message", snapshot):
+            self.add("Office", B["host"])
         config = [m for m in self.posted if m.get("type") == "config"][-1]["settings"]
         self.assertEqual(config["ui_theme"], "dark")
         self.assertEqual([p["host"] for p in config["printers"]], [self.b.host, B["host"], self.a.host])
