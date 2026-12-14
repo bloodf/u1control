@@ -171,6 +171,25 @@ What u1control books, and when:
   a local note only: it sends nothing to Spoolman and is not a confirmation from Spoolman. There is no
   "book it now" action, because u1control can't prove the earlier call wasn't applied.
 
+### Confirmed weights in Spooler Statistics
+
+For stock firmware, the ledger owner writes `<OrcaSlicer data folder>/u1control/prints.json` after a
+successful Spoolman response. This local file lets Spooler show the print when its own monitor missed
+the job or could not read its file. Spooler never sends a weight change for a receipt. Earlier Spooler
+versions ignore the file and continue using their own observations.
+
+The file has schema `u1control-prints`, version 1 and a `prints` list of up to 200 records. Each
+record has a stable job `id`, `started_at` and `finished_at` in Unix seconds, a normalized file name
+without its folders, a printer label and `slots` of zero-based head, spool ID and confirmed grams.
+A later successful head updates the same print. Cancelled, unseen and unconfirmed use contributes
+no rows. The private ledger preserves the receipts across restarts, including a failed local copy.
+
+`server` is the SHA-256 hex digest of the normalized Spoolman origin. `job_key` hashes the normalized
+printer address, a zero byte and the normalized printer file path as UTF-8. A port or folder change
+identifies a different job. The digests help match records without copying addresses and paths into
+the shared file. They are identifiers and provide no authentication. Each print of a file has its
+own ID, even when its job key repeats.
+
 ## Detecting Spooler
 
 Installed is not running. OrcaSlicer's plugin API has no call that lists loaded plugins, and no way to hide a tab (checked against OrcaSlicer's `PythonPluginBridge.cpp`,

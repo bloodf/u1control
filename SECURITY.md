@@ -12,7 +12,11 @@ network. It sends nothing to the internet. The one exception is the opt-in Snapm
 - **Files:** the plugin edits the G-code OrcaSlicer is exporting, keeps its settings in its own storage
   folder, and saves downloaded time-lapses to `~/Downloads/u1control`, never overwriting a file.
 - **Spooler:** it reads Spooler's `profiles.json`, `keep_slots.json`, `stock.json` and settings file and never
-  writes them. It writes its own `presence.json` in its own folder.
+  writes them. It writes its own `presence.json` in its own folder. When U1 Control books filament,
+  it also keeps the last 200 confirmed prints in its ledger and shares a local `u1control/prints.json`
+  with compatible versions of Spooler. Other plugins can read this folder. It includes the file name,
+  printer label, times, spool IDs, toolheads and confirmed weights. The server and printer job are
+  matched by hashes. The file contains no login, API key, server address or project directory.
 - **Print bridge:** a small HTTP server on `127.0.0.1:8766` (this computer only) that OrcaSlicer's Print and Send
   talk to. It needs the key in `bridge_key.txt` in the plugin's data folder, readable only by you.
 - **Printer search:** the Printers search sends an mDNS question (multicast to `224.0.0.251:5353`) on your local

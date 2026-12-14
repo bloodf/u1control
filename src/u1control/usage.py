@@ -14,6 +14,7 @@ unconfirmed (it can't tell that print from a later one). No API key is written t
 Free of the `orca` module.
 """
 
+import hashlib
 import json
 import os
 import threading
@@ -23,6 +24,7 @@ import uuid
 
 import extended as ext
 import locks
+import peers
 import settings
 import snapcloud
 import spoolman as sm
@@ -35,6 +37,7 @@ BOOKING_EXPIRED = "Spoolman usage for %s was not recorded: it waited three days 
                   "chosen again. Check Spoolman."
 RETRY_AFTER = 60.0              # heads not yet attempted (Spoolman unreachable before any write) retry after this
 MAX_UNCONFIRMED = 20
+MAX_PRINTS = 200                # confirmed prints shared with Spooler for its statistics, never for another debit
 MAX_ACKNOWLEDGED = 50           # entries the user marked as checked in Spoolman, kept for audit
 MAX_JOBS = 200
 LEDGER_VERSION = 1
@@ -66,6 +69,7 @@ class Job:
         self.printer_name, self.spoolman_url, self.report = printer_name, spoolman_url, report
         self.others = tuple(others)   # the other printers' Spoolman location prefixes when it was sent
         self.created = time.time() if now is None else now
+        self.started_at = self.finished_at = None  # observed print times, independent of retries
         self.armed = False        # seen printing this file after it was registered
         self.saw_other = False    # seen any other state or file after it was registered
         self.retry_at = None      # set when part of the job waits for a new attempt
@@ -84,7 +88,8 @@ class Job:
                 "bindings": None if self.bindings is None else {str(h): s for h, s in self.bindings.items()},
                 "printer_name": self.printer_name, "spoolman_url": self.spoolman_url, "report": self.report,
                 "others": list(self.others),
-                "created": self.created, "armed": self.armed, "saw_other": self.saw_other, "retry_at": self.retry_at,
+                "created": self.created, "started_at": self.started_at, "finished_at": self.finished_at,
+                "armed": self.armed, "saw_other": self.saw_other, "retry_at": self.retry_at,
                 "waiting_since": self.waiting_since,
                 "sending": {str(h): g for h, g in self.sending.items()}, "booking": self.booking}
 
@@ -99,12 +104,37 @@ class Job:
                   float(d["created"]), str(d["id"]),
                   [o for o in d["others"] if isinstance(o, str)] if isinstance(d.get("others"), list) else ())
         job.armed, job.saw_other = bool(d.get("armed")), bool(d.get("saw_other"))
+        job.started_at, job.finished_at = d.get("started_at"), d.get("finished_at")
         job.retry_at = float(d["retry_at"]) if d.get("retry_at") is not None else None
         job.waiting_since = float(d["waiting_since"]) if d.get("waiting_since") is not None else None
         job.sending = heads(d.get("sending"))
         job.booking = bool(d.get("booking"))
         job.restored = True
         return job
+
+
+def _receipt(record):
+    """Allow only public receipt fields when restoring our private ledger, including after a downgrade."""
+    def identifier(value, length):
+        return isinstance(value, str) and len(value) == length and all(c in "0123456789abcdef" for c in value)
+
+    def number(value):
+        return type(value) in (int, float) and 0 < value < 1e12
+
+    if not isinstance(record, dict) or not identifier(record.get("id"), 32) or not identifier(record.get("server"), 64) \
+            or not identifier(record.get("job_key"), 64) or not number(record.get("started_at")) \
+            or not number(record.get("finished_at")) or record["finished_at"] < record["started_at"] \
+            or not isinstance(record.get("file"), str) or not isinstance(record.get("slots"), list):
+        return None
+    slots = [{"head": s["head"], "spool": s["spool"], "grams": s["grams"]} for s in record["slots"][:u1.TOOLHEADS]
+             if isinstance(s, dict) and type(s.get("head")) is int and 0 <= s["head"] < u1.TOOLHEADS
+             and type(s.get("spool")) is int and s["spool"] > 0 and number(s.get("grams"))]
+    if not slots:
+        return None
+    text = lambda value: " ".join(value.split())[:80] if isinstance(value, str) else ""  # noqa: E731
+    return {"id": record["id"], "server": record["server"], "job_key": record["job_key"],
+            "started_at": record["started_at"], "finished_at": record["finished_at"], "slots": slots,
+            "file": text(job_key(record.get("file")).rsplit("/", 1)[-1]), "printer": text(record.get("printer"))}
 
 
 class LedgerStore:
@@ -114,6 +144,8 @@ class LedgerStore:
 
     def __init__(self, path, log=print):
         self.path, self.log = path, log
+        self.prints = []
+        self.publish_pending = False
         self.owned = None   # whether this window owns the file: the first OrcaSlicer window to open it does
 
     def _owner(self):
@@ -152,6 +184,9 @@ class LedgerStore:
             return [], [], self._set_aside(tr("unreadable (%s)") % e), []
         if not isinstance(data, dict) or data.get("version") != LEDGER_VERSION:
             return [], [], self._set_aside(tr("of an unknown format")), []
+        prints = data.get("prints")
+        self.prints = list(filter(None, map(_receipt, prints[-MAX_PRINTS:]))) if isinstance(prints, list) else []
+        self.publish_pending = bool(self.prints)
         jobs, bad = [], 0
         for entry in data.get("jobs") if isinstance(data.get("jobs"), list) else []:
             try:
@@ -182,6 +217,35 @@ class LedgerStore:
         return tr("the print ledger was %s; it was kept as %s and not used. Check Spoolman for prints that " \
                "finished meanwhile.") % (why, aside)
 
+    def note_use(self, job, head, grams):
+        """Remember only acknowledged toolhead deductions. Never share a URL, key or directory."""
+        server = peers.normalize_origin(job.spoolman_url)
+        sid = (job.bindings or {}).get(head)
+        if not job.report or not job.finished_at or not job.path or not server or not sid or not grams:
+            return
+        digest = lambda text: hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()  # noqa: E731
+        previous = next((p for p in self.prints if p["id"] == job.id), {})
+        slots = [s for s in previous.get("slots", []) if s["head"] != head]
+        slots.append({"head": head, "spool": sid, "grams": grams})
+        record = _receipt({"id": job.id, "server": digest(server), "printer": job.printer_name, "file": job.path,
+                           "job_key": digest((peers.normalize_origin(job.host) or job.host) + "\0" + job.path),
+                           "started_at": job.started_at or job.created, "finished_at": job.finished_at, "slots": slots})
+        if record:
+            self.prints = ([p for p in self.prints if p["id"] != job.id] + [record])[-MAX_PRINTS:]
+            self.publish_pending = True
+
+    def _publish(self):
+        if not self.publish_pending:
+            return
+        try:
+            path = peers.peer_file(peers.data_root(self.path), peers.SELF, "prints.json")
+            if path:
+                peers.write_json(path, {"schema": "u1control-prints", "version": 1, "prints": self.prints})
+                self.publish_pending = False
+        except OSError:
+            # The debit succeeded and the ledger is durable. Only the local copy needs another attempt.
+            self.log("u1control: Spooler print history could not be updated, will retry on the next ledger save")
+
     def save(self, jobs, unconfirmed, acknowledged=()):
         """Raises OSError when the file can't be written, or another window keeps it (nothing is written then)."""
         if not self._owner():
@@ -191,6 +255,8 @@ class LedgerStore:
         tmp = os.path.join(folder, ".%s.%d.%d.tmp" % (os.path.basename(self.path), os.getpid(), threading.get_ident()))
         doc = {"version": LEDGER_VERSION, "jobs": [j.to_dict() for j in jobs], "unconfirmed": unconfirmed,
                "acknowledged": list(acknowledged)}
+        if self.prints:
+            doc["prints"] = self.prints
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(doc, f, separators=(",", ":"))
@@ -203,6 +269,7 @@ class LedgerStore:
             except OSError:
                 pass
             raise
+        self._publish()
 
 
 class Ledger:
@@ -319,10 +386,13 @@ class Ledger:
                     continue
                 before = (job.armed, job.saw_other, job.restored)
                 outcome = _step(job, state, path, now)
+                if job.armed and job.started_at is None:
+                    job.started_at = now
                 changed = changed or outcome is not None or before != (job.armed, job.saw_other, job.restored)
                 if outcome:
                     del self.jobs[key]
                     if outcome == "book":   # stays saved until booked: a restart now leaves it unconfirmed
+                        job.finished_at = now
                         job.booking = True
                         self.jobs[("booking", job.id)] = job
                     out.append((job, outcome))
@@ -395,6 +465,8 @@ class Ledger:
             grams = job.sending.pop(head, 0)
             if not applied:
                 self.unconfirmed = (self.unconfirmed + [_unconfirmed(job, head, grams, error, spool_name)])[-MAX_UNCONFIRMED:]
+            elif isinstance(self.store, LedgerStore):
+                self.store.note_use(job, head, grams)
             self._save()
 
     def end_booking(self, job):
