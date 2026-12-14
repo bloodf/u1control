@@ -283,7 +283,7 @@ class PrinterTests(unittest.TestCase):
 
     def _call(self, svc, published, cmd, **args):
         rid = len(published) + 1000
-        svc.submit(rid, cmd, args)
+        svc.submit(rid, cmd, args, svc.generation)
         self.assertTrue(wait_for(lambda: any(m.get("id") == rid for m in published)))
         reply = next(m for m in published if m.get("id") == rid)
         if "error" in reply:
@@ -372,6 +372,21 @@ class PrinterTests(unittest.TestCase):
         self._call(svc, pub, "print_file", path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
 
+    def test_file_changes_cannot_default_to_the_next_printer(self):
+        svc, replies = self._service()
+        first = svc.generation
+        other = fakes.FakePrinter()
+        self.addCleanup(other.close)
+        svc.set_target(Target(other.host))
+        for rid, gen in enumerate((first, None, float(svc.generation)), 1):
+            svc.submit(rid, "delete", {"path": "gcodes/b.gcode"}, gen)
+            self.assertTrue(wait_for(lambda: any(m.get("id") == rid for m in replies)))
+            reply = next(m for m in replies if m.get("id") == rid)
+            self.assertIn("selected printer changed", reply["error"])
+        self.assertEqual((self.fake.deleted, other.deleted), ([], []))
+        self._call(svc, replies, "delete", path="gcodes/b.gcode")
+        self.assertEqual(other.deleted, ["/server/files/gcodes/b.gcode"])
+
     def test_files_print_never_runs_a_multiace_job_on_a_left_over_toolhead_map(self):
         from test_multiace_nozzle import ace_status
         self.fake.extra["ace"] = ace_status(mode="multi")
@@ -411,6 +426,15 @@ class PrinterTests(unittest.TestCase):
         self.fake.task.pop("extruder_map_table")
         self._call(svc, pub, "print_file", path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
+
+    def test_boolean_or_invalid_slots_cannot_confirm_a_toolhead_map(self):
+        svc, pub = self._service()
+        for live, confirmed in (([True, False, 2, 3], [1, 0, 2, 3]), ([1, 0, 2, 3], [True, False, 2, 3]),
+                                ([4, 0, 2, 3], [4, 0, 2, 3])):
+            self.fake.task["extruder_map_table"] = live
+            with self.assertRaisesRegex(RuntimeError, "toolhead map"):
+                self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=confirmed)
+        self.assertEqual(self.fake.started, [])
 
     def test_extended_config(self):
         self.fake.extended, self.fake.version = True, "2.0.0-paxx12-24"

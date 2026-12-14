@@ -27,7 +27,7 @@ def make(test, fake, **target):
 
 def call(test, svc, pub, cmd, **args):
     rid = len(pub) + 9000
-    svc.submit(rid, cmd, args)
+    svc.submit(rid, cmd, args, svc.generation)
     test.assertTrue(wait_for(lambda: any(m.get("id") == rid for m in pub)))
     return next(m for m in pub if m.get("id") == rid)
 

@@ -47,6 +47,7 @@ FRAME_SAME_BEFORE_SLOWING = 2   # unchanged pictures in a row before asking half
 FRAME_ACK_TIMEOUT = 2.0     # fetch the next frame without an ack after this long
 SNAPSHOT_MAX_AGE = 10.0     # s: Save picture keeps only a camera frame this fresh
 URGENT = ("emergency_stop", "pause", "cancel")   # never wait behind the command worker
+FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete")
 SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
 DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "snapshot", "bed_mesh")  # own short-lived thread
@@ -267,7 +268,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             command, args = "emergency_stop", {}   # M112 typed in the console takes the urgent path
         with self.lock:
             current, client, target = self.generation, self.client, self.target
-        if gen is not None and gen != current:
+        # A file action belongs to the printer that listed the path. Between selections there is no default.
+        if (gen is not None or command in FILE_CHANGES) and (type(gen) is not int or gen != current):
             self.publish({"type": "reply", "id": request_id, "error": tr(STALE)})
             return
         job = (request_id, command, args, (current, client, target))
@@ -1160,14 +1162,16 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if "/" not in path:   # the gcodes folder itself, not a file
             raise ValueError(tr("bad path %r") % path)
         view = self._require_idle()
+        live = view.get("extruder_map")
         if u1.map_left_over(view):
             if u1.multiace(view):
                 raise PrinterError(tr(u1.MAP_LEFT_OVER))
-            if extruder_map != list(view["extruder_map"][:4]):
+            if extruder_map != live[:4]:
                 raise PrinterError(tr(u1.MAP_NOT_CONFIRMED) % u1.map_text(view))
-        elif extruder_map is not None:
-            live = view.get("extruder_map")
-            if not isinstance(live, list) or len(live) < 4 or live[:4] != extruder_map:
+        if extruder_map is not None:
+            # True and False compare equal to 1 and 0 in Python. Neither identifies a toolhead.
+            if (not isinstance(live, list) or len(live) < 4 or live[:4] != extruder_map
+                    or any(type(h) is not int or h not in range(u1.TOOLHEADS) for h in live[:4] + extruder_map)):
                 raise PrinterError(tr("The toolhead map changed or is unavailable. Check it before printing again."))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 

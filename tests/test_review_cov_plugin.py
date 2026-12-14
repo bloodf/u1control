@@ -343,16 +343,16 @@ class PageTests(Base):
 
     def test_file_changes_require_the_pages_selection_generation(self):
         svc = self.ns["service"]()
-        with mock.patch.object(svc, "submit") as submit:
+        with mock.patch.object(svc.jobs, "put") as enqueue:
             rid = 0
             for cmd in ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete"):
                 for gen in (None, True, "2"):
                     rid += 1
                     self.p.handle({"type": "cmd", "cmd": cmd, "gen": gen, "id": rid})
-                    submit.assert_not_called()
+                    enqueue.assert_not_called()
                     self.assertIn("selected printer changed", self.replies(rid)[0]["error"])
-            self.p.handle({"type": "cmd", "cmd": "delete", "gen": 2, "id": 91, "args": {"path": "gcodes/a.gcode"}})
-            submit.assert_called_once_with(91, "delete", {"path": "gcodes/a.gcode"}, 2)
+            self.p.handle({"type": "cmd", "cmd": "delete", "gen": svc.generation, "id": 91, "args": {"path": "gcodes/a.gcode"}})
+            enqueue.assert_called_once_with((91, "delete", {"path": "gcodes/a.gcode"}, svc._snapshot()))
 
     def test_sync_project_job_failure_says_so(self):
         svc = self.ns["service"]()
