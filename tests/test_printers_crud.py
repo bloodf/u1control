@@ -91,7 +91,9 @@ class PageCrud(unittest.TestCase):
         self.fail("no reply")
 
     def saved(self):
-        return self.store.effective()["printers"]
+        """The printers the page saved. The preset's own U1 (self.a) joins them on a thread once two are saved and the
+        preset is pointed at the print bridge (U1-032); these tests are about the page's list, so it is left out."""
+        return [p for p in self.store.effective()["printers"] if p["host"] != self.a.host]
 
     def add(self, name, host, key=""):
         return self.send(type="printers", value=[*self.saved(), {"name": name, "host": host, "api_key": key}])
