@@ -12,6 +12,7 @@ export type Phase = 'connecting' | 'connected' | 'noTarget' | 'unreachable';
  *  address), new. needs_allow: OrcaSlicer has not let U1 Control reach that address yet (its dialog on Add); needs_key:
  *  its Moonraker asks for a login (401/403), so Add sends the API key typed in. */
 export interface Found { ip: string; name: string; state: 'saved' | 'moved' | 'new'; needs_allow: boolean; needs_key?: boolean }
+export const offerId = (f: Found) => JSON.stringify([f.ip, f.name, f.state, f.needs_allow, !!f.needs_key]);
 /** A saved U1 with an API key found at another address: held until the owner accepts it in the banner (its key is
  *  never sent there before). Its words come from the plugin, translated (the page's size budget). */
 export interface HeldMove { name: string; old: string; ip: string; text: string; yes: string; no: string }
@@ -312,11 +313,12 @@ export async function findPrinters(force = false): Promise<void> {
 /** The user picked a found U1: OrcaSlicer asks about its address first when needed, then it is saved and used (the
  *  plugin says hello again). */
 export async function addFound(f: Found, apiKey = ''): Promise<void> {
-  if (s.adding) return;
+  const id = offerId(f);
+  if (s.adding || !s.found.some(x => offerId(x) === id)) return;
   s.adding = f.ip;
   try {
-    await bridge.request({ type: 'discover_add', ip: f.ip, use: true, api_key: apiKey.trim() }, 30000);
-    s.found = s.found.map(x => (x.ip === f.ip ? { ...x, state: 'saved', needs_allow: false, needs_key: false } : x));
+    await bridge.request({ type: 'discover_add', ip: f.ip, offer: { ...f }, use: true, api_key: f.needs_key ? apiKey.trim() : '' }, 30000);
+    s.found = s.found.map(x => (offerId(x) === id ? { ...x, state: 'saved', needs_allow: false, needs_key: false } : x));
   } catch (e) {
     tracker.notify('error', t('msg.failed', { action: t('found.use'), error: message(e) }));
   } finally {

@@ -842,7 +842,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 ask_bridge(extra=1)   # a second saved U1 starts the print bridge: its permission asked here
                 use = data.get("use") is True   # a LAN U1 picked with Cloud on: the preset follows, as active_printer
                 follow = use and not browser and self._settings().effective()["snapmaker_cloud"]
-                self._add_found(data.get("id"), ip, use, str(data.get("api_key") or ""), follow)
+                self._add_found(data.get("id"), ip, use, str(data.get("api_key") or ""), follow, data.get("offer"))
             elif kind == "held":   # the banner's Accept / Ignore: a saved U1 with an API key found elsewhere
                 ip = str(data.get("ip") or "")
                 if data.get("accept") is not True:
@@ -1091,13 +1091,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 self._post({"type": "selection_changed"})   # the page says hello again: the new address
         threading.Thread(target=job, name="u1control-discover", daemon=True).start()
 
-    def _add_found(self, rid, ip, use, api_key="", follow=False):
+    def _add_found(self, rid, ip, use, api_key="", follow=False, offer=None):
         """`follow`: Snapmaker Cloud was on (add_found turns it off): the preset goes back too (_auto_pipeline)."""
         store = self._settings()
 
         def job():
             try:
-                host = add_found(store, ip, use, api_key=api_key)
+                host = add_found(store, ip, use, api_key=api_key, expected=offer)
             except Exception as e:
                 self._post({"type": "reply", "id": rid, "error": str(e)})
                 return
@@ -1997,13 +1997,14 @@ def _apply_scan(store, found, merge=False, held=True, say=True):
     return offers, [{"name": name, "ip": ip} for ip, name in moved.items()] if new is not None else []
 
 
-def add_found(store, ip, use=False, probe=None, api_key=""):
+def add_found(store, ip, use=False, probe=None, api_key="", expected=None):
     """Worker thread, after allow_found: the U1 the user picked from the offers, saved (or a saved one followed to
     this address). Returns the saved printer's host. ValueError (shown) when it was not offered or is no U1."""
     probe = probe or (lambda ip, key="": discover.probe(Moonraker(ip, key, timeout=5)))
     with _scan_lock:
         offer = _scan["offers"].get(ip)
-    if offer is None:
+    # Another scan may have replaced the offer since the page showed it, including while permission was asked.
+    if offer is None or (expected is not None and offer != expected) or (clean(api_key) and not offer.get("needs_key")):
         raise ValueError(tr(NOT_OFFERED))
     key = clean(api_key) or _saved_key(store, ip)
     try:
@@ -2015,6 +2016,8 @@ def add_found(store, ip, use=False, probe=None, api_key=""):
             raise ValueError(tr(NEEDS_KEY) % ip) from None
         raise
     with _scan_lock:
+        if _scan["offers"].get(ip) != offer:
+            raise ValueError(tr(NOT_OFFERED))
         _apply_scan(store, [{"ip": ip, "name": info["name"] or offer["name"], "serial": info["serial"], "confirmed": True}], merge=True)
         held = _pending.get(ip)
     if held is not None:   # a saved U1 with an API key: its move waits for the page's banner, never a keyless copy

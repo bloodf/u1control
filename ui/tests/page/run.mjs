@@ -4777,6 +4777,77 @@ test('found: Settings > Printers: search the network on demand; saved U1s are no
   assert(text(byTest('found-none')).includes('No new U1 answered'), 'nothing new: said, not an empty box');
   assert(!q('.oui-toast[data-toast-tone="error"]'), 'not an error');
 `);
+test('found: a key draft cannot follow a changed or missing offer', `
+  await connect(); await tab('settings');
+  const ip = '192.0.2.10', locked = {ip, name: 'Workshop', state: 'new', needs_allow: false, needs_key: true};
+  const field = () => q('[data-found-key="' + ip + '"]');
+  const offer = async (...printers) => {
+    await click(byTest('found-search'));
+    await reply(last('discover'), {printers, moved: []});
+  };
+  const use = async () => {
+    await click(q('[data-found-add="' + ip + '"]'));
+    return last('discover_add');
+  };
+  await offer(locked);
+  await type(field(), 'draft');
+  const refused = await use();
+  await fail(refused, 'try a different key');
+  await offer(locked);
+  eq(field().value, 'draft', 'same offer can retry after refusal');
+  await offer({...locked, name: 'Garage'});
+  eq(field().value, '', 'different printer at this address');
+  await type(field(), 'old');
+  await offer(); await offer({...locked, name: 'Garage'});
+  eq(field().value, '', 'removed offer gets a new field');
+  await type(field(), 'not-for-another-printer');
+  await offer({ip, name: 'Office', state: 'new', needs_allow: false});
+  assert(!field(), 'no key field');
+  const open = await use();
+  eq(open.api_key, '', 'the hidden key is never submitted');
+  eq(open.offer.name, 'Office', 'the host can check which offer was shown');
+  await offer(locked);
+  await reply(open, {host: ip});
+  assert(field(), 'an old success does not hide the current printer');
+  await type(field(), 'submitted');
+  await reply(await use(), {host: ip});
+  assert(!field(), 'successful add clears the field');
+  await offer(locked);
+  eq(field().value, '', 'no draft retained after saving');
+`);
+
+for (const lang of ['en', 'pt_BR', 'es', 'de', 'zh_CN', 'pl', 'cs', 'ru']) test(`found: identify printer controls by keyboard in ${lang}`, `
+  await until(() => last('hello'));
+  await fail(last('hello'), 'no target', {no_target: true});
+  await until(() => last('discover'));
+  const printers = ['192.0.2.9', '192.0.2.10'].map(ip => ({ip, name: 'Workshop', state: 'new', needs_allow: false, needs_key: true}));
+  await reply(last('discover'), {printers, moved: []});
+  const panel = byTest('target-banner');
+  for (const {ip, name} of printers) {
+    const key = q('[data-found-key="' + ip + '"]', panel), use = q('[data-found-add="' + ip + '"]', panel);
+    for (const [el, label] of [[key, key.placeholder], [use, text(use)]]) {
+      const accessible = el.getAttribute('aria-label') || '';
+      assert(accessible.includes(label) && accessible.includes(name) && accessible.includes(ip), 'named for this printer: ' + accessible);
+    }
+    key.focus(); await press('Tab');
+    assert(document.activeElement === use, 'Tab moves to the corresponding Use button');
+  }
+  await press('Enter');
+  await until(() => last('discover_add'));
+  eq(last('discover_add').ip, printers[1].ip, 'keyboard selected the second printer');
+`, {lang});
+
+test('found: a saved printer that now needs a different key offers a fresh field', `
+  await connect(); await tab('settings');
+  await click(byTest('found-search'));
+  await reply(last('discover'), {printers: [{ip: '192.0.2.8', name: 'Workshop', state: 'saved', needs_allow: false, needs_key: true}], moved: []});
+  const field = q('[data-found-key="192.0.2.8"]');
+  assert(field && field.value === '', 'the saved key failed, so a new one can be entered');
+  await type(field, 'replacement');
+  await click(q('[data-found-add="192.0.2.8"]'));
+  eq(last('discover_add').api_key, 'replacement', 'only the new entry was sent');
+`);
+
 test('found: a U1 that asks for a login: its API key typed in and sent with Use', `
   await until(() => last('hello'));
   await fail(last('hello'), 'Select a Snapmaker U1 printer', {no_target: true});
@@ -4785,7 +4856,7 @@ test('found: a U1 that asks for a login: its API key typed in and sent with Use'
     {ip: '10.0.0.8', name: 'Garage', state: 'new', needs_allow: false}], moved: []});
   const key = q('[data-found-key="10.0.0.7"]');
   assert(key && key.type === 'password', 'a hidden key field for the U1 with a login');
-  eq(key.getAttribute('aria-label'), 'API key', 'labelled');
+  eq(key.getAttribute('aria-label'), 'API key · Workshop · 10.0.0.7', 'labelled with the printer');
   assert(!q('[data-found-key="10.0.0.8"]'), 'none for the open one');
   key.value = ' sekret '; key.dispatchEvent(new Event('input'));
   await click(q('[data-found-add="10.0.0.7"]'));

@@ -176,6 +176,43 @@ class Discovery(unittest.TestCase):
         self.assertNotIn("needs_key", offers[1])
         self.assertFalse(any("not a Snapmaker U1" in line for line in self.logs))
 
+    def test_refresh_cannot_move_a_typed_key_to_another_offer_at_the_same_ip(self):
+        keys = self.locked("fixture-key")
+        offer = self.send(type="discover", force=True)["result"]["printers"][0]
+        self.assertTrue(offer["needs_key"])
+        self.answers[0]["name"] = "Another printer"
+        changed = self.send(type="discover", force=True)["result"]["printers"][0]
+        self.assertNotEqual(changed["name"], offer["name"])
+        before = list(keys)
+        reply = self.send(type="discover_add", ip=offer["ip"], api_key="fixture-key", offer=offer)
+        self.assertIn("search again", reply.get("error", ""))
+        self.assertEqual(keys, before, "a stale draft must never reach the probe")
+        self.assertEqual(self.saved(), [])
+        reply = self.send(type="discover_add", ip=changed["ip"], api_key="fixture-key", offer=changed)
+        self.assertEqual(reply["result"], {"host": changed["ip"]})
+
+    def test_an_offer_replaced_while_probing_is_not_saved(self):
+        self.locked("fixture-key")
+        offer = self.send(type="discover", force=True)["result"]["printers"][0]
+
+        def change_offer(ip, key):
+            self.ns["_scan"]["offers"][ip] = {**offer, "name": "Another printer"}
+            return dict(U1S[ip])
+
+        with self.assertRaisesRegex(ValueError, "search again"):
+            self.ns["add_found"](self.store, offer["ip"], probe=change_offer, api_key="fixture-key", expected=offer)
+        self.assertEqual(self.saved(), [])
+
+    def test_discovery_refuses_a_typed_key_if_the_offer_has_no_key_field(self):
+        self.grant("10.0.0.7")
+        offer = self.send(type="discover", force=True)["result"]["printers"][0]
+        self.assertNotIn("needs_key", offer)
+        before = list(self.probed)
+        reply = self.send(type="discover_add", ip=offer["ip"], api_key="stale-draft")
+        self.assertIn("search again", reply.get("error", ""))
+        self.assertEqual(self.probed, before)
+        self.assertEqual(self.saved(), [])
+
     def test_adding_it_without_its_key_says_so(self):
         self.locked("sekret")
         self.send(type="discover", force=True)
