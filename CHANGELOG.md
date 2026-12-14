@@ -6,6 +6,8 @@
 - Use Snapmaker Cloud with Snapmaker Orca closed. The separate read-only view now needs an explicit opt-in.
   Choose your U1 once after upgrading to bind it to your account and region. The plugin blocks stale uploads
   and stops a cloud print setup that would send to a LAN preset. It checks storage addresses before transfer.
+- Cloud transfers and print commands keep the printer and sign-in you selected. If another window
+  changes the connection, choose the printer again. After signing in again, repeat print setup for queued jobs.
 - Set & Send 1.0.12 and U1 Control register two identical names (#266). Under Settings > Printing,
   you can hand both to the other plugin. Save and restart all windows before activating it.
 - A pending automatic setup change now checks the selected process and setup choice before writing.

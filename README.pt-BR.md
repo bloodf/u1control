@@ -112,6 +112,8 @@ Quase tudo funciona no firmware original:
 
 **Snapmaker Cloud (experimental, desligado por padrão).** Mantenha o OrcaSlicer aberto. O Snapmaker Orca pode ficar fechado. Em Configurações > Snapmaker Cloud, entre com e-mail e senha ou com um código enviado por e-mail. Escolha sua U1. Se você já tinha escolhido a impressora numa versão anterior, confirme-a uma vez para associá-la à sua conta e região.
 
+Se outra janela mudar a conexão, escolha a impressora novamente nesta janela. Se entrar na conta de novo, refaça a configuração de impressão antes de enviar um trabalho preparado na sessão anterior.
+
 A aba mostra o estado da impressora, as temperaturas e os cabeçotes e permite gerenciar arquivos e enviar comandos remotamente. Para Imprimir e Enviar, use um perfil de usuário com a ponte de impressão do U1 Control. A transferência usa o armazenamento da Snapmaker e exige uma única URL de envio. A câmera, a tela, as prévias e o download de arquivos exigem rede local. O plugin salva os tokens na pasta de dados e nunca guarda a senha. Quando você sai da conta, pode ativar o acesso somente leitura pelo Snapmaker Orca aberto e conectado.
 
 Os detalhes estão em [docs/features.md](docs/features.md) e todos os ajustes em [docs/settings.md](docs/settings.md) (em inglês).

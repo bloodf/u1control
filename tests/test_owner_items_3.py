@@ -492,10 +492,14 @@ class SignOutAcrossWindowsTests(unittest.TestCase):
         self.assertEqual(self.two.email, "b@example.com")
 
     def test_a_cloud_session_ends_when_another_window_signs_out(self):
-        link = types.SimpleNamespace(account=self.two, email=self.two.email, region=self.two.region, since=self.two.since)
-        self.assertTrue(cloudlink._same_account(link))
+        link = cloudlink.Link(self.two, SN1, "")
+        self.addCleanup(link.close)
+        link._check_account()
+        self.assertEqual(link.identity, self.one.identity)
         self.one.sign_out()
-        self.assertFalse(cloudlink._same_account(link))
+        with self.assertRaises(snapid.SignedOut):
+            link._check_account()
+        self.assertTrue(link._closed)
         self.assertEqual(ACCESS, "eyJaccess.token.one")
 
 

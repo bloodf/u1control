@@ -34,6 +34,7 @@ class FakeU1:
         self.statuses, self.meta, self.news, self.sn = list(statuses), meta, news, SN
         self.reads, self.calls, self._news = 0, [], None
         self.account = FakeAccount({})
+        self.identity = self.account.identity
 
     def _check_account(self):
         pass   # this fixture models one stable login
@@ -140,7 +141,7 @@ class FetchTests(unittest.TestCase):
     def test_upload_progress_is_reported_during_the_put(self):   # U1-055
         seen = []
 
-        def upload(device_id, path, name, cancelled=None, progress=None):
+        def upload(device_id, path, name, cancelled=None, progress=None, *, session=None, check=None):
             progress(2, 4)
             return "https://files.example.com/u/1234_benchy.gcode"
         u1 = FakeU1([{"state": "idle"}], lambda u: None, news={"state": "ready", "path": "1234_benchy.gcode"})

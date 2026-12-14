@@ -145,6 +145,8 @@ class KeepaliveTests(unittest.TestCase):
 class FakeCloudPrinter:
     def __init__(self, statuses):
         self.statuses, self.calls, self.sn = iter(statuses), [], SN
+        self.account = FakeAccount({})
+        self.identity = self.account.identity
         self.meta = lambda: {}
 
     def _check_account(self):
@@ -174,7 +176,6 @@ class CloudUploadTests(unittest.TestCase):
 
     def cloud(self, statuses):
         link = FakeCloudPrinter(statuses)
-        link.account = FakeAccount({})
         return cloudlink.Cloud(link, "42"), link
 
     def test_a_failed_fetch_is_never_taken_for_a_finished_one(self):
@@ -265,7 +266,8 @@ class CloudPrintSetupTests(PluginCase):
         self.port, self.key = self.ns["_bridge"].port, self.ns["bridge_key"]()
         self.client = self.ns["Moonraker"](self.fake.host, "", timeout=10)
         self.client.hostname, self.client.remote = "Shop", True
-        self.client.link = types.SimpleNamespace(sn=SN)   # as cloudlink.Cloud: the account's U1
+        self.client.device_id = "42"
+        self.client.link = types.SimpleNamespace(sn=SN, since=12, identity=("global", "user@example.invalid", 12))
 
     def run_setup(self):
         ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
@@ -281,7 +283,9 @@ class CloudPrintSetupTests(PluginCase):
             self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.fake.scripts))
             with open(self.path) as f:   # the account's U1 by an opaque id (U1-056), never a LAN address or its serial
                 last = f.read().splitlines()[-1]
-            self.assertEqual(last, self.ns["bridge"].route_line(snapcloud.HOST + "/" + SN, self.key, snapcloud.HOST + "/"))
+            target = self.ns["cloud_route"](self.client)
+            self.assertEqual(last, self.ns["bridge"].route_line(target, self.key, snapcloud.HOST + "/"))
+            self.assertNotIn("user@example.invalid", last)
             self.assertNotIn(SN, last)
             with open(self.path, "rb") as f:
                 self.assertEqual(post(self.port, self.key, f.read(), True)[0], 201)

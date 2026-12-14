@@ -905,6 +905,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                         raise snapcloud.SetupRequired(cloud_setup_reason())
                     changes["cloud_printer"] = {**pick, "owner": owner}
                 before = self._settings().effective()
+                if changes.get("cloud_printer") and before["snapmaker_cloud"]:
+                    changes.setdefault("snapmaker_cloud", True)   # an explicit choice here after a peer changed mode
                 after = self._settings().update(changes)
                 old_label, new_label = (settings.printer_label(c.get("printer_name")) for c in (before, after))
                 result = {"saved": True}
@@ -973,13 +975,24 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     account.send_code(data.get("email"), region)
                     result = {"sent": True}
                 elif kind == "cloud_printers":
-                    owner = cloud_owner(account)
-                    printers = account.devices()
-                    if not owner or owner != cloud_owner(account):
+                    identity = account.identity
+                    owner = _cloud_owner(identity)
+                    if not owner:
+                        raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
+                    printers = account.devices(session=identity)
+                    if identity != account.identity:
                         raise snapcloud.SetupRequired(cloud_setup_reason())
                     result = {"printers": [{**p, "owner": owner} for p in printers]}
                 else:
-                    result = {**cloud_state(account, gateway_enabled(self._config())), **cloud_account_view(account)}
+                    cfg = self._config()
+                    identity = account.identity
+                    if cfg["snapmaker_cloud"]:
+                        previous = cloudlink.configured_key()
+                        if cloud_use(cfg) != previous:   # another window signed in, signed out or changed printers
+                            self._post({"type": "selection_changed"})
+                    result = {**cloud_state(account, gateway_enabled(cfg)), **cloud_account_view(account)}
+                    if identity != account.identity:
+                        raise snapcloud.SetupRequired(cloud_setup_reason())
                     remember_origins(self._settings(), *account.origins)
                 self._post({"type": "reply", "id": rid, "result": result})
             except Exception as e:   # never the request itself: it carries the password or the tokens
@@ -1185,8 +1198,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         cfg["ai"] = ai_state(cfg)
         account = cloud_account()
         owner = cloud_owner(account)
-        if not owner or cfg["cloud_printer"].get("owner") != owner:
-            cfg["cloud_printer"] = {}   # no printer from another account in the picker
+        if (not owner or cfg["cloud_printer"].get("owner") != owner
+                or (cfg["snapmaker_cloud"] and not self._settings().cloud_selected(cfg["cloud_printer"]))):
+            cfg["cloud_printer"] = {}   # never show a stale choice as the active printer
         reason = tr(snapcloud.READ_ONLY) if gateway_enabled(cfg) else cloud_setup_reason()
         cfg["cloud_text"] = {**{k: tr(v) for k, v in snapcloud.TEXT.items()},
                              "read_only": "" if owner and cfg["cloud_printer"] else reason}
@@ -1602,7 +1616,7 @@ SETUP_SKIPPED = ("%s was busy during the print setup, so its toolhead map was no
                  "nothing was started; print it from Files")
 PORT_TAKEN = ("another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach "
               "the U1; close that program, then restart OrcaSlicer")
-CLOUD_ROUTE = snapcloud.HOST + "/"   # bridge.route_line of a print set up for the account's U1: + its serial
+CLOUD_ROUTE = snapcloud.HOST + "/"   # bridge.route_line scope for the account's U1
 CLOUD_MOVED = "the U1 picked in the print setup is no longer the one chosen in Settings > Snapmaker Cloud; send again"
 ALLOW_THEN_SEND = "Allow the request OrcaSlicer shows, then send again"
 LINKS_NOT_MOVED = "The spools linked to %s were not moved to %s (%s): link them again on the toolhead cards"
@@ -1755,9 +1769,14 @@ def cloud_account():
 
 def cloud_owner(account):
     """Bind a device choice to its account and region without keeping an email in settings."""
-    if account is None or not account.signed_in:
+    return _cloud_owner(account.identity if account is not None else None)
+
+
+def _cloud_owner(identity):
+    if not identity:
         return ""
-    value = account.region + "\n" + account.email.strip().casefold()
+    region, email, _ = identity
+    value = region + "\n" + email.strip().casefold()
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
@@ -1778,11 +1797,17 @@ def cloud_use(cfg):
     """Point cloudlink at the signed-in account's chosen U1. The target's key names that printer and account, so a
     sign-in, sign-out or another choice makes a new client. An empty key means no account connection."""
     account, pick = cloud_account(), cfg["cloud_printer"]
-    owner = cloud_owner(account)
+    identity = account.identity if account is not None else None
+    owner = _cloud_owner(identity)
     # Older settings have no account identifier. Confirm the printer once before using it again.
     sn = pick.get("sn") if cfg.get("snapmaker_cloud") and owner and pick.get("owner") == owner else ""
+    if sn:
+        store = get_store(None)
+        if not store.cloud_selected(pick):
+            sn = ""   # a different window changed the target; require an explicit new choice
     folder = os.path.join(os.path.dirname(account.path), "snapmaker_cloud") if sn else ""
-    link = cloudlink.configure(account, sn or None, folder, pick.get("id", ""), pick.get("name", ""))
+    link = cloudlink.configure(account, sn or None, folder, pick.get("id", ""), pick.get("name", ""),
+                               identity=identity, selected=(lambda: store.cloud_selected(pick)) if sn else None)
     # + the session: signed out and in again (same printer, same email) is a new Link the client must follow
     return link.target_key if link is not None else ""
 

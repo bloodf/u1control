@@ -24,6 +24,7 @@ import urllib.parse
 
 import locks
 import mqtt
+import snapcloud
 import snapid
 from i18n import tr
 from moonraker import PrinterError, UploadCancelled, ask_host_wide
@@ -179,11 +180,10 @@ class Link:
     (a fresh one too) is an AccountProblem: reported, never retried by this session. Only one OrcaSlicer window holds
     the account's broker session (the broker drops a session when another logs in with the same client id)."""
 
-    def __init__(self, account, sn, folder, client_factory=mqtt.Client):
+    def __init__(self, account, sn, folder, client_factory=mqtt.Client, *, identity=None, selected=None):
         self.account, self.sn, self.folder = account, sn, folder
-        self.email = account.email   # the account this session is for: another sign-in gets a new Link
-        self.region = account.region   # and its region: a sign-in to the other region's broker gets a new Link too
-        self.since = getattr(account, "since", None)   # and the sign-in itself: one made after a sign-out we missed
+        self.region, self.email, self.since = identity or account.identity
+        self._selected = selected
         self.session = next(_sessions)   # this Link's number: a new one after a close gives the target a new key
         _sweep(folder)
         self._factory = client_factory
@@ -205,6 +205,10 @@ class Link:
         self.seen_at = None     # its wall time, for the page ("last seen")
         self._offline = False
         self._probed_at = None
+
+    @property
+    def identity(self):
+        return self.region, self.email, self.since
 
     @property
     def target_key(self):
@@ -262,13 +266,15 @@ class Link:
         """A closed session, or one whose account signed out (a refused refresh, another window) or is someone else's
         now, never reaches the broker: such a session is closed for good (its socket, thread and certificate), so a
         sign-in again makes a new one (configure)."""
-        if not self._closed and not _same_account(self):
-            threading.Thread(target=self.close, name="u1control-cloud-close", daemon=True).start()   # may hold _lock
+        identity = self.account.identity
+        moved = identity == self.identity and self._selected is not None and not self._selected()
+        if not self._closed and (identity != self.identity or moved):
             self._closed = True
+            threading.Thread(target=self.close, name="u1control-cloud-close", daemon=True).start()   # may hold _lock
         if self._closed:
-            account = self.account   # closed here or by configure: the same user signed in again is no sign-out
-            if account.signed_in and account.email == self.email and account.region == self.region \
-                    and getattr(account, "since", None) != self.since:   # a new session follows (configure)
+            if moved:
+                raise snapcloud.OtherU1(tr(snapcloud.OTHER_U1))
+            if identity and identity[:2] == self.identity[:2] and identity != self.identity:
                 raise CloudOffline(tr(NO_BROKER) % tr("signed in again"))
             raise snapid.SignedOut(tr(snapid.SIGNED_OUT))
 
@@ -327,7 +333,8 @@ class Link:
 
     def _login(self):
         """A new broker session with every printer topic subscribed (again, after a drop)."""
-        cert = self._cert or self.account.mqtt_cert()
+        cert = self._cert or self.account.mqtt_cert(session=self.identity)
+        self._check_account()
         context = self._context(cert)   # a certificate ssl can't load is never kept: a new one next time
         self._cert = cert
         self._topics, self._request_topic = _topic_map(cert, self.sn)
@@ -336,10 +343,13 @@ class Link:
         client = self._factory(cert["endpoint"], cert["port"], cert["client_id"], ssl_context=context,
                                keepalive=60, timeout=10, on_message=self._on_message,
                                on_close=lambda reason: self._on_close(client))
+        self._check_account()
         client.connect()
         try:
+            self._check_account()
             for topic in self._topics:   # QoS 0, as u1-moonraker's default_qos
                 client.subscribe(topic)
+            self._check_account()
         except BaseException:
             client.close()
             raise
@@ -445,6 +455,7 @@ class Link:
             self._pending[rid] = waiter
         sent = _clock()
         try:
+            self._check_account()   # even an established link may have waited for another login
             client.publish(self._request_topic, json.dumps({"jsonrpc": "2.0", "method": method,
                                                              "params": params or {}, "id": rid}))
             if not waiter[0].wait(timeout) and waiter[1] is None:
@@ -556,7 +567,8 @@ class Cloud:
         own cloud print does, server.files.pull). Returns once the U1 has it, shaped as Moonraker's upload answer."""
         size = os.path.getsize(local_path)
         self.link._check_account()
-        url = self.link.account.upload(self.device_id, local_path, name, cancelled, progress)
+        url = self.link.account.upload(self.device_id, local_path, name, cancelled, progress,
+                                       session=self.link.identity, check=self.link._check_account)
         self.link._check_account()
         if cancelled and cancelled():   # never ask the U1 to fetch a file OrcaSlicer no longer sends
             raise UploadCancelled()
@@ -640,38 +652,40 @@ _current_lock = threading.Lock()
 _sessions = itertools.count(1)
 
 
-def _same_account(link):
-    """The link's account is still signed in as the same user, in the same region."""
-    account = link.account
-    return (account.signed_in and account.email == link.email and account.region == link.region
-            and getattr(account, "since", None) == getattr(link, "since", None))   # a sign-in again (even as the same user): new session
-
-
-def configure(account, sn, folder, device_id="", name=""):
+def configure(account, sn, folder, device_id="", name="", *, identity=None, selected=None):
     """Use the account's printer `sn` (None: none). An unchanged printer and account keep their broker session; the
     old one is closed on its own thread (it may be in the middle of a login: never wait for that here). Returns the
     Link now in use, or None."""
-    signed_in = account is not None and account.signed_in
     old = None
     with _current_lock:
+        observed = account.identity if account is not None else None
+        if identity is not None and identity != observed:
+            return None   # the choice was checked for another sign-in; don't displace a newer link
         link = _current["link"]
-        if link is not None and (not sn or not signed_in or link.sn != sn or link.account is not account
-                                 or link._closed or not _same_account(link)):
+        if link is not None and (not sn or not observed or link.sn != sn or link.account is not account
+                                 or link._closed or link.identity != observed or _current["device_id"] != device_id):
             link._closed = True   # revoke the old target now, even if the close worker waits behind a login
             old, link = link, None
-        if sn and signed_in and link is None:
-            link = Link(account, sn, folder)
+        if sn and observed and link is None:
+            link = Link(account, sn, folder, identity=observed, selected=selected)
         _current.update(link=link, device_id=device_id, name=name)
     if old is not None:
         threading.Thread(target=old.close, name="u1control-cloud-close", daemon=True).start()
     return link
 
 
+def configured_key():
+    """Last target, even when revoked. A different key tells the page to refresh the service."""
+    with _current_lock:
+        link = _current["link"]
+        return link.target_key if link is not None else ""
+
+
 def current():
     """A Cloud client of the configured printer, or None (signed out, or signed in to another account since)."""
     with _current_lock:
         link = _current["link"]
-        ok = link is not None and not link._closed and _same_account(link)
+        ok = link is not None and not link._closed and link.account.identity == link.identity
         return Cloud(link, _current["device_id"], _current["name"]) if ok else None
 
 

@@ -114,6 +114,9 @@ Most of it works on the stock firmware:
 In Settings > Snapmaker Cloud, sign in with your email and password or an emailed code. Choose your U1.
 If you chose it in an older version, confirm it once so the plugin can match it to your account and region.
 
+If another window changes the connection, choose the printer again in this window. After a new sign-in,
+run print setup again before sending a job that was prepared in the previous session.
+
 The tab can show status, temperatures and toolheads, manage files and send controls remotely.
 For Print and Send, use a user preset with the U1 Control print bridge. Cloud transfers use Snapmaker's
 storage and require a single upload URL. Camera, touchscreen, file previews and downloads need the local network.

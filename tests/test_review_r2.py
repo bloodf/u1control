@@ -124,7 +124,6 @@ class CloudUploadTests(unittest.TestCase):
 
     def cloud(self, statuses):
         link = FakeCloudPrinter(statuses)
-        link.account = FakeAccount({})
         return cloudlink.Cloud(link, "42"), link
 
     def test_cancelled_before_the_fetch_asks_the_u1_for_nothing(self):
@@ -261,12 +260,15 @@ class BridgeTests(PluginCase):
         self.ns["get_store"](None).update(CLOUD)
         self.client = self.ns["Moonraker"](self.fake.host, "", timeout=10)
         self.client.hostname, self.client.remote = "Shop", True
-        self.client.link = types.SimpleNamespace(sn=SN)
+        self.client.device_id = "42"
+        self.client.link = types.SimpleNamespace(sn=SN, since=12, identity=("global", "user@example.invalid", 12))
 
     def routed(self, sn):
+        link = types.SimpleNamespace(sn=sn, since=12, identity=self.client.link.identity)
+        target = self.ns["cloud_route"](types.SimpleNamespace(link=link, device_id="42"))
         with open(self.path, "a", newline="") as f:
             f.write("\n" + self.ns["agent"].SETUP_DONE + "\n"   # as print setup leaves it (U1-026)
-                    + self.ns["bridge"].route_line(snapcloud.HOST + "/" + sn, self.ns["bridge_key"](), self.ns["CLOUD_ROUTE"])
+                    + self.ns["bridge"].route_line(target, self.ns["bridge_key"](), self.ns["CLOUD_ROUTE"])
                     + "\n")
 
     def upload(self):

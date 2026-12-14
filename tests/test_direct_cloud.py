@@ -169,6 +169,165 @@ class DirectCloud(AccountPluginBase):
         self.page._target()
         self.assertIsNone(self.link.current())
 
+    def selected_client(self):
+        self._sign_in()
+        self.choose()
+        return self.ns["cloud_client"](self.store.effective())
+
+    def test_peer_signing_back_in_rebinds_the_chip_and_service_once(self):
+        old = self.selected_client()
+        peer = self.ns["snapid"].Account(self.account.path)
+        peer.sign_in(self.account.email, self.password)
+        self.posted.clear()
+        with mock.patch.object(self.link.Cloud, "state", return_value={"state": "connected", "name": "Shop"}):
+            self.assertEqual(self.request("cloud_state")["result"]["state"], "connected")
+            self.assertEqual(self.request("cloud_state")["result"]["state"], "connected")
+        self.assertEqual(sum(m["type"] == "selection_changed" for m in self.posted), 1)
+        self.assertIsNot(old.link, self.link.current().link)
+        self.assertEqual(self.link.current().link.identity, peer.identity)
+        with self.assertRaises(self.ns["PrinterError"]):
+            old.print_start("stale.gcode")
+
+    def test_account_switch_between_choice_check_and_binding_does_not_mix_targets(self):
+        original = self.selected_client()
+        configure = self.link.configure
+        peer = self.ns["snapid"].Account(self.account.path)
+
+        def changed(*args, **kwargs):
+            peer.sign_in("another@example.invalid", self.password)
+            return configure(*args, **kwargs)
+
+        with mock.patch.object(self.link, "configure", changed):
+            self.assertIsNone(self.ns["cloud_client"](self.store.effective()))
+        self.assertIsNone(self.link.current())
+        self.assertNotEqual(original.link.identity, peer.identity)
+
+    def test_choice_changed_in_another_window_clears_the_picker_and_blocks_old_sends(self):
+        old = self.selected_client()
+        peer = self.ns["settings"].Store(self.store.path)
+        selected = peer.effective()["cloud_printer"]
+        peer.update({"cloud_printer": {**selected, "id": "84"}})   # even when the serial stayed the same
+        with self.assertRaises(self.snap.OtherU1):
+            old.print_start("stale.gcode")
+        self.assertEqual(self.request("cloud_state")["result"]["state"], "no_printer")
+        self.assertEqual(self.page._config_message()["settings"]["cloud_printer"], {})
+        self.assertIsNone(self.ns["cloud_client"](self.store.effective()))
+        self.assertTrue(self.request("hello")["no_target"])
+        self.assertIsNone(self.link.current())
+
+    def test_an_unreadable_selection_cannot_authorize_a_print_from_the_previous_copy(self):
+        old = self.selected_client()
+        self.store.update({"printer_name": "Workshop"})   # previous settings also chose this printer
+        self.assertTrue(Path(self.store.path + ".prev").is_file())
+        Path(self.store.path).write_text("{", encoding="utf-8")
+        with self.assertRaises(self.snap.OtherU1):
+            old.print_start("stale.gcode")
+        self.assertIsNone(self.ns["cloud_client"](self.store.effective()))
+
+    def test_a_changed_sign_in_at_upload_entry_cannot_send_under_the_next_account(self):
+        client = self.selected_client()
+        upload = self.account.upload
+        peer = self.ns["snapid"].Account(self.account.path)
+
+        def changed(*args, **kwargs):
+            peer.sign_in("another@example.invalid", self.password)
+            self.assertTrue(self.account.signed_in)
+            return upload(*args, **kwargs)
+
+        with mock.patch.object(self.account, "upload", changed), self.assertRaises(self.ns["PrinterError"]):
+            client.upload(__file__, "stale.gcode")
+        self.assertFalse(any("/upload/" in r["path"] or r["method"] == "PUT" for r in self.server.requests))
+
+    def test_choice_changed_during_upload_cancels_without_completing_or_pulling(self):
+        for stage in ("create", "put"):
+            with self.subTest(stage=stage):
+                self.store.update({"snapmaker_cloud": True})
+                client = self.selected_client()
+                peer = self.ns["settings"].Store(self.store.path)
+                self.server.on("/api/user/device/upload/create", (200, {"code": 200, "data": {
+                    "url": "https://storage.invalid/put", "uploadId": "test-reservation"}}))
+                self.server.on("/put", (200, b""))
+                self.server.on("/api/user/device/upload/cancel", (200, {"code": 200, "data": {}}))
+                self.server.requests.clear()
+
+                def change_after(req, timeout):
+                    answer = self.server.open(req, timeout)
+                    if req.full_url.endswith("/" + stage):
+                        peer.update({"snapmaker_cloud": False})
+                    return answer
+
+                with mock.patch.object(self.account, "_open", change_after), self.assertRaises(self.snap.OtherU1):
+                    client.upload(__file__, "stale.gcode")
+                expected = ["create", "cancel"] if stage == "create" else ["create", "put", "cancel"]
+                self.assertEqual([r["path"].rsplit("/", 1)[-1] for r in self.server.requests], expected)
+                self.assertEqual(self.server.json(-1), {"uploadId": "test-reservation"})
+
+    def test_signing_out_during_broker_login_aborts_the_first_command(self):
+        client = self.selected_client()
+        peer = self.ns["snapid"].Account(self.account.path)
+        broker = mock.Mock()
+        broker.subscribe.side_effect = lambda _topic: peer.sign_out()
+        self.server.on("/api/user/device/getMqttCert", (200, {"code": 200, "data": {
+            "endpoint": "broker.invalid", "cert": "test", "key": "test", "clientId": "fixture"}}))
+        with mock.patch.object(client.link, "_context"), mock.patch.object(client.link, "_factory", return_value=broker), \
+                mock.patch.object(self.link, "ask_host_wide"), self.assertRaises(self.ns["snapid"].SignedOut):
+            client.print_start("stale.gcode")
+        broker.publish.assert_not_called()
+        broker.close.assert_called()
+        self.assertFalse(client.link._pending)
+
+    def test_a_late_reconnect_cannot_publish_after_target_change(self):
+        client = self.selected_client()
+        peer = self.ns["settings"].Store(self.store.path)
+        broker = mock.Mock()
+
+        def reconnected():
+            peer.update({"cloud_printer": {}})
+            return broker
+
+        with mock.patch.object(client.link, "_ensure", reconnected), self.assertRaises(self.snap.OtherU1):
+            client.print_start("stale.gcode")
+        broker.publish.assert_not_called()
+        self.assertFalse(client.link._pending)
+
+    def test_an_unrelated_save_cannot_accept_another_windows_new_printer(self):
+        self.selected_client()
+        peer = self.ns["settings"].Store(self.store.path)
+        selected = peer.effective()["cloud_printer"]
+        other = {**selected, "sn": "U1SN0002", "id": "84"}
+        peer.update({"cloud_printer": other})
+        self.store.update({"ui_language": "en"})
+        self.assertEqual(self.store.effective()["cloud_printer"], {})
+        self.assertIsNone(self.ns["cloud_client"](self.store.effective()))
+        self.assertEqual(self.ns["settings"].Store(self.store.path).effective()["cloud_printer"], other)
+        self.assertEqual(self.choose()["sn"], self.page._target().serial)
+
+    def test_a_peer_disabling_cloud_cannot_redirect_the_next_send_to_lan(self):
+        self.selected_client()
+        peer = self.ns["settings"].Store(self.store.path)
+        peer.update({"snapmaker_cloud": False, "host": "192.0.2.3"})
+        cfg = self.store.update({"ui_language": "en"})
+        self.assertTrue(cfg["snapmaker_cloud"])
+        self.assertFalse(cfg["cloud_printer"])
+        self.assertTrue(self.request("hello")["no_target"])
+        self.assertFalse(self.store.update({"snapmaker_cloud": False})["snapmaker_cloud"])
+
+    def test_print_setup_from_a_previous_login_never_reaches_the_same_serial(self):
+        original = self.selected_client()
+        line = self.ns["bridge"].route_line(self.ns["cloud_route"](original), self.ns["bridge_key"](), self.ns["CLOUD_ROUTE"])
+        self.assertNotIn(SN, line)
+        self.assertNotIn(self.account.email, line)
+        part = self.directory / "queued.gcode"
+        part.write_text("; queued\n" + line + "\n", encoding="utf-8")
+        peer = self.ns["snapid"].Account(self.account.path)
+        peer.sign_in(self.account.email, self.password)
+        self.assertNotEqual(self.ns["cloud_client"](self.store.effective()).link.identity, original.link.identity)
+        with mock.patch.object(self.link.Cloud, "query", side_effect=AssertionError("stale route")) as query:
+            with self.assertRaises(self.ns["bridge"].Refused) as result:
+                self.ns["_bridge_upload"](str(part), part.name, 1, True)
+            self.assertEqual(result.exception.status, 409)
+            query.assert_not_called()
+
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl for throwaway certificates")
     def test_account_reopen_refresh_mqtt_files_and_print_with_vendor_app_absent(self):
         # HTTPS responses are scripted in memory. The packaged MQTT client and mutual TLS are real on loopback.

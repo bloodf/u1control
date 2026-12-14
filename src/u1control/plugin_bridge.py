@@ -70,7 +70,9 @@ def direct_address(host, key, preset_name=None):
 
 
 def cloud_route(cloud):
-    return P.CLOUD_ROUTE + cloud.link.sn
+    """Only route_id is written to the file. A new sign-in, even to the same U1, needs a fresh setup."""
+    link = cloud.link
+    return P.CLOUD_ROUTE + json.dumps([link.sn, cloud.device_id, P._cloud_owner(link.identity), link.since])
 
 
 def _cloud_stored(cloud, name, uploaded):
@@ -123,15 +125,17 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     if P.external_setup(cfg):
         raise P.bridge.Refused(409, P.tr(P.EXTERNAL_SETUP))
     key = P.bridge_key()
-    routed = P.bridge.resolve_route(P.bridge.routed_host(path, key), key, P._route_hosts(cfg))
-    set_up = bool(routed)   # through U1 Control's print setup (its route line)
-    routed_sn = routed[len(P.CLOUD_ROUTE):] if routed.startswith(P.CLOUD_ROUTE) else ""
-    if routed_sn:   # set up for the account's U1: only that one takes it (another choice since: send again)
-        routed = ""
-        if routed_sn != ((cfg.get("cloud_printer") or {}).get("sn") if P.cloud_chosen(cfg) else None):
+    route = P.bridge.routed_host(path, key)
+    set_up = bool(route)
+    if route.startswith(P.CLOUD_ROUTE):
+        cloud = P.cloud_client(cfg) if P.cloud_chosen(cfg) else None
+        target = P.cloud_route(cloud) if cloud is not None else ""
+        if not target or P.bridge.resolve_route(route, key, [target]) != target:
             raise P.bridge.Refused(409, P.tr(P.CLOUD_MOVED))
-    # Snapmaker Cloud on with the account's U1 chosen: Print and Send go there, unless the print setup named a U1
-    cloud = P.cloud_client(cfg) if not routed else None
+        routed = ""
+    else:
+        routed = P.bridge.resolve_route(route, key, P._route_hosts(cfg))
+        cloud = P.cloud_client(cfg) if not routed else None
     if cloud is None and cfg.get("snapmaker_cloud") and not routed:
         raise P.bridge.Refused(409, P.cloud_setup_reason())
     picked = {"name": cloud.hostname, "host": P.snapcloud.HOST, "api_key": ""} if cloud is not None \

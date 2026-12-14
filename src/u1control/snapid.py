@@ -164,6 +164,15 @@ class Account:
         return bool(self._data)
 
     @property
+    def identity(self):
+        """One sign-in across token renewals. Never pair fields from different account snapshots."""
+        self._sync()
+        data, stamp = self._data, self._stamp
+        if not data or not stamp or stamp != self._file_stamp():
+            return None   # another writer, or a file we couldn't read: don't dispatch on cached credentials
+        return _session(data)
+
+    @property
     def email(self):
         return self._data.get("email", "")
 
@@ -364,10 +373,10 @@ class Account:
 
     # ---------------------------------------------------------------- devices
 
-    def devices(self):
+    def devices(self, *, session=None):
         """The account's printers: [{"id", "sn", "name", "model", "online"}]."""
         data = self.api("POST", "/user/device/list", {"name": None, "mac": None, "sn": None, "productName": None,
-                                                     "productCode": None, "pageIndex": None, "pageRows": None})
+                                                     "productCode": None, "pageIndex": None, "pageRows": None}, session=session)
         rows = data if isinstance(data, list) else (data or {}).get("list") if isinstance(data, dict) else None
         out = []
         for d in rows or []:
@@ -380,10 +389,10 @@ class Account:
                         "model": model, "online": d.get("online") in (1, True, "1")})
         return out
 
-    def mqtt_cert(self):
+    def mqtt_cert(self, *, session=None):
         """The account's broker login: {"endpoint", "port", "cert", "key", "client_id"} (PEM strings), and "topics":
         {"subscribe": [...], "publish": [...]} when the answer has its own topic map (cloudlink checks each one)."""
-        d = self.api("GET", "/user/device/getMqttCert")
+        d = self.api("GET", "/user/device/getMqttCert", session=session)
         if not isinstance(d, dict):
             raise CloudError(tr(REFUSED) % tr("no broker login"))
         pick = lambda *keys: next((d[k] for k in keys if isinstance(d.get(k), str) and d[k]), "")  # noqa: E731
@@ -399,13 +408,16 @@ class Account:
             cert["topics"] = topics
         return cert
 
-    def upload(self, device_id, local_path, name, cancelled=None, progress=None):
+    def upload(self, device_id, local_path, name, cancelled=None, progress=None, *, session=None, check=None):
         """Single PUT. Keep all calls, including retries and cleanup, on the sign-in that started the upload."""
-        session = _session(self._data)
+        if session is None:
+            session = _session(self._data)
         body = {"fileName": name, "checkSum": file_sha256(local_path, cancelled),
                 "contentType": "application/octet-stream"}
         if device_id:
             body["deviceId"] = device_id
+        if check:
+            check()
         target = self.api("POST", "/user/device/upload/create", body, session=session)
         if not isinstance(target, dict):
             raise CloudError(tr(REFUSED) % tr("no upload address"))
@@ -413,6 +425,8 @@ class Account:
         try:
             if cancelled and cancelled():
                 raise UploadCancelled()
+            if check:
+                check()
             url = target.get("url")
             if target.get("uploadParts") or (not url and upload_id):
                 raise CloudError(tr(MULTIPART))
@@ -420,7 +434,7 @@ class Account:
                 raise CloudError(tr(REFUSED) % tr("no upload address"))
             with open(local_path, "rb") as f:
                 size = os.fstat(f.fileno()).st_size
-                req = urllib.request.Request(url, data=_Cancellable(f, cancelled, progress, size), method="PUT",
+                req = urllib.request.Request(url, data=_Cancellable(f, cancelled, progress, size, check), method="PUT",
                                              headers={"Content-Type": body["contentType"], "Content-Length": str(size),
                                                       "x-amz-checksum-sha256": body["checkSum"]})
                 try:
@@ -432,6 +446,8 @@ class Account:
                 raise CloudError(tr(REFUSED) % ("upload HTTP %d" % status))
             if cancelled and cancelled():
                 raise UploadCancelled()
+            if check:
+                check()
             if upload_id:
                 body = {**body, "uploadId": upload_id}
             done = self.api("POST", "/user/device/upload/completed", body, session=session)
@@ -471,12 +487,17 @@ class _Cancellable:
     """An upload body whose reads stop with UploadCancelled once cancelled() says so: a cancel ends the PUT between
     blocks, not after the whole file. progress(sent, size) after each block."""
 
-    def __init__(self, f, cancelled, progress=None, size=0):
+    def __init__(self, f, cancelled, progress=None, size=0, check=None):
+        self._check, self._next_check = check, 0
         self._f, self._cancelled, self._progress, self._size, self._sent = f, cancelled, progress, size, 0
 
     def read(self, n=-1):
         if self._cancelled and self._cancelled():
             raise UploadCancelled()
+        # Recheck after opening the storage connection, then periodically during long transfers.
+        if self._check and time.monotonic() >= self._next_check:
+            self._check()
+            self._next_check = time.monotonic() + 0.5
         block = self._f.read(n)
         if block and self._progress:
             self._sent += len(block)
