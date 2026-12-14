@@ -26,6 +26,28 @@ const epoch = s.epoch, generation = s.info?.generation;
 let mounted = true;
 const current = () => mounted && epoch === s.epoch && generation !== undefined && generation === s.info?.generation;
 const command = (cmd: string, args: Record<string, unknown>) => bridge.command(cmd, args, generation);
+// Explain a known refusal here. The service checks the printer again before changing anything.
+const activeJob = computed(() => {
+  const st = s.status;
+  if (!st || !['printing', 'paused'].includes(st.state) || typeof st.filename !== 'string') return '';
+  const path = st.filename.trim().toLowerCase().replaceAll('\\', '/');
+  const root = path.startsWith('/') ? path.indexOf('/gcodes/') : -1;
+  const rel = root >= 0 ? path.slice(root + '/gcodes/'.length) : path.replace(/^\/?(gcodes\/)?/, '');
+  return rel ? `gcodes/${rel}` : '';
+});
+function inUse(id: string): boolean {
+  const path = id.toLowerCase();
+  return activeJob.value === path || activeJob.value.startsWith(path + '/');
+}
+async function change(o: Parameters<typeof run>[0]): ReturnType<typeof run> {
+  if (!current()) return { ok: false, reason: 'busy' };
+  if (typeof o.args?.path === 'string' && inUse(o.args.path)) {
+    const error = t('files.inUseWhy');
+    if (!o.quiet) tracker.notify('info', error);
+    return { ok: false, reason: 'error', error };
+  }
+  return run(o);
+}
 const disk = ref('');
 let gen = 0;   // the newest listing's turn in the picture queue (app/thumbs): pictures asked for an older one are dropped
 
@@ -55,8 +77,8 @@ const backend: OuiFileBackend = {
       .map((e): Listed => ({ id: `${folder}/${e.name}`, name: e.name, size: e.size ?? null, modified: e.modified ?? null, time: e.time, weight: e.weight, rel: e.thumb }));
   },
   // The browser asked first (its own confirmation, with the count and the names).
-  remove: ids => each(ids, 'files.deleted', id => run({ key: `del:${id}`, label: t('act.delete'), cmd: 'delete', args: { path: id } })),
-  move: (ids, to) => each(ids, 'files.moved', id => run({ key: `mv:${id}`, label: t('act.move'), cmd: 'move', args: { path: id, folder: to } })),
+  remove: ids => each(ids, 'files.deleted', id => change({ key: `del:${id}`, label: t('act.delete'), cmd: 'delete', args: { path: id } })),
+  move: (ids, to) => each(ids, 'files.moved', id => change({ key: `mv:${id}`, label: t('act.move'), cmd: 'move', args: { path: id, folder: to } })),
   // Typed in the browser: it checked the name, opens a new folder and follows a renamed one; a refusal is shown under the name.
   async createFolder(parent, name) {
     const path = `${parent}/${name}`;
@@ -66,15 +88,15 @@ const backend: OuiFileBackend = {
   rename: async (id, name) => (await quiet({ key: `ren:${id}`, label: t('act.rename'), cmd: 'rename', args: { path: id, name }, okText: t('ok.rename') }))?.path ?? `${parentOf(id)}/${name}`,
   // The browser asked first (its own question, with what goes with the folder); a failure says why itself.
   async moveFolder(id, to) {
-    const r = await run({ key: `mv:${id}`, label: t('act.move'), cmd: 'move', args: { path: id, folder: to }, okText: t('ok.move') });
+    const r = await change({ key: `mv:${id}`, label: t('act.move'), cmd: 'move', args: { path: id, folder: to }, okText: t('ok.move') });
     if (!r.ok) throw new Error(r.reason);
     return r.result?.path ?? `${to}/${nameOf(id)}`;
   },
-  async removeFolder(id) { if (!(await run({ key: `del:${id}`, label: t('act.delete'), cmd: 'delete', args: { path: id, is_dir: true }, okText: t('ok.delete') })).ok) throw new Error(id); },
+  async removeFolder(id) { if (!(await change({ key: `del:${id}`, label: t('act.delete'), cmd: 'delete', args: { path: id, is_dir: true }, okText: t('ok.delete') })).ok) throw new Error(id); },
 };
 /** A command whose failure the name field shows (no toast): rejects with the printer's reason. */
 async function quiet(o: Parameters<typeof run>[0]) {
-  const r = await run({ ...o, quiet: true });
+  const r = await change({ ...o, quiet: true });
   if (!r.ok) throw new Error(r.reason === 'error' ? r.error ?? '' : t('msg.unknown', { action: o.label, seconds: 20 }));
   return r.result;
 }
@@ -104,7 +126,7 @@ const shown = computed<OuiFile[]>(() => {
   const found = ranked.value ? fuzzyFilter(files.files as Listed[], filter.value, f => f.name) : (files.files as Listed[]).map(item => ({ item, match: null }));
   return found.map(({ item: f, match }) => ({ match: match?.hits,
     id: f.id, name: f.name, size: f.size, sizeText: fmt.bytes(f.size) || undefined, modified: f.modified, modifiedText: f.modified ? fmt.dateTime(f.modified) : undefined,
-    kind: mixed.value ? fileKind(f.name) : undefined, thumb: f.thumb ?? null,
+    kind: inUse(f.id) ? t('files.inUse') : mixed.value ? fileKind(f.name) : undefined, thumb: f.thumb ?? null,
     facts: root.value === 'gcodes' ? [{ label: t('files.col.time'), value: f.time ? fmt.duration(f.time) : null }, { label: t('files.col.weight'), value: f.weight ? fmt.grams(f.weight) : null }] : [],
   }));
 });
@@ -165,9 +187,12 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
         <template v-if="folder?.readonly"><span id="files-ro" class="oui-chip">{{ t('files.readOnly') }}</span><OuiHint :label="t('files.readOnly')" :text="t('files.readOnlyWhy')" /></template>
         <template v-else-if="folder">
           <template v-if="folder.parent">
-            <Button size="small" severity="secondary" text :aria-label="t('files.renameLabel', { name: folder.name })" :title="t('files.renameLabel', { name: folder.name })" data-test="folder-rename" @click="browser?.rename(folder.id)"><template #icon><OuiIcon :icon="rename" :size="16" /></template></Button>
-            <Button size="small" severity="secondary" text :aria-label="t('files.moveLabel', { name: folder.name })" :title="t('files.moveLabel', { name: folder.name })" data-test="folder-move" @click="browser?.moveFolder(folder.id)"><template #icon><OuiIcon :icon="folderMove" :size="16" /></template></Button>
-            <Button size="small" severity="danger" text :aria-label="t('files.deleteLabel', { name: folder.name })" :title="t('files.deleteLabel', { name: folder.name })" data-test="folder-delete" @click="browser?.deleteFolder(folder.id)"><template #icon><OuiIcon :icon="trash" :size="16" /></template></Button>
+            <Button size="small" severity="secondary" text :aria-label="t('files.renameLabel', { name: folder.name })"
+                    :disabled="inUse(folder.id)" :title="inUse(folder.id) ? t('files.inUseWhy') : t('files.renameLabel', { name: folder.name })" data-test="folder-rename" @click="browser?.rename(folder.id)"><template #icon><OuiIcon :icon="rename" :size="16" /></template></Button>
+            <Button size="small" severity="secondary" text :aria-label="t('files.moveLabel', { name: folder.name })"
+                    :disabled="inUse(folder.id)" :title="inUse(folder.id) ? t('files.inUseWhy') : t('files.moveLabel', { name: folder.name })" data-test="folder-move" @click="browser?.moveFolder(folder.id)"><template #icon><OuiIcon :icon="folderMove" :size="16" /></template></Button>
+            <Button size="small" severity="danger" text :aria-label="t('files.deleteLabel', { name: folder.name })"
+                    :disabled="inUse(folder.id)" :title="inUse(folder.id) ? t('files.inUseWhy') : t('files.deleteLabel', { name: folder.name })" data-test="folder-delete" @click="browser?.deleteFolder(folder.id)"><template #icon><OuiIcon :icon="trash" :size="16" /></template></Button>
           </template>
         </template>
       </template>
@@ -177,7 +202,8 @@ const fileMenu = (ids: string[]): OuiFileMenuItem[] => ids.length !== 1 ? [] : [
           <template #icon><OuiIcon :icon="printer" :size="14" /></template></Button>
         <Button severity="secondary" :label="t('files.save')" :aria-label="t('files.saveLabel', { name: file.name })" :loading="tracker.isBusy(`dl:${file.id}`)" :disabled="!!lanOnly" :title="lanOnly || undefined" data-test="file-save" @click="download(file.id)">
           <template #icon><OuiIcon :icon="downloadIcon" :size="14" /></template></Button>
-        <Button v-if="root === 'gcodes'" severity="secondary" text :label="t('files.rename')" :aria-label="t('files.renameLabel', { name: file.name })" data-test="file-rename" @click="browser?.rename(file.id)">
+        <Button v-if="root === 'gcodes'" severity="secondary" text :label="t('files.rename')" :aria-label="t('files.renameLabel', { name: file.name })"
+                :disabled="inUse(file.id)" :title="inUse(file.id) ? t('files.inUseWhy') : undefined" data-test="file-rename" @click="browser?.rename(file.id)">
           <template #icon><OuiIcon :icon="rename" :size="14" /></template></Button>
       </template>
     </OuiFileBrowser>

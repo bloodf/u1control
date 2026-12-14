@@ -8,8 +8,10 @@ import posixpath
 import re
 
 import locks
+import u1
 from moonraker import DownloadTooLarge, PrinterError
 from i18n import tr
+from usage import job_key
 
 GCODE_ROOT = "gcodes"
 FOLDER_NAME_RE = re.compile(r"^[\w .-]{1,64}\Z")
@@ -29,6 +31,7 @@ PICTURE_EXTS = (".jpg", ".jpeg")
 COVER_SUFFIX = "_cover"            # '<video>_cover.jpg' is a video's cover, '<video>.jpg' its last frame
 COVER_MAX = 1024 * 1024            # bytes: a cover is 30-45 kB; a bigger picture is never sent to the page
 STAMP_RE = re.compile(r"^(.+)_\d{14}$")   # '<print name>_<YYYYMMDDHHMMSS>'
+UNKNOWN_JOB = "Could not check the active print. Try again when the U1 reports its status."
 
 
 class FilesMixin:
@@ -68,9 +71,37 @@ class FilesMixin:
         path = _safe_path(path)
         if "/" not in path:
             raise ValueError(tr("refusing to delete a file root"))
+        self._protect_print(path)
         if is_dir:
             return self._client().delete_directory(path, force=True)
         return self._client().delete_file(path)
+
+    def _protect_print(self, *paths):
+        """Check just before each write, including a forced directory delete. A paused file is still in use."""
+        if not paths[0].startswith(GCODE_ROOT + "/"):
+            return
+        status = self._client().query({"print_stats": ["state", "filename"]})
+        stats = status.get("print_stats") if isinstance(status, dict) else None
+        state = stats.get("state") if isinstance(stats, dict) else None
+        state = state.strip().lower() if isinstance(state, str) else ""
+        if state in ("", "unknown"):
+            raise PrinterError(tr(UNKNOWN_JOB))
+        if not u1.is_busy(state):
+            return
+        filename = stats.get("filename")
+        if not isinstance(filename, str) or not filename.strip():
+            raise PrinterError(tr(UNKNOWN_JOB))
+        # Moonraker normally reports a path relative to gcodes. Also accept the root prefix and full paths.
+        name = posixpath.normpath(filename.strip().replace("\\", "/"))
+        job = job_key(name)
+        if name.startswith("/") and "/gcodes/" in name.lower():
+            job = name.lower().split("/gcodes/", 1)[1]
+        if not job or job in (".", "..") or job.startswith("../"):
+            raise PrinterError(tr(UNKNOWN_JOB))
+        for path in paths:
+            key = job_key(path)
+            if job == key or job.startswith(key + "/"):
+                raise PrinterError(tr("The file %s is in use. Wait for the print to finish before changing it or its folders.") % posixpath.basename(name))
 
     def cmd_mkdir(self, path):
         path = _safe_path(path)
@@ -105,6 +136,7 @@ class FilesMixin:
         if dest == path:
             return {"path": path}
         self._refuse_taken(folder, path.rsplit("/", 1)[-1])
+        self._protect_print(path, dest)
         self._client().move(path, dest)
         return {"path": dest}
 
@@ -131,6 +163,7 @@ class FilesMixin:
                 and not name.lower().endswith(GCODE_EXTS):
             raise ValueError(tr("a print file keeps a G-code extension (.gcode, .gco or .g)"))
         dest = folder + "/" + name
+        self._protect_print(path, dest)
         self._client().move(path, dest)
         return {"path": dest}
 

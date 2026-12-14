@@ -1126,6 +1126,16 @@ MESSAGES = {
         'la U1 aún tiene un mapa de cabezales de una impresión que no empezó; reinicie la U1 (o inicie y cancele cualquier impresión en ella) y vuelva a imprimir',
         'die U1 hat noch eine Druckkopf-Zuordnung von einem Druck, der nicht gestartet wurde; starten Sie die U1 neu (oder starten Sie einen beliebigen Druck darauf und brechen Sie ihn ab) und drucken Sie dann erneut',
         'U1 仍保留着一个未开始的打印的打印头映射；请重启 U1（或在其上启动并取消任意一次打印），然后再次打印'),
+    "Could not check the active print. Try again when the U1 reports its status.": _m(
+        "Não foi possível verificar a impressão em andamento. Tente de novo quando a U1 informar o estado.",
+        "No se pudo comprobar la impresión en curso. Vuelva a intentarlo cuando la U1 indique su estado.",
+        "Der laufende Druck konnte nicht geprüft werden. Versuchen Sie es erneut, wenn der U1 seinen Status meldet.",
+        "无法检查当前打印任务。请在 U1 报告状态后重试。"),
+    "The file %s is in use. Wait for the print to finish before changing it or its folders.": _m(
+        "O arquivo %s está em uso. Espere a impressão terminar antes de alterar o arquivo ou as pastas que o contêm.",
+        "El archivo %s está en uso. Espere a que termine la impresión antes de cambiar el archivo o las carpetas que lo contienen.",
+        "Die Datei %s wird verwendet. Warten Sie bis zum Druckende, bevor Sie die Datei oder ihre Ordner ändern.",
+        "文件 %s 正在使用中。请等到打印结束后再修改此文件或其所在的文件夹。"),
     "The toolhead map changed or is unavailable. Check it before printing again.": _m(
         "O mapa de cabeças mudou ou está indisponível. Confira o mapa antes de imprimir de novo.",
         "La asignación de cabezales cambió o no está disponible. Compruébela antes de volver a imprimir.",

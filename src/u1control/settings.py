@@ -30,8 +30,8 @@ AUTOMATIONS = [
      "Adds it to the Slicing Pipeline Plugin setting of your U1 process preset, and gives a U1 printer preset with no "
      "address U1 Control's printer address so OrcaSlicer's Print button works (save the presets to keep them).", True, "bool"),
     ("print_dialog", "Show print setup before sending",
-     "After OrcaSlicer's Print, choose the toolheads and options in U1 Control's window. Off: OrcaSlicer's "
-     "choice is sent as is, and a material mismatch or a busy U1 is still refused.", True, "bool"),
+     "Review toolheads and options before sending. If you turn this off, a material mismatch or a busy U1 "
+     "still blocks a new print.", True, "bool"),
     ("purifier", "Top cover (purifier) mode", "auto follows Snapmaker's softening-temperature rule.", "auto", PURIFIER_CHOICES),
     ("chamber_wait", "Wait for chamber temperature", "Adds WAIT_CHAMBER_TEMP after bed heat-up when missing.", True, "bool"),
     ("whole_bed_mesh", "Whole-bed bed mesh", "11x11 mesh instead of adaptive (the U1 keeps one mesh).", True, "bool"),

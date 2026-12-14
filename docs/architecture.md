@@ -108,7 +108,8 @@ threads the plugin starts:
   the project) run on a plugin thread, one at a time, never on the UI thread.
 
 A generation counter tags each printer target. Every request carries the generation and client of the
-printer that was selected when it arrived (the page also sends the generation it shows). A queued
+printer that was selected when it arrived (the page also sends the generation it shows). File changes,
+including time-lapse deletion and starting a stored print, require the displayed generation. A queued
 request whose printer is no longer selected is refused before it does anything, and a running one stops
 before its next printer or Spoolman call. Results, status, frames and screen pictures about the old
 printer are dropped. When the selection is not a usable U1, the service lets go of the old printer and
@@ -119,15 +120,19 @@ printer they were pressed for, on their own thread.
 
 1. OrcaSlicer exports the G-code and calls the capability at `psGCodePostProcess`.
 2. Exporting to a file: u1control applies the G-code fixes and returns.
-3. Sending to the printer: u1control reads the printer's state and refuses if it is busy. It then maps
-   filaments to toolheads and decides whether the pop-up is needed (see `u1.needs_dialog`).
+3. For a new job, U1 Control reads the printer's state, matches filaments to toolheads and opens
+   print setup when `print_dialog` is on (the default). Expert can turn it off. A file carrying
+   `agent.SETUP_DONE` skips the second window and can reuse the saved options when the printer is idle.
 4. The pop-up is a modal window. It refreshes the toolheads while it is open and gives up after
    15 minutes.
    When the chosen mapping has warnings (empty toolhead, other material; `u1.warning_ids`), the pop-up
    sends them back as `acknowledged` only after the user ticks the confirmation; the plugin compares them
    with the warnings of the mapping and the toolheads it last showed, and sends nothing when they differ.
-5. u1control writes the fixed G-code, then sends `SET_PRINT_EXTRUDER_MAP`, `SET_PRINT_USED_EXTRUDERS`
-   and `SET_PRINT_PREFERENCES`. OrcaSlicer then uploads the file and starts the print.
+5. Before sending, U1 Control checks the printer again and refuses to overwrite a running print's file.
+   A busy U1 can receive a file through the print host for later, without any setup commands or another
+   print starting. On an idle U1, the normal print-host path sends the map and preferences before
+   OrcaSlicer uploads the prepared G-code. See [Print setup](features.md#print-setup) for the agent
+   and multiACE paths.
 
 ## Page protocol
 
@@ -145,6 +150,7 @@ This table lists the main messages; `_handle` in `plugin.py` has the full set.
 | `frame_ack` | | the page has shown the last camera frame |
 | `camera_fps` | `value` | store the camera frame rate (2, 5, 10 or 15) and use it at once |
 | `save_settings` | `settings` | validate and store settings |
+| `discover_add` | `id`, `ip`, `offer`, `use`, `api_key` | recheck the selected discovery result before probing and saving it. A typed key applies only to an offer asking for one. |
 | `sync_project` | `auto` | put filament profiles into the project |
 
 Plugin to page:

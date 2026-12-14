@@ -270,6 +270,10 @@ class FilesClient:
         self.calls.append(("directory", path))
         return self.listing.get(path, {})
 
+    def query(self, objects):
+        self.calls.append(("query", objects))
+        return {"print_stats": {"state": "standby"}}
+
     def metadata(self, rel):
         return self.meta
 
@@ -313,7 +317,7 @@ class FilesTests(unittest.TestCase):
     def test_deleting_a_folder_forces_it(self):
         host = FilesHost(FilesClient())
         host.cmd_delete("gcodes/old", is_dir=True)
-        self.assertEqual(host.client.calls, [("rmdir", "gcodes/old", True)])
+        self.assertEqual(host.client.calls, [("query", {"print_stats": ["state", "filename"]}), ("rmdir", "gcodes/old", True)])
 
     def test_folders_are_only_listed_from_a_root(self):
         with self.assertRaisesRegex(ValueError, "file root"):

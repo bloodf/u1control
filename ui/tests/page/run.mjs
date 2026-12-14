@@ -2215,6 +2215,35 @@ for (const action of ['delete', 'move']) for (const phase of ['connecting', 'con
   `);
 }
 
+for (const action of ['delete', 'move']) test(`files: active print skips ${action} for that file but not its siblings`, `
+  ${FILES_OPEN}
+  await post({type: 'status', data: VIEW({busy: true, state: 'printing', filename: '/gcodes/a.gcode'})});
+  await click(row('a'));
+  assert(text(row('a')).includes('In use'), 'the active job is marked');
+  assert(byTest('file-rename').disabled && !byTest('file-save').disabled, 'it can still be downloaded');
+  await tick(row('a')); await tick(row('b'));
+  if ('${action}' === 'delete') {
+    await click(btn('Delete', bar())); await until(dialogOpen); await click(q('[data-dlg="confirm"]', dialogEl()));
+  } else await pick(q('.oui-files-move'), 'Print files / sub');
+  await until(() => cmds('${action}').length === 1);
+  eq(cmds('${action}').map(m => m.args.path), ['gcodes/b.gcode'], 'only the sibling is changed');
+  assert(toasts().includes('Wait for the print'), 'says why the active file was skipped');
+`);
+
+test('files: active print keeps parent folders safe even while paused', `
+  ${FILES_OPEN}
+  const status = state => post({type: 'status', data: VIEW({state, busy: state !== 'complete', filename: 'sub/deep/part.gcode'})});
+  await status('paused');
+  await click(folderEl('gcodes/sub'));
+  await reply(last('cmd', 'files'), {path: 'gcodes/sub', files: [{name: 'part.gcode'}]});
+  const actions = () => ['rename', 'move', 'delete'].map(key => byTest('folder-' + key).disabled);
+  eq(actions(), [true, true, true], 'parent folder protected');
+  await click(q('[data-file="gcodes/sub/part.gcode"]'));
+  assert(!byTest('file-rename').disabled, 'same filename in a different folder');
+  await status('complete');
+  eq(actions(), [false, false, false], 'the controls come back when the print ends');
+`);
+
 test('files: stop batch delete on unmount, even with the same printer selected', `
   ${FILES_OPEN}
   await tick(row('a')); await tick(row('b'));
@@ -3042,6 +3071,7 @@ test('settings: says whether the process preset runs the toolhead choice and whe
   await click(q('summary', byTest('ps-when')));
   assert(byTest('ps-rule').checkVisibility(), 'opens on a click');
   assert(text(byTest('ps-rule')).includes('every print'), 'always rule');
+  assert(text(byTest('ps-rule')).includes('Resending G-code'), 'the already-prepared file exception');
   await cfg(null, false);
   assert(!byTest('ps-off') && !byTest('ps-on'), 'no U1 preset: nothing claimed about it');
 `);

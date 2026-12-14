@@ -2,6 +2,8 @@
 "drukarka", so it takes feminine forms ("U1 jest zajęta"). Placeholders keep their order."""
 
 PL = {
+    "Could not check the active print. Try again when the U1 reports its status.": "Nie udało się sprawdzić bieżącego wydruku. Spróbuj ponownie, gdy U1 zgłosi swój stan.",
+    "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Plik %s jest używany. Zanim zmienisz plik lub jego foldery, poczekaj na zakończenie drukowania.",
     "The toolhead map changed or is unavailable. Check it before printing again.": "Mapa głowic zmieniła się lub jest niedostępna. Sprawdź ją przed ponownym wydrukiem.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 ma mapę głowic %s z wcześniejszego ustawienia wydruku; wydrukuj ponownie i ją potwierdź albo zrestartuj U1, aby ją wyczyścić',
     '%s is now at %s': '%s jest teraz pod %s',

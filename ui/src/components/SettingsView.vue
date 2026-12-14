@@ -109,7 +109,7 @@ async function calibrate(kind: string, name: string) {
 // When the toolhead choice (U1 print setup) runs and when its pop-up opens: a print sent without asking is easy to
 // mistake for a broken setup.
 const pipe = computed(() => config.value?.pipeline ?? null);
-// print_dialog is on/off (it was auto/always/never before 0.18): on opens the print setup for every print.
+// Current hosts send a boolean. Before 0.18 they sent auto/always/never.
 const dialogRule = computed(() => { const v = config.value?.settings.print_dialog; return tMaybe(`ps.dialog.${v === true ? 'always' : v === false ? 'never' : v}`, ''); });
 const modeOptions = computed(() => [{ value: 'automagic', label: t('mode.automagic'), icon: zap }, { value: 'expert', label: t('mode.expert'), icon: wrench }]);
 const themeOptions = computed(() => (['auto', 'light', 'dark'] as const).map(value => ({ value, label: t(`theme.${value}`) })));

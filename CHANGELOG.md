@@ -3,8 +3,10 @@
 ## [Unreleased]
 
 ### Fixed
-- File moves and deletions stop if the printer changes or you leave Files. Print and Print again ask
+- Switching printers stops a batch before the next file move or deletion. Print and Print again ask
   you to review a changed toolhead map before proceeding. Replaced files and time-lapses get fresh previews.
+- Files protects a printing or paused job and its parent folders from deletion, moves and renames.
+  You can still download the active file and manage other files.
 - Switching printers clears pending spool reads, link changes and preset suggestions. A late response
   can no longer undo a newer choice or leave the new printer waiting.
 - Printer search keeps a typed API key only for the same visible connection prompt. Screen readers

@@ -288,9 +288,11 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
   file's picture, details and actions (**Print**, **Save**, **Rename**) beside it. Select several
   files (click, Ctrl or Cmd-click, Shift-click, or the checkboxes), then **Move to…** a folder or
   drag them onto a folder in the tree, or **Delete** them: one question, with the names. Create a
-  folder, and rename, move or delete the open one. Filter the list by name. Nothing is ever replaced:
-  a rename or move onto a name the folder already has is refused. The printer's camera folder is read
-  only: its files can be saved.
+  folder, and rename, move or delete the open one. Filter the list by name. U1 Control checks the active
+  job before each change to a print file or folder. During a print or pause, the file marked **In use**
+  and its parent folders cannot be renamed, moved or deleted. You can still download it and manage other
+  files. If the U1 cannot report the job, try again when its status is available. A rename or move onto
+  an existing name is refused. You can save files from the read-only camera folder.
   - **Time-lapses:** every video the U1 recorded, newest first, with its cover picture, the print's
     name, the date and the size. **Save** copies the video to `Downloads/u1control` on your computer;
     **Delete** asks first, then removes the video and its cover pictures from the printer. Both work

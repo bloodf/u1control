@@ -3,6 +3,8 @@ page; the U1 is "принтер", so it takes masculine forms. Shared terms: п�
 таймлапс. Placeholders keep their order. Machine-assisted; a native speaker's review is welcome."""
 
 RU = {
+    "Could not check the active print. Try again when the U1 reports its status.": "Не удалось проверить текущую печать. Повторите попытку, когда U1 сообщит о своём состоянии.",
+    "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Файл %s используется. Прежде чем менять файл или его папки, дождитесь окончания печати.",
     "The toolhead map changed or is unavailable. Check it before printing again.": "Карта головок изменилась или недоступна. Проверьте её перед повторной печатью.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 хранит карту головок %s от прежней настройки печати; запустите печать снова и подтвердите её или перезапустите U1, чтобы сбросить её',
     '%s is now at %s': '%s: новый адрес %s',
