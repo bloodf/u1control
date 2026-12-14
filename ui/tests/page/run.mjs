@@ -3941,6 +3941,28 @@ test('settings pages: Open Settings with no printer opens Connection', PAGES_JS 
 `, { lastPage: 'about' });
 const SAVE_CFG = `post({type: 'config', mode: 'automagic', stored: {}, version: '0.7.0', spooler: {}, automations: [{key: 'purifier', label: 'Top cover', help: 'h', automagic: 'auto', choices: ['auto', 'keep-warm', 'off']}],
   settings: {mode: 'automagic', host: 'u1.saved', api_key: '', printer_name: 'Bench U1', spoolman_url: '', purifier: 'auto'}})`;
+test('settings pages: edits during Save remain visible and unsaved', PAGES_JS + `
+  await connect(); await ${SAVE_CFG};
+  await tab('settings'); await click(link('connection'));
+  await type(q('#c-host'), '192.0.2.10');
+  await click(byTest('save'));
+  const first = last('save_settings');
+  eq(first.settings.host, '192.0.2.10', 'first value submitted');
+  await type(q('#c-host'), '192.0.2.20');
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'automagic', host: first.settings.host, api_key: '', printer_name: 'Bench U1', spoolman_url: ''}});
+  await reply(first, {saved: true});
+  eq(q('#c-host').value, '192.0.2.20', 'later edit survived');
+  assert(!byTest('save').disabled && !byTest('discard').disabled, 'new value still unsaved');
+  await click(byTest('save'));
+  eq(last('save_settings').settings.host, '192.0.2.20', 'second save submits the latest value');
+  await type(q('#c-host'), '192.0.2.30');
+  await fail(last('save_settings'), 'write refused');
+  eq(q('#c-host').value, '192.0.2.30', 'a refusal also keeps the latest edit');
+  await click(byTest('discard'));
+  eq(q('#c-host').value, '192.0.2.10', 'Discard returns to the last successful save');
+`);
+
 test('settings pages: saved but the printer did not answer is no error (NEON M26)', PAGES_JS + `
   await connect(); await ${SAVE_CFG};
   await tab('settings');

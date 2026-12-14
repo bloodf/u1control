@@ -914,6 +914,31 @@ test('settings: save twice at once sends once; discard while saving does nothing
   await a;
 });
 
+test('settings: a full save keeps only later edits and masks the submitted key', async () => {
+  settings.discard();
+  deliver(config());
+  Object.assign(settings.form, { host: 'first', name: ' First ', apiKey: 'first key', draft: { flow: 90, speed: 80 } });
+  answers.hello = answers.save_settings = 'hang';
+  const a = settings.save();
+  Object.assign(settings.form, { host: 'second', mode: 'expert', spoolman: 'http://second', draft: { flow: 90, speed: 75, extra: true } });
+  deliver(config({}, { host: 'first', printer_name: 'First', flow: 90, speed: 80 }));
+  deliver({ type: 'reply', id: sent('save_settings')[0].id, result: { saved: true } });
+  await a;
+  assert.deepEqual({ ...settings.form }, { host: 'second', mode: 'expert', name: 'First', apiKey: '••••',
+    spoolman: 'http://second', draft: { speed: 75, extra: true } });
+  assert.equal(settings.dirty.value, true);
+  const b = settings.save();
+  const next = sent('save_settings')[1];
+  assert.deepEqual(next.settings, { host: 'second', mode: 'expert', printer_name: 'First', spoolman_url: 'http://second', speed: 75, extra: true });
+  settings.form.apiKey = 'next key';
+  deliver({ type: 'reply', id: next.id, error: 'could not save' });
+  await b;
+  assert.equal(settings.form.apiKey, 'next key');
+  assert.deepEqual(settings.form.draft, { speed: 75, extra: true });
+  assert.equal(settings.dirty.value, true);
+  settings.discard();
+});
+
 test('settings: a switch saved while another save runs waits for it, never dropped', async () => {
   deliver(config());
   const replies: Fake[] = [];

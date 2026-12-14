@@ -11,7 +11,9 @@ import type { Config } from './types';
 export const config = ref<Config | null>(null);
 export const form = reactive({ mode: 'automagic', host: '', apiKey: '', name: 'Snapmaker U1', spoolman: '', draft: {} as Record<string, unknown> });
 export const saving = ref(false);
-let full = false;   // a full save() is running: the config it brings back replaces the form (saveOnly keeps the drafts)
+let submitted: typeof form | null = null;
+// The plugin posts its normalized config before the save reply. Keep edits made after the user clicked Save.
+const laterDraft = (snapshot: typeof form) => Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => v !== snapshot.draft[k]));
 let rfidAuto = false;
 
 const savedExpert = (k: string) => (config.value ? (k in config.value.stored ? config.value.stored[k] : config.value.settings[k]) : undefined);
@@ -25,12 +27,16 @@ export const dirty = computed(() => {
 });
 
 function fill(m: Config, force = false): void {
-  const keep = !force && !full && dirty.value;
+  const keep = !force && !submitted && dirty.value;
   config.value = m;
   rfidAuto = !!m.settings.rfid_auto_sync;
   if (keep) return;
   const st = m.settings;
-  Object.assign(form, { mode: m.mode, host: st.host || '', apiKey: st.api_key || '', name: st.printer_name || 'Snapmaker U1', spoolman: st.spoolman_url || '', draft: {} });
+  const next = { mode: m.mode, host: st.host || '', apiKey: st.api_key || '', name: st.printer_name || 'Snapmaker U1', spoolman: st.spoolman_url || '' };
+  if (submitted) {
+    for (const key of Object.keys(next) as (keyof typeof next)[]) if (form[key] !== submitted[key]) next[key] = form[key];
+  }
+  Object.assign(form, next, { draft: submitted ? laterDraft(submitted) : {} });
 }
 
 /** Drop what was typed and show the saved values again. */
@@ -47,11 +53,11 @@ export async function save(): Promise<void> {
     ...Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => form.mode === 'expert' || v !== savedExpert(k))),
   };
   if (form.apiKey !== '••••') settings.api_key = form.apiKey.trim();
-  full = true;
+  submitted = { ...form, draft: { ...form.draft } };
   try {
-    if (await send(settings)) form.draft = {};
+    if (await send(settings)) form.draft = laterDraft(submitted);
   } finally {
-    full = false;
+    submitted = null;
   }
 }
 
