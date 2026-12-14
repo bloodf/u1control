@@ -4,9 +4,11 @@ use stays in use at its new address; a rename moves its Spoolman links. Never co
 
 import os
 import sys
+import threading
 import time
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
@@ -96,16 +98,89 @@ class PageCrud(unittest.TestCase):
         return [p for p in self.store.effective()["printers"] if p["host"] != self.a.host]
 
     def add(self, name, host, key=""):
-        return self.send(type="printers", value=[*self.saved(), {"name": name, "host": host, "api_key": key}])
+        result = self.send(type="printers", value=[*self.saved(), {"name": name, "host": host, "api_key": key}])
+        self.assertTrue(wait_for(lambda: not self.ns["_presets_lock"].locked()))
+        return result
 
     # ---- add
 
     def test_add_with_and_without_key(self):
+        # Keep the printer preset direct. Automagic also saves its U1 when the bridge starts (below).
+        self.store.update({"mode": "expert", "auto_add_pipeline": False})
         self.add("Garage", self.b.host, "kb")
         self.add("Office", "10.0.0.9")
         self.assertEqual([(p["name"], p["api_key"]) for p in self.saved()], [("Garage", "kb"), ("Office", "")])
         config = [m for m in self.posted if m.get("type") == "config"][-1]["settings"]
         self.assertEqual([p["api_key"] for p in config["printers"]], ["••••", ""])   # the page never sees a key
+
+    def test_automagic_keeps_the_preset_printer_masked_and_falls_back_in_saved_order(self):
+        preset = {"print_host": self.a.host, "printhost_apikey": "ka"}
+        self.orca.host.preset_bundle().full_config_value = preset.get
+        self.add("Garage", self.b.host, "kb")
+        self.add("Office", "10.0.0.9")
+        saved = self.store.effective()["printers"]
+        self.assertEqual([(p["host"], p["api_key"]) for p in saved],
+                         [(self.b.host, "kb"), ("10.0.0.9", ""), (self.a.host, "ka")])
+        self.send(type="active_printer", value="10.0.0.9")
+        config = [m for m in self.posted if m.get("type") == "config"][-1]["settings"]
+        self.assertEqual([p["api_key"] for p in config["printers"]], ["••••", "", "••••"])
+        self.send(type="printers", value=[p for p in saved if p["host"] != "10.0.0.9"])
+        self.assertEqual(self.page._target().host, self.b.host)
+
+    def test_pending_bridge_write_publishes_the_saved_printer_and_a_later_setting(self):
+        self.add("Garage", self.b.host, "kb")
+        apply, started, proceed = self.ns["apply_host"], threading.Event(), threading.Event()
+
+        def pause(plan):
+            started.set()
+            if not proceed.wait(5):
+                raise AssertionError("printer preset update not released")
+            return apply(plan)
+
+        with mock.patch("u1control.apply_host", pause):
+            try:
+                self.send(type="printers", value=[*self.saved(), B])
+                self.assertTrue(started.wait(5))
+                self.send(type="save_settings", settings={"ui_theme": "dark"})
+            finally:
+                proceed.set()
+            self.assertTrue(wait_for(lambda: not self.ns["_presets_lock"].locked()))
+        config = [m for m in self.posted if m.get("type") == "config"][-1]["settings"]
+        self.assertEqual(config["ui_theme"], "dark")
+        self.assertEqual([p["host"] for p in config["printers"]], [self.b.host, B["host"], self.a.host])
+        self.assertEqual([p["api_key"] for p in config["printers"]], ["••••", "", ""])
+
+    def test_queued_preset_refresh_reads_settings_when_delivered(self):
+        self.add("Garage", self.b.host)
+        callbacks = []
+        self.ns["_queue_on_main"] = callbacks.append
+        self.add("Office", B["host"])
+        self.store.update({"ui_theme": "light"})
+        self.assertEqual(len(callbacks), 1)
+        callbacks.pop()()
+        config = [m for m in self.posted if m.get("type") == "config"][-1]["settings"]
+        self.assertEqual(config["ui_theme"], "light")
+        self.assertEqual([p["host"] for p in config["printers"]], [self.b.host, B["host"], self.a.host])
+
+    def test_refused_preset_queue_uses_cached_host_reads_and_current_settings(self):
+        self.add("Garage", self.b.host)
+        readers, real = [], self.orca.host.preset_bundle
+
+        def bundle():
+            readers.append(threading.current_thread())
+            return real()
+
+        def refuse(callback):
+            self.store.update({"ui_theme": "dark"})
+            raise RuntimeError("agent closed")
+
+        self.orca.host.preset_bundle = bundle
+        self.ns["_queue_on_main"] = refuse
+        self.add("Office", B["host"])
+        config = [m for m in self.posted if m.get("type") == "config"][-1]["settings"]
+        self.assertEqual(config["ui_theme"], "dark")
+        self.assertEqual([p["host"] for p in config["printers"]], [self.b.host, B["host"], self.a.host])
+        self.assertEqual(set(readers), {threading.current_thread()})
 
     def test_add_duplicate_name_is_renamed_and_said(self):
         self.add("Garage", self.b.host)
@@ -188,6 +263,7 @@ class PageCrud(unittest.TestCase):
         self.assertEqual(self.page._target().host, self.b.host)
 
     def test_remove_printer_in_use_falls_back_to_the_first(self):
+        self.store.update({"mode": "expert", "auto_add_pipeline": False})
         self.add("Garage", self.b.host)
         self.add("Office", "10.0.0.9")
         self.store.update({"active_printer": "10.0.0.9"})

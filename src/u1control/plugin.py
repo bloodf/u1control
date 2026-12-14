@@ -1191,6 +1191,28 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         threading.Thread(target=run, name="u1control-presets", daemon=True).start()
         return True
 
+    def _post_config_after_write(self, applied=None):
+        """A worker finished a preset edit. Build the reply now, after any intervening Settings saves."""
+        def send(cached=False):
+            message = self._config_message()
+            if cached and applied and (message["pipeline"] or {}).get("preset") == applied:
+                message["pipeline"] = {"preset": applied, "on": True}
+            self._post(message)
+
+        queue = _queue_on_main
+        if queue is not None:
+            try:
+                queue(lambda: call_safely("preset refresh", send))
+                return
+            except Exception as e:
+                log("preset refresh could not be queued: %r" % e)
+        # Without a printer agent there is no UI queue. Use the same cached host reads as the Device tab.
+        was, _device.page = in_device(), True
+        try:
+            send(cached=True)
+        finally:
+            _device.page = was
+
     def _auto_pipeline(self):
         """UI thread (page messages, lifecycle events): presets are read here, only the writes run on a plugin
         thread."""
@@ -1213,14 +1235,17 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         elif hplan is not None and not hplan[1]:   # a system preset: say how, never change it
             self._post({"type": "notice", "text": tr(hplan[2]) % hplan[3] if len(hplan) > 3 else tr(hplan[2])})
             hplan = None
-        message = self._config_message()   # the Settings page says whether this preset runs it
+        if plan is None and hplan is None:
+            self._post(self._config_message())
+            return
+        _remember_reads()
 
         def job():
+            applied = None
             try:
-                name = apply_pipeline(plan)
-                if name:
-                    message["pipeline"] = {"preset": name, "on": True}
-                    self._post({"type": "notice", "text": tr("U1 print setup added to %s; save the preset to keep it") % name})
+                applied = apply_pipeline(plan)
+                if applied:
+                    self._post({"type": "notice", "text": tr("U1 print setup added to %s; save the preset to keep it") % applied})
             except Exception as e:
                 log("auto-add U1 print setup failed: %r" % e)
             try:
@@ -1231,13 +1256,13 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 log("printer preset address not set: %r" % e)
                 if hplan[2] == HOST_ADDED:
                     self._post({"type": "notice", "text": tr(NO_PRESET_HOST) % hplan[1]["print_host"]})
-            self._post(message)
+            self._post_config_after_write(applied)
         if not self._background(job):   # another preset edit is running: still say which preset is selected now
             if plan is not None:
                 _pipeline_done.discard(plan[0])   # not written: offered again on the next event
             if hplan is not None:
                 _host_done.discard((hplan[0], hplan[1].get("print_host", ""), hplan[2]))
-            self._post(message)
+            self._post(self._config_message())
 
     def on_lifecycle_event(self, event, ctx):
         kind = getattr(ctx, "msg", "")
