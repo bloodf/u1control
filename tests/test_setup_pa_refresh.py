@@ -13,6 +13,7 @@ fails if the product tried one; the guards of fakes.py stay on."""
 import http.server
 import importlib
 import json
+import logging
 import os
 import re
 import socket
@@ -30,8 +31,9 @@ SRC = os.path.join(os.path.dirname(HERE), "src", "u1control")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import fakes  # noqa: E402  (as every test module: its network guard; install_orca is called per class, not here)
+import fakes  # as every test module: its network guard; install_orca is called per class, not here
 
+LOG = logging.getLogger(__name__)
 H0, H1 = "192.0.2.10", "192.0.2.20"   # RFC 5737: never contacted
 PRINTERS = [{"name": "U1 first", "host": H0, "api_key": ""}, {"name": "U1 alt", "host": H1, "api_key": ""}]
 LINES = ["; synthetic, in memory", "PRINT_START", "T0", "G1 X10 Y10 E1", ";LAYER_CHANGE", "T1", "G1 X20 Y20 E1", ";LAYER_CHANGE", "T0",
@@ -106,7 +108,7 @@ class PageModel:
         self.heads_posts, self.lock = 0, threading.Lock()
 
     def paText(self):
-        return "" if self.switching or self.offline else ", ".join("T%d %s" % (int(h) + 1, v) for h, v in self.pa.items())
+        return "" if self.switching or self.offline else ", ".join(f"T{int(h) + 1} {v}" for h, v in self.pa.items())
 
     def shown_pa(self):
         """{head index: value} of the list the page shows next to the checkbox."""
@@ -149,7 +151,7 @@ class PageModel:
 class WindowDouble:
     def __init__(self, env, html, on_message, on_close, on_submit):
         self.on_message, self.on_close, self.on_submit, self.open_ = on_message, on_close, on_submit, True
-        self.boot = json.loads(re.search(r'id="u1-boot">(.*?)</script>', html, re.S).group(1))["data"]
+        self.boot = json.loads(re.search(r'id="u1-boot">(.*?)</script>', html, re.DOTALL).group(1))["data"]
         self.page, self.posts = PageModel(env, self.boot), []
 
     def is_open(self):
@@ -279,7 +281,8 @@ class Scenario:
                 for step in steps:
                     self.do(step)
             except Exception as e:   # reported, never hidden
-                self.errors.append("driver: %r" % e)
+                self.errors.append(f"driver: {e!r}")
+                LOG.exception("setup window driver failed")
                 win.on_submit({"cancelled": True})
 
         def create_window(html, title="", width=0, height=0, on_message=None, on_close=None, on_submit=None, style=None):
@@ -336,7 +339,7 @@ class SetupPaRefresh(unittest.TestCase):
             return refused
         for owner, name in ((socket.socket, "connect"), (socket.socket, "connect_ex"), (socket, "create_connection"),
                             (socket, "getaddrinfo"), (subprocess, "Popen"), (http.server.HTTPServer, "__init__")):
-            self.enterContext(mock.patch.object(owner, name, refuse("%s.%s" % (owner.__name__, name))))
+            self.enterContext(mock.patch.object(owner, name, refuse(f"{owner.__name__}.{name}")))
         self.addCleanup(lambda: self.assertEqual(hits, [], "the product reached for I/O"))   # also from its threads
         self.addCleanup(self.env.P.__dict__.update, _service=self.env.P._service)   # the tab's service as the class found it
 
@@ -356,7 +359,7 @@ class SetupPaRefresh(unittest.TestCase):
     def assertFresh(self, s):
         """Whatever came back is what the tab and the printer say now (no stale value), for the heads in use."""
         for t, v in s.pa.items():
-            self.assertEqual(s.truth().get(t), v, "stale PA for T%d: %r (now %r)" % (t + 1, v, s.truth()))
+            self.assertEqual(s.truth().get(t), v, f"stale PA for T{t + 1}: {v!r} (now {s.truth()!r})")
 
 
 class Baseline(SetupPaRefresh):
