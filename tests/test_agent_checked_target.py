@@ -36,8 +36,8 @@ class CheckedPrinter(test_snapcloud.PluginBase):
         return SimpleNamespace(dev_id=address, dev_ip=address, project_name="verify_job" if check else "part",
                                filename="probe.3mf" if check else "part.3mf")
 
-    def verify(self, address=None):
-        return self.agent.start_send_gcode_to_sdcard(self.params(True, address), None, None, None)
+    def verify(self, address=None, cancel=None):
+        return self.agent.start_send_gcode_to_sdcard(self.params(True, address), None, cancel, None)
 
     def update(self, *args):
         self.outputs.append(args)
@@ -91,6 +91,21 @@ class CheckedPrinter(test_snapcloud.PluginBase):
         current.info.assert_called_once_with()
         self.assertEqual(self.start(), self.ns["ERR_CANCELED"])
         self.print_job.assert_called_once()
+        self.assertIs(self.print_job.call_args.args[0], current)
+
+    def test_pre_cancelled_verification_does_not_read_a_printer(self):
+        self.assertEqual(self.verify(cancel=lambda: True), self.ns["ERR_CANCELED"])
+        self.agent.client.info.assert_not_called()
+        current = self.choose("B")
+        self.assertEqual(self.send(), self.ns["ERR_CANCELED"])
+        self.assertIs(self.upload.call_args.args[0], current)
+
+    def test_cancellation_during_verification_leaves_no_check(self):
+        info = self.agent.client.info
+        self.assertEqual(self.verify(cancel=lambda: info.called), self.ns["ERR_CANCELED"])
+        info.assert_called_once_with()
+        current = self.choose("B")
+        self.assertEqual(self.start(), self.ns["ERR_CANCELED"])
         self.assertIs(self.print_job.call_args.args[0], current)
 
     def test_cancellation_consumes_the_check(self):

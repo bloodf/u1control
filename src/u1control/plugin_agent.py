@@ -774,12 +774,17 @@ class U1Agent(P.pa.PrinterAgentBase):
         client = None
         try:
             options = self._settings().effective()
-            if P.external_setup(options) and getattr(params, "project_name", "") != "verify_job":
+            verifying = getattr(params, "project_name", "") == "verify_job"
+            if verifying and cancel_fn and cancel_fn():
+                return P.ERR_CANCELED
+            if not verifying and P.external_setup(options):
                 raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
             host, key, client = self._job_client(params)
             target, _, _, _ = self._job_route(options, host, key, client)
-            if getattr(params, "project_name", "") == "verify_job":   # PrintJob.cpp: a connectivity check only
+            if verifying:   # PrintJob.cpp: a connectivity check only
                 client.info()
+                if cancel_fn and cancel_fn():
+                    return P.ERR_CANCELED
                 self._job_check(params, target)
                 return P.OK
             self._check_route(checked, target)
