@@ -5600,25 +5600,44 @@ const page = await builtPage();
 const dir = await mkdtemp(join(tmpdir(), 'u1-page-'));
 // One browser for the run; each worker is a page in its own browser context and window (never a hidden tab).
 const browser = await launch();
+
+// Register the host on a fresh about:blank. It runs only on navigation, after the previous window has closed.
+async function prepare(sc) {
+  let p;
+  try {
+    p = await browser.newPage();
+    const started = Date.now();
+    await p.size(...(sc.size ?? [1280, 900]));
+    // seed: the settings page remembered from an earlier visit (OuiSettings' own key: page path and its page ids)
+    const seed = sc.lastPage ? `localStorage.setItem('oui-settings:' + location.pathname + ':' + ${JSON.stringify(PAGES.join(','))}, ${JSON.stringify(sc.lastPage)});` : '';
+    await p.init(MOCK_HOST + `try { localStorage.clear(); ${seed} } catch {}` + (sc.init ?? ''));
+    return { p, setupMs: Date.now() - started };
+  } catch (error) {
+    return { p, error };   // report a failed setup when its scenario starts
+  }
+}
+
 const lanes = Array.from({ length: Math.min(workers, chosen.length) }, (_, worker) => worker);
 let failed = 0;
 const results = [];
 try {
   await Promise.all(lanes.map(async worker => {
+    let next;
     for (let k = worker; k < chosen.length; k += workers) {
       const sc = chosen[k];
       const boot = sc.mode === 'setup' ? { mode: 'setup', version: 'test', lang: sc.lang ?? 'en', data: sc.data ?? SETUP_DATA }
         : { mode: 'app', version: 'test', lang: sc.lang ?? 'en', pref: sc.pref ?? 'auto' };
       const file = join(dir, `p${k}.html`);
       await writeFile(file, preparePage(page, boot));
-      const p = await browser.newPage();
+      const ready = await (next ?? prepare(sc));
+      next = undefined;
+      const { p } = ready;
+      if (!p) throw ready.error;
       const started = Date.now();
       try {
-        await p.size(...(sc.size ?? [1280, 900]));
-        // seed: the settings page remembered from an earlier visit (OuiSettings' own key: page path and its page ids)
-        const seed = sc.lastPage ? `localStorage.setItem('oui-settings:' + location.pathname + ':' + ${JSON.stringify(PAGES.join(','))}, ${JSON.stringify(sc.lastPage)});` : '';
-        await p.init(MOCK_HOST + `try { localStorage.clear(); ${seed} } catch {}` + (sc.init ?? ''));
+        if ('error' in ready) throw ready.error;
         await p.goto(pathToFileURL(file).href);
+        if (workers === 1 && k + 1 < chosen.length) next = prepare(chosen[k + 1]);
         // A scenario may return { carry }; its `after` runs on the same page loaded again (what the plugin stored, CARRY).
         const body = (code, carry) => `(async () => { ${HELPERS} ${PRELUDE} const GROUPS = ${JSON.stringify(GROUPS)}; const HEADS = ${JSON.stringify(SETUP_DATA.heads)};
           const CARRY = ${JSON.stringify(carry ?? null)};
@@ -5634,7 +5653,7 @@ try {
           probe = await p.evaluate(body(sc.after, probe.carry));
           if (probe.violations.length || probe.rejections.length || probe.errors.length) throw new Error('page problems after reload: ' + JSON.stringify(probe));
         }
-        results.push({ name: sc.name, ok: true, ms: Date.now() - started });
+        results.push({ name: sc.name, ok: true, ms: ready.setupMs + (Date.now() - started) });
         console.log(`ok   ${sc.name}`);
       } catch (e) {
         failed++;
