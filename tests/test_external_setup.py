@@ -81,6 +81,60 @@ class ExternalSetup(PluginBase):
                 self.assertRaisesRegex(ns["PrinterError"], "external"):
             ns["U1PrintSetup"]()._postprocess(context)
 
+    def test_registration_stays_in_the_same_mode_until_reload(self):
+        orca, ns, page = self.activate()
+        first = list(orca.registered)
+        page._settings().update({"external_print_setup": True})
+        orca.registered.clear()
+        ns["U1Control"]().register_capabilities()
+        self.assertEqual(orca.registered, first)
+        message = page._config_message()
+        self.assertFalse(message["external_setup_active"])
+        self.assertTrue(message["settings"]["external_print_setup"])
+
+    def test_peer_change_between_staging_and_commit_cancels_both_edits(self):
+        self.preset["slicing_pipeline_plugin"] = ["Other"]
+        self.config.write_text(json.dumps({"host": "192.0.2.4"}))
+        orca, ns, page = self.activate()
+        peer = ns["settings"].Store(str(self.config))
+        for kind, tag in (("process", "pipeline"), ("printer", "host")):
+            with self.subTest(kind=kind):
+                peer.update({"external_print_setup": False})
+                plan = ns[tag + "_plan"](page._config())
+                self.assertIsNotNone(plan)
+                api = getattr(orca.host.preset, kind)
+                tx = api.begin_update("")
+                stage = tx.set
+                def switch(key, value):
+                    stage(key, value)
+                    peer.update({"external_print_setup": True})
+                tx.set = switch
+                with mock.patch.object(api, "begin_update", return_value=tx):
+                    self.assertIsNone(ns["apply_" + tag](plan))
+                self.assertEqual((orca.process_calls, orca.printer_calls), ([], []))
+                self.assertTrue(page._config_message()["settings"]["external_print_setup"])
+                self.assertFalse(ns["_" + tag + "_done"])
+
+    def test_cloud_does_not_substitute_the_saved_lan_host_or_another_windows_bridge(self):
+        self.config.write_text(json.dumps({"host": "192.0.2.4", "snapmaker_cloud": True,
+                                          "cloud_printer": {"sn": "QA01", "id": "42", "name": "Fixture", "owner": "a" * 64}}))
+        orca, ns, page = self.activate()
+        for elsewhere in ("", "window", "program"):
+            with self.subTest(elsewhere=elsewhere), mock.patch.dict(ns, _bridge=None, _bridge_elsewhere=elsewhere):
+                self.assertIsNone(ns["host_plan"](page._config()))
+        self.assertEqual(orca.printer_calls, [])
+
+    def test_another_window_can_change_the_lan_destination_while_an_edit_is_queued(self):
+        self.config.write_text(json.dumps({"host": "192.0.2.4"}))
+        orca, ns, page = self.activate()
+        plan = ns["host_plan"](page._config())
+        self.assertEqual(plan[1]["print_host"], "192.0.2.4")
+        peer = ns["settings"].Store(str(self.config))
+        peer.update({"host": "192.0.2.5"})
+        self.assertIsNone(ns["apply_host"](plan))
+        self.assertFalse(orca.printer_calls)
+        self.assertEqual(ns["host_plan"](page._config())[1]["print_host"], "192.0.2.5")
+
     def test_changed_process_is_never_overwritten_by_a_pending_edit(self):
         orca, ns, page = self.activate()
         self.preset["slicing_pipeline_plugin"] = ["Other"]

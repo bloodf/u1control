@@ -321,7 +321,7 @@ def clean_cloud_printer(value):
     return result
 
 
-def _cloud_target(data):
+def cloud_target(data):
     """The connection accepted by this window. A display name change leaves the target alone."""
     if data.get("snapmaker_cloud") is not True:
         return None
@@ -366,7 +366,7 @@ class Store:
         self._known = self.data is not None   # read once: an unreadable file later keeps what this one has
         if self.data is None:
             self.data = {}
-        self._window_cloud = _cloud_target(self.data)
+        self._window_cloud = cloud_target(self.data)
 
     def _read(self):
         """The stored settings; {} when there are none yet; None when they can't be used now (unreadable, or
@@ -464,6 +464,16 @@ class Store:
             self._save(text)
         self.data = data
 
+    def print_options(self, cfg):
+        """Recheck a pending preset edit against disk, preserving this window's accepted connection."""
+        if not self.path or (cfg.get("external_print_setup") is True and self.raw().get("external_print_setup") is not True):
+            return cfg   # a local request to stop edits takes effect even before it has been saved
+        saved = Store(self.path, log=self.log)
+        if not saved._known or saved._bad is not None:
+            return {**cfg, "auto_add_pipeline": False}   # do not authorize an edit from cache or backup
+        saved._window_cloud = cloud_target(cfg)
+        return saved.effective()
+
     def cloud_selected(self, expected):
         """Confirm the active target across windows. Never authorize a send from a cached or backup choice."""
         if self.path:
@@ -476,7 +486,7 @@ class Store:
             data = self.raw()
         if not isinstance(data, dict) or data.get("snapmaker_cloud") is not True:
             return False
-        target = _cloud_target(data)
+        target = cloud_target(data)
         return bool(target and target[2] and target == self._window_cloud
                     and target == tuple(expected.get(k) for k in ("sn", "id", "owner")))
 
@@ -510,7 +520,7 @@ class Store:
             out["printers"] = clean_printers(out["printers"], log=self.log) or []
             out["ai_control"] = clean_ai_control(out["ai_control"]) or {}
             out["cloud_printer"] = clean_cloud_printer(out["cloud_printer"]) or {}
-            if _cloud_target(d) != self._window_cloud:
+            if cloud_target(d) != self._window_cloud:
                 # A background save merged a different connection from another window. Until the user
                 # chooses here, keep sends blocked, including the fallback to a preset's LAN address.
                 out.update(snapmaker_cloud=True, cloud_printer={}, snapmaker_gateway=False)
@@ -606,7 +616,7 @@ class Store:
                 self._write(data)
             if changes and (type(changes.get("snapmaker_cloud")) is bool
                             or ("cloud_printer" in changes and clean_cloud_printer(changes["cloud_printer"]) is not None)):
-                self._window_cloud = _cloud_target(data)
+                self._window_cloud = cloud_target(data)
             return self.effective()
 
 
