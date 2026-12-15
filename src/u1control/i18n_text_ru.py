@@ -257,6 +257,7 @@ RU = {
     "To send to any of your U1s from OrcaSlicer, save a copy of the U1 printer preset and select it: U1 Control leaves OrcaSlicer's own presets as they are": 'Чтобы отправлять из OrcaSlicer на любой из ваших U1, сохраните копию профиля принтера U1 и выберите её: U1 Control не меняет собственные профили OrcaSlicer',
     'the U1 picked in the print setup is no longer in Settings > Printers; send again': 'U1, выбранного в настройках печати, больше нет в разделе «Настройки > Принтеры»; отправьте ещё раз',
     '%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free': 'Принтер %s занят (%s): файл отправлен, но ничего не запущено; запустите печать из «Файлов», когда принтер освободится',
+    "The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” in the printer preset and send again.": "Мосту печати U1 нужен обычный G-code. Выключите «Сжатие G-кода перед отправкой» в профиле принтера и отправьте ещё раз.",
     "U1 chosen for this upload": "Принтер U1, выбранный для этой отправки",
     "The file was not sent.": "Файл не отправлен.",
     "The upload was refused. No print start was requested.": "Загрузка файла отклонена. Запрос на запуск печати не отправлялся.",

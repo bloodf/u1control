@@ -923,6 +923,11 @@ MESSAGES = {
         'la U1 elegida en la preparación de la impresión ya no está en Ajustes > Impresoras; envíe de nuevo',
         'der in der Druckvorbereitung gewählte U1 ist nicht mehr unter Einstellungen > Drucker; senden Sie erneut',
         '打印准备中选择的 U1 已不在 设置 > 打印机 中；请重新发送'),
+    "The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” in the printer preset and send again.": _m(
+        "A ponte de impressão da U1 precisa de G-code simples. Desative “Usar 3MF em vez de G-code” no perfil da impressora e envie de novo.",
+        "El puente de impresión de la U1 necesita G-code simple. Desactive «Utiliza 3MF en lugar de G-code» en el perfil de la impresora y envíe de nuevo.",
+        "Die Druckbrücke der U1 braucht reinen G-Code. Schalten Sie „Benutze 3MF statt G-Code“ im Druckerprofil aus und senden Sie erneut.",
+        "U1 打印桥需要纯 G-code。请在打印机预设中关闭“使用 3MF 代替 G-code”，然后重新发送。"),
     "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free": _m(
         "%s está ocupada (%s): o arquivo foi enviado e nada foi iniciado; imprima-o em Arquivos quando ela estiver livre",
         "%s está ocupada (%s): el archivo se envió y no se inició nada; imprímalo desde Archivos cuando esté libre",

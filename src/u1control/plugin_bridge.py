@@ -201,11 +201,24 @@ def _lan_upload_detail(picked, client, key, error):
     return label, detail
 
 
+ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")   # a ZIP's first bytes: local entry, empty, split/spanned
+
+
+def _is_zip(path):
+    """The upload's own first bytes, whatever its name or plate: OrcaSlicer's 3MF export (Orca's "Use 3MF instead of
+    G-code") is a ZIP. The bridge sends one plain G-code, so it never reads, extracts or picks a plate from it."""
+    with open(path, "rb") as f:
+        return f.read(4) in ZIP_SIGNATURES
+
+
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     cfg = P.get_store(None).effective()
     if P.external_setup(cfg):
         raise P.bridge.Refused(409, P.tr(P.EXTERNAL_SETUP))
+    if _is_zip(path):   # before any route, destination or client: nothing is chosen or contacted
+        raise P.bridge.Refused(415, P.tr("The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” "
+                                         "in the printer preset and send again."))
     key = P.bridge_key()
     route = P.bridge.routed_host(path, key)
     set_up = bool(route)
