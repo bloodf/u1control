@@ -683,6 +683,12 @@ def printer_commands(client, pending=None):
         return frozenset()
 
 
+class _SetupPA(dict):
+    """setup_pa's result: a plain {head: PA} to everything that reads it; .diameters = the nozzle diameters (mm per head)
+    of the one configfile read it came from, which is what the exact PA key of each head is made of."""
+    diameters = None
+
+
 def setup_pa(heads, spools, client):
     """{head: PA} stored on the bound spools for the nozzles the heads have; the printer's nozzle diameters are read
     only when a bound spool has stored values. {} when none or unreadable."""
@@ -694,7 +700,27 @@ def setup_pa(heads, spools, client):
     except Exception as e:
         P.log("nozzle diameters not read (%s); stored pressure advance not offered" % e)
         return {}
-    return P.u1.stored_pa(heads, diameters, spools)
+    out = _SetupPA(P.u1.stored_pa(heads, diameters, spools))
+    out.diameters = diameters
+    return out
+
+
+def _pa_seen(spools):
+    """The spools' pressure advance matrices as one read of them saw them, as copies: a later change of the tab's
+    cache can't reach what setup_pa is computed from (the matrix is a mutable dict)."""
+    return {str(h): {"pa": dict(sp["pa"])} for h, sp in (spools or {}).items() if isinstance(sp, dict) and isinstance(sp.get("pa"), dict)}
+
+
+def _pa_still(pa, diameters, heads, spools):
+    """The entries of pa that u1.stored_pa would still offer now: the same head, the same diameter (the one setup_pa
+    read, so the exact matrix key "<diameter>_<nozzle type>" and no other entry counts) and the same value on the spool
+    the tab holds for it (spools: setup_spools, no network; heads: the toolheads last read). Only ever removes: a value
+    that was dropped is not offered again and a new spool's value is not applied under an earlier tick. diameters None:
+    a caller that gave none (the entries are taken as given)."""
+    if diameters is None:
+        return dict(pa or {})
+    now = P.u1.stored_pa(heads, diameters, spools)
+    return {t: v for t, v in (pa or {}).items() if t in now and now[t] == v}
 
 
 def setup_job(lines, cfg, name, client, top_view=True):
@@ -749,7 +775,8 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     asking = None if known is not None else P.Later(client.gcode_commands)
     spools = P.setup_spools(host)
     multiace = P.u1.multiace(view)
-    pa_later = None if multiace else P.Later(lambda: P.setup_pa(view["heads"], spools, client))
+    seen = _pa_seen(spools)   # the matrices this read gives setup_pa, as they are now
+    pa_later = None if multiace else P.Later(lambda: P.setup_pa(view["heads"], seen, client))
     top = P.Later(lambda: P.preview.top_view(lines), name="u1control-preview")
     job = P.setup_job(lines, cfg, name, client, top_view=False)
     commands = known if known is not None else P.printer_commands(client, asking)
@@ -770,12 +797,14 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
         cmds = P.printer_commands(picked_client) if cmds is None else cmds
         ace = P.u1.multiace(picked_view)
         own = {**P.U1PrintSetup._offered_prefs(options, picked_view["options"]), **{k: v for k, v in prefs.items() if k in basic}}
+        pa = {} if ace else P.setup_pa(picked_view["heads"], _pa_seen(P.setup_spools(picked_host)), picked_client)
         return {"commands": cmds, "multiace": ace, "ace_mode": (picked_view.get("ace") or {}).get("mode"), "prefs": {**own, **P.u1.offered_extras(saved, picked_view, cmds)},
-                "pa": {} if ace else P.setup_pa(picked_view["heads"], P.setup_spools(picked_host), picked_client)}
+                "pa": dict(pa), "pa_basis": getattr(pa, "diameters", None)}
     extras["reread"] = reread
     if pa_later is not None:
         try:
-            extras["pa"] = pa_later.result(timeout=15)
+            pa = pa_later.result(timeout=15)
+            extras["pa"], extras["pa_basis"] = dict(pa), getattr(pa, "diameters", None)
         except Exception as e:
             P.log("stored pressure advance not offered (%s)" % e)
             extras["pa"] = {}
@@ -911,7 +940,8 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     shown_on = [cur["i"]]   # the printer each of them came from
     # Per printer: its command list, multiACE mode, offered options and stored PA; a picked one's are read with its heads.
     first = data["printer_index"]
-    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "ace_mode": extras.get("ace_mode"), "prefs": prefs, "pa": extras.get("pa") or {}}}
+    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "ace_mode": extras.get("ace_mode"), "prefs": prefs, "pa": extras.get("pa") or {},
+                  "pa_basis": extras.get("pa_basis")}}
 
     def refresher():   # one long-lived thread; refresh requests that arrive while it is busy coalesce
         while not stop.is_set():
@@ -932,15 +962,17 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                     continue
                 fresh, own = view["heads"], info[asked["i"]]
                 own.update(multiace=P.u1.multiace(view), ace_mode=(view.get("ace") or {}).get("mode"))
+                spools_now = P.setup_spools(asked["host"])   # the cards and the stored PA come from this one read of the tab
+                own["pa"] = _pa_still(own["pa"], own.get("pa_basis"), fresh, spools_now)   # only what still holds
                 shown.append(fresh)
                 shown_on.append(asked["i"])
-                window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": P.u1.machine_busy(view), "doing": P.doing(view), "spools": P.setup_spools(asked["host"]),
+                window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": P.u1.machine_busy(view), "doing": P.doing(view), "spools": spools_now,
                                     "tags": P.rfid_flags(view),
                                     "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")),
                                     "map": {str(k): v for k, v in P.u1.auto_map(filaments, fresh).items()},
                                     "multiace": own["multiace"],   # switched on or off on the U1 meanwhile too
-                                    **({"prefs": own["prefs"],
-                                        "pa": {str(t): v for t, v in own["pa"].items()}} if printers else {})})
+                                    "pa": {str(t): v for t, v in own["pa"].items()},   # always: a missing key leaves the page's old list
+                                    **({"prefs": own["prefs"]} if printers else {})})
             except Exception as e:
                 P.log("refresh failed: %s" % e)
                 if printers:   # a picked printer that doesn't answer: the window says so, Send stays off
@@ -1030,6 +1062,8 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     if printers:   # where to send: the printer picked last
         answer["printer"] = {**printers[cur["i"]], "client": cur["client"]}
     use_pa = reply.get("stored_pa") is True
+    # once more against the tab's cache now (no network): the spools may have changed since the last refresh
+    own["pa"] = _pa_still(own["pa"], own.get("pa_basis"), shown[-1], P.setup_spools(cur["host"]))
     stored = {int(t): v for t, v in own["pa"].items()} if use_pa else {}
     return {**answer, "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored},
             "multiace": own["multiace"], "ace_mode": own.get("ace_mode"), **({"commands": own["commands"]} if moved else {})}
