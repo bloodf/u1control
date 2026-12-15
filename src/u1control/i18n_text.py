@@ -16,6 +16,11 @@ def _m(pt, es, de, zh):
 
 
 MESSAGES = {
+    "The file changed or is unavailable. Refresh Files and select it again.": _m(
+        "O arquivo mudou ou não está disponível. Atualize a lista de arquivos e selecione-o novamente.",
+        "El archivo ha cambiado o no está disponible. Actualiza la lista de archivos y vuelve a seleccionarlo.",
+        "Die Datei wurde geändert oder ist nicht verfügbar. Aktualisieren Sie die Dateiliste und wählen Sie die Datei erneut aus.",
+        "文件已更改或不可用。请刷新文件列表并重新选择。"),
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": _m(
         "O envio pelo U1 Control está desativado para usar uma configuração de impressão externa. Use um perfil de rede local direta com os agentes de impressora desativados.",
         "Se desactivaron los envíos de U1 Control para usar una configuración de impresión externa. Usa un perfil de red local directa con los agentes de impresora desactivados.",

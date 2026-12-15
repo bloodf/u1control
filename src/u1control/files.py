@@ -3,6 +3,8 @@
 Mixed into service.Service, which provides _client() and _require_idle(). Free of the `orca` module."""
 
 import base64
+import hashlib
+import json
 import os
 import posixpath
 import re
@@ -46,10 +48,26 @@ class FilesMixin:
             name = f["filename"]
             files.append({"name": name, "size": f.get("size"), "modified": f.get("modified"),
                           "time": f.get("estimated_time"), "weight": f.get("filament_weight_total"),
-                          "thumb": _best_thumb(f)})
+                          "thumb": _best_thumb(f), "revision": _file_revision(path, f)})
         return {"path": path, "dirs": sorted(dirs, key=lambda d: d["name"].lower()),
                 "files": sorted(files, key=lambda f: -(_number(f["modified"]) or 0)),
                 "disk": listing.get("disk_usage")}
+
+    def cmd_file_revision(self, path):
+        """Re-read the selected path. Print again has no open Files list to take this from."""
+        path = _safe_path(path)
+        if "/" in path:
+            folder, name = path.rsplit("/", 1)
+            listing = self._client().directory(folder)
+            if not any(d["dirname"] == name for d in _entries(listing, "dirs", "dirname")):
+                versions = {_file_revision(folder, f) for f in _entries(listing, "files", "filename") if f["filename"] == name}
+                if len(versions) == 1:
+                    return versions.pop()
+        raise PrinterError(tr("The file changed or is unavailable. Refresh Files and select it again."))
+
+    def _check_file(self, path, revision):
+        if revision is not None and self.cmd_file_revision(path) != revision:
+            raise PrinterError(tr("The file changed or is unavailable. Refresh Files and select it again."))
 
     def cmd_thumbnail(self, path, thumb=None):
         """thumb: the relative_path the file listing gave (saves a metadata request); else looked up."""
@@ -67,10 +85,11 @@ class FilesMixin:
         mime = "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/png"
         return "data:%s;base64,%s" % (mime, base64.b64encode(data).decode())
 
-    def cmd_delete(self, path, is_dir=False):
+    def cmd_delete(self, path, is_dir=False, revision=None):
         path = _safe_path(path)
         if "/" not in path:
             raise ValueError(tr("refusing to delete a file root"))
+        self._check_file(path, revision)
         self._protect_print(path)
         if is_dir:
             return self._client().delete_directory(path, force=True)
@@ -123,7 +142,7 @@ class FilesMixin:
                 todo.append(here + "/" + d["dirname"])
         return sorted(out[:limit], key=str.lower)
 
-    def cmd_move(self, path, folder):
+    def cmd_move(self, path, folder, revision=None):
         """Move a file or folder into another folder of the same root (keeps its name)."""
         path, folder = _safe_path(path), _safe_path(folder)
         if "/" not in path:
@@ -135,12 +154,13 @@ class FilesMixin:
         dest = folder + "/" + path.rsplit("/", 1)[-1]
         if dest == path:
             return {"path": path}
+        self._check_file(path, revision)
         self._refuse_taken(folder, path.rsplit("/", 1)[-1])
         self._protect_print(path, dest)
         self._client().move(path, dest)
         return {"path": dest}
 
-    def cmd_rename(self, path, name):
+    def cmd_rename(self, path, name, revision=None):
         """Rename a file or folder where it is. Refused: a name the folder already has (Moonraker's move would
         replace it), separators or characters Windows can't keep, a hidden name, and a print file losing its G-code
         extension (the printer only lists and prints those)."""
@@ -154,6 +174,7 @@ class FilesMixin:
                              "/ \\ : * ? \" < > | or control characters") % NAME_MAX)
         if name == old:
             return {"path": path}
+        self._check_file(path, revision)
         files, dirs = self._names(folder)
         if old not in files and old not in dirs:
             raise ValueError(tr("%s is no longer in %s; nothing was renamed") % (old, folder))
@@ -291,6 +312,13 @@ def _entries(listing, kind, key):
     raw = listing.get(kind) if isinstance(listing, dict) else None
     return [e for e in raw if isinstance(e, dict) and isinstance(e.get(key), str) and e[key]
             and not e[key].startswith(".") and "/" not in e[key] and "\x00" not in e[key]] if isinstance(raw, list) else []
+
+
+def _file_revision(folder, row):
+    """Bind the facts displayed in Files to this path. A name alone can point to a replacement."""
+    facts = [folder, row["filename"], row.get("size"), row.get("modified"), row.get("estimated_time"),
+             row.get("filament_weight_total"), _best_thumb(row), row.get("uuid"), row.get("sha256")]
+    return hashlib.sha256(json.dumps(facts, separators=(",", ":")).encode()).hexdigest()
 
 
 def _best_thumb(meta):

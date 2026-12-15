@@ -17,8 +17,8 @@ import { t, tn, fmt } from '../core/i18n';
 import { fileKind, folderTree, rootOf } from '../core/logic';
 
 /** A file as the printer listed it. Its texts, kind, picture and facts are added where it is shown, in the page's language. */
-interface Listed extends OuiFile { time?: number; weight?: number | null; rel?: string }
-const sameVersion = (a: Listed, b: Listed) => a.size === b.size && a.modified === b.modified
+interface Listed extends OuiFile { revision?: string; time?: number; weight?: number | null; rel?: string }
+const sameVersion = (a: Listed, b: Listed) => a.revision === b.revision && a.size === b.size && a.modified === b.modified
   && a.time === b.time && a.weight === b.weight && a.rel === b.rel;
 // The U1 serves its camera folder read only (Moonraker answers 405 to a delete there): its files can only be saved.
 const READ_ONLY = ['camera'];
@@ -49,7 +49,9 @@ async function change(o: Parameters<typeof run>[0]): ReturnType<typeof run> {
     if (!o.quiet) tracker.notify('info', error);
     return { ok: false, reason: 'error', error };
   }
-  return run(o);
+  const path = o.args?.path;
+  const revision = typeof path === 'string' ? versions.value.get(path)?.revision : undefined;
+  return run(revision ? { ...o, args: { ...o.args, revision } } : o);
 }
 const disk = ref('');
 let gen = 0;   // the newest listing's turn in the picture queue (app/thumbs): pictures asked for an older one are dropped
@@ -92,7 +94,7 @@ const backend: OuiFileBackend = {
     for (const e of r.files) {
       if (!e?.name || typeof e.name !== 'string' || e.name.startsWith('.') || /[\/\0]/.test(e.name)) continue;
       const id = `${folder}/${e.name}`;
-      const row: Listed = { id, name: e.name, size: e.size ?? null, modified: e.modified ?? null, time: e.time ?? undefined, weight: e.weight ?? null, rel: e.thumb ?? undefined };
+      const row: Listed = { id, name: e.name, revision: e.revision, size: e.size ?? null, modified: e.modified ?? null, time: e.time ?? undefined, weight: e.weight ?? null, rel: e.thumb ?? undefined };
       const old = rows.get(id);
       if (directories.has(e.name) || old === null || (old && !sameVersion(old, row))) rows.set(id, null);
       else rows.set(id, row);
@@ -146,7 +148,7 @@ const browser = ref<InstanceType<typeof OuiFileBrowser>>();
 const wrap = ref<HTMLElement>();
 let pointerId = 0;
 const revoking = ref(false);
-const versions = computed(() => new Map(files.files.map(f => [f.id, f])));
+const versions = computed(() => new Map((files.files as Listed[]).map(f => [f.id, f])));
 let menuFolder: string | undefined;
 function rememberOrigin(event: Event) {
   if (event.type === 'pointerdown') pointerId = (event as PointerEvent).pointerId;
@@ -264,7 +266,7 @@ async function print(id: string) {
   if (!current() || !versions.value.has(id)) return;
   if (printWhy.value) { tracker.notify('info', printWhy.value); return; }
   printing = id;
-  await printFile(t('act.print'), nameOf(id), id);
+  await printFile(t('act.print'), nameOf(id), id, versions.value.get(id)?.revision);
 }
 async function download(id: string) {
   if (!current() || !versions.value.has(id)) return;

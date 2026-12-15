@@ -1158,13 +1158,14 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                         self.screen_at = 0.0
         return True
 
-    def cmd_print_file(self, path, extruder_map=None):
+    def cmd_print_file(self, path, extruder_map=None, revision=None):
         """Start a file already on the U1. A toolhead map other than the U1's own (map_left_over) starts only when
         the caller confirmed exactly that map (extruder_map: the page showed it in its question, U1-039)."""
         multiace_preflight.refuse_staged_reprint(path)
         path = _safe_path(path, (GCODE_ROOT,))
         if "/" not in path:   # the gcodes folder itself, not a file
             raise ValueError(tr("bad path %r") % path)
+        self._check_file(path, revision)
         view = self._require_idle()
         live = view.get("extruder_map")
         if u1.map_left_over(view):

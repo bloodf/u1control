@@ -179,17 +179,19 @@ test('Print again: a toolhead map the U1 still holds is shown and confirmed with
   await connect();
   await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
   await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
   await until(dialogOpen, 'asks first');
   assert(dialogText().includes('T1→T3, T3→T1'), 'the map shown: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
   await reply(last('cmd', 'print_file'), true);
   await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [0, 1, 2, 3].concat(Array(28).fill(0))})});
   await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
   await until(dialogOpen, 'asks again');
   assert(!dialogText().includes('→'), 'the U1 own map: nothing to say: ' + dialogText());
   await yes();
-  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode'}, 'no map sent');
+  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode', revision: 'checked'}, 'no map sent');
 `);
 
 test('printer screen: the remote says it needs a mouse or touch (U1-069)', `
@@ -2250,6 +2252,39 @@ const FILES_OPEN = `
   const folderEl = id => q('[data-folder="' + id + '"]');
   const bar = () => q('.oui-files-bar');
 `;
+for (const command of ['delete','move','rename','print_file']) test(`files: preserve the listed revision for ${command}`, `
+  ${FILES_OPEN.replace(JSON.stringify(ABC), JSON.stringify({ ...ABC, files: ABC.files.map(f => ({...f, revision: 'seen-' + f.name})) }))}
+  await post({type: 'status', data: VIEW()});
+  const cmd = '${command}';
+  if (cmd === 'delete') {
+    await tick(row('b')); await click(btn('Delete', bar()));
+    await until(dialogOpen); await click(q('[data-dlg="confirm"]', dialogEl()));
+  } else if (cmd === 'move') {
+    await mdown(row('b')); await mmove(folderEl('gcodes/sub')); await mup(folderEl('gcodes/sub'));
+  } else if (cmd === 'rename') {
+    row('b').focus(); await press('F2');
+    await until(() => q('[data-files-newname]'));
+    await type(q('[data-files-newname]'), 'bee.gcode'); await press('Enter');
+  } else {
+    row('b').focus(); await press('Enter'); await until(dialogOpen); await yes();
+  }
+  await until(() => last('cmd', cmd));
+  const {path, revision} = last('cmd', cmd).args;
+  eq([path,revision], ['gcodes/b.gcode','seen-b.gcode'], 'send exactly what was reviewed');
+`);
+test('Print again: a new job during the file check leaves no old confirmation', `
+  await connect();
+  const finished = filename => post({type:'status', data:VIEW({state:'complete',filename,progress:1})});
+  await finished('old.gcode');
+  await click(byTest('print-again'));
+  await until(() => last('cmd', 'file_revision'));
+  eq(last('cmd', 'file_revision').args, {path:'gcodes/old.gcode'}, 'check the identified path');
+  await finished('new.gcode');
+  await reply(last('cmd','file_revision'), 'old');
+  await settle();
+  assert(!dialogOpen(), 'the job changed during the check');
+  eq(cmds('print_file'), [], 'nothing dispatched');
+`);
 // The page refresh keeps the list interactive while the answer is in flight.
 const FILES_REFRESH = `
   ${FILES_OPEN}
@@ -2404,7 +2439,10 @@ for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhe
   const show = extruder_map => post({type: 'status', data: VIEW({state: 'complete', filename: 'a.gcode', progress: 1, extruder_map})});
   await show([2, 1, 0, 3]);
   if ('${source}' === 'Files') await click(row('a'));
-  const start = () => click(byTest('${source === 'Files' ? 'file-print' : 'print-again'}'));
+  const start = async () => {
+    await click(byTest('${source === 'Files' ? 'file-print' : 'print-again'}'));
+    if ('${source}' === 'Print again') await reply(last('cmd', 'file_revision'), 'checked');
+  };
   await start();
   await until(dialogOpen);
   assert(dialogText().includes('T1→T3, T3→T1'), 'first map shown');
@@ -2416,7 +2454,7 @@ for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhe
   await until(dialogOpen);
   assert(dialogText().includes('T1→T2, T2→T1'), 'new map shown');
   await yes();
-  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
+  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', ...('${source}' === 'Print again' ? {revision:'checked'} : {}), extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
 `);
 
 test('files: a tree of the printer\'s folders, several files selected, moved by the menu and by dragging onto a folder', `
@@ -4908,9 +4946,10 @@ test('status block: a print that ended says what it took and offers Print again;
   assert(/Took\\s*1 h 15 min/.test(text(card)) && /Layers\\s*110/.test(text(card)), 'how long it took and its layers: ' + text(card));
   assert(text(byTest('job-name')) === 'sub/part.gcode' && !text(card).includes('Bench U1'), 'named by its file, not by the printer again');
   await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
   assert(dialogText().includes('part.gcode') && dialogText().includes('Bench U1'), 'asks first, like Print on the Files tab: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/sub/part.gcode'}], 'the same file is printed again');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/sub/part.gcode', revision: 'checked'}], 'the same file is printed again');
   await reply(last('cmd', 'print_file'), true);
   await post({type: 'status', data: VIEW({state: 'error', filename: 'part.gcode', message: 'Heater extruder not heating at expected rate', layer: 3, total_layers: 110, machine_state: 'ABNORMAL', busy: true})});
   const err = byTest('job-error');

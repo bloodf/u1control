@@ -41,7 +41,12 @@ const againWhy = computed(() => guidedWhy.value || (tracker.isBusy('print') ? t(
 async function again() {
   const name = st.value?.filename;
   if (!name || againWhy.value) return;
-  await printFile(t('act.printAgain'), name.split('/').pop() ?? name, `gcodes/${name}`);
+  const path = `gcodes/${name}`, epoch = s.epoch;
+  // Unlike Files, the last job card has no directory listing. Bind the question to the copy present now.
+  const row = await run({ key: 'print', label: t('act.printAgain'), cmd: 'file_revision', args: { path } });
+  if (!row.ok || typeof row.result !== 'string' || !row.result) return;
+  if (s.epoch !== epoch || st.value?.filename !== name || !ended.value || againWhy.value) return;
+  await printFile(t('act.printAgain'), name.split('/').pop() ?? name, path, row.result);
 }
 async function cancel() {
   if (!await ask({ title: t('confirm.cancel.title'), text: t('confirm.cancel.text', { printer: printerName.value }),

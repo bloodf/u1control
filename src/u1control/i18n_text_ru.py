@@ -3,6 +3,7 @@ page; the U1 is "принтер", so it takes masculine forms. Shared terms: п�
 таймлапс. Placeholders keep their order. Machine-assisted; a native speaker's review is welcome."""
 
 RU = {
+    "The file changed or is unavailable. Refresh Files and select it again.": "Файл изменён или недоступен. Обновите список файлов и выберите его снова.",
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "При внешней настройке печати отправка через U1 Control отключена. Используйте профиль прямого подключения по локальной сети и отключите агенты принтера.",
     "Could not check the active print. Try again when the U1 reports its status.": "Не удалось проверить текущую печать. Повторите попытку, когда U1 сообщит о своём состоянии.",
     "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Файл %s используется. Прежде чем менять файл или его папки, дождитесь окончания печати.",

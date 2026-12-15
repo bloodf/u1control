@@ -3,6 +3,7 @@ the U1 is "tiskárna", so it takes feminine forms ("U1 je zaneprázdněná"). Pl
 Machine-assisted; a native speaker's review is welcome."""
 
 CS = {
+    "The file changed or is unavailable. Refresh Files and select it again.": "Soubor se změnil nebo není dostupný. Obnov seznam souborů a vyber ho znovu.",
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "Při externím nastavení tisku je odesílání přes U1 Control vypnuté. Použij profil s přímým připojením k síti LAN a vypni agenty tiskárny.",
     "Could not check the active print. Try again when the U1 reports its status.": "Probíhající tisk se nepodařilo ověřit. Až U1 ohlásí svůj stav, zkus to znovu.",
     "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Soubor %s se právě používá. Před změnou souboru nebo jeho složek počkej na dokončení tisku.",

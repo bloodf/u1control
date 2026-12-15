@@ -76,6 +76,68 @@ class FolderTests(unittest.TestCase):
         self.assertIn("selected printer changed", self.run_cmd("delete", path="gcodes/a.gcode")["error"])
         self.assertEqual((self.fake.deleted, other.deleted), ([], []))
 
+    def _listed(self):
+        self.fake.listing = {"dirs": [], "files": [
+            {"filename": "a.gcode", "size": 81, "modified": 12, "estimated_time": 30},
+            {"filename": "b.gcode", "size": 81, "modified": 12, "estimated_time": 30}]}
+        return self.run_cmd("files", path="gcodes")["result"]["files"][0]["revision"]
+
+    def test_every_reviewed_file_operation_rechecks_the_printer_without_a_ui_refresh(self):
+        for change in ({"size": 82}, {"modified": 12.5}, {"estimated_time": 31}, {"filament_weight_total": 7},
+                       {"thumbnails": [{"relative_path": "new.png"}]}, {"filename": "left.gcode"}):
+            revision = self._listed()
+            self.fake.listing["files"][0].update(change)
+            for cmd, args in (("delete", {}), ("move", {"folder": "gcodes/sub"}),
+                              ("rename", {"name": "other.gcode"}), ("print_file", {})):
+                with self.subTest(change=change, cmd=cmd):
+                    reply = self.run_cmd(cmd, path="gcodes/a.gcode", revision=revision, **args)
+                    self.assertIn("file changed", reply.get("error", ""))
+        self.assertEqual((self.fake.started, self.fake.moved, self.fake.deleted), ([], [], []))
+
+    def test_review_does_not_transfer_to_a_sibling_folder_or_ambiguous_entry(self):
+        revision = self._listed()
+        for path in ("gcodes/b.gcode", "gcodes/sub/a.gcode"):
+            self.assertIn("file changed", self.run_cmd("delete", path=path, revision=revision)["error"])
+        for bad in (False, 1, "", {}, []):
+            self.assertIn("file changed", self.run_cmd("delete", path="gcodes/a.gcode", revision=bad)["error"])
+        listing = self.fake.listing
+        listing["dirs"].append({"dirname": "a.gcode"})
+        self.assertIn("file changed", self.run_cmd("delete", path="gcodes/a.gcode", revision=revision)["error"])
+        listing["dirs"].clear()
+        listing["files"].append(dict(listing["files"][0], size=1))
+        self.assertIn("file changed", self.run_cmd("delete", path="gcodes/a.gcode", revision=revision)["error"])
+        self.assertIn("error", self.run_cmd("file_revision", path="gcodes/a.gcode"))
+        self.assertEqual(self.fake.deleted, [])
+
+    def test_unchanged_file_and_reprint_can_proceed_with_the_reviewed_revision(self):
+        revision = self._listed()
+        args = {"path": "gcodes/a.gcode", "revision": revision}
+        self.assertEqual(self.run_cmd("file_revision", path=args["path"])["result"], revision)
+        self.fake.listing["files"].reverse()
+        self.fake.listing["files"][0]["size"] = 1  # an unrelated file changed
+        self.assertIn("result", self.run_cmd("print_file", **args))
+        self.assertEqual(self.fake.started, ["a.gcode"])
+        # FakePrinter normally serves one listing for every folder. The real destination must be empty.
+        directory = self.svc.client.directory
+        self.svc.client.directory = lambda path, **kw: {} if path == "gcodes/sub" else directory(path, **kw)
+        self.assertIn("result", self.run_cmd("move", folder="gcodes/sub", **args))
+        self.assertIn("result", self.run_cmd("rename", name="new.gcode", **args))
+        self.assertIn("result", self.run_cmd("delete", **args))
+        self.assertEqual(self.fake.deleted, ["/server/files/gcodes/a.gcode"])
+        self.assertEqual(self.fake.moved, [("gcodes/a.gcode", "gcodes/sub/a.gcode"), ("gcodes/a.gcode", "gcodes/new.gcode")])
+
+    def test_a_printer_change_during_the_final_directory_read_stops_the_operation(self):
+        revision = self._listed()
+        other = fakes.FakePrinter()
+        self.addCleanup(other.close)
+        def switch(*a, **kw):
+            self.svc.set_target(Target(other.host))
+            return self.fake.listing
+        self.svc.client.directory = switch
+        reply = self.run_cmd("delete", path="gcodes/a.gcode", revision=revision)
+        self.assertIn("selected printer changed", reply["error"])
+        self.assertEqual((self.fake.deleted, other.deleted), ([], []))
+
     def test_unverified_job_does_not_allow_a_destructive_guess(self):
         for stats in (None, {}, {"state": "unknown"}, {"state": "printing"}, {"state": "paused", "filename": ""}):
             with self.subTest(stats=stats):

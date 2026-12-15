@@ -2,6 +2,7 @@
 "drukarka", so it takes feminine forms ("U1 jest zajęta"). Placeholders keep their order."""
 
 PL = {
+    "The file changed or is unavailable. Refresh Files and select it again.": "Plik zmienił się lub jest niedostępny. Odśwież listę plików i wybierz go ponownie.",
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "Przy zewnętrznej konfiguracji druku wysyłanie przez U1 Control jest wyłączone. Wybierz profil bezpośredniego połączenia LAN i wyłącz agentów drukarki.",
     "Could not check the active print. Try again when the U1 reports its status.": "Nie udało się sprawdzić bieżącego wydruku. Spróbuj ponownie, gdy U1 zgłosi swój stan.",
     "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Plik %s jest używany. Zanim zmienisz plik lub jego foldery, poczekaj na zakończenie drukowania.",
