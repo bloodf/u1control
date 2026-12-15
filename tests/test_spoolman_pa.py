@@ -56,6 +56,7 @@ class SavePressureAdvance(unittest.TestCase):
         self.assertEqual(api.call.call_args_list, [
             call("GET", "/v1/field/spool"), call("GET", SPOOL),
             call("POST", "/v1/field/spool/" + FIELD, body={"name": "Pressure Advance Matrix", "field_type": "text"}),
+            call("GET", SPOOL),
             call("PATCH", SPOOL, body={"extra": {"batch": '"A"', FIELD: json.dumps(json.dumps({KEY: 0.032}))}})])
 
     def test_bad_catalog_or_conflicting_registration_never_creates_or_patches(self):

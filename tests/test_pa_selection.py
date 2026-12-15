@@ -91,7 +91,7 @@ class SaveSelection(unittest.TestCase):
                 reply = self.save(args, reading=0, create=True)
                 self.assertEqual(reply["result"]["pa"], {KEY: 0})
                 self.assertEqual(self.calls, [("GET", CATALOG), ("GET", SPOOL), ("POST", CATALOG + "/" + sm.PA_FIELD),
-                                              ("PATCH", SPOOL), ("GET", "/v1/spool")])
+                                              ("GET", SPOOL), ("PATCH", SPOOL), ("GET", "/v1/spool")])
 
     def test_rebound_in_queue_or_unbound_before_start_never_queries_the_printer(self):
         for change in (None, lambda: self.svc.bindings.pop(1)):

@@ -151,23 +151,35 @@ class Spoolman:
             raise SpoolmanError(tr("unreadable (%s)") % PA_FIELD)
 
         path = "/v1/spool/%d" % spool_id
-        spool = self.call("GET", path)
-        if (not isinstance(spool, dict) or type(spool.get("id")) is not int or spool["id"] != spool_id
-                or not isinstance(spool.get("extra"), dict)):
-            raise SpoolmanError(tr("unreadable (%s)") % path)
 
-        # Some versions replace all extras. Never write back the filtered view shown on the page.
-        extra = spool["extra"].copy()
-        current = _pa_object(extra.get(PA_FIELD, {}), for_edit=True)
-        if ((not pa_types and PA_FIELD in extra) or current is None
-                or not all(_pa_entry(k, v) for k, v in current.items())):
-            raise SpoolmanError(tr("unreadable (%s)") % PA_FIELD)
-        matrix = {**current, key: round(float(value), 6)}
-        extra[PA_FIELD] = json.dumps(json.dumps(matrix))
-        if not pa_types:
+        def read_extra():
+            spool = self.call("GET", path)
+            if (not isinstance(spool, dict) or type(spool.get("id")) is not int or spool["id"] != spool_id
+                    or not isinstance(spool.get("extra"), dict)):
+                raise SpoolmanError(tr("unreadable (%s)") % path)
+            return spool["extra"].copy()
+
+        extra = read_extra()
+        creating = not pa_types
+        if creating:
+            if PA_FIELD in extra:
+                raise SpoolmanError(tr("unreadable (%s)") % PA_FIELD)
             if before_write is not None:
                 before_write()
             self.call("POST", "/v1/field/spool/" + PA_FIELD, body={"name": "Pressure Advance Matrix", "field_type": "text"})
+            # Stop if cancelled during POST. The check before PATCH also covers the new read.
+            if before_write is not None:
+                before_write()
+            # PATCH can replace all extras. Re-read edits made during registration, including deletions.
+            extra = read_extra()
+
+        # Never write back a filtered matrix or overwrite a value just saved for this nozzle.
+        current = _pa_object(extra.get(PA_FIELD, {}), for_edit=True)
+        if (current is None or not all(_pa_entry(k, v) for k, v in current.items())
+                or (creating and key in current)):
+            raise SpoolmanError(tr("unreadable (%s)") % PA_FIELD)
+        matrix = {**current, key: round(float(value), 6)}
+        extra[PA_FIELD] = json.dumps(json.dumps(matrix))
         if before_write is not None:
             before_write()
         self.call("PATCH", path, body={"extra": extra})
