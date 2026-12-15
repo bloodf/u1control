@@ -194,6 +194,27 @@ class FetchTests(unittest.TestCase):
             cloud.print_start("benchy.gcode")
         self.assertNotIn("printer.print.start", u1.calls)
 
+    def test_the_upload_receipt_path_checks_cancellation_and_file_identity(self):
+        for action in ("cancel", "replace", "unchanged"):
+            with self.subTest(action=action):
+                u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": u.reads, "uuid": "a"})
+                cloud = cloudlink.Cloud(u1, "42")
+                abort = False
+                saved = cloud.upload(self.path, "benchy.gcode", cancelled=lambda: abort)["item"]["path"]
+                self.assertEqual(saved, "1234_benchy.gcode")
+                abort = action == "cancel"
+                if action == "replace":
+                    u1.meta = lambda u: {"size": 4, "modified": u.reads, "uuid": "b"}
+                if action == "unchanged":
+                    with mock.patch.object(cloud, "ws_call", wraps=cloud.ws_call) as call:
+                        cloud.print_start(saved)
+                        call.assert_called_with("printer.print.start", {"filename": saved})
+                    self.assertEqual(u1.calls.count("server.files.metadata"), 3)
+                else:
+                    with self.assertRaises(cloudlink.UploadCancelled if abort else PrinterError):
+                        cloud.print_start(saved)
+                    self.assertNotIn("printer.print.start", u1.calls)
+
     def test_a_stable_upload_and_an_unrelated_file_can_still_start(self):
         u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": u.reads})
         cloud = cloudlink.Cloud(u1, "42")

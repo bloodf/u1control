@@ -493,7 +493,7 @@ class Cloud:
     def __init__(self, link, device_id="", name=""):
         self.link, self.device_id, self.name = link, device_id, name
         self.hostname = name or link.sn
-        self._fetched = {}   # requested name -> saved name, file identity and job cancellation check
+        self._fetched = {}   # requested or returned path -> saved name, file identity and job cancellation check
 
     def ws_call(self, method, params=None, timeout=None):
         return self.link.call(method, params, timeout or RPC_TIMEOUT)
@@ -642,7 +642,8 @@ class Cloud:
             time.sleep(PULL_POLL)
         if cancelled and cancelled():
             raise UploadCancelled()
-        self._fetched[name] = saved, facts, cancelled
+        # Both the caller's name and the path in the upload receipt identify the same transfer.
+        self._fetched[name] = self._fetched[saved] = saved, facts, cancelled
         return {"item": {"path": saved, "root": "gcodes"}, "action": "create_file"}
 
     def _file_facts(self, saved):
