@@ -702,6 +702,35 @@ def changed_head(before, after, heads):
     """The first of `heads` (0-based) whose HEAD_FACTS differ between two toolhead lists (u1.summarize's "heads"), or
     None."""
     return next((t for t in heads if any(before[t].get(k) != after[t].get(k) for k in HEAD_FACTS)), None)
+
+
+CHANGED_BEFORE_SEND = "T%d changed after you chose the toolheads (%s); nothing was sent. Send again."   # plugin's CHANGED_HEAD
+
+
+def nozzle_kind(head):
+    """A toolhead's nozzle type as u1.pa_key keys a spool's PA: a firmware that reports none has standard nozzles."""
+    return head.get("nozzle") or "standard"
+
+
+def has_print_start(lines):
+    """True when gcode.stored_pressure_advance has a PRINT_START line to put the PA after (without one it adds none)."""
+    return gcode._start_index(lines) is not None
+
+
+def pa_nozzle_changed(before, after, choice, mapping, placed, ace=False):
+    """The first head (0-based) that took a stored PA (0 too) from the print setup's choice whose nozzle type differs
+    between two toolhead lists (u1.summarize's "heads"), or None: that PA was picked for the other type's key. Only the
+    mapped heads count, and only when the PA went into the G-code: placed (has_print_start of its lines) and not
+    multiACE."""
+    pa = {int(t): v for t, v in ((choice or {}).get("pa") or {}).items()} if placed and not ace else {}
+    return next((t for t in sorted(set(mapping.values()) & set(pa)) if nozzle_kind(before[t]) != nozzle_kind(after[t])), None)
+
+
+def nozzle_change(before, after):
+    """"Standard → High Flow": what changed on a head for pa_nozzle_changed's message (names already translated)."""
+    return f"{u1.nozzle_name(nozzle_kind(before))} → {u1.nozzle_name(nozzle_kind(after))}"
+
+
 SETUP_DONE = gcode.MARK + " print setup done"   # last line of G-code that went through print setup
 
 
@@ -762,8 +791,26 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
     if u1.machine_busy(view) and not switchable:
         raise JobError(_busy_reason(view))
     prefs = job_prefs(offered_prefs(view), task.get("bed_leveling"), task.get("flow_cali"), task.get("timelapse"))
+    placed = [False]   # the G-code the print setup was shown: does it have a PRINT_START for the stored PA?
+
+    def choose_noting(*args):
+        placed[0] = has_print_start(args[4])
+        return choose(*args)
     tmp, mapping, filaments, choice, done = prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir,
-                                                    prefs, choose)
+                                                    prefs, choose_noting if choose else None)
+    pa_map = mapping   # the toolheads the stored PA was written for (mapping is zeroed by a multiACE rewrite)
+    pa_ace = choice.get("multiace", u1.multiace(view)) if choice else False
+
+    def refuse_nozzle(seen, message):
+        """The stored PA was chosen for the nozzle type its head had. A filament change on a mapped head has its own
+        text and goes first."""
+        heads = sorted(set(pa_map.values()))
+        t = pa_nozzle_changed(view["heads"], seen["heads"], choice, pa_map, placed[0], pa_ace)
+        if t is not None:
+            f = changed_head(view["heads"], seen["heads"], heads)
+            if f is not None:
+                raise JobError(tr(message) % (f + 1, u1.head_change(view["heads"][f], seen["heads"][f])))
+            raise JobError(tr(message) % (t + 1, nozzle_change(view["heads"][t], seen["heads"][t])))
     try:
         if choice:
             prefs, view = choice["prefs"], {**view, "heads": choice.get("heads") or view["heads"]}
@@ -773,6 +820,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             now = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the print setup may have stayed open a while
             if u1.machine_busy(now):
                 raise JobError(_busy_reason(now))
+            refuse_nozzle(now, CHANGED_BEFORE_SEND)   # nothing is uploaded yet
         elif u1.machine_busy(view):   # switchable, but no print setup was shown
             raise JobError(_busy_reason(view))
         # Re-read the chosen endpoint, not the printer used before the setup opened.
@@ -781,6 +829,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         expected_mode = choice.get("ace_mode", (view.get("ace") or {}).get("mode")) if choice else (view.get("ace") or {}).get("mode")
         if options.get("multiace_preflight") and (current.get("ace") or {}).get("mode") != expected_mode:
             raise JobError(tr(multiace_preflight.CHANGED))
+        if current is not view:   # the preflight's own read, before anything is uploaded
+            refuse_nozzle(current, CHANGED_BEFORE_SEND)
         if multiace_preflight.enabled(options, current):
             if u1.machine_busy(current):
                 raise JobError(_busy_reason(current))
@@ -809,6 +859,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         t = changed_head(view["heads"], after["heads"], sorted(set(mapping.values())))
         if t is not None:
             raise JobError(tr(HEAD_CHANGED) % (t + 1, u1.head_change(view["heads"][t], after["heads"][t])))
+        refuse_nozzle(after, HEAD_CHANGED)   # the file went up with the PA of the other nozzle type
         if receipt:
             multiace_preflight.revalidate(client, receipt, cancelled)
         if stage:

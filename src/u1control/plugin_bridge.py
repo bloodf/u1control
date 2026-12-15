@@ -557,6 +557,9 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             P.agent.refuse_running_name(now, filename)
         except P.agent.JobError as e:
             raise P.PrinterError(str(e)) from None
+        t = P.agent.pa_nozzle_changed(heads, now["heads"], choice, mapping, P.agent.has_print_start(lines), ace)
+        if t is not None:   # the stored PA was picked for the nozzle type this head had: before the script and the write
+            raise P.PrinterError(P.tr(P.CHANGED_HEAD) % (t + 1, P.agent.nozzle_change(heads[t], now["heads"][t])))
         script = "" if busy else P.u1.preprint_script(mapping, prefs, commands)   # never into a running print
         if script:
             P.run_off_thread(lambda: client.gcode(script))

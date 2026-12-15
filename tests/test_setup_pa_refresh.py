@@ -31,7 +31,7 @@ SRC = os.path.join(os.path.dirname(HERE), "src", "u1control")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-import fakes  # as every test module: its network guard; install_orca is called per class, not here
+fakes = importlib.import_module("fakes")   # as every test module: its network guard; install_orca is called per class, not here
 
 LOG = logging.getLogger(__name__)
 H0, H1 = "192.0.2.10", "192.0.2.20"   # RFC 5737: never contacted
