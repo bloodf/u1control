@@ -471,11 +471,10 @@ class U1Agent(P.pa.PrinterAgentBase):
         try:
             smc = P.sm.Spoolman(url, client)
             smc.connect()
-            spools = [P.sm.spool_view(s) for s in smc.spools()]
-            links = (spools, P.sm.bindings_from_locations(spools, printer_name, others))
+            spools, bindings, _ = P.sm.inventory(smc.spools(), printer_name, others)
             with self._lock:
                 if self.client is client:   # not another printer's since (connect_printer, _retarget)
-                    self._links = links
+                    self._links = spools, bindings
         except Exception as e:   # no Spoolman, or it is down: keep the last links
             P.log("agent: Spoolman links for the Device tab not read (%s)" % e)
         finally:
@@ -492,14 +491,15 @@ class U1Agent(P.pa.PrinterAgentBase):
             host, view = self.host, self.view
         if svc is not None:
             with svc.lock:
-                if svc.target and P._hostname(svc.target.host) == P._hostname(host) and svc.spools:
+                if (svc.target and P._hostname(svc.target.host) == P._hostname(host)
+                        and (svc.spools or getattr(svc, "spools_fresh", False))):
                     spools, bindings, tab = list(svc.spools), dict(svc.bindings), True
         if not tab:
             ids = (view or {}).get("spool_ids")
             if isinstance(ids, list) and any(ids):   # Extended Firmware's own links, over Spoolman locations
-                bindings = {t: sid for t, sid in enumerate(ids) if isinstance(sid, int) and sid > 0}
-        by_id = {s["id"]: s for s in spools}
-        return {h: by_id[sid] for h, sid in bindings.items() if sid in by_id}
+                bindings = dict(enumerate(ids))
+        by_id = P.sm.unique_active_spools(spools)
+        return {h: by_id[sid] for h, sid in bindings.items() if P.sm.valid_spool_id(sid) and sid in by_id}
 
     def _preferred(self):
         """preferred(head) for agent.push_status: the filament_id of the head's spool's preset, or ""."""

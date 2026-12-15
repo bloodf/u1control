@@ -278,6 +278,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.mirror_settled = {}   # unique spool/head already synchronized or deliberately preserved
         self.mirror_wait, self.mirror_retry_at = 0.0, 0.0   # its back-off after a failed Spoolman call
         self.spools, self.bindings, self.written = [], {}, {}
+        self.ambiguous_spools = set()
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
         self.links_cached = False   # self.bindings came from the saved list (load_spool_cache), not a Spoolman read
         self.last_heads, self.last_view, self.last_rfid = None, None, None
@@ -781,7 +782,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                               and not self._spoolman_url(target)):
                 return   # no Spoolman: none set here or in Spooler, and the printer's Moonraker links none
             if kind == "extended" and isinstance(view.get("spool_ids"), list):
-                self.bindings = {t: sid for t, sid in enumerate(view["spool_ids"]) if sid}
+                self.bindings = {t: sid for t, sid in enumerate(view["spool_ids"]) if sm.valid_spool_id(sid)}
                 return  # SpoolLink owns the binding on extended firmware
             if previous is None or not target.spoolman_auto or getattr(self.client, "read_only", False) is True:
                 return   # Snapmaker Cloud: never a head write
@@ -796,6 +797,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             self.cmd_spools()
             for t in changed:
                 with self.lock:
+                    if gen != self.generation:
+                        return
+                    if self.ambiguous_spools:
+                        # A hidden duplicate may be the closest match. Retry after a clean read.
+                        raise sm.SpoolmanError(tr("unreadable (%s)") % "/v1/spool")
                     bound = next((s for s in self.spools if s["id"] == self.bindings.get(t)), None)
                     taken = set(self.bindings.values())
                     spools = list(self.spools)
@@ -868,8 +874,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         keys = [sm._location_key(slot) for slot in slots]
         try:
             smc = self._spoolman()
-            listed = {s["id"]: sm._location_key(s.get("location")) for s in smc.spools()
-                      if isinstance(s, dict) and type(s.get("id")) is int}
+            unique_rows = sm.unique_active_spools(smc.spools(), strict=True)
+            listed = {sid: sm._location_key(s.get("location")) for sid, s in unique_rows.items()}
             with self.lock:
                 if gen == self.generation and self.target is target and self.mirrored is None and old is None:
                     self.mirrored = now   # U1-045: the first snapshot's read answered, so it is the baseline now
@@ -932,7 +938,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                      if isinstance(links, dict) and ident not in mine for sid in links.values()}
             smc = self._spoolman()
             waits = self._move_waits.get(sn, 0)
-            moves = sm.cloud_moves([sm.spool_view(x) for x in smc.spools()], heads, old, taken,
+            rows = sm.unique_active_spools(smc.spools(), strict=True)
+            moves = sm.cloud_moves([sm.spool_view(x) for x in rows.values()], heads, old, taken,
                                    patient=waits < MOVE_PATIENCE)
             if moves is None:
                 self._move_waits[sn] = waits + 1
@@ -1332,7 +1339,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 bound = self.bindings.get(head)
                 if type(bound) is not int or bound <= 0:
                     raise ValueError(tr("T%d has no Spoolman spool") % (head + 1))
-                if bound != expected_spool_id:
+                if bound != expected_spool_id or bound in self.ambiguous_spools:
                     raise PrinterError(changed)
                 if confirmed and self.last_view is not None:  # a status update can arrive during Spoolman's reads
                     shown = u1._dict(u1._at(self.last_view.get("extruders"), head)).get("pa")
@@ -1412,13 +1419,17 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         the last ones (and raises)."""
         gen, _, target = self._ctx()
         smc = self._spoolman()
-        spools = [sm.spool_view(s) for s in smc.spools()]
+        spools, located, ambiguous = sm.inventory(smc.spools(), target.name, target.others)
         with self.lock:
             if gen != self.generation:
                 raise PrinterError(tr(STALE))
             self.spools, self.spools_fresh, self.links_cached = spools, True, False
-            if self.firmware["kind"] != "extended":
-                self.bindings = sm.bindings_from_locations(spools, target.name, target.others)
+            self.ambiguous_spools = ambiguous
+            if self.firmware["kind"] == "extended":
+                # SpoolLink owns these IDs even while the list cannot resolve them.
+                self.bindings = {h: sid for h, sid in self.bindings.items() if sm.valid_spool_id(sid)}
+            else:
+                self.bindings = located
             bindings = {str(k): v for k, v in self.bindings.items()}
         self.save_spool_cache()
         return {"spools": spools, "bindings": bindings, "via": "moonraker" if smc.via_moonraker else "direct"}
@@ -1430,20 +1441,24 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             if self.target is None or printer_ident(self.target.host) != printer_ident(host):
                 return {}
-            by_id = {s["id"]: s for s in self.spools}
+            by_id = sm.unique_active_spools(self.spools)
             return {str(h): {"name": " ".join(x for x in (by_id[sid]["vendor"], by_id[sid]["name"]) if x),
                              "colour": by_id[sid].get("colour"), "colours": by_id[sid].get("colours") or [],
                              "remaining": by_id[sid].get("remaining"), "initial": by_id[sid].get("initial"),
                              "pa": by_id[sid].get("pa") or {}}
-                    for h, sid in self.bindings.items() if sid in by_id}
+                    for h, sid in self.bindings.items() if sm.valid_spool_id(sid) and sid in by_id}
 
     def cmd_bind_spool(self, head, spool_id, force=False):
         """force=True sends FORCE=1 (overrides an official/RFID head); only the page's confirmed manual bind sets it."""
         head = _head(head)
-        spool = self.cached_spool(int(spool_id))
+        if isinstance(spool_id, str) and spool_id.isdecimal():
+            spool_id = int(spool_id)
+        if not sm.valid_spool_id(spool_id):
+            raise ValueError(tr("spool not found"))
+        spool = self.cached_spool(spool_id)
         if spool is None:   # not in the list we hold (new in Spoolman, or no list yet): one read
             self.cmd_spools()
-            spool = self.cached_spool(int(spool_id))
+            spool = self.cached_spool(spool_id)
         with self.lock:
             stock = self.firmware["kind"] != "extended"
         if spool is None:

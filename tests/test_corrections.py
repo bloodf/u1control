@@ -299,6 +299,22 @@ class UsageLedgerTests(unittest.TestCase):
     def notices(self):
         return [m["text"] for m in self.pub if m.get("type") == "notice"]
 
+    def test_unknown_binding_defers_usage_until_the_location_is_unambiguous(self):
+        self.svc.bindings = {}
+        self.remember(heads=((0, 2.0),))
+        slot = {"id": 7, "location": self.svc.target.name + " T1"}
+        FakeSpoolman.spools_list = [slot, dict(slot, location="Shelf")]
+        self.observe(self.svc.target.ident, ("printing", "part.gcode"), ("complete", "part.gcode"))
+        self.assertEqual(FakeSpoolman.uses, [])
+        self.assertTrue(self.notices())
+        self.assertEqual(len(self.svc.ledger.jobs), 1)
+        job = next(iter(self.svc.ledger.jobs.values()))
+        self.assertIsNone(job.bindings)
+        FakeSpoolman.spools_list = [slot]
+        self.assertEqual(self.svc.ledger.due(now=job.retry_at), [job])
+        self.svc._book(job)
+        self.assertEqual(FakeSpoolman.uses, [(7, 2.0)])
+
     def test_printed_then_complete_books_once_per_head(self):
         self.remember()
         host = self.svc.target.ident

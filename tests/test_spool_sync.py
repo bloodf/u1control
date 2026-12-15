@@ -173,6 +173,18 @@ class ExtendedLocationMirror(unittest.TestCase):
         svc.cmd_bind_spool(1, 9)
         self.assertEqual(fake.patches, [])
 
+    def test_mirroring_never_moves_a_duplicate_catalogue_entry(self):
+        fake, svc = self._setup()
+        self.set_loc(7, "Drawer")
+        fake.spools.append(dict(next(s for s in fake.spools if s["id"] == 7), location="Shelf"))
+        self.status([0, 0, 7, 0])
+        self.assertEqual(fake.patches, [])
+        self.assertEqual(self.loc(7), "Drawer")
+        fake.spools.pop()
+        svc.mirror_retry_at = 0
+        self.status([0, 0, 7, 0])
+        self.assertEqual(self.loc(7), self.slot(3))
+
     def test_rfid_scan_on_the_printer_is_mirrored(self):
         # nothing from this page: the head's id changed on the U1 itself (NFC scan, touchscreen)
         fake, svc = self._setup()

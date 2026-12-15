@@ -72,6 +72,10 @@ class SavePressureAdvance(unittest.TestCase):
             with self.subTest(spool=spool):
                 self.refused([], spool)
 
+    def test_an_archived_spool_is_never_updated_even_with_the_requested_id(self):
+        for fields in ([], FIELDS):
+            self.refused(fields, {"id": 1, "archived": True, "extra": {}})
+
     def test_unreadable_is_not_an_empty_matrix(self):
         for raw in (None, "", "{", "null", [], "false", json.dumps(json.dumps("{}")),
                     '{"x": NaN}', {OTHER: True}, {OTHER: [0.04]}, {OTHER: "0.04"}):

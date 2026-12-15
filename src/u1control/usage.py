@@ -695,7 +695,8 @@ class UsageMixin:
                 raise PrinterError(tr("can't tell yet whether the printer books Spoolman use itself"))
             bindings, views = job.bindings, None
             if bindings is None:
-                views = [sm.spool_view(s) for s in smc.spools()]
+                rows = sm.unique_active_spools(smc.spools(), strict=True)
+                views = [sm.spool_view(s) for s in rows.values()]
                 bindings = sm.bindings_from_locations(views, job.printer_name, job.others)
                 sn = snapcloud.serial_of(job.host)
                 if sn:   # a cloud U1's spools moved to its own location since it was sent: those come first,

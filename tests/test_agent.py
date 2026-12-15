@@ -765,6 +765,31 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(self.agent.send_message_to_printer("u1", json.dumps({"print": {"command": "calibration"}}), 0, 0),
                          agent.UNSUPPORTED)
 
+    def test_agent_resolves_only_a_unique_active_spool_even_without_the_tab(self):
+        self.agent.client = object()
+        self.ns["_service"] = None
+        active = {"id": 7, "location": "Studio U1 T3"}
+        conflict = dict(active, location="Shelf")
+        spare = {"id": 8, "location": "U1 T3"}
+        with mock.patch.object(self.ns["sm"], "Spoolman") as smc:
+            for rows in ([conflict, active, spare], [active, conflict], [active, dict(conflict, archived=True)]):
+                smc.return_value.spools.return_value = rows
+                self.agent._load_links("http://stock.invalid", "Studio U1")
+                view = self.agent._bound_spools()
+                self.assertEqual({h: s["id"] for h, s in view.items()}, {2: 7} if rows[-1].get("archived") else {})
+
+    def test_fresh_empty_tab_invalidates_the_agents_older_links(self):
+        import threading
+        import types
+        self.agent.host = self.fake.host
+        self.agent._links = ([{"id": 7}], {2: 7})
+        tab = types.SimpleNamespace(lock=threading.RLock(), target=types.SimpleNamespace(host=self.fake.host),
+                                    spools=[], bindings={}, spools_fresh=False)
+        with mock.patch.dict(self.ns, _service=tab):
+            self.assertEqual(self.agent._bound_spools(), {2: {"id": 7}})
+            tab.spools_fresh = True
+            self.assertEqual(self.agent._bound_spools(), {})
+
     def test_linked_toolhead_reports_its_spooler_preset_id(self):
         """OrcaSlicer's sync from AMS matches presets on tray_info_idx: a toolhead linked to a Spoolman spool carries
         the SPL id of the spool's standalone Spooler preset (per spool here, from profiles.json); the others the

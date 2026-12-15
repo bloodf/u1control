@@ -69,12 +69,14 @@ class StockMixin:
         if not isinstance(spools, list) or not isinstance(bindings, dict):
             return
         try:
-            bindings = {int(k): int(v) for k, v in bindings.items()}
+            bindings = {int(k): v for k, v in bindings.items()}
         except (TypeError, ValueError):
             return
+        by_id = sm.unique_active_spools(spools)
         with self.lock:
             if self.target is target and not self.spools_fresh and not self.spools:
-                self.spools, self.bindings = [x for x in spools if isinstance(x, dict) and "id" in x], bindings
+                self.spools = list(by_id.values())
+                self.bindings = {h: sid for h, sid in bindings.items() if sm.valid_spool_id(sid) and sid in by_id}
                 self.links_cached = True
 
     def save_spool_cache(self):
@@ -108,8 +110,10 @@ class StockMixin:
                     "stale": not self.spools_fresh}
 
     def cached_spool(self, spool_id):
+        if not sm.valid_spool_id(spool_id):
+            return None
         with self.lock:
-            return next((s for s in self.spools if s["id"] == spool_id), None)
+            return sm.unique_active_spools(self.spools).get(spool_id)
 
     def want_stock(self, refresh=False):
         if self.peers is not None:

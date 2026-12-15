@@ -85,6 +85,29 @@ class PresenceStatusTests(unittest.TestCase):
 
 
 class StockParseTests(unittest.TestCase):
+    def test_older_stock_can_only_name_an_id_once_among_active_rows(self):
+        good = stock_doc()["spools"]
+        first, other = good
+        duplicate = dict(first, remaining=2, location="Elsewhere")
+        for rows in ([first, duplicate, other], [duplicate, other, first], [first, first, first, other],
+                     [first, other] + [None] * (peers.STOCK_MAX - 3) + [duplicate]):
+            parsed = peers.parse_stock(stock_doc(spools=rows), {"session": "s1"}, NOW)
+            self.assertEqual(parsed["key"], "s1:3")
+            self.assertEqual([row["id"] for row in parsed["rows"]], [other["id"]])
+        clean = peers.parse_stock(stock_doc(), {"session": "s1"}, NOW)
+        for rows in ([dict(duplicate, archived=True), *good], [*good, dict(duplicate, archived=True)]):
+            self.assertEqual(peers.parse_stock(stock_doc(spools=rows), {"session": "s1"}, NOW), clean)
+        self.assertEqual(peers.parse_stock(stock_doc(spools=[dict(first, archived=True)]),
+                                           {"session": "s1"}, NOW)["rows"], [])
+
+    def test_mesh_and_file_drop_the_same_ambiguous_stock_id(self):
+        first, other = stock_doc()["spools"]
+        data = dict(gen=3, origin="http://stock.invalid", source="spoolman", ts=NOW,
+                    rows=[first, other, dict(first, name="Conflict")])
+        answer = peers.parse_source(data, "s1", NOW)
+        self.assertEqual(answer["key"], "s1:3")
+        self.assertEqual([r["id"] for r in answer["rows"]], [other["id"]])
+
     def test_rows_are_checked_and_keyed_to_the_running_spooler(self):
         bad_rows = [{"id": 0}, {"id": True}, {"id": "7"}, "x", {"id": 5, "colour": "red", "remaining": "lots", "name": 3}]
         parsed = peers.parse_stock(stock_doc(spools=bad_rows + stock_doc()["spools"]), {"session": "s1"}, NOW)

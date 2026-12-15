@@ -5,7 +5,7 @@ import os
 import queue
 import sys
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src", "u1control"))
@@ -75,6 +75,16 @@ class SaveSelection(unittest.TestCase):
         self.assertIn("error", reply)
         self.assertNotIn("result", reply)
         self.assertTrue(all(method == "GET" for method, _ in self.calls), self.calls)
+
+    def test_duplicate_discovered_after_confirmation_blocks_the_save_until_a_clean_read(self):
+        active = {"id": 7}
+        with patch.object(self.api, "spools", return_value=[active, dict(active, location="Shelf")]):
+            self.svc.cmd_spools()
+        self.refused()
+        self.client.query.assert_not_called()
+        with patch.object(self.api, "spools", return_value=[active, {"id": 3}, {"id": 3}]):
+            self.svc.cmd_spools()
+        self.assertEqual(self.save()["result"]["spool"], 7)
 
     def test_only_the_shown_head_and_display_precision_with_no_extra_requests(self):
         reply = self.save(at=CATALOG, change=lambda: self.svc.bindings.update({0: 11}))

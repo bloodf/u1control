@@ -155,7 +155,7 @@ class Spoolman:
         def read_extra():
             spool = self.call("GET", path)
             if (not isinstance(spool, dict) or type(spool.get("id")) is not int or spool["id"] != spool_id
-                    or not isinstance(spool.get("extra"), dict)):
+                    or spool.get("archived") or not isinstance(spool.get("extra"), dict)):
                 raise SpoolmanError(tr("unreadable (%s)") % path)
             return spool["extra"].copy()
 
@@ -244,6 +244,41 @@ def _vendor_name(vendor):
     return name.strip() if isinstance(name, str) else ""
 
 
+def valid_spool_id(sid):
+    """Only positive JSON integers identify spools. True and 1.0 compare equal to 1 in Python."""
+    return type(sid) is int and sid > 0
+
+
+def unique_active_spools(spools, *, strict=False):
+    """Map ID to the sole active row, in input order. Works on raw Spoolman rows and saved views."""
+    unique, duplicates = {}, set()
+    for spool in spools:
+        if not isinstance(spool, dict) or spool.get("archived") or not valid_spool_id(spool.get("id")):
+            continue
+        sid = spool["id"]
+        if sid in unique:
+            if strict:
+                raise SpoolmanError(tr("unreadable (%s)") % "/v1/spool")
+            del unique[sid]
+            duplicates.add(sid)
+        elif sid not in duplicates:
+            unique[sid] = spool
+    return unique
+
+
+def inventory(spools, printer_name, others=()):
+    """The same views and location links for the page and the independent printer agent."""
+    rows = [s for s in spools if isinstance(s, dict) and not s.get("archived") and valid_spool_id(s.get("id"))]
+    by_id = unique_active_spools(rows)
+    ambiguous = {s["id"] for s in rows if s["id"] not in by_id}
+    if ambiguous:
+        # Rank before filtering. An unresolved winner must not promote a tied or weaker spare.
+        rows.sort(key=lambda s: s["id"] in by_id)
+    located = bindings_from_locations(rows, printer_name, others)
+    bindings = {head: sid for head, sid in located.items() if sid in by_id}
+    return [spool_view(s) for s in by_id.values()], bindings, ambiguous
+
+
 def spool_view(spool):
     """Flatten a Spoolman spool for the UI and for matching."""
     f = spool.get("filament") if isinstance(spool.get("filament"), dict) else {}
@@ -304,7 +339,7 @@ def _location_key(text):
 def relabel(client, old, new):
     """A renamed printer keeps its links: spools at "<old> T<n>" move to "<new> T<n>". Returns how many moved."""
     moved = 0
-    for sp in client.spools():
+    for sp in unique_active_spools(client.spools(), strict=True).values():
         m = re.fullmatch(r"(.*\S)\s+[tT](\d+)", " ".join(str(sp.get("location") or "").split()))
         if m and _location_key(m.group(1)) == _location_key(old):
             client.set_location(sp["id"], "%s T%s" % (new, m.group(2)))

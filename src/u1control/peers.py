@@ -31,6 +31,7 @@ import time
 import urllib.parse
 import locks
 from i18n import tr
+from spoolman import unique_active_spools
 
 SCHEMA = "orca-plugin-presence"
 VERSION = 1
@@ -240,7 +241,7 @@ def _stock_answer(gen, session, url, source, ts, low, error, spools, now=None):
                 "text": "Spooler couldn't read Spoolman: %s" % _text(error)}
     if not isinstance(spools, list):
         return {**out, "key": "", "state": "error", "code": "no_list", "text": "Spooler's stock list holds no spools list."}
-    out["rows"] = [r for r in (_row(s) for s in spools[:STOCK_MAX]) if r]
+    out["rows"] = [_row(s) for s in unique_active_spools(spools[:STOCK_MAX]).values()]
     age = None if out["ts"] is None else now - out["ts"]
     if age is None or age > STOCK_STALE or age < -FUTURE_SLACK:
         out.update(state="stale", code="stale", text="Spooler's stock list may be out of date.")
