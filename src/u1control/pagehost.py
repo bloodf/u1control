@@ -120,17 +120,18 @@ class Channel:
         deadline = self.clock() + wait
         with self._cond:
             entry = self._session(sid)
-            if entry["sent"] and ack is not None and ack != entry["seq"]:
-                entry["queue"].extendleft(reversed(entry["sent"]))
+            # Requeueing at the front of the bounded deque would evict the newest replies.
+            # Replay first and leave any excess in the queue until this batch is acknowledged.
+            out = list(entry["sent"]) if ack is not None and ack != entry["seq"] else []
             entry["sent"] = []
-            while not entry["queue"] and not self._closed:
+            while not out and not entry["queue"] and not self._closed:
                 left = deadline - self.clock()
                 if left <= 0:
                     break
                 self._cond.wait(left)
                 entry = self._session(sid)
-            out = list(entry["queue"])
-            entry["queue"].clear()
+            while entry["queue"] and len(out) < QUEUE_MAX:
+                out.append(entry["queue"].popleft())
             if out:
                 entry["seq"] += 1
                 entry["sent"] = out
