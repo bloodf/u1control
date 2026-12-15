@@ -927,7 +927,16 @@ class ServiceCommandTests(unittest.TestCase):
         self.run_cmd("pause")
         self.client.pause.assert_called_once()
         self.client.cancel.return_value = "c"
-        self.assertEqual(self.run_cmd("cancel")["result"], "c")
+        self.assertIn("error", self.run_cmd("cancel"))
+        self.client.cancel.assert_not_called()
+        self.svc.firmware_sure = True
+        self.client.metadata.return_value = {"estimated_time": 100}
+        self.client.query.return_value = idle_status("paused")
+        self.client.query.return_value["print_stats"]["filename"] = "part.gcode"
+        self.svc._push_status()
+        job = {key: self.svc.last_view[key] for key in ("job_id", "filename")}
+        self.assertEqual(self.run_cmd("cancel", job=job)["result"], "c")
+        self.client.cancel.assert_called_once_with()
         self.run_cmd("resume")
         self.client.resume.assert_called_once()
 

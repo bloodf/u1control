@@ -101,6 +101,55 @@ def observed_job(previous, status):
     return current
 
 
+class PrintRuns:
+    """Share one sequence of observations per connection between Dashboard and Printers."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._jobs = {}
+
+    @staticmethod
+    def _key(connection):
+        host, api_key = connection
+        return settings.printer_key(host), api_key
+
+    def observe(self, connection, view, *, fleet=False):
+        key = self._key(connection)
+        with self._lock:
+            previous = self._jobs.get(key)
+            job = observed_job(previous, view)
+            if job is None:
+                self._jobs.pop(key, None)
+                return ""
+            # Observations apply to both views. A confirmation still belongs to the view that opened it.
+            if previous and previous["job_id"] == job["job_id"]:
+                job["fleet_id"] = previous.get("fleet_id")
+            if fleet and not job.get("fleet_id"):
+                job["fleet_id"] = secrets.token_hex(12)
+            self._jobs[key] = job
+            return job["fleet_id" if fleet else "job_id"]
+
+    def leave_dashboard(self, connection):
+        """Switching tabs or printers does not end the run on a still-listed fleet card."""
+        key = self._key(connection)
+        with self._lock:
+            job = self._jobs.pop(key, None)
+            if job and job.get("fleet_id"):
+                self._jobs[key] = {**job, "job_id": secrets.token_hex(12)}
+
+    def latest(self, connection, consume=None, *, fleet=False):
+        key = self._key(connection)
+        with self._lock:
+            job = self._jobs.get(key)
+            if fleet:
+                if not job or not job.get("fleet_id"):
+                    return None
+                job = {**job, "job_id": job["fleet_id"]}
+            if job and job["job_id"] == consume:
+                del self._jobs[key]
+            return job
+
+
 def cancel_confirmed(client, job, latest):
     """Recheck the print on the bound connection, without holding a lock across I/O."""
     if getattr(client, "read_only", False) is True:
@@ -114,7 +163,8 @@ def cancel_confirmed(client, job, latest):
     finally:
         # Consume this confirmation once, even if the read failed. A new poll can authorize a new question.
         now = latest(consume=before["job_id"])
-    checked = observed_job(before, status.get("print_stats") if isinstance(status, dict) else None)
+    # Either page may have observed a higher counter while query was in flight.
+    checked = observed_job(now, status.get("print_stats") if isinstance(status, dict) else None)
     if not checked or not now or checked["job_id"] != before["job_id"] or now["job_id"] != before["job_id"]:
         raise PrinterError(tr(CANCEL_CHANGED))
     return client.cancel()
@@ -197,6 +247,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.on_moved = None   # plugin: on_moved(serial) keeps that a cloud U1's spools moved (cloud_links_moved)
         self._moved = {}   # serial -> None (done in this process) or time.monotonic() of the next try
         self._move_waits = {}   # serial -> tries a head didn't say what it holds (MOVE_PATIENCE, then it is skipped)
+        self.print_runs = PrintRuns()
         self._reset_printer_state()
         self.jobs = queue.Queue()
         self.thumbs = queue.Queue(THUMB_QUEUE)
@@ -230,7 +281,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
         self.links_cached = False   # self.bindings came from the saved list (load_spool_cache), not a Spoolman read
         self.last_heads, self.last_view, self.last_rfid = None, None, None
-        self.active_job = None
+        if self.target:
+            self.print_runs.leave_dashboard((self.target.host, self.target.api_key))
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
         self.last_frame_at = 0.0
         self.frame_interval = FRAME_MIN_INTERVAL   # the camera_fps ceiling
@@ -279,8 +331,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if self.target is None and self.client is None:
                 return
             self.generation += 1
-            self.target, self.client = None, None
             self._reset_printer_state()
+            self.target, self.client = None, None
 
     def touch(self, camera=None, screen=None, stock=None):
         if stock:
@@ -524,8 +576,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 view["bindings"] = {str(k): v for k, v in self.bindings.items()}
                 view["firmware"] = dict(self.firmware)
                 view["features"] = u1.features(self.gcode_cmds)
-                self.active_job = observed_job(self.active_job, view)
-                view["job_id"] = self.active_job["job_id"] if self.active_job else ""
+                view["job_id"] = self.print_runs.observe((target.host, target.api_key), view)
                 self.last_view, self.last_state = view, view["state"]
             self._rfid_follow(view, gen)
             if self._current(gen):
@@ -592,7 +643,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             if gen == self.generation:
                 self.firmware_sure, self.firmware_retry_at = False, 0.0
-                self.active_job = None
+                if self.target:
+                    self.print_runs.observe((self.target.host, self.target.api_key), None)
 
     def _rfid_follow(self, view, gen):
         """Publish once when a toolhead reads a different tag than before (not on the first status)."""
@@ -1054,14 +1106,13 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         return self._client().resume()
 
     def cmd_cancel(self, job=None):
-        gen, client, _ = self._ctx()
+        gen, client, target = self._ctx()
 
         def latest(consume=None):
             with self.lock:
-                current = self.active_job if gen == self.generation and client is self.client else None
-                if current and current["job_id"] == consume:
-                    self.active_job = None
-                return current
+                if gen == self.generation and client is self.client:
+                    return self.print_runs.latest((target.host, target.api_key), consume)
+                return None
 
         return cancel_confirmed(client, job, latest)
 

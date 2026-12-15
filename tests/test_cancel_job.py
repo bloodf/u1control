@@ -90,6 +90,70 @@ class Dashboard(unittest.TestCase):
             self.svc.cmd_cancel(self.job)
         self.client.cancel.assert_called_once_with()
 
+    def test_newer_observation_while_verifying_the_same_name(self):
+        original = self.client.query
+
+        def verify(_objects):
+            self.client.query = original
+            self.observe(total_duration=185)
+            return sample(total_duration=182)
+
+        self.client.query = verify
+        with self.assertRaises(PrinterError):
+            self.svc.cmd_cancel(self.job)
+        self.client.cancel.assert_not_called()
+
+    def test_either_page_can_observe_a_restart(self):
+        other = FakeClient(HOST, "", status=sample())
+        cards = [{"host": "http://" + HOST + ":80/"}]
+        fleet.summary([], "")
+        self.addCleanup(fleet.summary, [], "", runs=self.svc.print_runs)
+
+        def card(**changes):
+            other.status = sample(**changes)
+            view = fleet.summary(cards, HOST, factory=lambda *_: other, runs=self.svc.print_runs)[0]
+            return shown(view)
+
+        original_card = card()
+        self.assertNotEqual(original_card, self.job)
+        with self.assertRaises(PrinterError):
+            self.svc.cmd_cancel(original_card)
+        with self.assertRaises(PrinterError):
+            fleet.act(cards, cards[0]["host"], "cancel", job=self.job, runs=self.svc.print_runs)
+        card(state="complete")
+        started = card()
+        self.assertNotEqual(original_card, started)
+        with self.assertRaises(PrinterError):
+            self.svc.cmd_cancel(self.job)
+        self.client.cancel.assert_not_called()
+        self.observe(total_duration=189)
+        with self.assertRaises(PrinterError):
+            fleet.act(cards, cards[0]["host"], "cancel", job=started, runs=self.svc.print_runs)
+        self.assertNotIn("cancel", other.calls)
+        new = card()
+        self.assertNotEqual(new, started)
+        self.svc.cmd_cancel(self.observe())
+        self.client.cancel.assert_called_once_with()
+        with self.assertRaises(PrinterError):
+            fleet.act(cards, cards[0]["host"], "cancel", job=new, runs=self.svc.print_runs)
+        self.assertNotIn("cancel", other.calls)
+
+    def test_dashboard_switch_keeps_the_listed_fleet_printer(self):
+        fleet.summary([], "")
+        self.addCleanup(fleet.summary, [], "", runs=self.svc.print_runs)
+        cards = [{"host": HOST}]
+        other = FakeClient(HOST, "", status=sample())
+        job = shown(fleet.summary(cards, HOST, factory=lambda *_: other, runs=self.svc.print_runs)[0])
+
+        def switch(_objects):
+            self.svc.set_target(Target("192.0.2.92"))
+            return sample()
+
+        other.query = switch
+        fleet.act(cards, HOST, "cancel", job=job, runs=self.svc.print_runs)
+        self.assertEqual(other.calls.count("cancel"), 1)
+        self.client.cancel.assert_not_called()
+
     def test_target_switch_during_last_check(self):
         def switch(_objects):
             self.svc.set_target(Target("192.0.2.92"))

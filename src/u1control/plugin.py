@@ -1020,11 +1020,12 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         asked again) the last answer is the reply, so pool threads never pile up. A printer OrcaSlicer doesn't let the
         plugin reach (added this session) is not asked: its card says so and the page offers Allow (fleet_allow)."""
         named, active = self._fleet_printers()
+        runs = service(self._post).print_runs
 
         def act():
             try:
                 log("fleet: %s on %s" % (action[1], action[0]))
-                result = fleet.act(named, action[0], action[1], same=settings.same_printer, job=job)
+                result = fleet.act(named, action[0], action[1], same=settings.same_printer, job=job, runs=runs)
                 self._post({"type": "reply", "id": rid, "result": result})
             except Exception as e:
                 log("fleet action failed: %r" % e)
@@ -1033,7 +1034,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         def poll():
             global _fleet_last
             try:
-                cards = fleet.summary(named, active["host"] if active else "", camera, same=settings.same_printer, allowed=reachable)
+                cards = fleet.summary(named, active["host"] if active else "", camera,
+                                      same=settings.same_printer, allowed=reachable, runs=runs)
                 _fleet_last = {"printers": cards}
                 self._post({"type": "reply", "id": rid, "result": _fleet_last})
                 answered = [c["host"] for c in cards if c["online"]]
