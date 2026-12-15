@@ -609,7 +609,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         if not ace:
             lines, mode = P.gcode.process(lines, cfg, {**options, **P.cover_fans(prefs), "purifier": purifier}, mapping,
                                         heads, P.VERSION)
-            lines = P.gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
+            lines = P.gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
         now = P._still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)

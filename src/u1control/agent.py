@@ -681,7 +681,7 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
                     raise JobError(tr("%s. Pick other slots in the print dialog, or load the filament.") % "; ".join(problems))
         if not done and not ace:
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
-            lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"))
+            lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)
         return tmp, mapping, filaments, choice, done
     except BaseException:
