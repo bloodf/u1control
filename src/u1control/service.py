@@ -276,6 +276,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if (gen is not None or command in FILE_CHANGES) and (type(gen) is not int or gen != current):
             self.publish({"type": "reply", "id": request_id, "error": tr(STALE)})
             return
+        if command in FILE_CHANGES:
+            args = args.copy()   # keep the selected path, revision and destination while queued
+            if command == "print_file" and isinstance(args.get("extruder_map"), list):
+                args["extruder_map"] = args["extruder_map"].copy()
         job = (request_id, command, args, (current, client, target))
         if command in DEDICATED:   # E-stop, pause, cancel and downloads must not queue behind a slow command
             threading.Thread(target=self._run, args=job, name="u1control-" + str(command), daemon=True).start()
@@ -362,6 +366,13 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
 
     def _client(self):
         return self._ctx()[1]
+
+    def _read_directory(self, path, **options):
+        gen, client, _ = self._ctx()
+        listing = client.directory(path, **options)
+        if not self._current(gen):
+            raise PrinterError(tr(STALE))
+        return gen, listing
 
     def _current(self, gen):
         with self.lock:

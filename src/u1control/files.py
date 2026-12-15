@@ -34,13 +34,25 @@ COVER_SUFFIX = "_cover"            # '<video>_cover.jpg' is a video's cover, '<v
 COVER_MAX = 1024 * 1024            # bytes: a cover is 30-45 kB; a bigger picture is never sent to the page
 STAMP_RE = re.compile(r"^(.+)_\d{14}$")   # '<print name>_<YYYYMMDDHHMMSS>'
 UNKNOWN_JOB = "Could not check the active print. Try again when the U1 reports its status."
+FILE_CHANGED = "The file changed or is unavailable. Refresh Files and select it again."
 
 
 class FilesMixin:
 
+    def _read_directory(self, path, **options):
+        """Single-printer hosts use a fixed generation. Service checks its selection across the read."""
+        return 0, self._client().directory(path, **options)
+
+    def _file_listing(self, path, **options):
+        """A failed lookup cannot establish that a name is free or unique."""
+        gen, listing = self._read_directory(path, **options)
+        if not isinstance(listing, dict) or any(not isinstance(listing.get(k, []), list) for k in ("files", "dirs")):
+            raise PrinterError(tr(FILE_CHANGED))
+        return gen, listing
+
     def cmd_files(self, path=GCODE_ROOT):
         path = _safe_path(path)
-        listing = self._client().directory(path)
+        gen, listing = self._file_listing(path)
         dirs = [{"name": d["dirname"], "modified": d.get("modified"), "size": d.get("size")}
                 for d in _entries(listing, "dirs", "dirname")]
         files = []
@@ -48,26 +60,31 @@ class FilesMixin:
             name = f["filename"]
             files.append({"name": name, "size": f.get("size"), "modified": f.get("modified"),
                           "time": f.get("estimated_time"), "weight": f.get("filament_weight_total"),
-                          "thumb": _best_thumb(f), "revision": _file_revision(path, f)})
+                          "thumb": _best_thumb(f), "revision": _file_revision(path, f, gen)})
         return {"path": path, "dirs": sorted(dirs, key=lambda d: d["name"].lower()),
                 "files": sorted(files, key=lambda f: -(_number(f["modified"]) or 0)),
                 "disk": listing.get("disk_usage")}
 
     def cmd_file_revision(self, path):
         """Re-read the selected path. Print again has no open Files list to take this from."""
-        path = _safe_path(path)
+        return self._file_selection(_safe_path(path))[0]
+
+    def _file_selection(self, path):
         if "/" in path:
             folder, name = path.rsplit("/", 1)
-            listing = self._client().directory(folder)
+            gen, listing = self._file_listing(folder)
             if not any(d["dirname"] == name for d in _entries(listing, "dirs", "dirname")):
-                versions = {_file_revision(folder, f) for f in _entries(listing, "files", "filename") if f["filename"] == name}
-                if len(versions) == 1:
-                    return versions.pop()
-        raise PrinterError(tr("The file changed or is unavailable. Refresh Files and select it again."))
+                matches = [f for f in _entries(listing, "files", "filename") if f["filename"] == name]
+                if len(matches) == 1:
+                    return _file_revision(folder, matches[0], gen), listing
+        raise PrinterError(tr(FILE_CHANGED))
 
     def _check_file(self, path, revision):
-        if revision is not None and self.cmd_file_revision(path) != revision:
-            raise PrinterError(tr("The file changed or is unavailable. Refresh Files and select it again."))
+        if revision is not None:
+            current, listing = self._file_selection(path)
+            if current != revision:
+                raise PrinterError(tr(FILE_CHANGED))
+            return listing
 
     def cmd_thumbnail(self, path, thumb=None):
         """thumb: the relative_path the file listing gave (saves a metadata request); else looked up."""
@@ -174,8 +191,9 @@ class FilesMixin:
                              "/ \\ : * ? \" < > | or control characters") % NAME_MAX)
         if name == old:
             return {"path": path}
-        self._check_file(path, revision)
-        files, dirs = self._names(folder)
+        # Check source and destination in the same snapshot. A later names-only read can see a replacement.
+        listing = self._check_file(path, revision)
+        files, dirs = self._names(folder, listing)
         if old not in files and old not in dirs:
             raise ValueError(tr("%s is no longer in %s; nothing was renamed") % (old, folder))
         if name in files or name in dirs:
@@ -188,9 +206,10 @@ class FilesMixin:
         self._client().move(path, dest)
         return {"path": dest}
 
-    def _names(self, folder):
+    def _names(self, folder, listing=None):
         """(file names, folder names) in a printer folder."""
-        listing = self._client().directory(folder, extended=False)
+        if listing is None:
+            _, listing = self._file_listing(folder, extended=False)
         return ({e["filename"] for e in _entries(listing, "files", "filename")},
                 {e["dirname"] for e in _entries(listing, "dirs", "dirname")})
 
@@ -314,9 +333,9 @@ def _entries(listing, kind, key):
             and not e[key].startswith(".") and "/" not in e[key] and "\x00" not in e[key]] if isinstance(raw, list) else []
 
 
-def _file_revision(folder, row):
-    """Bind the facts displayed in Files to this path. A name alone can point to a replacement."""
-    facts = [folder, row["filename"], row.get("size"), row.get("modified"), row.get("estimated_time"),
+def _file_revision(folder, row, gen):
+    """Bind the displayed facts to this path and printer selection."""
+    facts = [gen, folder, row["filename"], row.get("size"), row.get("modified"), row.get("estimated_time"),
              row.get("filament_weight_total"), _best_thumb(row), row.get("uuid"), row.get("sha256")]
     return hashlib.sha256(json.dumps(facts, separators=(",", ":")).encode()).hexdigest()
 

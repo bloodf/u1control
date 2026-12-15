@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path[:0] = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests")]
 
@@ -81,6 +82,63 @@ class FolderTests(unittest.TestCase):
             {"filename": "a.gcode", "size": 81, "modified": 12, "estimated_time": 30},
             {"filename": "b.gcode", "size": 81, "modified": 12, "estimated_time": 30}]}
         return self.run_cmd("files", path="gcodes")["result"]["files"][0]["revision"]
+
+    def test_file_revision_belongs_to_one_selection_even_after_switching_back(self):
+        revision = self._listed()
+        other = fakes.FakePrinter()
+        self.addCleanup(other.close)
+        other.listing = self.fake.listing
+        for device in (other, self.fake):
+            self.svc.set_target(Target(device.host))
+            result = self.run_cmd("delete", path="gcodes/a.gcode", revision=revision)
+            self.assertIn("file changed", result.get("error", ""))
+            self.assertNotEqual(self.run_cmd("file_revision", path="gcodes/a.gcode")["result"], revision)
+        self.assertEqual((self.fake.deleted, other.deleted), ([], []))
+
+    def test_file_reply_does_not_outlive_the_printer_queried(self):
+        self._listed()
+        other = fakes.FakePrinter()
+        self.addCleanup(other.close)
+
+        def switch(*args, **kwargs):
+            self.svc.set_target(Target(other.host))
+            return self.fake.listing
+
+        self.svc.client.directory = switch
+        self.assertIn("selected printer changed", self.run_cmd("files", path="gcodes").get("error", ""))
+
+    def test_queued_file_actions_keep_the_original_arguments_and_toolhead_map(self):
+        revision = self._listed()
+        args = {"path": "gcodes/a.gcode", "revision": revision, "extruder_map": [0, 1, 2, 3]}
+        with mock.patch.object(self.svc.jobs, "put") as enqueue:
+            self.svc.submit(777, "print_file", args, self.svc.generation)
+        args["extruder_map"].reverse()
+        args.pop("revision")
+        args["path"] = "gcodes/b.gcode"
+        self.assertEqual(enqueue.call_args.args[0][2],
+                         {"path": "gcodes/a.gcode", "revision": revision, "extruder_map": [0, 1, 2, 3]})
+
+    def test_identical_duplicate_rows_are_ambiguous(self):
+        revision = self._listed()
+        self.fake.listing["files"].append(self.fake.listing["files"][0].copy())
+        answer = self.run_cmd("delete", path="gcodes/a.gcode", revision=revision)
+        self.assertIn("file changed", answer.get("error", ""))
+        self.assertEqual(self.fake.deleted, [])
+
+    def test_malformed_listing_cannot_clear_a_move_destination(self):
+        revision = self._listed()
+        self.svc.client.directory = lambda path, **kw: ({"files": "invalid"} if path == "gcodes/sub" else self.fake.listing)
+        result = self.run_cmd("move", path="gcodes/a.gcode", folder="gcodes/sub", revision=revision)
+        self.assertIn("error", result)
+        self.assertEqual(self.fake.moved, [])
+
+    def test_rename_checks_source_and_destination_in_one_listing(self):
+        revision = self._listed()
+        with mock.patch.object(self.svc.client, "directory", return_value=self.fake.listing) as listing:
+            result = self.run_cmd("rename", path="gcodes/a.gcode", name="next.gcode", revision=revision)
+        self.assertIn("result", result)
+        self.assertEqual(listing.call_count, 1)
+        self.assertEqual(self.fake.moved, [("gcodes/a.gcode", "gcodes/next.gcode")])
 
     def test_every_reviewed_file_operation_rechecks_the_printer_without_a_ui_refresh(self):
         for change in ({"size": 82}, {"modified": 12.5}, {"estimated_time": 31}, {"filament_weight_total": 7},
