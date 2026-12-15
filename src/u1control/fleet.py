@@ -14,13 +14,14 @@ import time
 import u1
 from i18n import tr
 from moonraker import REACH_REASONS, Moonraker, PrinterError
-from service import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA
+from service import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA, cancel_confirmed, observed_job
 
 TIMEOUT = 3.0            # s per request: an answer later than this is an offline card, not a slow tab
 MAX_WORKERS = 8
 
-_lock = threading.Lock()   # guards the four maps below (pool threads of one summary, and act())
+_lock = threading.Lock()   # guards the maps below (pool threads of one summary, and act())
 _clients = {}      # (host, api_key) -> Moonraker: keeps the port each printer answered on
+_jobs = {}        # (host, api_key) -> last observed active print on this connection
 _estimates = {}    # (host, file name) -> the slicer's estimated_time of the print running now (None: the file has none)
 _cameras = {}      # host -> "extended" | "stock": the picture path that answered last
 _keepalive = {}    # host -> time.monotonic() of the last camera.start_monitor
@@ -31,6 +32,7 @@ def _client(host, key, factory):
     with _lock:
         client = _clients.get((host, key))
         if client is None:
+            _jobs.pop((host, key), None)
             client = _clients[(host, key)] = factory(host, key)
             client.timeout = TIMEOUT   # every request, not only the pictures: one slow printer stays a short wait
         return client
@@ -120,11 +122,14 @@ def printer_status(printer, active, camera, factory=Moonraker, allowed=lambda ho
     card = {"host": host, "name": printer.get("name") or "", "active": active, "online": False, "error": "",
             "state": "offline", "filename": "", "progress": None, "left": None, "nozzle": None, "bed": None, "image": None,
             "permission": False}
+    key = (host, printer.get("api_key") or "")
     if not allowed(host):
+        with _lock:
+            _jobs.pop(key, None)
         card["permission"] = True
         return card
     try:   # PermissionError, PrinterError, OSError, a bad answer: this card is offline, the rest go on
-        client = _client(host, printer.get("api_key") or "", factory)
+        client = _client(*key, factory)
         view = u1.summarize(client.query(u1.STATUS_OBJECTS))
         busy = u1.is_busy(view["state"])
         if busy:
@@ -139,8 +144,14 @@ def printer_status(printer, active, camera, factory=Moonraker, allowed=lambda ho
         if camera:
             found["image"] = _picture(client, host)
     except Exception as e:
+        with _lock:
+            _jobs.pop(key, None)
         card["error"] = str(e) if isinstance(e, (PrinterError, PermissionError)) else tr(REACH_REASONS["failed"])
         return card
+    with _lock:
+        if _clients.get(key) is client:
+            job = _jobs[key] = observed_job(_jobs.get(key), view)
+            found["job_id"] = job["job_id"] if job else ""
     card.update(found)
     return card
 
@@ -151,6 +162,7 @@ def _prune(printers):
     with _lock:
         for key in [k for k in _clients if k[0] not in hosts]:
             del _clients[key]
+            _jobs.pop(key, None)
         for key in [k for k in _estimates if k[0] not in hosts]:
             del _estimates[key]
         for name in (_cameras, _keepalive):
@@ -173,13 +185,24 @@ def summary(printers, active_host, camera=False, factory=Moonraker, same=lambda 
 ACTIONS = ("pause", "resume", "cancel")
 
 
-def act(printers, host, action, factory=Moonraker, same=lambda a, b: a == b):
+def act(printers, host, action, factory=Moonraker, same=lambda a, b: a == b, *, job=None):
     """Pause, resume or cancel the print on the printer at `host`, which must be one of `printers` (no other host)."""
     if action not in ACTIONS:
         raise ValueError(tr("unknown command %s") % action)
     printer = next((p for p in printers if same(p["host"], host)), None)
     if printer is None:
         raise ValueError(tr("that printer is not in the list"))
-    client = _client(printer["host"], printer.get("api_key") or "", factory)
-    getattr(client, action)()
+    key = (printer["host"], printer.get("api_key") or "")
+    client = _client(*key, factory)
+    if action == "cancel":
+        def latest(consume=None):
+            with _lock:
+                current = _jobs.get(key) if _clients.get(key) is client else None
+                if current and current["job_id"] == consume:
+                    _jobs.pop(key)
+                return current
+
+        cancel_confirmed(client, job, latest)
+    else:
+        getattr(client, action)()
     return {"host": printer["host"], "action": action}

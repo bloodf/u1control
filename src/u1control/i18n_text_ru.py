@@ -3,6 +3,7 @@ page; the U1 is "принтер", so it takes masculine forms. Shared terms: п�
 таймлапс. Placeholders keep their order. Machine-assisted; a native speaker's review is welcome."""
 
 RU = {
+    "The active print changed or could not be verified. Nothing was cancelled.": "Текущая печать изменилась или её не удалось проверить. Ничего не отменено.",
     "T%d changed. Check the spool, nozzle and pressure advance before saving again.": "Данные T%d изменились. Проверьте катушку, сопло и опережение давления перед повторным сохранением.",
     "The file changed or is unavailable. Refresh Files and select it again.": "Файл изменён или недоступен. Обновите список файлов и выберите его снова.",
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "При внешней настройке печати отправка через U1 Control отключена. Используйте профиль прямого подключения по локальной сети и отключите агенты принтера.",

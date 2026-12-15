@@ -4,8 +4,7 @@ import Button from 'primevue/button';
 import { OuiEmpty, OuiIcon, OuiJob, OuiPanel, OuiReadout, OuiStatus, type OuiState } from '@orca-plugins/ui-foundation/src/components';
 import { calendar, clock, files, hourglass, layers, pause as pauseIcon, play, x } from '@orca-plugins/ui-foundation/src/icons';
 import PrinterFigure from './PrinterFigure.vue';
-import { s, run, tracker, controlsOff, guidedWhy, printing, printerName, stale, printFile } from '../app/store';
-import { ask } from '../core/dialog';
+import { s, run, tracker, controlsOff, guidedWhy, printing, printerName, stale, printFile, confirmCancel } from '../app/store';
 import { t, tMaybe, fmt } from '../core/i18n';
 
 // The Dashboard's status block, in three shapes. A print that runs or is paused: the file, the percentage, the times,
@@ -49,9 +48,8 @@ async function again() {
   await printFile(t('act.printAgain'), name.split('/').pop() ?? name, path, row.result);
 }
 async function cancel() {
-  if (!await ask({ title: t('confirm.cancel.title'), text: t('confirm.cancel.text', { printer: printerName.value }),
-    yes: t('confirm.cancel.yes'), no: t('confirm.cancel.no'), danger: true })) return;
-  await run({ key: 'cancel', label: t('act.cancel'), cmd: 'cancel', okText: t('ok.cancel'), timeoutMs: 15000 });
+  const job = await confirmCancel(printerName.value, () => controlsOff.value ? null : st.value);
+  if (job) await run({ key: 'cancel', label: t('act.cancel'), cmd: 'cancel', args: { job }, okText: t('ok.cancel'), timeoutMs: 15000 });
 }
 </script>
 

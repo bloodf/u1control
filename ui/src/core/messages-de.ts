@@ -157,6 +157,7 @@ export const de: Record<MessageKey, string> = {
 
   'confirm.cancel.title': 'Druck abbrechen?',
   'confirm.cancel.text': 'Den laufenden Druck auf {printer} abbrechen? Er kann danach nicht fortgesetzt werden.',
+  'confirm.cancel.changed': 'Der laufende Druck hat sich geändert oder konnte nicht überprüft werden. Es wurde nichts abgebrochen.',
   'confirm.cancel.yes': 'Druck abbrechen',
   'confirm.cancel.no': 'Weiterdrucken',
   'confirm.estop.title': 'Not-Aus',

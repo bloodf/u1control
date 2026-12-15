@@ -154,6 +154,37 @@ export const controlsOff = computed(() => {
 /** E-stop stays usable for a known printer even when its status is offline or late (urgent path, no queue). */
 export const estopReason = computed(() => (readOnly.value ? readOnly.value : targetKnown.value ? '' : s.phase === 'noTarget' ? t('reason.noTarget') : t('reason.waiting')));
 export const busy = computed(() => !!s.status?.busy);
+type ActivePrint = Pick<Status, 'state' | 'filename' | 'job_id' | 'total_duration' | 'print_duration'>;
+
+/** A later job can reuse the same path. Once the original has ended, the question stays obsolete. */
+export async function confirmCancel(printer: string, read: () => ActivePrint | null | undefined) {
+  const first = read(), epoch = s.epoch;
+  if (!first || !['printing', 'paused'].includes(first.state)) return;
+  const filename = first.filename ?? '', jobId = first.job_id;
+  let total = first.total_duration, elapsed = first.print_duration, changed = false;
+  const check = (now: ActivePrint | null | undefined) => {
+    if (!now || now.job_id !== jobId || !['printing', 'paused'].includes(now.state) || (now.filename ?? '') !== filename ||
+        (total != null && (now.total_duration == null || now.total_duration < total)) ||
+        (elapsed != null && (now.print_duration == null || now.print_duration < elapsed))) {
+      changed = true;
+    } else {
+      total = now.total_duration;
+      elapsed = now.print_duration;
+    }
+  };
+  const stop = watch(read, check, { flush: 'sync' });
+  try {
+    if (!await ask({ title: t('confirm.cancel.title'), text: t('confirm.cancel.text', { printer }) + (filename ? '\n' + filename : ''),
+      yes: t('confirm.cancel.yes'), no: t('confirm.cancel.no'), danger: true })) return;
+    check(read());
+    if (changed || !jobId || !filename || epoch !== s.epoch) {
+      tracker.notify('info', t('confirm.cancel.changed'));
+      return;
+    }
+    return { filename, job_id: jobId };
+  } finally { stop(); }
+}
+
 /** Same question and urgent path from the app bar on every tab: one press away, never queued behind another command. */
 export async function estop(): Promise<void> {
   if (!await ask({ title: t('confirm.estop.title'), text: t('confirm.estop.text', { printer: printerName.value }),

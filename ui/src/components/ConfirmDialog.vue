@@ -34,7 +34,7 @@ function confirm() { close(dialog.input ? dialog.inputValue : true); }
   </Dialog>
 </template>
 <style>
-.dlg-text { white-space: pre-line; margin-bottom: var(--oui-s3); }
+.dlg-text { white-space: pre-line; overflow-wrap: anywhere; margin-bottom: var(--oui-s3); }
 .dlg-choices { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--oui-s2); max-height: 300px; overflow: auto; }
 .dlg-choice { width: 100%; justify-content: flex-start; }
 </style>

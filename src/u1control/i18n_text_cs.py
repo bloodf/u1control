@@ -3,6 +3,7 @@ the U1 is "tiskárna", so it takes feminine forms ("U1 je zaneprázdněná"). Pl
 Machine-assisted; a native speaker's review is welcome."""
 
 CS = {
+    "The active print changed or could not be verified. Nothing was cancelled.": "Probíhající tisk se změnil nebo ho nelze ověřit. Nic se nezrušilo.",
     "T%d changed. Check the spool, nozzle and pressure advance before saving again.": "Údaje T%d se změnily. Před dalším uložením zkontroluj cívku, trysku a předstih tlaku.",
     "The file changed or is unavailable. Refresh Files and select it again.": "Soubor se změnil nebo není dostupný. Obnov seznam souborů a vyber ho znovu.",
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "Při externím nastavení tisku je odesílání přes U1 Control vypnuté. Použij profil s přímým připojením k síti LAN a vypni agenty tiskárny.",

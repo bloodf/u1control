@@ -152,6 +152,7 @@ export const pl: Record<PolishKey, string> = {
   'status.machine.HOMING_ORIGIN_CALIBRATION': 'Kalibracja pozycji bazowej',
   'confirm.cancel.title': 'Anulować wydruk?',
   'confirm.cancel.text': 'Anulować bieżący wydruk na drukarce {printer}? Potem nie da się go wznowić.',
+  'confirm.cancel.changed': 'Bieżący wydruk zmienił się lub nie udało się go zweryfikować. Niczego nie anulowano.',
   'confirm.cancel.yes': 'Anuluj druk',
   'confirm.cancel.no': 'Drukuj dalej',
   'confirm.estop.title': 'Zatrzymanie awaryjne',

@@ -16,6 +16,11 @@ def _m(pt, es, de, zh):
 
 
 MESSAGES = {
+    "The active print changed or could not be verified. Nothing was cancelled.": _m(
+        "A impressão em andamento mudou ou não pôde ser verificada. Nada foi cancelado.",
+        "La impresión en curso cambió o no se pudo verificar. No se canceló nada.",
+        "Der laufende Druck hat sich geändert oder konnte nicht überprüft werden. Es wurde nichts abgebrochen.",
+        "当前打印任务已更改或无法确认。未取消任何打印任务。"),
     "T%d changed. Check the spool, nozzle and pressure advance before saving again.": _m(
         "T%d mudou. Confira a bobina, o bico e o avanço de pressão antes de salvar novamente.",
         "T%d ha cambiado. Comprueba la bobina, la boquilla y el avance de presión antes de volver a guardar.",

@@ -156,6 +156,7 @@ export const zhCN: Record<MessageKey, string> = {
 
   'confirm.cancel.title': '取消打印？',
   'confirm.cancel.text': '取消 {printer} 上当前的打印？取消后无法继续。',
+  'confirm.cancel.changed': '当前打印任务已更改或无法确认。未取消任何打印任务。',
   'confirm.cancel.yes': '取消打印',
   'confirm.cancel.no': '不取消',
   'confirm.estop.title': '紧急停止',

@@ -137,10 +137,15 @@ class Fleet(unittest.TestCase):
     def test_actions_only_on_a_listed_printer_with_its_key(self):
         make = self.factory(**{"192.0.2.11": {"status": printing()}})
         printers = [{"name": "A", "host": "192.0.2.10"}, {"name": "B", "host": "192.0.2.11", "api_key": "kb"}]
+        card = fleet.summary(printers[1:], "", factory=make)[0]
+        job = {"job_id": card["job_id"], "filename": card["filename"]}
+        self.assertEqual(self.clients["192.0.2.11"].calls, ["query", "metadata benchy.gcode"])
         for action in fleet.ACTIONS:
-            self.assertEqual(fleet.act(printers, "http://192.0.2.11/", action, factory=make, same=settings.same_printer),
+            self.assertEqual(fleet.act(printers, "http://192.0.2.11/", action, factory=make,
+                                       same=settings.same_printer, job=job if action == "cancel" else None),
                              {"host": "192.0.2.11", "action": action})
-        self.assertEqual(self.clients["192.0.2.11"].calls, ["pause", "resume", "cancel"])
+        self.assertEqual(self.clients["192.0.2.11"].calls,
+                         ["query", "metadata benchy.gcode", "pause", "resume", "query", "cancel"])
         self.assertEqual(self.clients["192.0.2.11"].key, "kb")
         with self.assertRaises(ValueError):
             fleet.act(printers, "198.51.100.7", "pause", factory=make)   # not saved: never asked

@@ -155,6 +155,7 @@ export const en = {
 
   'confirm.cancel.title': 'Cancel the print?',
   'confirm.cancel.text': 'Cancel the current print on {printer}? It can’t be resumed afterwards.',
+  'confirm.cancel.changed': 'The active print changed or could not be verified. Nothing was cancelled.',
   'confirm.cancel.yes': 'Cancel print',
   'confirm.cancel.no': 'Keep printing',
   'confirm.estop.title': 'Emergency stop',
@@ -1139,6 +1140,7 @@ export const ptBR: Record<MessageKey, string> = {
 
   'confirm.cancel.title': 'Cancelar a impressão?',
   'confirm.cancel.text': 'Cancelar a impressão atual em {printer}? Não será possível retomá-la depois.',
+  'confirm.cancel.changed': 'A impressão em andamento mudou ou não pôde ser verificada. Nada foi cancelado.',
   'confirm.cancel.yes': 'Cancelar impressão',
   'confirm.cancel.no': 'Continuar imprimindo',
   'confirm.estop.title': 'Parada de emergência',

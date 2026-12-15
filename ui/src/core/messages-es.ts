@@ -156,6 +156,7 @@ export const es: Record<MessageKey, string> = {
 
   'confirm.cancel.title': '¿Cancelar la impresión?',
   'confirm.cancel.text': '¿Cancelar la impresión en curso en {printer}? Después no se podrá reanudar.',
+  'confirm.cancel.changed': 'La impresión en curso cambió o no se pudo verificar. No se canceló nada.',
   'confirm.cancel.yes': 'Cancelar impresión',
   'confirm.cancel.no': 'Seguir imprimiendo',
   'confirm.estop.title': 'Parada de emergencia',

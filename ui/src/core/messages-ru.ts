@@ -154,6 +154,7 @@ export const ru: Record<RussianKey, string> = {
   'status.machine.HOMING_ORIGIN_CALIBRATION': 'Калибровка исходной позиции',
   'confirm.cancel.title': 'Отменить печать?',
   'confirm.cancel.text': 'Отменить текущую печать на {printer}? Потом её нельзя будет возобновить.',
+  'confirm.cancel.changed': 'Текущая печать изменилась или её не удалось проверить. Ничего не отменено.',
   'confirm.cancel.yes': 'Отменить печать',
   'confirm.cancel.no': 'Продолжить печать',
   'confirm.estop.title': 'Аварийная остановка',

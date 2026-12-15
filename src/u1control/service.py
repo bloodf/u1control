@@ -18,6 +18,7 @@ import math
 import multiace_preflight
 import queue
 import re
+import secrets
 import threading
 import time
 import traceback
@@ -73,6 +74,50 @@ FOLLOW_RETRY, FOLLOW_RETRY_MAX = 30.0, 300.0   # s: spool follow back-off after 
 SAME_SPOOL = u1.DELTA_E_NEAR / 2   # a loaded head this close to its bound spool still holds it (was 60 of redmean 120)
 MOVE_PATIENCE = 10   # Spoolman location move: tries a loaded head may not say what it holds before it is left out
 FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware Config API gave no clear answer
+
+
+CANCEL_CHANGED = "The active print changed or could not be verified. Nothing was cancelled."
+_RUN_TIMES = ("total_duration", "print_duration")
+
+
+def observed_job(previous, status):
+    """Identify a continuous run, not a file. Klipper may start the same path again."""
+    if not isinstance(status, dict) or not u1.is_busy(status.get("state")):
+        return None
+    name = status.get("filename")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    same = previous is not None and previous["filename"] == name
+    current = {"filename": name}
+    for key in _RUN_TIMES:
+        value = status.get(key)
+        if value is not None and (type(value) not in (int, float) or value < 0
+                                  or (isinstance(value, float) and not math.isfinite(value))):
+            return None
+        if same and previous[key] is not None and (value is None or value < previous[key]):
+            same = False
+        current[key] = value
+    current["job_id"] = previous["job_id"] if same else secrets.token_hex(12)
+    return current
+
+
+def cancel_confirmed(client, job, latest):
+    """Recheck the print on the bound connection, without holding a lock across I/O."""
+    if getattr(client, "read_only", False) is True:
+        raise snapcloud.ReadOnly(tr(snapcloud.READ_ONLY))
+    before = latest()
+    if (not before or not isinstance(job, dict) or job.get("job_id") != before["job_id"]
+            or job.get("filename") != before["filename"]):
+        raise PrinterError(tr(CANCEL_CHANGED))
+    try:
+        status = client.query({"print_stats": ["state", "filename", *_RUN_TIMES]})
+    finally:
+        # Consume this confirmation once, even if the read failed. A new poll can authorize a new question.
+        now = latest(consume=before["job_id"])
+    checked = observed_job(before, status.get("print_stats") if isinstance(status, dict) else None)
+    if not checked or not now or checked["job_id"] != before["job_id"] or now["job_id"] != before["job_id"]:
+        raise PrinterError(tr(CANCEL_CHANGED))
+    return client.cancel()
 
 
 class Target:
@@ -185,6 +230,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.spools_fresh = False   # a Spoolman read this generation made self.spools; else it is the saved list
         self.links_cached = False   # self.bindings came from the saved list (load_spool_cache), not a Spoolman read
         self.last_heads, self.last_view, self.last_rfid = None, None, None
+        self.active_job = None
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
         self.last_frame_at = 0.0
         self.frame_interval = FRAME_MIN_INTERVAL   # the camera_fps ceiling
@@ -273,9 +319,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             current, client, target = self.generation, self.client, self.target
         # A file action belongs to the printer that listed the path. Between selections there is no default.
-        if (gen is not None or command in FILE_CHANGES) and (type(gen) is not int or gen != current):
+        if (gen is not None or command in FILE_CHANGES or command == "cancel") and (type(gen) is not int or gen != current):
             self.publish({"type": "reply", "id": request_id, "error": tr(STALE)})
             return
+        if command == "cancel" and isinstance(args.get("job"), dict):
+            args = {**args, "job": args["job"].copy()}
         if command in FILE_CHANGES:
             args = args.copy()   # keep the selected path, revision and destination while queued
             if command == "print_file" and isinstance(args.get("extruder_map"), list):
@@ -476,6 +524,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 view["bindings"] = {str(k): v for k, v in self.bindings.items()}
                 view["firmware"] = dict(self.firmware)
                 view["features"] = u1.features(self.gcode_cmds)
+                self.active_job = observed_job(self.active_job, view)
+                view["job_id"] = self.active_job["job_id"] if self.active_job else ""
                 self.last_view, self.last_state = view, view["state"]
             self._rfid_follow(view, gen)
             if self._current(gen):
@@ -542,6 +592,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             if gen == self.generation:
                 self.firmware_sure, self.firmware_retry_at = False, 0.0
+                self.active_job = None
 
     def _rfid_follow(self, view, gen):
         """Publish once when a toolhead reads a different tag than before (not on the first status)."""
@@ -1002,8 +1053,17 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
     def cmd_resume(self):
         return self._client().resume()
 
-    def cmd_cancel(self):
-        return self._client().cancel()
+    def cmd_cancel(self, job=None):
+        gen, client, _ = self._ctx()
+
+        def latest(consume=None):
+            with self.lock:
+                current = self.active_job if gen == self.generation and client is self.client else None
+                if current and current["job_id"] == consume:
+                    self.active_job = None
+                return current
+
+        return cancel_confirmed(client, job, latest)
 
     def cmd_emergency_stop(self):
         return self._client().emergency_stop()

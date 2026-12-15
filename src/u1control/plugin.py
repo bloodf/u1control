@@ -827,7 +827,9 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind == "fleet":   # the Printers tab: every printer of the header's select at once (no new host)
                 self._fleet(data.get("id"), data.get("camera") is True)
             elif kind == "fleet_action":   # the Printers tab's Pause / Resume / Cancel on one of those printers
-                self._fleet(data.get("id"), False, (str(data.get("host") or ""), data.get("action")))
+                job = data.get("job")
+                self._fleet(data.get("id"), False, (str(data.get("host") or ""), data.get("action")),
+                            job=job.copy() if isinstance(job, dict) else None)
             elif kind == "fleet_allow":   # a card's Allow: OrcaSlicer's network permission for that printer
                 self._fleet_allow(data.get("id"), str(data.get("host") or ""), browser)
             elif kind == "printer_edit":   # Settings > Printers > Edit: name, address and API key of one printer
@@ -1012,7 +1014,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         active = settings.chosen_printer(cfg, choices)
         return [{**p, "name": p["name"] or settings.printer_label(cfg["printer_name"])} for p in choices], active
 
-    def _fleet(self, rid, camera, action=None):
+    def _fleet(self, rid, camera, action=None, job=None):
         """Reply with fleet.summary of the printers the header's select offers, or with action=(host, name): run
         fleet.act on that one of them. One summary at a time: while one runs (a slow printer, a page that gave up and
         asked again) the last answer is the reply, so pool threads never pile up. A printer OrcaSlicer doesn't let the
@@ -1022,7 +1024,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         def act():
             try:
                 log("fleet: %s on %s" % (action[1], action[0]))
-                self._post({"type": "reply", "id": rid, "result": fleet.act(named, action[0], action[1], same=settings.same_printer)})
+                result = fleet.act(named, action[0], action[1], same=settings.same_printer, job=job)
+                self._post({"type": "reply", "id": rid, "result": result})
             except Exception as e:
                 log("fleet action failed: %r" % e)
                 self._post({"type": "reply", "id": rid, "error": str(e)})

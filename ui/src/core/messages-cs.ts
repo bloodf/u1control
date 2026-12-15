@@ -152,6 +152,7 @@ export const cs: Record<CzechKey, string> = {
   'status.machine.HOMING_ORIGIN_CALIBRATION': 'Kalibrace výchozí pozice',
   'confirm.cancel.title': 'Zrušit tisk?',
   'confirm.cancel.text': 'Zrušit aktuální tisk na {printer}? Později v něm nepůjde pokračovat.',
+  'confirm.cancel.changed': 'Probíhající tisk se změnil nebo ho nelze ověřit. Nic se nezrušilo.',
   'confirm.cancel.yes': 'Zrušit tisk',
   'confirm.cancel.no': 'Pokračovat v tisku',
   'confirm.estop.title': 'Nouzové zastavení',

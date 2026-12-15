@@ -1652,6 +1652,56 @@ test('header: the printer select switches the printer every tab shows; hidden wi
   assert(!byTest('printer-select'), 'no select without saved printers');
 `);
 
+test('job confirmation: another job cannot inherit Cancel on the Dashboard', `
+  await connect();
+  const current = changes => post({type: 'status', data: VIEW({state: 'printing', busy: true,
+    filename: 'folder/a.gcode', job_id: 'first', total_duration: 130, print_duration: 120, progress: 0.4, ...changes})});
+  for (const changes of [
+    [{job_id: 'second'}], [{filename: 'folder/b.gcode'}], [{filename: 'other/a.gcode'}], [{total_duration: 3, print_duration: 2, progress: 0}],
+    [{state: 'complete', busy: false}, {}], [{filename: 'b.gcode'}, {}], [{state: 'standby', busy: false}],
+  ]) {
+    await current({});
+    await click(byTest('cancel'));
+    await until(() => q('[data-dlg="yes"]'), 'confirmation');
+    for (const change of changes) await current(change);
+    if (dialogOpen() && q('[data-dlg="yes"]')) await yes();
+    await until(() => !dialogOpen(), 'stale confirmation closed');
+    eq(cmds('cancel').length, 0, 'stale request ' + JSON.stringify(changes));
+  }
+`);
+
+test('job confirmation: a pause or normal progress does not invalidate the same print', `
+  await connect();
+  const job = {state: 'printing', busy: true, filename: 'folder/a.gcode', job_id: 'first', total_duration: 130, print_duration: 120, progress: 0.4};
+  await post({type: 'status', data: VIEW(job)});
+  await click(byTest('cancel'));
+  await until(() => q('[data-dlg="yes"]'), 'confirmation');
+  assert(dialogText().includes(job.filename), 'show the confirmed file');
+  await post({type: 'status', data: VIEW({...job, state: 'paused', total_duration: 132, progress: 0.41})});
+  await yes();
+  eq(cmds('cancel').length, 1, 'one confirmed cancellation');
+  eq(last('cmd', 'cancel').args.job, {filename: job.filename, job_id: job.job_id}, 'cancellation is bound to the print');
+`);
+
+test('job confirmation: another job cannot inherit Cancel on a fleet card', `
+  await connect();
+  await ${PRINTERS_CFG};
+  await tab('fleet');
+  await until(() => last('fleet'), 'first poll');
+  const first = last('fleet');
+  const card = {host: '192.0.2.10', name: 'Left', active: true, online: true, error: '', state: 'printing',
+    filename: 'first.gcode', job_id: 'first', total_duration: 185, progress: 0.42, left: 4320, nozzle: null, bed: null, image: null};
+  await reply(first, {printers: [card]});
+  await until(() => byTest('fleet-cancel'), 'printing');
+  await click(byTest('fleet-cancel'));
+  await until(() => q('[data-dlg="yes"]'), 'confirmation');
+  await until(() => last('fleet') !== first, 'next poll', 8000);
+  await reply(last('fleet'), {printers: [{...card, filename: 'next.gcode'}]});
+  if (dialogOpen() && q('[data-dlg="yes"]')) await yes();
+  await until(() => !dialogOpen(), 'stale confirmation closed');
+  eq(sent().filter(m => m.type === 'fleet_action').length, 0, 'no cancellation on the next job');
+`);
+
 test('printers tab: every printer with its state, file, temperatures and picture; Open switches; only with two', `
   await connect();
   assert(!q('[data-tab="fleet"]'), 'no Printers tab with one printer');
@@ -1663,7 +1713,7 @@ test('printers tab: every printer with its state, file, temperatures and picture
   assert(last('fleet').camera === true, 'with their pictures');
   const PIC = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
   await reply(last('fleet'), {printers: [
-    {host: '192.0.2.10', name: 'Left', active: true, online: true, error: '', state: 'printing', filename: 'benchy.gcode', progress: 0.42,
+    {host: '192.0.2.10', name: 'Left', active: true, online: true, error: '', state: 'printing', filename: 'benchy.gcode', job_id: 'fleet-1', progress: 0.42,
      left: 4320, nozzle: {temp: 219.6, target: 220}, bed: {temp: 60, target: 60}, image: PIC},
     {host: '192.0.2.20', name: 'Right', active: false, online: false, error: 'timed out', state: 'offline', filename: '', progress: null,
      left: null, nozzle: null, bed: null, image: null}]});
@@ -1690,6 +1740,7 @@ test('printers tab: every printer with its state, file, temperatures and picture
   eq(sent().filter(m => m.type === 'fleet_action').length, before, 'nothing sent before the answer');
   await click(q('[data-dlg="yes"]'));
   eq(last('fleet_action').action, 'cancel', 'cancelled after yes');
+  eq(last('fleet_action').job, {filename: 'benchy.gcode', job_id: 'fleet-1'}, 'only the run shown');
   await until(() => !q('.p-dialog'), 'question closed'); await settle();
   await click(q('[data-test="fleet-open"]', b));
   eq(last('active_printer').value, '192.0.2.20', 'Open makes it the printer in use');
