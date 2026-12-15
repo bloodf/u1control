@@ -52,7 +52,7 @@ const close = computed(() => t('common.close'));
       </OuiBanner>
     </div>
     <div class="u1-live" aria-live="polite" :data-test="firstRun ? undefined : 'target-banner'">
-      <p v-if="cloudOffline && !neverAnswered" id="heads-why" class="oui-sr" data-test="cloud-offline-why">{{ cloudElsewhere ? t('cloud.elsewhere.title') : t('cloud.offline.why', { printer: printerName }) }}</p>
+      <p v-if="cloudOffline && !neverAnswered" id="heads-why" :class="cloudElsewhere ? 'oui-meta' : 'oui-sr'" data-test="cloud-offline-why">{{ cloudElsewhere ? t('cloud.elsewhere.title') : t('cloud.offline.why', { printer: printerName }) }}</p>
       <OuiBanner :show="show.account" :id="neverAnswered ? undefined : 'heads-why'" :style="neverAnswered ? 'display: none' : undefined" role="none" tone="error"
                  dismissible :dismiss-key="`cloud-account:${addr}`" :close-label="close" :title="t('cloud.account.title')" data-test="cloud-account">
         {{ s.offline || s.error }}

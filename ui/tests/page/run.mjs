@@ -3721,6 +3721,27 @@ test('cloud session held by another window: calm, and says so instead of "offlin
   eq(visibleBanners(), '', 'no banner');
 `);
 
+test('cloud session held after a live update: the reason is visible once and clears on recovery', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await post({type: 'offline', kind: 'elsewhere', error: 'Another window owns the session', seen: Date.now() / 1000});
+  await settle();
+  const reason = byTest('cloud-offline-why');
+  assert(reason && text(reason).includes('another OrcaSlicer window'), 'the other window is identified');
+  const box = reason.getBoundingClientRect();
+  assert(box.height > 10 && box.width > 30 && box.bottom > 0 && box.top < innerHeight, 'the explanation is visible');
+  eq(qa('#heads-why').length, 1, 'one explanation for the disabled controls');
+  eq(toasts(), '', 'no toast');
+  eq(visibleBanners(), '', 'no alert banner');
+  assert(!last('discover'), 'no LAN search');
+  await post({type: 'offline', kind: 'cloud', error: 'Offline'});
+  await settle();
+  assert(byTest('cloud-offline-why').classList.contains('oui-sr'), 'ordinary cloud downtime stays quiet');
+  await post({type: 'status', data: VIEW()});
+  await settle();
+  assert(!byTest('cloud-offline-why'), 'reason gone after recovery');
+`);
+
 test('cloud U1 goes offline mid-session and back: state only, no toast, no banner, controls off with a reason', `
   await connect();
   await post({type: 'status', data: VIEW()});
