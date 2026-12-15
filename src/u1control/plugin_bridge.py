@@ -425,12 +425,34 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         started = P.time.monotonic()
         sending = P.clean(ctx.host) not in ("", "File")
         preset_host = host = P.clean(ctx.config_value("print_host")) if sending else ""
-        preset_key = key = P.clean(ctx.config_value("printhost_apikey")) if host else ""
+        key = P.clean(ctx.config_value("printhost_apikey")) if host else ""
+        path = getattr(ctx, "gcode_path", None)
+        u1_print = None
+        if path:   # an incomplete context must still reach the upload guards below
+            lines, newline = P.gcode.read(path)
+            cfg = P.gcode.settings(lines)
+            u1_print = P.gcode.is_u1(cfg)
         store = self._settings()
         options = store.effective()
-        if sending and P.external_setup(options):
+        bridged = sending and P.on_bridge(preset_host)
+        external = sending and P.external_setup(options)
+        if u1_print is False and not bridged:
+            # Success lets OrcaSlicer upload. Never skip a U1 destination, or bypass an upload guard
+            # on the strength of missing model information alone.
+            fields = ("printer_model", "printer_settings_id", "inherits")
+            model = P.clean(cfg.get("printer_model")).strip()
+            guarded = external or options.get("snapmaker_cloud")
+            if not sending or (
+                P.settings.valid_address(host) and P.host_of(P.permission_origin(host)) not in ("", P.snapcloud.HOST)
+                and (model or (not guarded and any(line.strip() for line in lines)))
+                and not any(P.is_u1_name(cfg.get(k), ctx.config_value(k)) for k in fields)
+                and not P.agent.setup_done(lines)
+                and not any(P.settings.same_printer(host, addr) for addr in P._route_hosts(options))
+                and P.clean(ctx.config_value("print_host")) == preset_host
+            ):
+                return P.tr("not a Snapmaker U1 print; skipped")
+        if external:
             raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
-        bridged = P.on_bridge(preset_host)   # OrcaSlicer uploads to U1 Control, which sends to the U1 picked here
         cloud = P.cloud_client(options) if sending and P.cloud_chosen(options) else None
         if sending and options.get("snapmaker_cloud") and cloud is None:
             raise P.PrinterError(P.cloud_setup_reason())
@@ -439,6 +461,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         problem = P.bridge_problem() if bridged else ""
         if problem:   # stop before OrcaSlicer's upload fails with "Connection refused" on port 8766
             raise P.PrinterError(problem)
+        if not path:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
         if cloud is not None:
             host, key = P.snapcloud.HOST, ""
         elif bridged:
@@ -449,11 +473,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         if printers:
             host, key = printers[index]["host"], printers[index]["api_key"]
         client = cloud or (P.Moonraker(host, key, timeout=5) if host else None)
-        asking = P.Later(lambda: client.query(P.u1.STATUS_OBJECTS)) if client else None   # while the G-code is read
-        lines, newline = P.gcode.read(ctx.gcode_path)
-        cfg = P.gcode.settings(lines)
-        if not P.gcode.is_u1(cfg):
-            return P.tr("not a Snapmaker U1 print; skipped")
+        if not u1_print:
+            raise P.PrinterError(P.tr("this G-code was not sliced for a Snapmaker U1"))
         if not sending:
             lines, mode = P.gcode.process(lines, cfg, options, version=P.VERSION)
             P.gcode.write(ctx.gcode_path, lines, newline)
@@ -461,7 +482,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
 
         if not host:
             raise P.PrinterError(P.tr("no U1 address set: click the Wi-Fi icon next to the printer and enter its IP"))
-        status = asking.result()
+        status = P.Later(lambda: client.query(P.u1.STATUS_OBJECTS)).result()
         view = P.u1.summarize(status)
         P.log("print setup: G-code read and U1 status in %.2f s" % (P.time.monotonic() - started))
         # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
