@@ -553,8 +553,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass
 
-    def _answer(self, status, data):
-        body = json.dumps(data).encode()
+    def _answer(self, status, data, readable=False):
+        # An error text is shown by the host as the body is, so it goes out as UTF-8, not \u escapes (a lone surrogate
+        # keeps its JSON escape); a success stays ASCII-escaped
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8", "backslashreplace") if readable else json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -566,7 +568,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def _refuse(self, status, message):
         if self.command == "POST" and not getattr(self, "_reading", False):
             self._drain()
-        self._answer(status, {"error": message})
+        self._answer(status, {"error": message}, readable=True)
 
     def _admitted(self):
         """Host, rate and key checks for every request; answers the refusal itself."""

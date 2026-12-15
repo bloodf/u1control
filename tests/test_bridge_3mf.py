@@ -5,10 +5,14 @@ bridge's 415 and a translated, actionable text, before any route, destination or
 Printers are in-memory doubles: no socket, no process. Real _bridge_upload calls; each test loads its own plugin and
 undoes every change with itself."""
 
+import http.client
 import importlib
 import io
+import json
 import os
 import sys
+import threading
+import types
 import unittest
 import zipfile
 from unittest import mock
@@ -187,6 +191,85 @@ class Bridge3mf(pa.Base):
                 self.assertLess(len(text), 200)
                 if language != "en":
                     self.assertNotEqual(text, NEEDS_GCODE)
+
+    # --- the refusal's bytes on the wire: the host shows the body as it is (OctoPrint format_error, FromUTF8)
+
+    def handler(self, *, body=b"", content_type="", method="POST", path="/api/files/local"):
+        """A real _Handler with in-memory transport: the request is parsed by the real do_POST, _upload, parse_upload
+        and _bridge_upload; no socket, no thread, no printer."""
+        bridge = self.P.bridge
+        headers = http.client.HTTPMessage()
+        for name, value in (("Host", f"{bridge.HOST}:7125"), ("X-Api-Key", "k"), ("Content-Type", content_type),
+                            ("Content-Length", str(len(body)))):
+            headers[name] = value
+        owner = types.SimpleNamespace(
+            port=7125, limiter=bridge._Limiter(), key=lambda: "k", pages=None, uploading=threading.Lock(), log=lambda *a: None,
+            work_dir=self.tmp, on_upload=self.P._bridge_upload, guarded_upload=True)
+        h = bridge._Handler.__new__(bridge._Handler)
+        h.owner, h.headers, h.command, h.path = owner, headers, method, path
+        h.request_version, h.requestline, h.client_address = "HTTP/1.1", f"{method} {path} HTTP/1.1",("127.0.0.1", 0)
+        h.rfile, h.wfile = io.BytesIO(body), io.BytesIO()
+        h.connection = types.SimpleNamespace(settimeout=lambda s: None)
+        h._deadline = types.SimpleNamespace(cancel=lambda: None)
+        return h
+
+    def multipart(self, data, *, start, plate):
+        boundary = "----u1control-bytes"
+        parts = b"".join(b'--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (boundary.encode(), k, v)
+                         for k, v in ((b"print", b"true" if start else b"false"), (b"plateindex", b"%d" % plate)))
+        parts += (b'--%s\r\nContent-Disposition: form-data; name="file"; filename="part.gcode"\r\n'
+                  b"Content-Type: application/octet-stream\r\n\r\n" % boundary.encode()) + data + b"\r\n"
+        return parts + b"--" + boundary.encode() + b"--\r\n", f"multipart/form-data; boundary={boundary}"
+
+    @staticmethod
+    def wire(h):
+        """(status line, header lines, body) of what the handler wrote."""
+        head, _, body = h.wfile.getvalue().partition(b"\r\n\r\n")
+        status, *lines = head.split(b"\r\n")
+        return status, lines, body
+
+    def test_the_zip_refusal_reaches_the_host_as_readable_utf_8_not_u_escapes(self):
+        self.untouched()
+        for language in i18n.LANGUAGES:
+            for start in (True, False):
+                with self.subTest(language=language, start=start):
+                    i18n.use(language)
+                    h = self.handler(**dict(zip(("body", "content_type"), self.multipart(
+                        archive(zipfile.ZIP_DEFLATED), start=start, plate=2))))
+                    h.do_POST()
+                    status, lines, body = self.wire(h)
+                    text = i18n.tr(NEEDS_GCODE)
+                    self.assertEqual(status.split()[1], b"415")
+                    # the bytes themselves: the text as UTF-8, the host's option named in the host's script, no \u
+                    self.assertIn(text.encode("utf-8"), body)
+                    self.assertIn(OPTION[language].encode("utf-8"), body)
+                    self.assertNotIn(b"\\u", body)
+                    self.assertIn(b"Content-Length: %d" % len(body), lines)   # bytes, not characters
+                    self.assertIn(b"Content-Type: application/json", lines)
+                    self.assertEqual(json.loads(body), {"error": text})   # still {error: string}
+
+    def test_the_readable_refusal_keeps_what_json_must_escape_and_a_lone_surrogate_encodes(self):
+        message = 'quote " backslash \\ line\nbreak é я 中 \ud800 end'
+        h = self.handler()
+        h._refuse(400, message)
+        _, lines, body = self.wire(h)
+        self.assertIn("é я 中".encode(), body)
+        self.assertIn(b'\\"', body)
+        self.assertIn(b"\\\\", body)
+        self.assertIn(b"\\n", body)
+        self.assertNotIn(b"\n", body)
+        self.assertIn(b"\\ud800", body)   # kept as the JSON escape, not an UnicodeEncodeError
+        body.decode("utf-8")   # strictly valid UTF-8
+        self.assertIn(b"Content-Length: %d" % len(body), lines)
+        self.assertEqual(json.loads(body), {"error": message})   # the round trip
+
+    def test_an_ascii_refusal_and_the_success_answers_keep_their_bytes(self):
+        h = self.handler()
+        h._refuse(404, "nothing here")
+        self.assertEqual(self.wire(h)[2], b'{"error": "nothing here"}')
+        h = self.handler()
+        h._answer(201, {"done": True, "name": "é я 中 \ud800"})   # a success is not an error text: still escaped
+        self.assertEqual(self.wire(h)[2], b'{"done": true, "name": "\\u00e9 \\u044f \\u4e2d \\ud800"}')
 
 
 if __name__ == "__main__":
