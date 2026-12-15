@@ -119,6 +119,47 @@ def _route_hosts(cfg):
             + [P.CLOUD_ROUTE + s for s in ([sn] if sn else []) + list(cfg.get("cloud_links_moved") or [])])
 
 
+def _lan_upload_advice(step, status, uploaded, name):
+    """Describe this attempt only. A timeout (including HTTP 408) or gateway error doesn't rule out acceptance."""
+    if step == "query":
+        return P.tr("The file was not sent.")
+    refused = status is not None and 400 <= status < 500 and status != 408
+    if step == "upload":
+        if refused:
+            return P.tr("The upload was refused. No print start was requested.")
+        return P.tr("The file may have arrived. No print start was requested. "
+                    "Check Files on this U1. If in doubt, do not resend the file.")
+
+    # A successful upload can return {}. Only a receipt for this G-code confirms the file.
+    receipt = uploaded.get("result", uploaded) if isinstance(uploaded, dict) else None
+    item = receipt.get("item") if isinstance(receipt, dict) else None
+    confirmed = (isinstance(item, dict) and not uploaded.get("error") and not receipt.get("error")
+                 and item.get("root") == "gcodes" and item.get("path") in (name, "/" + name))
+    delivery = P.tr("The U1 confirmed receipt of the file.") if confirmed else P.tr("File delivery was not confirmed.")
+    if refused:
+        return P.tr("%s The start request was refused. Check this U1's status.") % delivery
+    return P.tr("%s The print start was not confirmed. Printing may already be in progress. "
+                "Check this U1's status. If in doubt, do not repeat the request.") % delivery
+
+
+def _lan_upload_detail(picked, client, key, error):
+    """Use this attempt's saved name. A printer can echo a URL or a key in its HTTP error message."""
+    def clean(text):
+        text = " ".join("…" if "://" in word or word.startswith("//") else word for word in text.split())
+        for value in (key, picked["api_key"], getattr(client, "api_key", ""), picked.get("id")):
+            if isinstance(value, str) and value:
+                text = text.replace(value, "…")
+        return text
+
+    label = picked["name"]
+    if not label or P.settings.same_printer(label, picked["host"]) or clean(label) != label:
+        label = P.tr("U1 chosen for this upload")
+    detail = clean(str(error))
+    if error.status is not None and "HTTP %d" % error.status not in detail:
+        detail = "HTTP %d — %s" % (error.status, detail)
+    return label, detail
+
+
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     cfg = P.get_store(None).effective()
@@ -146,6 +187,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     name = P.agent.upload_name(filename, path)
     label = picked["name"] or client.address
     preparing = False
+    step, uploaded = "query", None
     try:
         try:
             view = P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))
@@ -210,6 +252,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             finally:
                 P.agent._remove(tmp)
         hung_up = getattr(cancelled, "hung_up", cancelled)   # no 240 s clock here: only OrcaSlicer's cancel
+        step = "upload"
         uploaded = client.upload(path, name, cancelled=hung_up, timeout=P.UPLOAD_TIMEOUT)   # while printing too: Send now, print later
         if cloud is not None:
             P._cloud_stored(cloud, name, uploaded)
@@ -225,6 +268,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         if start and gone():
             raise P.UploadCancelled()
         if start:
+            step = "start"
             client.print_start(name)
             P.show_tab_after_print()
     except PermissionError as e:   # OrcaSlicer's network permission (the cloud's file storage) is still being asked
@@ -239,10 +283,13 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     except P.PrinterError as e:
         if preparing:
             raise P.bridge.Refused(409, str(e)) from None
-        P.log("print bridge: %s did not take %s: %s" % (client.address, name, e))
         if cloud is not None:   # Snapmaker Cloud says what went wrong (signed out, the broker, the U1 offline)
+            P.log("print bridge: %s did not take %s: %s" % (client.address, name, e))
             raise P.bridge.Refused(502, str(e)) from None
-        raise P.bridge.Refused(502, P.tr("%s did not answer; check that it is on, then send again") % label) from None
+        label, detail = _lan_upload_detail(picked, client, key, e)
+        P.log("print bridge: %s on %s: %s" % (step, label, detail))
+        advice = _lan_upload_advice(step, e.status, uploaded, name)
+        raise P.bridge.Refused(502, "%s — %s\n%s" % (label, advice, detail)) from None
     finally:
         if cloud is not None:   # the file storage and broker hosts: asked for at the next load
             try:

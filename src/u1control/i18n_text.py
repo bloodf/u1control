@@ -918,11 +918,46 @@ MESSAGES = {
         "%s está ocupada (%s): el archivo se envió y no se inició nada; imprímalo desde Archivos cuando esté libre",
         "%s ist beschäftigt (%s): Die Datei wurde gesendet, nichts wurde gestartet; drucken Sie sie unter Dateien, sobald er frei ist",
         "%s 正忙（%s）：文件已发送，未开始任何打印；空闲后可在“文件”中打印"),
-    '%s did not answer; check that it is on, then send again': _m(
-        '%s não respondeu; confira se está ligada e envie de novo',
-        '%s no respondió; compruebe que esté encendida y envíe de nuevo',
-        '%s hat nicht geantwortet; prüfen Sie, ob er eingeschaltet ist, und senden Sie erneut',
-        '%s 没有响应；请确认它已开机，然后再发送'),
+    "U1 chosen for this upload": _m(
+        "U1 escolhida para este envio",
+        "U1 elegida para este envío",
+        "Für diesen Upload ausgewählter U1",
+        "此次上传所选的 U1"),
+    "The file was not sent.": _m(
+        "O arquivo não foi enviado.",
+        "El archivo no se envió.",
+        "Die Datei wurde nicht gesendet.",
+        "未发送文件。"),
+    "The upload was refused. No print start was requested.": _m(
+        "O envio foi recusado. O início da impressão não foi solicitado.",
+        "Se rechazó la carga del archivo. No se solicitó el inicio de la impresión.",
+        "Der Upload wurde abgelehnt. Der Druckstart wurde nicht angefordert.",
+        "上传被拒绝。未请求开始打印。"),
+    "The file may have arrived. No print start was requested. Check Files on this U1. If in doubt, do not resend the file.": _m(
+        "O arquivo pode ter chegado. O início da impressão não foi solicitado. Confira Arquivos nesta U1. Na dúvida, não reenvie o arquivo.",
+        "Es posible que el archivo haya llegado. No se solicitó el inicio de la impresión. Consulte Archivos en esta U1. Si tiene dudas, no vuelva a enviar el archivo.",
+        "Die Datei ist möglicherweise angekommen. Der Druckstart wurde nicht angefordert. Prüfen Sie „Dateien“ auf diesem U1. Senden Sie die Datei im Zweifel nicht erneut.",
+        "文件可能已送达。未请求开始打印。请查看这台 U1 上的“文件”。如不确定，请勿重复发送文件。"),
+    "The U1 confirmed receipt of the file.": _m(
+        "A U1 confirmou o recebimento do arquivo.",
+        "La U1 confirmó la recepción del archivo.",
+        "Der U1 hat den Empfang der Datei bestätigt.",
+        "U1 已确认收到文件。"),
+    "File delivery was not confirmed.": _m(
+        "O recebimento do arquivo não foi confirmado.",
+        "No se confirmó la recepción del archivo.",
+        "Der Empfang der Datei wurde nicht bestätigt.",
+        "未确认文件是否送达。"),
+    "%s The start request was refused. Check this U1's status.": _m(
+        "%s O pedido de início foi recusado. Confira o estado desta U1.",
+        "%s Se rechazó la solicitud de inicio de impresión. Compruebe el estado de esta U1.",
+        "%s Der Druckstart wurde abgelehnt. Prüfen Sie den Status dieses U1.",
+        "%s开始打印的请求被拒绝。请检查这台 U1 的状态。"),
+    "%s The print start was not confirmed. Printing may already be in progress. Check this U1's status. If in doubt, do not repeat the request.": _m(
+        "%s O início da impressão não foi confirmado. A impressão pode estar em andamento. Confira o estado desta U1. Na dúvida, não repita o pedido.",
+        "%s No se confirmó el inicio de la impresión. Es posible que ya se esté imprimiendo. Compruebe el estado de esta U1. Si tiene dudas, no repita la solicitud.",
+        "%s Der Druckstart wurde nicht bestätigt. Der Druck läuft möglicherweise bereits. Prüfen Sie den Status dieses U1. Wiederholen Sie die Anfrage im Zweifel nicht.",
+        "%s未确认是否已开始打印。打印可能已在进行中。请检查这台 U1 的状态。如不确定，请勿重复发送请求。"),
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": _m(
         "Configurações não salvas: outra janela do OrcaSlicer está salvando-as. Tente de novo.",
         "Ajustes no guardados: otra ventana de OrcaSlicer los está guardando. Inténtalo de nuevo.",
