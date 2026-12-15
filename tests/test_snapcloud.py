@@ -574,8 +574,10 @@ class AccountPluginBase(PluginBase):
         self.addCleanup(self.ns["cloudlink"].configure, None, None, "")
 
     def _sign_in(self):
-        self.page.on_message({"type": "cloud_sign_in", "id": 1, "email": "me@example.com", "password": self.password})
-        return self._reply(1)
+        # Repeated logins in one test must wait for the new worker, even when an earlier reply is still in posted.
+        rid = -(1 + len(self.posted))
+        self.page.on_message({"type": "cloud_sign_in", "id": rid, "email": "me@example.com", "password": self.password})
+        return self._reply(rid)
 
 
 class AccountPluginTests(AccountPluginBase):
@@ -594,6 +596,14 @@ class AccountPluginTests(AccountPluginBase):
             self.assertNotIn(secret, dump)
         with open(account.path, encoding="utf-8") as f:
             self.assertNotIn(self.password, f.read())
+
+    def test_a_second_sign_in_waits_for_its_own_reply(self):
+        first = self._sign_in()
+        self.assertTrue(first["result"]["signed_in"])
+        self.server.routes["/api/oauth2/token"] = [(400, {"code": 400, "msg": "Incorrect account or password"})]
+        second = self._sign_in()
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertIn("Incorrect account or password", second["error"])
 
     def test_a_wrong_password_is_an_error_reply(self):
         self.server.routes["/api/oauth2/token"] = [(400, {"code": 400, "msg": "Incorrect account or password"})]
