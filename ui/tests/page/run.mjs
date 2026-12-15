@@ -1084,6 +1084,36 @@ test('stock: without Spooler\'s list the tab lists U1 Control\'s own Spoolman an
   eq(cmds('stock_assign').map(m => m.args.key), ['spoolman:http://box:7912'], 'links with the own list key');
 `);
 
+test('stock: incompatible Spooler is explained alongside the own list or its error', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'stock'));
+  const fallback = (detail, stock) => STOCK({spooler: {...SP('incompatible'), detail}, stock, same_spoolman: null});
+  const own = {...STOCK().stock, code: 'own', rows: [{...ROWS[0], id: 51}], key: 'spoolman:http://box:7912'};
+  await reply(last('cmd', 'stock'), fallback('stock list version 2', own));
+  await tab('stock');
+  const note = () => byTest('stock-incompatible');
+  assert(q('[data-stock="51"]:enabled') && text(byTest('stock-meta')).startsWith('1 spool'), 'own spool stays usable');
+  assert(note()?.checkVisibility() && note().closest('[role=status][aria-live=polite]')
+    && text(note()).includes('stock list version 2') && text(note()).includes('own Spoolman list'), 'explain the offer and the list source');
+  assert(document.documentElement.scrollWidth <= innerWidth && note().scrollWidth <= note().clientWidth, 'note fits the dock');
+  await click(btn('Refresh stock'));
+  const error = {state: 'error', code: 'own_error', detail: 'read failed', rows: [], key: ''};
+  await reply(last('cmd', 'stock'), fallback('presence version 2', error));
+  assert(text(note()).includes('presence version 2') && !text(note()).includes('own Spoolman list'), 'explain the presence without claiming a list');
+  assert(text(byTest('stock-card')).includes('read failed') && byTest('stock-retry') && byTest('stock-settings'), 'keep the own error and actions');
+  await click(byTest('stock-retry'));
+  await reply(last('cmd', 'stock'), fallback('stock list version None', {...error, code: 'no_spoolman', detail: ''}));
+  assert(text(note()).includes('Spooler') && text(byTest('stock-card')).includes('has no Spoolman address')
+    && !text(note()).includes('None'), 'missing version and missing address');
+  await click(byTest('stock-retry'));
+  await reply(last('cmd', 'stock'), fallback('presence version None', {state: 'unavailable', code: 'unavailable', rows: [], key: ''}));
+  assert(!note() && text(byTest('stock-card')).includes('Spooler') && !text(byTest('stock-card')).includes('None'), 'one clean explanation without a fallback');
+  await click(btn('Refresh stock'));
+  await reply(last('cmd', 'stock'), STOCK());
+  assert(!note() && stockRows().length === 2, 'no notice for compatible stock');
+`, { size: [320, 720] });
+
 test('stock: with no Spoolman anywhere the tab says what to set, with the way to Settings', `
   await connect();
   await until(() => last('cmd', 'stock'));

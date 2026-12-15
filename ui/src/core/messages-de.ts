@@ -368,6 +368,7 @@ export const de: Record<MessageKey, string> = {
   'stock.peer.stale': 'Spooler antwortet nicht mehr.',
   'stock.peer.other_process': 'Spooler läuft in einem anderen OrcaSlicer-Fenster, nicht in diesem.',
   'stock.peer.incompatible': 'Diese Spooler-Version kann ihren Bestand nicht mit U1 Control teilen.',
+  'stock.ownList': 'U1 Control verwendet seine eigene Spoolman-Liste. {reason}',
   'stock.tabs.summary': 'Warum gibt es zwei Tabs (U1 Control und Spooler)?',
   'stock.tabs.body': 'OrcaSlicer legt für jede Plugin-Seite einen Tab an und gibt Plugins keine Möglichkeit, einen Tab auszublenden; beide Tabs bleiben also, solange beide Plugins eingeschaltet sind. Diese Karte ist der Ort, an dem sich beide treffen: der Bestand von Spooler, den Werkzeugköpfen dieses U1 zugewiesen. Sie können die Spooler-Seite im Plugins-Dialog von OrcaSlicer ausschalten, um nur diesen Tab zu behalten; dann sind aber die Einstellungen von Spooler, Spulenaktionen, Nachbestellung, Trocknung und Statistik nicht erreichbar, bis Sie sie wieder einschalten, und diese Karte zeigt den Bestand nur, solange Spooler noch antwortet.',
   'confirm.stockLink.text': 'Spule {name} ({material}) T{n} an {printer} zuweisen?',

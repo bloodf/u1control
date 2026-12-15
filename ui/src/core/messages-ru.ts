@@ -374,6 +374,7 @@ export const ru: Record<RussianKey, string> = {
   'stock.peer.stale': 'Spooler перестал отвечать.',
   'stock.peer.other_process': 'Spooler работает в другом окне OrcaSlicer, а не в этом.',
   'stock.peer.incompatible': 'Эта версия Spooler не может передавать склад в U1 Control.',
+  'stock.ownList': 'U1 Control использует свой список катушек из Spoolman. {reason}',
   'stock.tabs.summary': 'Почему две вкладки (U1 Control и Spooler)?',
   'stock.tabs.body': 'OrcaSlicer создаёт по одной вкладке на страницу плагина и не позволяет плагинам скрывать вкладки, поэтому обе вкладки остаются, пока включены оба плагина. Эта карточка — место их встречи: склад Spooler, привязанный к головкам этого U1. Страницу Spooler можно отключить в диалоге плагинов OrcaSlicer, чтобы осталась только эта вкладка, но тогда настройки Spooler, действия с катушками, перезаказ, сушка и статистика станут недоступны, пока вы не включите её снова, а эта карточка показывает склад, только пока Spooler отвечает.',
   'confirm.stockLink.text': 'Привязать катушку {name} ({material}) к T{n} на {printer}?',

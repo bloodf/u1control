@@ -29,12 +29,24 @@ const own = computed(() => sk.value?.code === 'own');
 const ownish = computed(() => ['own', 'no_spoolman', 'own_error'].includes(sk.value?.code ?? ''));
 const usable = computed(() => !s.stockError && !!sk.value && (own.value
   || (sp.value?.state === 'active' && !['unavailable', 'missing', 'error', 'mismatch'].includes(sk.value.state))));
+const peerMessage = computed(() => {
+  const peer = sp.value!;
+  const message = tMaybe(`stock.peer.${peer.state}`, peer.text);
+  // A missing version can arrive as Python's None in the translated detail.
+  const detail = peer.detail?.trim();
+  return detail && !/\bNone\b/.test(detail) ? t('common.paren', { a: message, b: detail }) : message;
+});
+// Keep the current list or its error primary. A failed refresh leaves the previous stock response in the store.
+const compatibilityNote = computed(() => {
+  if (s.stockError || !ownish.value || sp.value?.state !== 'incompatible') return '';
+  return own.value ? t('stock.ownList', { reason: peerMessage.value }) : peerMessage.value;
+});
 /** Why the list isn't shown: peer state or list state, with its own severity (U09). An error is a plain sentence with what
  * went wrong under it; no spools at all is the empty state, not a list with a Link-to rail. */
 const blocker = computed<{ state: 'error' | 'loading' | 'offline' | 'empty'; title: string; text?: string } | null>(() => {
   if (s.stockError) return { state: 'error', title: t('stock.failed'), text: s.stockError };
   if (!s.stock) return { state: 'loading', title: t('stock.loading') };
-  if (sp.value!.state !== 'active' && !ownish.value) return { state: 'offline', title: sp.value!.detail ? t('common.paren', { a: tMaybe(`stock.peer.${sp.value!.state}`, sp.value!.text), b: sp.value!.detail }) : tMaybe(`stock.peer.${sp.value!.state}`, sp.value!.text) };
+  if (sp.value!.state !== 'active' && !ownish.value) return { state: 'offline', title: peerMessage.value };
   const k = sk.value!;
   if (usable.value) return k.rows?.length ? null : { state: 'empty', title: t('stock.empty') };
   const text = k.code ? tMaybe(`stock.code.${k.code}`, k.text, { detail: k.detail ?? '' }) : k.text;
@@ -177,6 +189,7 @@ useFill(listBox, 320, () => !!virt.value);
     </OuiPageHeader>
     <div id="u1-banner-stock" />
     <div role="status" aria-live="polite" class="u1-live sc-notes">
+      <p v-if="compatibilityNote" class="u1-note sc-compat" data-test="stock-incompatible">{{ compatibilityNote }}</p>
       <OuiBanner :show="otherSpoolman" id="stock-why" role="none" data-test="stock-why" tone="error" dismissible dismiss-key="other-spoolman" :close-label="t('common.close')" :title="t('stock.blocked', { reason: t('stock.why.spoolman') })">{{ t('stock.otherSpoolman') }}</OuiBanner>
       <OuiBanner :show="noSpoolman" id="stock-why" role="none" data-test="stock-why" tone="warn" dismissible dismiss-key="no-spoolman" :close-label="t('common.close')" :title="t('stock.blocked', { reason: t('stock.why.noSpoolman') })">{{ t('stock.noSpoolman') }}</OuiBanner>
     </div>
@@ -253,6 +266,7 @@ useFill(listBox, 320, () => !!virt.value);
 .sv-target[aria-checked='true'] { background: var(--oui-primary-soft); box-shadow: inset 0 0 0 2px var(--oui-primary-mark); }
 .sv-target-id { display: grid; min-width: 0; }
 .sv-about { display: grid; gap: var(--oui-s2); }
+.sc-compat { margin-top: var(--oui-s2); overflow-wrap: anywhere; }
 /* The long list takes the remaining window height (useFill). Short docks can scroll down to the list. */
 .sv-list { min-height: 0; }
 .sv-list > .oui-panel-body { display: flex; flex-direction: column; min-height: 0; }

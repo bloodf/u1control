@@ -358,6 +358,7 @@ export const cs: Record<CzechKey, string> = {
   'stock.peer.stale': 'Spooler přestal odpovídat.',
   'stock.peer.other_process': 'Spooler běží v jiném okně OrcaSliceru, ne v tomto.',
   'stock.peer.incompatible': 'Tato verze Spooleru neumí sdílet sklad s U1 Control.',
+  'stock.ownList': 'U1 Control používá vlastní seznam ze Spoolmanu. {reason}',
   'stock.tabs.summary': 'Proč jsou tu dvě záložky (U1 Control a Spooler)?',
   'stock.tabs.body': 'OrcaSlicer vytváří jednu záložku pro každou stránku pluginu a neumožňuje pluginům záložku skrýt, takže obě zůstávají viditelné, dokud jsou oba pluginy zapnuté. Tato karta oba spojuje: sklad Spooleru propojený s hlavami této U1. Stránku Spooler můžeš v dialogu Pluginy vypnout, ale pak se nedostaneš k nastavení, sušení a statistikám Spooleru, dokud ji znovu nezapneš.',
   'confirm.stockLink.text': 'Přiřadit cívku {name} ({material}) k T{n} na {printer}?',

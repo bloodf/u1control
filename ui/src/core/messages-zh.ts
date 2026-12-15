@@ -367,6 +367,7 @@ export const zhCN: Record<MessageKey, string> = {
   'stock.peer.stale': 'Spooler 已停止应答。',
   'stock.peer.other_process': 'Spooler 正在另一个 OrcaSlicer 窗口中运行，而不是此窗口。',
   'stock.peer.incompatible': '此版本的 Spooler 无法与 U1 Control 共享库存。',
+  'stock.ownList': 'U1 Control 正在使用自己的 Spoolman 列表。{reason}',
   'stock.tabs.summary': '为什么有两个标签页（U1 Control 和 Spooler）？',
   'stock.tabs.body': 'OrcaSlicer 为每个插件页面创建一个标签页，并且不允许插件隐藏标签页，所以只要两个插件都启用，两个标签页就都会保留。这张卡片是两者交汇的地方：Spooler 的库存，绑定到这台 U1 的工具头。您可以在 OrcaSlicer 的“插件”对话框中关闭 Spooler 页面，只保留此标签页；但在重新开启之前，将无法使用 Spooler 的设置、料盘操作、补货、烘干和统计，而且只有 Spooler 仍在应答时，这张卡片才会列出库存。',
   'confirm.stockLink.text': '把料盘 {name}（{material}）绑定到 {printer} 的 T{n}？',

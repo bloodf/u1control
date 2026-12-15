@@ -367,6 +367,7 @@ export const es: Record<MessageKey, string> = {
   'stock.peer.stale': 'Spooler dejó de responder.',
   'stock.peer.other_process': 'Spooler se está ejecutando en otra ventana de OrcaSlicer, no en esta.',
   'stock.peer.incompatible': 'Esta versión de Spooler no puede compartir su inventario con U1 Control.',
+  'stock.ownList': 'U1 Control usa su propia lista de Spoolman. {reason}',
   'stock.tabs.summary': '¿Por qué hay dos pestañas (U1 Control y Spooler)?',
   'stock.tabs.body': 'OrcaSlicer crea una pestaña por cada página de plugin y no da a los plugins ninguna forma de ocultarla, así que ambas pestañas siguen ahí mientras los dos plugins estén activados. Esta tarjeta es donde se encuentran: el inventario de Spooler, asignado a los cabezales de esta U1. Puede desactivar la página de Spooler en el diálogo Plugins de OrcaSlicer para quedarse solo con esta pestaña, pero entonces los ajustes de Spooler, las acciones de bobina, los pedidos, el secado y las estadísticas quedan fuera de alcance hasta que la vuelva a activar, y esta tarjeta solo muestra el inventario mientras Spooler siga respondiendo.',
   'confirm.stockLink.text': '¿Asignar la bobina {name} ({material}) a T{n} en {printer}?',

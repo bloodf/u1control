@@ -359,6 +359,7 @@ export const pl: Record<PolishKey, string> = {
   'stock.peer.stale': 'Spooler przestał odpowiadać.',
   'stock.peer.other_process': 'Spooler działa w innym oknie OrcaSlicer, nie w tym.',
   'stock.peer.incompatible': 'Ta wersja Spoolera nie może udostępniać magazynu U1 Control.',
+  'stock.ownList': 'U1 Control korzysta z własnej listy ze Spoolmana. {reason}',
   'stock.tabs.summary': 'Dlaczego są dwie karty (U1 Control i Spooler)?',
   'stock.tabs.body': 'OrcaSlicer tworzy jedną kartę na każdą stronę wtyczki i nie pozwala wtyczkom ukryć karty, więc obie karty zostają, dopóki obie wtyczki są włączone. Ta sekcja łączy obie: magazyn Spoolera przypisany do głowic tej U1. Możesz wyłączyć stronę Spoolera w oknie Wtyczki w OrcaSlicer, aby zostawić tylko tę kartę, ale wtedy Ustawienia Spoolera, akcje na szpulach, zamawianie, suszenie i statystyki są niedostępne, dopóki jej nie włączysz, a ta sekcja pokazuje magazyn tylko, dopóki Spooler odpowiada.',
   'confirm.stockLink.text': 'Przypisać szpulę {name} ({material}) do T{n} na drukarce {printer}?',
