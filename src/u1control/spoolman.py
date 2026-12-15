@@ -12,6 +12,7 @@ Binding toolhead -> spool:
 
 import http.client
 import json
+import math
 import re
 import urllib.error
 import urllib.parse
@@ -134,13 +135,37 @@ class Spoolman:
     def save_pa(self, spool_id, key, value):
         """Merge {key: value} into the spool's PA_FIELD, creating the text field first when Spoolman lacks it
         (a PATCH with an unknown extra key is refused). Returns the spool's new matrix."""
-        fields = self.call("GET", "/v1/field/spool") or []
-        if PA_FIELD not in {str(f.get("key")) for f in fields if isinstance(f, dict)}:
+        if isinstance(spool_id, str) and spool_id.isdecimal():
+            spool_id = int(spool_id)
+        if type(spool_id) is not int or spool_id <= 0 or not _pa_entry(key, value):
+            raise SpoolmanError(tr("invalid inputs for %s") % PA_FIELD)
+
+        fields = self.call("GET", "/v1/field/spool")
+        if not isinstance(fields, list) or any(
+                not isinstance(f, dict) or not isinstance(f.get("key"), str) or not f["key"].strip() for f in fields):
+            raise SpoolmanError(tr("unreadable (%s)") % "/v1/field/spool")
+        # Accept a legacy key-only entry, but never duplicate or incompatible definitions.
+        pa_types = [f.get("field_type", "text") for f in fields if f["key"] == PA_FIELD]
+        if pa_types and pa_types != ["text"]:
+            raise SpoolmanError(tr("unreadable (%s)") % PA_FIELD)
+
+        path = "/v1/spool/%d" % spool_id
+        spool = self.call("GET", path)
+        if (not isinstance(spool, dict) or type(spool.get("id")) is not int or spool["id"] != spool_id
+                or not isinstance(spool.get("extra"), dict)):
+            raise SpoolmanError(tr("unreadable (%s)") % path)
+
+        # Some versions replace all extras. Never write back the filtered view shown on the page.
+        extra = spool["extra"].copy()
+        current = _pa_object(extra.get(PA_FIELD, {}), for_edit=True)
+        if ((not pa_types and PA_FIELD in extra) or current is None
+                or not all(_pa_entry(k, v) for k, v in current.items())):
+            raise SpoolmanError(tr("unreadable (%s)") % PA_FIELD)
+        matrix = {**current, key: round(float(value), 6)}
+        extra[PA_FIELD] = json.dumps(json.dumps(matrix))
+        if not pa_types:
             self.call("POST", "/v1/field/spool/" + PA_FIELD, body={"name": "Pressure Advance Matrix", "field_type": "text"})
-        spool = self.call("GET", "/v1/spool/%d" % int(spool_id)) or {}
-        matrix = {**pa_matrix(spool), key: round(float(value), 6)}
-        extra = {**(spool.get("extra") or {}), PA_FIELD: json.dumps(json.dumps(matrix))}   # Spoolman replaces all extras
-        self.call("PATCH", "/v1/spool/%d" % int(spool_id), body={"extra": extra})
+        self.call("PATCH", path, body={"extra": extra})
         return matrix
 
 
@@ -165,21 +190,35 @@ def preset_link(obj):
     return value.strip() if isinstance(value, str) else ""   # null, true, numbers, lists, objects: no name
 
 
+def _pa_object(raw, *, for_edit=False):
+    """Decode a bare object, JSON or a Spoolman JSON-encoded text field. None means unreadable."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):   # json.loads would silently keep only the last value
+            raise ValueError
+        return obj
+
+    try:
+        for _ in range(2):
+            if isinstance(raw, str):
+                raw = json.loads(raw, object_pairs_hook=unique if for_edit else None)
+    except (ValueError, RecursionError):
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _pa_entry(key, value):
+    try:
+        return isinstance(key, str) and bool(key.strip()) and type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:   # an integer too large for a float
+        return False
+
+
 def pa_matrix(spool):
-    """The spool's PA_FIELD as {key: float}. Spoolman keeps a text extra JSON-encoded, so the value is usually a JSON
-    string holding the JSON object; a bare object is taken too. Anything unreadable is {}."""
-    raw = ((spool or {}).get("extra") or {}).get(PA_FIELD)
-    for _ in range(2):
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw)
-            except ValueError:
-                return {}
-    out = {}
-    for k, v in (raw.items() if isinstance(raw, dict) else ()):
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            out[str(k)] = float(v)
-    return out
+    """The readable entries for display as {key: float}, even if the whole matrix cannot be saved."""
+    extra = spool.get("extra") if isinstance(spool, dict) else None
+    raw = _pa_object(extra.get(PA_FIELD)) if isinstance(extra, dict) else None
+    return {k: float(v) for k, v in (raw or {}).items() if _pa_entry(k, v)}
 
 
 def _vendor_name(vendor):
