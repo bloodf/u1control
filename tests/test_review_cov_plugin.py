@@ -571,7 +571,7 @@ class PlanAndBridgeTests(Base):
         store = ns["get_store"](None)
         store.data.update(active_printer=left, printers=[{"name": "Left", "host": left, "api_key": "qa-marker"},
                                                         {"name": "Right", "host": right, "api_key": ""}])
-        error = ns["PrinterError"](reason)
+        error = reason if isinstance(reason, ns["PrinterError"]) else ns["PrinterError"](reason)
         error.status = status
         calls, effects = [], []
 
@@ -616,6 +616,15 @@ class PlanAndBridgeTests(Base):
         self.assertTrue(self.logs("timed out"))
         self.assertFalse(self.logs("did not take"))
         self.assertEqual(lost, self.bridge_failure("upload", start=False))
+
+    def test_bridge_unconfirmed_receipt_does_not_repeat_start_or_advice(self):
+        error = self.ns["moonraker"].UploadUnconfirmed("bad receipt qa-marker")
+        message = self.bridge_failure("upload", accepted=True, reason=error)
+        self.assertEqual(message.count("file may have arrived"), 1)
+        self.assertIn("No print start was requested", message)
+        self.assertIn("bad receipt", message)
+        self.assertNotIn("qa-marker", message)
+        self.assertNotIn("send again", message)
 
     def test_bridge_lost_start_reply_does_not_invite_a_second_print(self):
         item = {"path": "part.gcode", "root": "gcodes"}

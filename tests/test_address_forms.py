@@ -33,6 +33,8 @@ class Opener:
 
     def open(self, req, timeout=None):
         self.requests.append(req)
+        if req.get_method() == "POST" and req.full_url.endswith("/server/files/upload"):
+            return Answer(b'{"item": {"root": "gcodes", "path": "part.gcode"}, "action": "create_file"}')
         return Answer(b'{"result": {"state": "ready"}}')
 
 

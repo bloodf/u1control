@@ -19,7 +19,7 @@ import gcode
 import locks
 
 from i18n import tr
-from moonraker import PrinterError, UploadCancelled
+from moonraker import PrinterError, UploadCancelled, upload_matches
 
 MAX_FILE = 110 * 1024 * 1024
 MAX_RESULT = 128 * 1024 * 1024
@@ -866,16 +866,7 @@ def _rewrite_remote(client, path, live, size, end, cancelled, options):
 
 
 def uploaded_as(response, filename):
-    try:
-        item = (response.get("result") or {}).get("item") if isinstance(response, dict) else None
-        if not isinstance(item, dict) and isinstance(response, dict):
-            item = response.get("item")
-        valid = (isinstance(item, dict)
-                 and item.get("root") == "gcodes"
-                 and str(item.get("path") or "").lstrip("/") == str(filename).lstrip("/"))
-    except (AttributeError, KeyError, TypeError):
-        valid = False
-    if not valid:
+    if not upload_matches(response, filename):
         raise PrinterError(tr(INVALID))
 
 

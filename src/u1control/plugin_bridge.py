@@ -127,14 +127,9 @@ def _lan_upload_advice(step, status, uploaded, name):
     if step == "upload":
         if refused:
             return P.tr("The upload was refused. No print start was requested.")
-        return P.tr("The file may have arrived. No print start was requested. "
-                    "Check Files on this U1. If in doubt, do not resend the file.")
+        return P.moonraker.unconfirmed_upload_advice()
 
-    # A successful upload can return {}. Only a receipt for this G-code confirms the file.
-    receipt = uploaded.get("result", uploaded) if isinstance(uploaded, dict) else None
-    item = receipt.get("item") if isinstance(receipt, dict) else None
-    confirmed = (isinstance(item, dict) and not uploaded.get("error") and not receipt.get("error")
-                 and item.get("root") == "gcodes" and item.get("path") in (name, "/" + name))
+    confirmed = P.moonraker.upload_matches(uploaded, name)
     delivery = P.tr("The U1 confirmed receipt of the file.") if confirmed else P.tr("File delivery was not confirmed.")
     if refused:
         return P.tr("%s The start request was refused. Check this U1's status.") % delivery
@@ -281,6 +276,9 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.FAILED) % P.tr(P.multiace_preflight.BRIDGE_TIMEOUT)) from None
         raise
     except P.PrinterError as e:
+        if isinstance(e, P.moonraker.UploadUnconfirmed):
+            label, detail = _lan_upload_detail(picked, client, key, e)
+            raise P.bridge.Refused(502, "%s — %s" % (label, detail)) from None
         if preparing:
             raise P.bridge.Refused(409, str(e)) from None
         if cloud is not None:   # Snapmaker Cloud says what went wrong (signed out, the broker, the U1 offline)

@@ -654,13 +654,14 @@ class MoonrakerTests(unittest.TestCase):
         with self.assertRaisesRegex(PrinterError, "upload failed"):
             mr.upload(path, "a.gcode")
 
-    def test_upload_answer_that_is_not_json_is_empty(self):
+    def test_upload_answer_that_is_not_json_does_not_confirm_the_file(self):
         fd, path = tempfile.mkstemp()
         os.close(fd)
         self.addCleanup(os.remove, path)
         mr = Moonraker("10.0.0.9", opener=Opener(Resp(b"<html>ok</html>")))
         mr.base = mr.candidates[0]
-        self.assertEqual(mr.upload(path, "a.gcode"), {})
+        with self.assertRaisesRegex(PrinterError, "file may have arrived"):
+            mr.upload(path, "a.gcode")
 
     def test_delete_directory_sends_force(self):
         opener = Opener(Resp(b'{"result": {"ok": 1}}'))

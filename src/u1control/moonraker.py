@@ -110,6 +110,64 @@ class UploadCancelled(Exception):
     """The caller's cancelled() said stop while an upload was running."""
 
 
+def unconfirmed_upload_advice():
+    return tr("The file may have arrived. No print start was requested. "
+              "Check Files on this U1. If in doubt, do not resend the file.")
+
+
+class UploadUnconfirmed(PrinterError):
+    """The U1 may have stored the file. Do not replay the upload or start the requested name."""
+
+    def __init__(self, message=None):
+        detail = message or tr("printer didn't answer %s") % "/server/files/upload"
+        super().__init__(unconfirmed_upload_advice() + "\n" + detail)
+
+
+def upload_matches(answer, filename, size=None):
+    """Check the direct and wrapped forms of the upload-only receipt."""
+    if not isinstance(answer, dict) or ("result" in answer and "item" in answer):
+        return False
+    result = answer.get("result", answer)
+    item = result.get("item") if isinstance(result, dict) else None
+    if not isinstance(item, dict) or item.get("root") != "gcodes" or not filename:
+        return False
+    if item.get("path") not in (filename, "/" + filename):
+        return False
+    if "size" in item and (type(item["size"]) is not int or item["size"] < 0
+                           or (size is not None and item["size"] != size)):
+        return False
+    # A plain upload never starts or queues the file. Never issue Start on a contradictory reply.
+    return all("error" not in part and part.get("print_started", False) is False
+               and part.get("print_queued", False) is False
+               and part.get("action", "create_file") in ("create_file", "modify_file")
+               for part in (answer, result, item))
+
+
+def _upload_receipt(data, headers, filename, size):
+    """Keep the original response for callers after verifying the file."""
+    def unique_object(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):   # a second item.path must not silently replace the first
+            raise ValueError
+        return obj
+
+    def invalid_number(token):
+        raise ValueError   # json.loads would accept NaN and Infinity
+
+    if not data:
+        raise UploadUnconfirmed()
+    try:
+        length = (headers or {}).get("Content-Length")
+        if length is not None and int(length) != len(data):   # read(limit + 1) can return short at EOF
+            raise ValueError
+        answer = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=invalid_number)
+        if not upload_matches(answer, filename, size):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise UploadUnconfirmed(tr("the printer sent a broken answer (%s)") % "/server/files/upload") from None
+    return answer
+
+
 def normalize_host(host):
     """'192.168.1.5' -> 'http://192.168.1.5'; 'HTTPS://u1.example.com/u1/' -> 'https://u1.example.com/u1'
     (scheme, host, port and path prefix kept; query and fragment dropped). Raises PrinterError."""
@@ -362,7 +420,7 @@ class Moonraker:
 
     def upload(self, local_path, name, progress=None, cancelled=None, timeout=300):
         """POST /server/files/upload (root gcodes) as multipart, streamed from disk. progress(sent, total) after
-        each chunk; cancelled() -> True stops the upload (raises UploadCancelled)."""
+        each chunk; cancelled() -> True stops the upload (raises UploadCancelled). Returns the confirmed receipt."""
         boundary = "u1control" + os.urandom(12).hex()
         quoted = re.sub(r"[\r\n]+", " ", name).replace("\\", "_").replace('"', "_")   # nothing breaks the header
         head = ('--%s\r\nContent-Disposition: form-data; name="root"\r\n\r\ngcodes\r\n'
@@ -370,8 +428,10 @@ class Moonraker:
                 'Content-Type: application/octet-stream\r\n\r\n' % (boundary, boundary, quoted)).encode("utf-8")
         tail = ("\r\n--%s--\r\n" % boundary).encode("ascii")
         size = os.path.getsize(local_path)
+        tail_offered = False
 
         def body():
+            nonlocal tail_offered
             yield head
             sent = 0
             with open(local_path, "rb") as f:
@@ -385,6 +445,7 @@ class Moonraker:
                     yield chunk
                     if progress:
                         progress(sent, size)
+            tail_offered = True   # the last bytes may reach the printer even if the reply never reaches us
             yield tail
 
         if cancelled and cancelled():
@@ -394,17 +455,16 @@ class Moonraker:
         headers = {"Content-Type": "multipart/form-data; boundary=" + boundary,
                    "Content-Length": str(len(head) + size + len(tail))}
         try:
-            data, _ = self.raw("POST", "/server/files/upload", body(), headers, timeout)
+            data, reply_headers = self.raw("POST", "/server/files/upload", body(), headers, timeout)
         except (PrinterError, OSError) as e:
+            cause = e.__cause__ if isinstance(e, PrinterError) else e
+            if tail_offered and getattr(e, "status", None) is None:
+                raise UploadUnconfirmed(None if isinstance(cause, OSError) else str(e)) from e
             if isinstance(e, PrinterError) and e.reach is None:
                 raise
-            cause = e.__cause__ if isinstance(e, PrinterError) else e
             log_once("upload of %s failed: %s" % (name, getattr(cause, "reason", cause)))
             raise PrinterError(tr("upload failed: %s") % tr(REACH_REASONS[reach_kind(cause)]))
-        try:
-            return json.loads(data.decode("utf-8") or "{}")
-        except ValueError:
-            return {}
+        return _upload_receipt(data, reply_headers, quoted, size)
 
     def _print_action(self, path):
         """pause/resume/cancel: Moonraker answers once Klipper's macro has run, which takes longer than a status read."""
