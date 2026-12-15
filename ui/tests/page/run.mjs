@@ -2769,6 +2769,14 @@ test('files: a card shows its name on two lines at most, broken between words, w
   await click(q('[data-files-view="list"]'));
 `);
 
+test('files: Portuguese delete warning identifies the selected items', `
+  ${FILES_OPEN}
+  await tick(row('a')); await click(btn('Excluir', bar())); await until(dialogOpen);
+  assert(dialogText().includes('a.gcode') && dialogText().includes('itens da impressora'), 'names what is being removed');
+  await click(q('[data-dlg="cancel"]', dialogEl())); await until(() => !dialogOpen());
+  eq(cmds('delete'), [], 'cancel keeps the file');
+`, { lang: 'pt-BR' });
+
 test('files: Delete asks once, with the names; the camera folder is read only and says why', `
   ${FILES_OPEN}
   await tick(row('a'));

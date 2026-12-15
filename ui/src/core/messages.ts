@@ -1910,7 +1910,7 @@ export const ptBR: Record<MessageKey, string> = {
   'files.moveToFolder': 'Mover para…',
   'files.deleteTitle_one': 'Excluir 1 arquivo?',
   'files.deleteTitle_other': 'Excluir {n} arquivos?',
-  'files.deleteText': 'A exclusão da impressora não pode ser desfeita.',
+  'files.deleteText': 'Não é possível desfazer a exclusão destes itens da impressora.',
   'files.andMore': 'e mais {n}',
   'files.none': 'Nenhum arquivo selecionado',
   'files.noneHint': 'Selecione um arquivo para ver os detalhes e imprimir.',
