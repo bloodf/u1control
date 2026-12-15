@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The Stock tab: Spooler's Spoolman stock, linked to this U1's toolheads. Choose the toolhead once, in the rail; every
 // row then has one action, named with it. Every link still checks the spool in Spoolman and asks first.
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
@@ -59,10 +59,48 @@ const shown = computed(() => {
     && (!needle || [r.name, r.vendor, r.material, r.location].join(' ').toLowerCase().includes(needle)))
     .sort((a, b) => Number(a.remaining === 0) - Number(b.remaining === 0));
 });
-// Past about 300 rows only the rows in view are drawn (the foundation's longList, as in the toolhead spool chooser); each row
-// is then exactly ROW px tall. A shorter list stays a plain table.
-const ROW = 56, LONG_STOCK = 300;
-const virt = computed(() => (shown.value.length > LONG_STOCK ? longList(shown.value.length, ROW) : undefined));
+// The rail can sit beside the list. Use the list width so the columns still leave room for a name and the priority chip.
+const wrap = ref<HTMLElement>();
+const width = ref(innerWidth);
+watch(wrap, (el, _, clean) => {
+  if (!el) return;
+  let frame = 0;
+  const measure = () => { if (el.offsetWidth) width.value = el.offsetWidth; };
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(measure);
+  });
+  observer.observe(el);
+  measure();
+  clean(() => { observer.disconnect(); cancelAnimationFrame(frame); });
+});
+const compact = computed(() => width.value < 844);
+const stacked = computed(() => width.value < 388);
+const rowHeight = computed(() => stacked.value ? 152 : compact.value ? 112 : 56);
+const LONG_STOCK = 300;
+const virt = computed(() => shown.value.length > LONG_STOCK ? longList(shown.value.length, rowHeight.value) : undefined);
+// A new stride needs a new virtual range (including its translation). Keep the reader on the same spool.
+const scroller = () => wrap.value?.querySelector<HTMLElement>('.sc-scroll');
+watch(rowHeight, async (size, previous) => {
+  const before = scroller();
+  if (!before) return;
+  const focus = before.querySelector<HTMLElement>('[data-stock]:focus')?.dataset.stock;
+  const index = focus ? shown.value.findIndex(r => String(r.id) === focus) : Math.floor(before.scrollTop / previous);
+  await nextTick();
+  const after = scroller();
+  if (!after) return;
+  after.scrollTop = index * size;
+  if (focus) {
+    const restore = () => {
+      if (document.activeElement !== document.body) return;
+      const button = after.querySelector<HTMLElement>(`[data-stock="${focus}"]`);
+      button?.closest('tr')?.scrollIntoView({ block: 'nearest' });
+      button?.focus({ preventScroll: true });
+    };
+    if (after.scrollTop) after.addEventListener('scroll', () => void nextTick(restore), { once: true });
+    else restore();
+  }
+});
 const bound = computed(() => boundHeads(s.bindings, s.stock?.bindings ?? {}));
 /** Why linking is off, and where that is said: once for the page (no printer, busy), or in this panel (other Spoolman). */
 const why = computed(() => (!targetKnown.value || !s.info ? t('stock.why.connect') : controlsOff.value ? controlsOff.value : busy.value ? t('stock.why.busy')
@@ -84,6 +122,11 @@ function onTargetKey(e: KeyboardEvent) {
   (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-stock-target="${head.value}"]`)?.focus();
 }
 function clear() { q.value = ''; mat.value = null; fit.value = false; }
+// A short dock may show just one virtual row. Keep its name with the focused action without moving a pointer target.
+function onListFocus(e: FocusEvent) {
+  const button = e.target as HTMLElement;
+  if (virt.value && compact.value && button.matches('.sc-link:focus-visible')) button.closest('tr')?.scrollIntoView({ block: 'nearest' });
+}
 const linkedHere = (r: Spool) => bound.value[r.id] === `T${head.value + 1}`;
 // The whole row links, as its button does (the button shows on hover and focus); a press on a control in it is its own.
 function onRow(r: Spool, e: MouseEvent) {
@@ -166,19 +209,20 @@ useFill(listBox, 320, () => !!virt.value);
         <Select v-model="mat" :options="materials" option-label="label" option-value="value" show-clear size="small" :placeholder="t('stock.allMaterials')" :aria-label="t('stock.material')" />
         <label class="u1-inline" for="stock-fit"><Checkbox v-model="fit" input-id="stock-fit" binary />{{ t('stock.sameAs', { n: head + 1 }) }}</label>
       </OuiToolbar>
-      <div class="sc-wrap" :data-virtual="virt ? '' : undefined">
-        <VirtualScroller :items="shown" :item-size="virt?.itemSize ?? ROW" :disabled="!virt" class="sc-scroll">
+      <div ref="wrap" class="sc-wrap" :class="{ 'sc-compact': compact, 'sc-stacked': stacked }" :data-virtual="virt ? '' : undefined"
+           :style="virt && { '--sc-row': virt.itemSize + 'px' }" @focusin="onListFocus">
+        <VirtualScroller :key="virt?.itemSize" :items="shown" :item-size="rowHeight" :disabled="!virt" class="sc-scroll">
           <template #content="{ items, contentRef, contentStyle, styleClass }">
         <table :ref="contentRef" :class="['u1-table sc-table', styleClass]" :style="contentStyle">
-          <thead><tr><th scope="col">{{ t('stock.col.spool') }}</th><th scope="col" class="sc-mat">{{ t('stock.col.material') }}</th>
+          <thead :class="{ 'oui-sr': compact }"><tr><th scope="col">{{ t('stock.col.spool') }}</th><th scope="col" class="sc-mat">{{ t('stock.col.material') }}</th>
             <th scope="col" class="sc-loc">{{ t('stock.col.location') }}</th><th scope="col" class="sc-left oui-num">{{ t('stock.col.left') }}</th>
             <th scope="col" class="sc-act oui-end"><span class="oui-sr">{{ t('stock.col.action') }}</span></th></tr></thead>
           <tbody>
             <tr v-for="r in (items as Spool[])" :key="r.id" class="sc-row" :data-row="r.id" @click="onRow(r, $event)">
               <td><div class="sc-nm"><OuiSpool :color="r.colour" :colors="r.colours" :fraction="spoolFraction(r.remaining, r.initial)" :size="40" />
                 <div class="sc-id"><p class="oui-truncate" :title="`${r.vendor} ${r.name}`"><span class="oui-strong">{{ r.name }}</span><span v-if="r.use_first" class="oui-chip sc-first" data-test="use-first">{{ t('stock.useFirst') }}</span></p>
-                  <p class="oui-meta oui-truncate">{{ r.vendor }}</p></div></div></td>
-              <td class="sc-mat"><span class="oui-chip">{{ r.material }}</span></td>
+                  <p class="oui-meta oui-truncate" :title="r.vendor">{{ r.vendor }}</p></div></div></td>
+              <td class="sc-mat"><span class="oui-chip" :title="r.material"><span class="oui-truncate">{{ r.material }}</span></span></td>
               <td class="sc-loc"><span class="sc-where"><span v-if="bound[r.id]" class="oui-slot-badge oui-num" :data-tool="bound[r.id].slice(1)" :title="t('stock.on', { n: bound[r.id].slice(1) })">{{ bound[r.id] }}</span>
                 <span v-if="r.location" class="oui-truncate" :title="r.location">{{ r.location }}</span><span v-else-if="!bound[r.id]" class="oui-muted">—</span></span></td>
               <td class="sc-left oui-num"><div class="sc-amount"><span v-if="r.remaining === 0" class="sc-gone" :data-gone="r.id">{{ t('stock.spoolEmpty') }}</span><span v-else :class="{ 'u1-low': r.low }">{{ r.remaining == null ? t('common.unknown') : fmt.grams(r.remaining) }}<template v-if="r.low"> · {{ t('stock.low') }}</template></span>
@@ -209,20 +253,18 @@ useFill(listBox, 320, () => !!virt.value);
 .sv-target[aria-checked='true'] { background: var(--oui-primary-soft); box-shadow: inset 0 0 0 2px var(--oui-primary-mark); }
 .sv-target-id { display: grid; min-width: 0; }
 .sv-about { display: grid; gap: var(--oui-s2); }
-/* The list takes what is left of the window (useFill) and scrolls inside, so the toolbar and the rail stay in view and
-   the page itself doesn't scroll. */
+/* The long list takes the remaining window height (useFill). Short docks can scroll down to the list. */
 .sv-list { min-height: 0; }
 .sv-list > .oui-panel-body { display: flex; flex-direction: column; min-height: 0; }
 .sc-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; border-top: 1px solid var(--oui-border); }
-/* Fixed layout: a long spool name is cut, never widens the table. */
-.sc-table { table-layout: fixed; min-width: 600px; }
+/* On wide docks a long spool name never widens the table. */
+.sc-table { table-layout: fixed; }
 .sc-mat { width: 92px; } .sc-loc { width: 140px; } .sc-left { width: 124px; } .sc-act { width: 140px; }
 .sc-nm { display: flex; align-items: center; gap: var(--oui-s3); min-width: 0; }
 .sc-id { display: grid; gap: 1px; min-width: 0; }
 .sc-meta, .sc-where { display: flex; align-items: center; gap: var(--oui-s1); min-width: 0; }
 .sc-amount { display: grid; gap: 4px; }
 .sc-gone { color: var(--oui-danger); font-weight: 600; }
-.sc-first { margin-inline-start: var(--oui-s2); }
 .sv-empty .oui-empty { min-height: 320px; }
 /* The link shows on the row under the pointer or holding the focus (Tab still reaches it); the row itself links too. Touch
    screens have no hover: there it always shows. */
@@ -230,8 +272,52 @@ useFill(listBox, 320, () => !!virt.value);
 .sc-table .sc-link { opacity: 0; }
 .sc-row:hover .sc-link, .sc-row:focus-within .sc-link { opacity: 1; }
 @media (hover: none) { .sc-table .sc-link { opacity: 1; } }
-/* Long list: the scroller scrolls in place of the wrapper, every row exactly ROW px. */
+/* The virtual scroller scrolls in place of the wrapper. */
 .sc-wrap[data-virtual] { display: flex; flex-direction: column; overflow: hidden; }
 .sc-wrap[data-virtual] > .sc-scroll { flex: 1 1 auto; min-height: 0; }
-.sc-wrap[data-virtual] .sc-table tbody tr { height: 56px; }
+</style>
+
+<style scoped>
+/* Use the virtual scroller's item size for the physical row height. */
+.sc-wrap[data-virtual] .sc-row { height: var(--sc-row); }
+/* Room for two lines of a translated amount or action within a 56 px table row. */
+.sc-wrap .sc-link { max-width: 100%; white-space: normal; }
+.sc-wrap:not(.sc-compact) td.sc-left { padding-block: var(--oui-s1); }
+.sv-list .p-select { min-width: 0; max-width: 100%; }
+.sc-id p:first-child { display: flex; align-items: flex-start; }
+.sc-id .oui-strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sc-id .oui-strong:not(:last-child) { padding-inline-end: var(--oui-s2); }
+.sc-mat .oui-chip { max-width: 100%; }
+/* The same cells and controls reflow under their visually hidden column headers. */
+.sc-compact .sc-table, .sc-compact tbody { display: block; }
+.sc-compact .sc-row { display: grid; grid-template-columns: fit-content(25%) minmax(0, 1fr) 136px;
+  grid-template-areas: "name name left" "mat loc act"; align-items: center; align-content: center;
+  gap: 6px var(--oui-s2); padding: var(--oui-s2) var(--oui-s3); border-bottom: 1px solid var(--oui-border); }
+.sc-compact .sc-row:hover { background: var(--oui-raised); }
+.sc-compact .sc-row > td { width: auto; min-width: 0; padding: 0; border: 0; }
+.sc-compact .sc-row > td:first-child { grid-area: name; }
+.sc-compact .sc-mat { grid-area: mat; }
+.sc-compact .sc-loc { grid-area: loc; }
+.sc-compact .sc-left { grid-area: left; }
+.sc-compact .sc-act { grid-area: act; }
+.sc-compact .sc-nm { gap: var(--oui-s2); }
+.sc-compact .sc-id p:first-child { flex-wrap: wrap; row-gap: 2px; }
+.sc-compact .sc-first { padding-inline: var(--oui-s1); }
+.sc-compact:not([data-virtual]) :is(.sc-id .oui-strong, .sc-where .oui-truncate) { white-space: normal; overflow-wrap: anywhere; }
+.sc-compact .sc-link { padding-inline: 4px; }
+.sc-compact .sc-link:enabled { opacity: 1; }
+.sc-stacked .sc-row { grid-template-columns: fit-content(30%) minmax(0, 1fr) fit-content(calc(100% - 88px));
+  grid-template-areas: "name name name" "mat loc loc" "left left act"; padding: 6px; }
+.sc-stacked .sc-row .sc-left { text-align: start; }
+.sc-stacked .sc-amount { overflow-wrap: anywhere; }
+/* Keep room for a whole row below the target picker, even with a translated toolbar. */
+.sv-list:has(.sc-compact[data-virtual]) { min-height: min-content; }
+.sc-compact[data-virtual] { contain: size; min-height: calc(var(--sc-row) + 1px); }
+@container oui-page (max-width: 407px) {
+  .sv-targets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container oui-page (max-width: 359px) {
+  .sv-target { flex-wrap: wrap; justify-content: center; padding: var(--oui-s1); gap: var(--oui-s1); }
+  .sv-target-id { width: 100%; text-align: center; }
+}
 </style>

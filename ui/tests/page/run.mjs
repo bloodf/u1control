@@ -1292,6 +1292,64 @@ test('stock at 900 px: the four Link to targets are one row', `
   eq(new Set(tops).size, 1, 'ST5: one row of four: ' + tops);
 `, { size: [900, 900] });
 
+test('stock: narrow dock shows spool, location, weight and action without scrolling sideways', `
+  await connect();
+  await post({type: 'status', data: VIEW({bindings: {'0': 7}})});
+  await until(() => last('cmd', 'stock'));
+  const rows = [{...ROWS[0], remaining: 640, use_first: true}, {...ROWS[1], name: 'Cobalt Blue', location: 'Dry box', use_first: false}];
+  await reply(last('cmd', 'stock'), STOCK({stock: {...STOCK().stock, rows}, bindings: {'0': 7}}));
+  await tab('stock');
+  const wrap = q('.sc-wrap'), box = wrap.getBoundingClientRect();
+  assert(wrap.scrollWidth <= wrap.clientWidth + 1, 'stock width ' + wrap.scrollWidth + ' in ' + wrap.clientWidth);
+  for (const r of rows) {
+    const row = q('[data-row="' + r.id + '"]');
+    assert(text(row).includes(r.name) && text(row).includes(r.location) && text(row).includes(r.remaining + ' g'), 'details for ' + r.name);
+    for (const el of qa('.sc-id p, .sc-id .oui-strong, .sc-first, .sc-where [title], .sc-amount, [data-linked], [data-stock]', row)) {
+      const rect = el.getBoundingClientRect();
+      assert(rect.width && rect.left >= box.left - 1 && rect.right <= box.left + wrap.clientWidth + 1
+        && el.scrollWidth <= el.clientWidth + 1, 'fits without clipping: ' + text(el));
+    }
+  }
+  const link = q('[data-stock="11"]');
+  assert(q('[data-linked="7"]') && getComputedStyle(link).opacity === '1', 'linked state and action visible at rest');
+  q('#stock-fit').focus(); await press('Tab');
+  assert(document.activeElement === link && !wrap.scrollLeft, 'Tab reaches Link in place');
+  await press('Enter'); await until(dialogOpen, 'confirm the link');
+  assert(dialogText().includes('Acme Cobalt Blue') && dialogText().includes('T1'), 'confirms the right spool and head');
+  await no();
+  eq(cmds('stock_assign'), [], 'cancel sends nothing');
+  await until(() => document.activeElement === link, 'focus returns to Link');
+  await post({type: 'status', data: VIEW({busy: true, state: 'printing', bindings: {'0': 7}})});
+  assert(link.disabled && link.getAttribute('aria-describedby') === 'heads-why', 'a busy printer still blocks linking with a reason');
+`, { size: [420, 800] });
+
+test('stock: narrow virtual rows keep their stride through the last spool', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'stock'));
+  const rows = Array.from({length: 320}, (_, k) => ({...ROWS[k % 2], id: 1000 + k, name: 'Matte Black '.repeat(8), location: 'Shelf A '.repeat(10)}));
+  await reply(last('cmd', 'stock'), STOCK({stock: {...STOCK().stock, rows}}));
+  await tab('stock');
+  const sc = q('.sc-wrap .p-virtualscroller');
+  await until(() => qa('.sc-row').length && sc.clientHeight, 'virtual rows');
+  const stride = q('.p-virtualscroller-spacer', sc).offsetHeight / rows.length;
+  assert(qa('.sc-row').length < 60 && qa('.sc-row').every(r => r.getBoundingClientRect().height === stride), 'only the visible range, all at the declared height');
+  assert(sc.scrollWidth <= sc.clientWidth + 1, 'no sideways scrolling in the virtual list');
+  q('#stock-fit').focus(); await press('Tab');
+  if (document.activeElement === sc) await press('Tab');
+  await press('Tab');
+  eq(document.activeElement.dataset.stock, '1001', 'Tab reaches the next spool');
+  assert(q('[data-row="1001"]').getBoundingClientRect().top >= sc.getBoundingClientRect().top - 1, 'the name stays with the focused action');
+  sc.scrollTop = sc.scrollHeight;
+  await until(() => q('[data-row="1319"]'), 'last spool'); await settle();
+  const row = q('[data-row="1319"]'), r = row.getBoundingClientRect(), box = sc.getBoundingClientRect();
+  assert(r.top >= box.top - 1 && r.bottom <= Math.min(box.bottom, innerHeight) + 1, 'last spool fully in view');
+  const link = q('[data-stock="1319"]');
+  assert(link.scrollWidth <= link.clientWidth + 1 && link.getBoundingClientRect().right <= box.left + sc.clientWidth + 1, 'translated action fits');
+  assert(link.getAttribute('aria-label').includes(rows.at(-1).name.trim()) && q('.sc-where [title]', row).title === rows.at(-1).location,
+    'full name and location are available when shortened');
+`, { size: [280, 400, 2], lang: 'ru_RU' });
+
 test('stock with 2000 spools: only the rows in view are drawn; a short list stays a plain table', `
   await connect();
   await post({type: 'status', data: VIEW()});
