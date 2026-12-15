@@ -147,6 +147,7 @@ class FakeCloudPrinter:
         self.statuses, self.calls, self.sn = iter(statuses), [], SN
         self.account = FakeAccount({})
         self.identity = self.account.identity
+        self.transfer = threading.Lock()
         self.meta = lambda: {}
 
     def _check_account(self):

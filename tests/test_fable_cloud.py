@@ -8,6 +8,7 @@ import socket
 import ssl
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest import mock
@@ -35,6 +36,7 @@ class FakeU1:
         self.reads, self.calls, self._news = 0, [], None
         self.account = FakeAccount({})
         self.identity = self.account.identity
+        self.transfer = threading.Lock()
 
     def _check_account(self):
         pass   # this fixture models one stable login
@@ -112,6 +114,93 @@ class FetchTests(unittest.TestCase):
         u1 = FakeU1([{"state": "downloading"}], lambda u: {"size": 4, "modified": 1.0},
                     news={"state": "ready", "path": "1234_benchy.gcode"})
         self.assertEqual(self.upload(u1)["item"]["path"], "1234_benchy.gcode")
+
+    def test_ready_cannot_authorize_the_wrong_size_or_an_empty_metadata_response(self):
+        for meta in ({"size": 40, "modified": 1}, {}, {"size": True}):
+            with self.subTest(meta=meta):
+                u1 = FakeU1([{"state": "idle"}], lambda u, meta=meta: meta,
+                            news={"state": "ready", "path": "1234_benchy.gcode"})
+                with self.assertRaises(PrinterError):
+                    self.upload(u1)
+
+    def test_a_pathless_ready_does_not_identify_an_unchanged_file(self):
+        u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": 1}, news={"state": "ready"})
+        with self.assertRaises(PrinterError):
+            self.upload(u1)
+
+    def test_lost_contact_during_the_first_read_is_not_proof_the_file_was_absent(self):
+        def meta(u):
+            if not u.reads:
+                raise cloudlink.CloudOffline("offline")
+            return {"size": 4, "modified": 1}
+
+        u1 = FakeU1([{"state": "idle"}], meta)
+        with self.assertRaises(cloudlink.CloudOffline):
+            self.upload(u1)
+        self.assertNotIn("server.files.pull", u1.calls)
+
+    def test_a_second_client_cannot_steal_a_pull_or_cancel_it(self):
+        u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": u.reads})
+        second = cloudlink.Cloud(u1, "42")
+        call = u1.call
+
+        def overlap(method, params=None, timeout=None):
+            if method == "server.files.get_status":
+                u1.call = call
+                with self.assertRaisesRegex(PrinterError, "transfer"):
+                    second.upload(self.path, "second.gcode")
+                self.assertEqual(u1.account.uploads, [("42", "benchy.gcode")])
+            return call(method, params, timeout)
+
+        u1.call = overlap
+        self.upload(u1)
+        self.assertEqual(u1.calls.count("server.files.pull"), 1)
+        self.assertNotIn("server.files.cancel_pull", u1.calls)
+        second.upload(self.path, "second.gcode")
+        self.assertEqual(u1.calls.count("server.files.pull"), 2)
+
+    def test_cancelling_during_the_initial_file_check_never_starts_a_pull(self):
+        u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": u.reads})
+        with self.assertRaises(cloudlink.UploadCancelled):
+            cloudlink.Cloud(u1, "42").upload(self.path, "benchy.gcode",
+                                            cancelled=lambda: "server.files.metadata" in u1.calls)
+        self.assertNotIn("server.files.pull", u1.calls)
+
+    def test_a_replaced_upload_does_not_start_after_the_printer_check(self):
+        for changed in ({"modified": 3}, {"size": 30}, {"uuid": "replacement"}, {"sha256": "other"}, None):
+            with self.subTest(changed=changed):
+                meta = {"size": 4, "modified": 2, "uuid": "id", "sha256": "digest"}
+                u1 = FakeU1([{"state": "idle"}], lambda u, meta=meta: meta if u.reads else None)
+                cloud = cloudlink.Cloud(u1, "42")
+                cloud.upload(self.path, "benchy.gcode")
+                u1.meta = lambda u, m=meta, v=changed: None if v is None else {**m, **v}
+                with self.assertRaises(PrinterError):
+                    cloud.print_start("benchy.gcode")
+                self.assertNotIn("printer.print.start", u1.calls)
+
+    def test_cancel_during_the_final_upload_check_still_prevents_start(self):
+        u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": u.reads})
+        cloud = cloudlink.Cloud(u1, "42")
+        cancelled = False
+        cloud.upload(self.path, "benchy.gcode", cancelled=lambda: cancelled)
+
+        def check(u):
+            nonlocal cancelled
+            cancelled = True
+            return {"size": 4, "modified": u.reads}
+
+        u1.meta = check
+        with self.assertRaises(cloudlink.UploadCancelled):
+            cloud.print_start("benchy.gcode")
+        self.assertNotIn("printer.print.start", u1.calls)
+
+    def test_a_stable_upload_and_an_unrelated_file_can_still_start(self):
+        u1 = FakeU1([{"state": "idle"}], lambda u: {"size": 4, "modified": u.reads})
+        cloud = cloudlink.Cloud(u1, "42")
+        cloud.upload(self.path, "benchy.gcode")
+        cloud.print_start("benchy.gcode")
+        cloud.print_start("other.gcode")
+        self.assertEqual(u1.calls.count("printer.print.start"), 2)
 
     def test_without_notices_an_idle_u1_is_given_up_on_soon(self):   # U1-006 fallback
         u1 = FakeU1([{"state": "idle"}], lambda u: None)

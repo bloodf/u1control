@@ -289,7 +289,7 @@ class CloudTests(Broker):
 
     def test_upload_goes_through_the_cloud_and_the_u1_fetches_it(self):
         states = iter([{"state": "downloading", "percent": 40}, {"state": "idle"}])
-        written = iter(range(100))   # the file is written again by this fetch (its modified time moves on)
+        written = iter((1, 2, 2))   # before the fetch, after writing, and unchanged at print start
         self.answers({"server.files.pull": {"state": "success"}, "server.files.get_status": lambda p: next(states),
                       "server.files.metadata": lambda p: {"size": 4, "modified": next(written)},
                       "printer.print.start": "ok"})

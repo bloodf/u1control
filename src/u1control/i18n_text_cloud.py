@@ -209,6 +209,13 @@ CLOUD = {
     'connection lost': _c('conexão perdida', 'conexión perdida', 'Verbindung verloren', '连接已断开', 'utracono połączenie', 'spojení ztraceno'),
     'signed in again': _c('nova sessão iniciada', 'sesión iniciada de nuevo', 'erneut angemeldet', '已重新登录', 'zalogowano ponownie', 'znovu přihlášeno'),
     'timeout': _c('tempo esgotado', 'tiempo agotado', 'Zeitüberschreitung', '超时', 'przekroczono czas', 'vypršel čas'),
+    "Another file transfer is in progress. Wait for it to finish and try again.": _c(
+        "Há outra transferência de arquivo em andamento. Aguarde a conclusão e tente de novo.",
+        "Hay otra transferencia de archivo en curso. Espera a que termine y vuelve a intentarlo.",
+        "Eine andere Dateiübertragung läuft. Warten Sie, bis sie abgeschlossen ist, und versuchen Sie es erneut.",
+        "另一个文件正在传输。请等待传输完成后重试。",
+        "Trwa przesyłanie innego pliku. Poczekaj na zakończenie i spróbuj ponownie.",
+        "Právě se přenáší jiný soubor. Počkej na dokončení přenosu a zkus to znovu."),
     "the U1 stopped without saving the file": _c(
         "a U1 parou sem salvar o arquivo", "la U1 se detuvo sin guardar el archivo",
         "der U1 hat aufgehört, ohne die Datei zu speichern", "U1 已停止，未保存文件",

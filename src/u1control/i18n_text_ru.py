@@ -413,6 +413,7 @@ RU_CLOUD = {
     'connection lost': 'соединение потеряно',
     'signed in again': 'выполнен повторный вход',
     'timeout': 'время ожидания истекло',
+    "Another file transfer is in progress. Wait for it to finish and try again.": "Уже идёт передача другого файла. Дождитесь её завершения и повторите попытку.",
     "the U1 stopped without saving the file": "U1 остановился, не сохранив файл",
     "no internet connection": "нет подключения к интернету",
     "no answer": "нет ответа",

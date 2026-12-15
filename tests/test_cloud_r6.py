@@ -34,6 +34,7 @@ class FetchingU1:
         self.statuses, self.there, self.reads, self.sn = list(statuses), there, 0, SN
         self.account = FakeAccount({})
         self.identity = self.account.identity
+        self.transfer = threading.Lock()
         self.modified = lambda u: float(u.reads)
 
     def _check_account(self):

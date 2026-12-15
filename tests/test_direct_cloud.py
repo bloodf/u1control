@@ -353,7 +353,7 @@ class DirectCloud(AccountPluginBase):
         module = sys.modules[self.page.__class__.__module__]
         fresh = self.ns["settings"].Store(self.store.path)
         self.assertEqual(fresh.effective()["cloud_printer"]["sn"], SN)
-        revisions = iter(range(10))
+        revisions = iter((1, 2, 2))   # the fetched file remains unchanged until print start
         data = {"printer.info": {"hostname": "Shop"}, "printer.objects.query": {"status": {"print_stats": {"state": "idle"}}},
                 "server.files.list": [{"path": "example.gcode"}], "server.files.pull": {"state": "success"},
                 "server.files.get_status": {"state": "idle"}, "printer.print.start": "ok"}

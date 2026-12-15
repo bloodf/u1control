@@ -200,6 +200,7 @@ class Link:
         self._certs_refused = 0   # certificates refused in a row
         self._account_problem = ""
         self._topics, self._request_topic = _topic_map({}, sn)   # the broker login's own map once it is read (_login)
+        self.transfer = threading.Lock()   # pull notices and cancellation are shared by this printer
         self._pull_news = None   # the U1's last fetch outcome (smcloud:file_pull_progress), until taken
         self._heard_at = None   # _clock() of the last message from the U1
         self.seen_at = None     # its wall time, for the page ("last seen")
@@ -492,7 +493,7 @@ class Cloud:
     def __init__(self, link, device_id="", name=""):
         self.link, self.device_id, self.name = link, device_id, name
         self.hostname = name or link.sn
-        self._fetched = {}   # our file name -> the name the U1 saved it under (the upload URL's last part)
+        self._fetched = {}   # requested name -> saved name, file identity and job cancellation check
 
     def ws_call(self, method, params=None, timeout=None):
         return self.link.call(method, params, timeout or RPC_TIMEOUT)
@@ -522,7 +523,14 @@ class Cloud:
         return self.ws_call("printer.gcode.script", {"script": script}, timeout)
 
     def print_start(self, filename):
-        return self.ws_call("printer.print.start", {"filename": self._fetched.get(filename, filename)})
+        if filename in self._fetched:
+            filename, facts, cancelled = self._fetched[filename]
+            current = self._file_facts(filename)
+            if cancelled and cancelled():
+                raise UploadCancelled()
+            if current != facts:
+                raise PrinterError(tr("The file changed or is unavailable. Refresh Files and select it again."))
+        return self.ws_call("printer.print.start", {"filename": filename})
 
     def pause(self):
         return self.ws_call("printer.print.pause")
@@ -565,6 +573,14 @@ class Cloud:
     def upload(self, local_path, name, progress=None, cancelled=None, timeout=None):
         """Through the account's cloud storage: the file goes up, then the U1 fetches it into gcodes (as Snapmaker's
         own cloud print does, server.files.pull). Returns once the U1 has it, shaped as Moonraker's upload answer."""
+        if not self.link.transfer.acquire(blocking=False):
+            raise PrinterError(tr("Another file transfer is in progress. Wait for it to finish and try again."))
+        try:
+            return self._upload(local_path, name, progress, cancelled, timeout)
+        finally:
+            self.link.transfer.release()
+
+    def _upload(self, local_path, name, progress, cancelled, timeout):
         size = os.path.getsize(local_path)
         self.link._check_account()
         url = self.link.account.upload(self.device_id, local_path, name, cancelled, progress,
@@ -579,6 +595,8 @@ class Cloud:
             saved = name   # never a path from the storage address
         kind = "3mf" if name.lower().endswith(".3mf") else "gcode"
         before = self._file_facts(saved)   # a file of that name already there (sent before) is not this fetch's
+        if cancelled and cancelled():
+            raise UploadCancelled()
         self.link.take_pull_news()   # an earlier fetch's outcome is not this one's
         answer = self.ws_call("server.files.pull", {"url": url, "type": kind, "auto_start": False, "size": size})
         if isinstance(answer, dict) and answer.get("state") not in (None, "success"):
@@ -591,9 +609,13 @@ class Cloud:
             # wrote nothing for PULL_IDLE_GRACE has given up. Its failure notice ends the wait at once, in its words.
             news = self.link.take_pull_news()
             if news is not None and news.get("path") in (None, saved, stored):
-                if news.get("state") == "ready":
+                if news.get("state") != "ready":
+                    raise PrinterError(tr(PULL_FAILED) % _plain(news.get("message") or news.get("state")))
+                if news.get("path") == saved:   # anonymous notices need evidence of a new file below
+                    facts = self._file_facts(saved)
+                    if facts is None or facts[0] != size:
+                        raise PrinterError(tr(PULL_FAILED) % tr(PULL_STOPPED))
                     break
-                raise PrinterError(tr(PULL_FAILED) % _plain(news.get("message") or news.get("state")))
             status = self.ws_call("server.files.get_status") or {}
             state = str(status.get("state") or "").lower() if isinstance(status, dict) else ""
             failed = any(word in state for word in ("fail", "error", "cancel"))
@@ -602,9 +624,10 @@ class Cloud:
             reads += 1
             if state in PULL_OUTCOMES:
                 idle_since = None
-            elif not failed and self._fetched_whole(saved, size, before):
-                break
             else:
+                facts = None if failed else self._file_facts(saved)
+                if facts is not None and facts[0] == size and facts != before:
+                    break
                 idle_since = _clock() if idle_since is None else idle_since
                 if _clock() - idle_since >= PULL_IDLE_GRACE:
                     raise PrinterError(tr(PULL_FAILED) % tr(PULL_STOPPED))
@@ -619,25 +642,20 @@ class Cloud:
             time.sleep(PULL_POLL)
         if cancelled and cancelled():
             raise UploadCancelled()
-        try:
-            self.metadata(saved)
-        except PrinterError as e:
-            raise PrinterError(tr(PULL_FAILED) % e) from e
-        self._fetched[name] = saved
+        self._fetched[name] = saved, facts, cancelled
         return {"item": {"path": saved, "root": "gcodes"}, "action": "create_file"}
 
     def _file_facts(self, saved):
-        """(size, modified) of the U1's file `saved`, None when it isn't there."""
+        """Compare the U1's upload metadata before the pull and again before starting."""
         try:
             meta = self.metadata(saved)
+        except (CloudOffline, AccountProblem, snapid.CloudError):
+            raise   # losing the session does not establish that no file existed
         except PrinterError:   # not there (yet)
             return None
-        return (meta.get("size"), meta.get("modified")) if isinstance(meta, dict) and meta else None
-
-    def _fetched_whole(self, saved, size, before):
-        """The file is there at the uploaded size, written since the fetch was asked for."""
-        now = self._file_facts(saved)
-        return now is not None and now[0] == size and now != before
+        if not isinstance(meta, dict) or type(meta.get("size")) is not int or meta["size"] < 0:
+            return None
+        return meta["size"], meta.get("modified"), meta.get("uuid"), meta.get("sha256")
 
     def _lan_only(self, *args, **kwargs):
         raise PrinterError(tr(LAN_ONLY))
