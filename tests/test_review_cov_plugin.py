@@ -552,7 +552,11 @@ class PlanAndBridgeTests(Base):
     def test_apply_host_survives_notification_failure(self):
         self.orca.host.ui.push_notification = boom
         name = self.orca.host.preset_bundle().current_printer_preset().name
-        self.assertEqual(self.ns["apply_host"]((name, {"print_host": "10.0.0.9"}, self.ns["HOST_ADDED"])), name)
+        store = self.ns["get_store"](None)
+        store.update({"host": "10.0.0.9"})
+        plan = self.ns["host_plan"](store.effective())
+        self.assertEqual(plan[:3], (name, {"print_host": "10.0.0.9"}, self.ns["HOST_ADDED"]))
+        self.assertEqual(self.ns["apply_host"](plan), name)
         self.assertEqual(self.orca.printer_calls, [{"print_host": "10.0.0.9"}])
         self.assertTrue(self.logs("notification failed"))
 
