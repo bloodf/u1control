@@ -19,6 +19,7 @@ class U1Agent(P.pa.PrinterAgentBase):
         super().__init__()
         self._cb = {}
         self._lock = threading.Lock()
+        self._job_checks = {}
         self.selected = ""
         self.dev_id, self.host, self.api_key = "", "", ""
         self.client = None
@@ -99,27 +100,40 @@ class U1Agent(P.pa.PrinterAgentBase):
 
     # discovery and selection ---------------------------------------------------------------------------
     def _announce_host(self):
-        """The U1 to list in the Device tab: the connected one, else U1 Control's own "host", else the selected U1
-        printer preset's address; "" when there is none. OrcaSlicer lists printers before it connects."""
+        """The U1 to list in the Device tab. A discovery address can become an explicit job destination."""
         with self._lock:
-            host = self.host
+            host, bridged_preset = self.host, self._bridged_preset
         cfg = self._settings().effective()
-        if not host and P.cloud_chosen(cfg) and self._preset_on_bridge():   # Snapmaker Cloud: the account's U1
-            return P.snapcloud.HOST   # (connect_printer reaches it that way; a preset with a LAN address keeps that one)
-        return host or P.host_of(P.clean(cfg.get("host"))) or self._preset_host()
+        if host:
+            # A LAN picked by the bridge can still be waiting for _bridge_target to follow Cloud.
+            if bridged_preset and cfg.get("snapmaker_cloud") and host != P.snapcloud.HOST:
+                return ""
+            return host
+        fixed = P.host_of(P.clean(cfg.get("host")))
+        if not cfg.get("snapmaker_cloud"):
+            return fixed or self._preset_host()
+
+        # Never turn a bridge default into an explicit LAN address while this window awaits a Cloud choice.
+        address = self._preset_print_host()
+        if address is None:
+            return ""
+        preset_host = P.host_of(address)
+        if P.on_bridge(address) or preset_host == P.snapcloud.HOST:
+            return P.snapcloud.HOST if P.cloud_chosen(cfg) else ""
+        return fixed or preset_host
 
     @staticmethod
-    def _preset_on_bridge():
-        """The selected U1 preset sends through the print bridge (as Automagic sets it up for Snapmaker Cloud)."""
+    def _preset_print_host():
+        """Read the U1 preset once, before LAN resolution. An unreadable preset returns None, a missing one ""."""
         def read():
             bundle = P.orca.host.preset_bundle()
             preset = P.selected_u1_preset(bundle)
-            return preset is not None and P.on_bridge(P.preset_value(bundle, preset, "print_host"))
+            return P.preset_value(bundle, preset, "print_host") if preset is not None else ""
         try:
-            return bool(P.on_ui_thread(read))
+            return P.on_ui_thread(read)
         except Exception as e:
             P.log("agent: the selected printer's address is not readable (%s)" % e)
-            return False
+            return None
 
     @staticmethod
     def _preset_name():
@@ -627,8 +641,23 @@ class U1Agent(P.pa.PrinterAgentBase):
         """The printer the job names (PrintParams.dev_ip, as OrcaSlicer's Multi-device tab sends it), else the
         connected one. Never the connected U1 for a job that names another."""
         address = P.clean(getattr(params, "dev_ip", ""))
-        address = "" if P.on_bridge(address) else address   # the bridge stands for the connected U1
-        asked = P.host_of(address)
+        asked = ""
+        if address:
+            # Ignore the query and fragment as base_url does. Reject a broken URL before it can look like
+            # an empty address or an unsupported scheme can turn into HTTP.
+            address = address.split("?", 1)[0].split("#", 1)[0]
+            explicit_scheme = "://" in address
+            url = address if explicit_scheme else "http://" + address
+            if not P.settings.valid_address(url):
+                raise P.PrinterError(P.PRINTER_EDIT_ERRORS["address"]())
+            job = P.urllib.parse.urlsplit(P.moonraker.normalize_host(url))
+            asked = "" if P.on_bridge(address) else job.netloc   # the bridge stands for the connected U1
+            # Neither the local bridge nor the cloud placeholder can select a printer by a URL prefix.
+            path = P.urllib.parse.unquote(job.path)
+            reserved = not asked or job.hostname == P.snapcloud.HOST
+            ambiguous = path.startswith("//") or any(part in (".", "..") for part in path.split("/"))
+            if (path and reserved) or ambiguous or P.re.search(r"%(?![0-9a-fA-F]{2})", job.path):
+                raise P.PrinterError(P.PRINTER_EDIT_ERRORS["address"]())
         cfg = self._settings().effective()
         with self._lock:
             connected, key, base, current = self.host, self.api_key, self.base, self.client
@@ -644,9 +673,64 @@ class U1Agent(P.pa.PrinterAgentBase):
             raise P.PrinterError(P.tr(P.NO_ADDRESS))
         if host == P.snapcloud.HOST:   # the cloud printer, but this agent isn't connected through the account (any more)
             raise P.PrinterError(P.tr(P.snapid.SIGNED_OUT))
-        if host != connected:   # another U1: its own address and key from the job
-            key, base = P.clean(getattr(params, "password", "")), P.base_url(address)
+        if asked:
+            active = P.urllib.parse.urlsplit(base)   # the port may have been supplied separately at connect
+            alias = P.settings.same_printer(asked, connected)
+            same_host = job.hostname == active.hostname
+            secure = same_host and active.scheme == "https"
+            if secure and explicit_scheme and job.scheme == "http" and job.port in (None, active.port or 443):
+                raise P.PrinterError(P.PRINTER_EDIT_ERRORS["address"]())
+            # A short address keeps the known transport. Explicit ports and case-sensitive proxy paths
+            # must agree even when printer_key would consider them equivalent.
+            port = job.port
+            if same_host and port is None and (not explicit_scheme or (alias and not job.path)):
+                port = active.port
+            same = same_host and port == active.port and (not explicit_scheme or job.scheme == active.scheme)
+            if not same or (job.path and job.path != active.path):
+                key = P.clean(getattr(params, "password", ""))
+                base = P.base_url(address, port, use_ssl=secure and not explicit_scheme)
+                if job.path and alias:
+                    host = base   # keep the prefix when start_local_print compares this job with the connected U1
         return host, key, P.Moonraker(base, key, timeout=10)
+
+    def _job_check(self, params, verified=None):
+        """OrcaSlicer checks and sends on one worker, with different filenames but the same device."""
+        worker = threading.get_ident()
+        address = getattr(params, "dev_id", ""), getattr(params, "dev_ip", "")
+        with self._lock:
+            if verified is not None:
+                self._job_checks[worker] = address, verified
+                return None
+            prior = self._job_checks.pop(worker, None)
+        return prior[1] if prior and prior[0] == address else None
+
+    def _job_route(self, options, host, key, client):
+        """Send always uses the named device. Print can start on a different saved LAN printer."""
+        with self._lock:
+            connected, base = self.host, self.base
+        printers = []
+        if host == P.snapcloud.HOST:
+            # Every account printer advertises the same address. Compare serials instead.
+            target = P.job_host(host, client)
+        else:
+            bases = getattr(client, "candidates", None)
+            target = bases[0] if bases else host
+            # A Multi-device job for another U1, including another path on the proxy, has no picker.
+            if (P.settings.same_printer(host, connected) and not getattr(client, "remote", False)
+                    and (not base or not bases or target == P.base_url(base))):
+                printers = P.settings.printer_choices(options, host, key)
+        index = printers.index(P.settings.chosen_printer(options, printers)) if printers else 0
+        pick = printers[index]["host"] if printers else None
+        override = pick if pick and not P.settings.same_printer(pick, host) else None
+        return (target, override), printers, index, connected
+
+    @staticmethod
+    def _check_route(checked, current, printing=False):
+        if checked is None or checked == current or (not printing and checked[0] == current[0]):
+            return
+        if P.snapcloud.serial_of(checked[0]) or P.snapcloud.serial_of(current[0]):
+            raise P.PrinterError(P.tr(P.CLOUD_MOVED))
+        raise P.PrinterError(P.tr("the printer address changed while the print setup was open; nothing was sent"))
 
     def _remember_cloud(self, client):
         """Snapmaker Cloud's file storage and broker hosts a job reached: asked for at the next load (as the bridge)."""
@@ -686,15 +770,19 @@ class U1Agent(P.pa.PrinterAgentBase):
 
     def start_send_gcode_to_sdcard(self, params, update_fn, cancel_fn, wait_fn):
         P.use_language(self)
+        checked = self._job_check(params)
         client = None
         try:
             options = self._settings().effective()
             if P.external_setup(options) and getattr(params, "project_name", "") != "verify_job":
                 raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
             host, key, client = self._job_client(params)
+            target, _, _, _ = self._job_route(options, host, key, client)
             if getattr(params, "project_name", "") == "verify_job":   # PrintJob.cpp: a connectivity check only
                 client.info()
+                self._job_check(params, target)
                 return P.OK
+            self._check_route(checked, target)
             if update_fn:
                 update_fn(P.STAGE_CREATE, 0, P.tr("Preparing..."))
             P.agent.send_job(client, self._job_path(params), P.clean(params.project_name) or P.clean(params.task_name),
@@ -712,6 +800,7 @@ class U1Agent(P.pa.PrinterAgentBase):
 
     def start_local_print(self, params, update_fn, cancel_fn):
         P.use_language(self)
+        checked = self._job_check(params)
         if update_fn:
             update_fn(P.STAGE_CREATE, 0, P.tr("Preparing..."))
         if cancel_fn and cancel_fn():
@@ -728,12 +817,9 @@ class U1Agent(P.pa.PrinterAgentBase):
             if P.external_setup(options):
                 raise P.PrinterError(P.tr(P.EXTERNAL_SETUP))
             host, key, client = self._job_client(params)
-            with self._lock:   # a job OrcaSlicer's Multi-device tab names for another U1 goes there, no pick
-                connected = self.host
-            printers = P.settings.printer_choices(options, host, key) \
-                if P.settings.same_printer(host, connected) and not getattr(client, "remote", False) else []
-            index = printers.index(P.settings.chosen_printer(options, printers)) if printers else 0
-            if printers and not P.settings.same_printer(printers[index]["host"], host):   # starts on the one picked last
+            target, printers, index, connected = self._job_route(options, host, key, client)
+            self._check_route(checked, target, printing=True)
+            if target[1] is not None:
                 host, key = printers[index]["host"], printers[index]["api_key"]
                 client = P.Moonraker(host, key, timeout=10)
             task = {"bed_leveling": getattr(params, "task_bed_leveling", False),
