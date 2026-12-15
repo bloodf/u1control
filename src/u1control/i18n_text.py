@@ -80,6 +80,11 @@ MESSAGES = {
     "this G-code was not sliced for a Snapmaker U1": _m(
         "este G-code não foi fatiado para uma Snapmaker U1", "este G-Code no se laminó para una Snapmaker U1",
         "dieser G-Code wurde nicht für einen Snapmaker U1 gesliced", "此 G-code 不是为 Snapmaker U1 切片的"),
+    "the G-code selects the mixed (virtual) filament %s, which no U1 toolhead holds; slice it again so OrcaSlicer resolves it to its physical filaments": _m(
+        "o G-code seleciona o filamento misto (virtual) %s, que nenhum cabeçote da U1 contém; fatie de novo para o OrcaSlicer resolvê-lo nos filamentos físicos",
+        "el G-code selecciona el filamento mixto (virtual) %s, que ningún cabezal de la U1 contiene; lamine de nuevo para que OrcaSlicer lo resuelva en sus filamentos físicos",
+        "der G-Code wählt das gemischte (virtuelle) Filament %s, das in keinem Werkzeugkopf des U1 steckt; slicen Sie erneut, damit OrcaSlicer es in seine physischen Filamente auflöst",
+        "G-code 选择了混合（虚拟）耗材 %s，U1 的任何打印头都没有它；请重新切片，让 OrcaSlicer 将其解析为实际耗材"),
     "%s. Pick other slots in the print dialog, or load the filament.": _m(
         "%s. Escolha outros slots na janela de impressão ou carregue o filamento.",
         "%s. Elija otras ranuras en el diálogo de impresión o cargue el filamento.",

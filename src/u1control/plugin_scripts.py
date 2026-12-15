@@ -496,13 +496,17 @@ def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None
         for head, tag in P._loaded_heads(heads, tags):
             printer[head["index"]] = from_head(head, tag)
     project = P.on_ui_thread(P._project_filaments) or [{} for _ in printer]
+    # A mixed colour's virtual slots sit after the physical ones and have no preset or colour of their own to set: only
+    # the physical prefix is planned (a toolhead past it is a missing slot, projectsync's "add slots" note), none moved.
+    project = project[:next((i for i, p in enumerate(project) if p.get("mixed")), len(project))]
     done, problems = P.projectsync.apply(P.projectsync.plan(printer, project, keep_positions=True), P.orca, log=P.log)
     return done, notes + problems
 
 
 def _project_filaments():
-    """UI thread: the project's filaments [{"preset", "colour"}], slot 1 first; None when this OrcaSlicer can't say
-    (then every loaded toolhead's slot is set)."""
+    """UI thread: the project's filaments [{"preset", "colour"}], slot 1 first, with "mixed": True on a mixed colour's
+    virtual slot (filament_is_mixed; no flag, an older OrcaSlicer or an unreadable one: all physical); None when this
+    OrcaSlicer can't say (then every loaded toolhead's slot is set)."""
     try:
         bundle = P.orca.host.preset_bundle()
         names = list(bundle.current_filament_preset_names())
@@ -510,7 +514,13 @@ def _project_filaments():
     except Exception as e:
         P.log("project sync: project filaments not read (%r)" % e)
         return None
-    return [{"preset": n, "colour": colours[i] if i < len(colours) else ""} for i, n in enumerate(names)]
+    try:
+        mixed = P.gcode.mixed_slots({"filament_is_mixed": bundle.full_config_value("filament_is_mixed")})
+    except Exception as e:
+        P.log("project sync: mixed filaments not read (%r)" % e)
+        mixed = set()
+    return [{"preset": n, "colour": colours[i] if i < len(colours) else "", **({"mixed": True} if i in mixed else {})}
+            for i, n in enumerate(names)]
 
 
 def sync_result(done, problems):

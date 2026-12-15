@@ -241,6 +241,12 @@ OrcaSlicer 2.5 doesn't let plugins set filament colours, so **Apply to project f
 </details>
 
 <details>
+<summary>Does it work with OrcaSlicer's Add Mixed Filament?</summary>
+
+Yes, for the physical filaments. A mixed colour is a virtual slot after the physical ones: the G-code only prints with the filaments it is made of, so print setup lists those (with the grams OrcaSlicer reports for each, purge included) and never the mix itself. **Apply to project filaments** sets only the physical slots and leaves the mixed ones as they are; if the U1 has more toolheads than the project has physical slots, it asks you to add slots. A G-code that does select a mixed filament as a tool is refused, so slice it again.
+</details>
+
+<details>
 <summary>Is U1 Control made by Snapmaker?</summary>
 
 No. It is an independent project, not made or supported by Snapmaker, built from Snapmaker's public sources and the U1 Extended Firmware. [Credits](docs/credits.md). Printer photo: Snapmaker product image ([NOTICE.md](NOTICE.md)).

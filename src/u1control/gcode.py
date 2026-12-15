@@ -14,6 +14,7 @@ import threading
 
 import locks
 import u1
+from i18n import tr
 
 MARK = "; u1control:"
 SETTING_RE = re.compile(r"^;\s*([A-Za-z0-9_\[\]() ]+?)\s*=\s*(.*?)\s*$")
@@ -116,14 +117,54 @@ def sliced_diameters(cfg):
     return [u1._at(dia, _extruder(fmap, i)) or uniform for i in range(u1.MAX_FILAMENTS)]
 
 
+HEADER_FILAMENTS_RE = re.compile(r"^;\s*filament:\s*(\d+(?:\s*,\s*\d+)*)\s*$")
+
+
+class VirtualTool(ValueError):
+    """The G-code selects a mixed (virtual) filament: the U1 has no toolhead for it and none is picked for it."""
+
+
+def mixed_slots(cfg):
+    """{0-based filament index} OrcaSlicer flags in filament_is_mixed ('0,0,0,0,1,1'): the virtual slots of a mixed
+    colour, resolved at slicing into physical filaments. Empty without the key; a missing flag is physical."""
+    flags = split_list(cfg.get("filament_is_mixed"), numeric=True)
+    return {i for i, flag in enumerate(flags) if flag.lower() in ("1", "true")}
+
+
+def header_filaments(lines):
+    """[0-based filament index] of '; filament: 1,3,4' (1-based), the physical filaments to load that OrcaSlicer writes in
+    the header; [] without it."""
+    for line in lines[:8000]:
+        if line[:1] == ";":
+            m = HEADER_FILAMENTS_RE.match(line)
+            if m:
+                return [int(n) - 1 for n in m.group(1).split(",") if int(n) >= 1]
+            if line.startswith("; HEADER_BLOCK_END"):
+                break
+    return []
+
+
 def filaments(lines, cfg):
-    """[{index, type, colour, softening, weight, name, nozzle}] for the filaments the print uses."""
+    """[{index, type, colour, softening, weight, name, nozzle}] for the filaments the print uses. A mixed colour's
+    virtual slots are never among them (they come after the physical ones and the file prints their physical
+    components); a T command that selects one raises VirtualTool: no head is picked for it. Without T commands the
+    header's '; filament:' list, else the first physical filaments, stand in. The weight is by the filament's own
+    index, never by position in the used list."""
     types = split_list(cfg.get("filament_type"))
     colours = split_list(cfg.get("filament_colour"))
     soft = split_list(cfg.get("temperature_vitrification"), numeric=True)
     weights = split_list(cfg.get("filament used [g]") or cfg.get("filament_used_g"), numeric=True)
     names = split_list(cfg.get("filament_settings_id"))
-    used = used_tools(lines) or list(range(min(len(types), u1.TOOLHEADS) or 1))
+    virtual = mixed_slots(cfg)
+    used = used_tools(lines)
+    if virtual.intersection(used):
+        raise VirtualTool(tr("the G-code selects the mixed (virtual) filament %s, which no U1 toolhead holds; slice it "
+                             "again so OrcaSlicer resolves it to its physical filaments")
+                          % ", ".join(str(t + 1) for t in used if t in virtual))
+    if not used:
+        header = header_filaments(lines) if virtual else []
+        used = header if header and not virtual.intersection(header) else \
+            [i for i in range(len(types)) if i not in virtual][:u1.TOOLHEADS] or ([] if virtual else [0])
     nozzles = sliced_nozzles(cfg)
     out = []
     for i in used:

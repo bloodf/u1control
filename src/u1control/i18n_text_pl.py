@@ -42,6 +42,7 @@ PL = {
     "no G-code for plate %s in %s": "brak G-code dla płyty %s w %s",
     "plate %s in %s is too large": "płyta %s w %s jest za duża",
     "this G-code was not sliced for a Snapmaker U1": "ten G-code nie został pocięty dla Snapmaker U1",
+    "the G-code selects the mixed (virtual) filament %s, which no U1 toolhead holds; slice it again so OrcaSlicer resolves it to its physical filaments": "G-code wybiera filament mieszany (wirtualny) %s, którego nie ma w żadnej głowicy U1; pokrój ponownie, aby OrcaSlicer rozłożył go na filamenty fizyczne",
     "%s. Pick other slots in the print dialog, or load the filament.": "%s. Wybierz inne sloty w oknie druku albo załaduj filament.",
     "the U1 is busy (%s); wait for it to finish first": "U1 jest zajęta (%s); najpierw poczekaj, aż skończy",
     "the U1 is busy; wait for it to finish first": "U1 jest zajęta; najpierw poczekaj, aż skończy",

@@ -658,7 +658,11 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         cfg = gcode.settings(lines)
         if not gcode.is_u1(cfg):
             raise JobError(tr("this G-code was not sliced for a Snapmaker U1"))
-        mapping, filaments, heads, choice = None, gcode.filaments(lines, cfg), None, None
+        try:
+            filaments = gcode.filaments(lines, cfg)
+        except gcode.VirtualTool as e:   # a mixed colour's virtual filament as a T command: no toolhead holds it
+            raise JobError(str(e)) from None
+        mapping, heads, choice = None, None, None
         done = setup_done(lines)
         ace = multiace or u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
         if view is not None:

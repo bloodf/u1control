@@ -30,6 +30,7 @@ RU = {
     'no G-code for plate %s in %s': 'нет G-code для стола %s в %s',
     'plate %s in %s is too large': 'G-code стола %s в %s слишком большой',
     'this G-code was not sliced for a Snapmaker U1': 'этот G-code не был нарезан для Snapmaker U1',
+    'the G-code selects the mixed (virtual) filament %s, which no U1 toolhead holds; slice it again so OrcaSlicer resolves it to its physical filaments': 'G-code выбирает смешанный (виртуальный) филамент %s, которого нет ни в одной головке U1; нарежьте заново, чтобы OrcaSlicer разложил его на физические филаменты',
     '%s. Pick other slots in the print dialog, or load the filament.': '%s. Выберите другие слоты в окне печати или загрузите филамент.',
     'the U1 is busy (%s); wait for it to finish first': 'U1 занят (%s); сначала дождитесь завершения',
     'the U1 is busy; wait for it to finish first': 'U1 занят; сначала дождитесь завершения',

@@ -43,6 +43,7 @@ CS = {
     "no G-code for plate %s in %s": "žádný G-code pro desku %s v %s",
     "plate %s in %s is too large": "deska %s v %s je příliš velká",
     "this G-code was not sliced for a Snapmaker U1": "tento G-code nebyl slicován pro Snapmaker U1",
+    "the G-code selects the mixed (virtual) filament %s, which no U1 toolhead holds; slice it again so OrcaSlicer resolves it to its physical filaments": "G-code vybírá smíšený (virtuální) filament %s, který nemá žádná hlava U1; slicujte znovu, aby ho OrcaSlicer rozložil na fyzické filamenty",
     "%s. Pick other slots in the print dialog, or load the filament.": "%s. Vyber v dialogu tisku jiné sloty, nebo zaveď filament.",
     "the U1 is busy (%s); wait for it to finish first": "U1 je zaneprázdněná (%s); nejprve počkej, až skončí",
     "the U1 is busy; wait for it to finish first": "U1 je zaneprázdněná; nejprve počkej, až skončí",
