@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import pkgutil
-import queue
 import re
 import sys
 import tempfile

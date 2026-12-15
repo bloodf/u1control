@@ -5,7 +5,6 @@ is read through P, the plugin module itself, so it behaves exactly as when it li
 
 import json
 import os
-import queue
 import re
 import threading
 
