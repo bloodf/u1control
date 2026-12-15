@@ -117,7 +117,7 @@ PA_LINE_CHUNK = 64 * 1024   # the most of one line the PA scan holds: a longer l
 def _stored_pa_heads(path, gone):
     """The heads (0-based) whose PA gcode.stored_pressure_advance put into this file: its lines right after the first
     PRINT_START, with the plugin's own comment. Read as a stream, up to the end of that block (or the file's: without
-    a PRINT_START there is none); an empty set once gone() says OrcaSlicer cancelled."""
+    a PRINT_START there is none); UploadCancelled the moment gone() says OrcaSlicer cancelled, never an empty set."""
     heads = {name: t for t, name in enumerate(P.u1.EXTRUDERS)}
     line_re = re.compile(r"SET_PRESSURE_ADVANCE EXTRUDER=(\w+) ADVANCE=-?\d+\.\d{4}  "
                          + re.escape(P.gcode.MARK) + " spool pressure advance")
@@ -125,7 +125,7 @@ def _stored_pa_heads(path, gone):
     with open(path, "rb") as f:
         for n, raw in enumerate(iter(lambda: f.readline(PA_LINE_CHUNK), b"")):
             if n % 512 == 0 and gone():
-                return set()
+                raise P.UploadCancelled()
             whole, mid = not mid, not raw.endswith(b"\n")   # `raw` is the start of a line, a long line's rest if not whole
             text = raw.decode("utf-8", "replace").rstrip("\r\n")
             if not started:
@@ -141,13 +141,18 @@ def _stored_pa_heads(path, gone):
 def _stale_pa_head(path, before, after, gone):
     """The first head (0-based) whose nozzle type differs between the two reads of one send (`before` the upload,
     `after` it) and that has a PA line of the print setup in the file: that PA was picked for the other type's key.
-    The file is read only then. None: nothing differs or applies; multiACE (the file stays as sliced) and a cancel
-    (it ends the send itself) never refuse."""
+    The file is read only then. None: nothing differs or applies; multiACE (the file stays as sliced) never refuses.
+    A cancel seen at any point, the end of the read included, raises UploadCancelled before any answer: it is never
+    "no PA found", and it comes before the nozzle message."""
     moved = [t for t in range(P.u1.TOOLHEADS)
              if P.agent.nozzle_kind(before["heads"][t]) != P.agent.nozzle_kind(after["heads"][t])]
-    if not moved or P.u1.multiace(before) or P.u1.multiace(after) or gone():
+    if not moved or P.u1.multiace(before) or P.u1.multiace(after):
         return None
+    if gone():
+        raise P.UploadCancelled()
     stored = _stored_pa_heads(path, gone)
+    if gone():
+        raise P.UploadCancelled()
     return next((t for t in moved if t in stored), None)
 
 

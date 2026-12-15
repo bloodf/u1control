@@ -729,6 +729,43 @@ class BridgeRoute(Base):
             self.send(printer, cancelled=lambda: asked.append(1) or len(asked) >= 2)
         self.assertNotIn("print_start", printer.calls)
 
+    def cancel_once_at(self, nth, text=None):
+        """A stale-PA send whose cancel signal is True only on the nth question (1: after the upload; 2: before the
+        file is read; 3..: while it is read) and False on every other: a transient signal, never latched."""
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        asked = []
+
+        def hung_up():
+            asked.append(1)
+            return len(asked) == nth
+        with self.assertRaises(self.P.UploadCancelled):
+            self.send(printer, self.prepared(self.PA) if text is None else text, cancelled=hung_up)
+        self.assertNotIn("print_start", printer.calls)
+        return asked
+
+    def test_a_cancel_seen_once_before_the_file_is_read_is_not_forgotten(self):
+        self.assertEqual(len(self.cancel_once_at(2)), 2)   # it ends the send at once
+
+    def test_a_cancel_seen_once_while_the_file_is_read_is_not_forgotten(self):
+        self.assertEqual(len(self.cancel_once_at(3)), 3)
+
+    def test_a_cancel_seen_once_as_the_read_ends_comes_before_the_nozzle_message(self):
+        # 1: after the upload; 2: before the read; 3-6: every 512 lines of the 2000 padding lines; 7: the read is done
+        self.assertEqual(len(self.cancel_once_at(7, self.prepared(self.PA, pad=["; x"] * 2000))), 7)
+
+    def test_the_last_question_before_the_start_still_stops_it(self):
+        printer = BridgePrinter()   # no nozzle changed: the file is never read, the last question is the one before the start
+        asked = []
+
+        def hung_up():
+            asked.append(1)
+            return len(asked) == 2
+        with self.assertRaises(self.P.UploadCancelled):
+            self.send(printer, cancelled=hung_up)
+        self.assertEqual(len(asked), 2)
+        self.assertNotIn("print_start", printer.calls)
+
 
 if __name__ == "__main__":
     unittest.main()
