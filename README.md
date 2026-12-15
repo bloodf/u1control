@@ -167,7 +167,7 @@ Every automated test runs against a fake printer. See [what the tests cover](doc
 
 OrcaSlicer can save just the host and port, leaving out HTTPS and the part of the address that identifies a particular printer. U1 Control keeps local hashes of the device and route when you connect through HTTPS or a proxy path. Those hashes contain no API key. If it cannot match the saved route, it refuses the connection to avoid selecting another printer.
 
-Check the complete address in the selected preset and U1 Control, including the protocol, port and path. When two printers share a proxy and OrcaSlicer sends only a short address, give each printer a distinct host or port. A saved selection from an older version may have no matching record yet.
+Check the complete address in the selected preset and U1 Control, including the protocol, port and path. When two printers share a proxy and OrcaSlicer sends only a short address, give each printer a distinct host or port. After a route change in another window, reconnect using the complete address before sending a job. A saved selection from an older version may have no matching record yet.
 </details>
 
 <details>

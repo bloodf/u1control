@@ -26,6 +26,7 @@ class U1Agent(P.pa.PrinterAgentBase):
         self.view = None
         self.firmware = ""
         self._bridged_preset = ""            # a bridged connection's printer preset (UI thread, connect_printer)
+        self._refused_host = ""             # a short job without an ID cannot undo a failed reconnect
         self._announced = {}                 # (device id, LAN authority) -> base URL, "" if ambiguous
         self._catalog = ([], "")             # (Spooler presets, printer label) for tray ids: written on the UI thread only
         self._profiles = None                # Spooler's profiles.json: written by the poll thread only
@@ -246,10 +247,19 @@ class U1Agent(P.pa.PrinterAgentBase):
     def _route_digest(*parts):
         return P.hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
 
+    def _route_keys(self, dev_id, hostname):
+        # A discovered ID can itself be a host:port. An echo pairing that ID with an unrelated
+        # host must not bypass a known route just because the new pair has no entry.
+        device = self._route_digest(dev_id.lower(), hostname)
+        try:
+            advertised = P._hostname(dev_id)
+        except ValueError:   # opaque IDs may not be parseable as addresses
+            advertised = ""
+        original = self._route_digest(dev_id.lower(), advertised) if advertised and advertised != hostname else None
+        return device, original
+
     def _route_signature(self, base):
         url = P.urllib.parse.urlsplit(base)
-        if url.scheme == "http" and not url.path:
-            return ""
         default = 443 if url.scheme == "https" else 80
         return self._route_digest(url.scheme, url.hostname, url.port or default, url.path)
 
@@ -259,7 +269,7 @@ class U1Agent(P.pa.PrinterAgentBase):
         host = P.host_of(given)
         short = given == host
         store = self._settings()
-        device = self._route_digest(dev_id.lower(), P._hostname(base))
+        device, original = self._route_keys(dev_id, P._hostname(base))
         if short:
             authority = P.host_of(base).lower()
             with self._lock:
@@ -269,13 +279,13 @@ class U1Agent(P.pa.PrinterAgentBase):
                     # explicit URL may choose that port, the echo of a known proxy may not.
                     name = P._hostname(base)
                     if any(identity == dev_id and P._hostname(other) == name
-                           and (not route or self._route_signature(route))
+                           and (not route or route.startswith("https://") or P.urllib.parse.urlsplit(route).path)
                            for (identity, other), route in self._announced.items()):
                         return ""
             saved = store.raw().get("agent_routes", {})
             if not isinstance(saved, dict):
                 return ""
-            if announced is None and saved.get(device):
+            if announced is None and saved.get(device) and saved[device] != self._route_signature(base):
                 # After restart, recover only a URL that matches the previous selection, never a saved key.
                 address = self._discovery_address(store.effective())
                 announced = self._announcement_routes(P.host_of(address), address).get(authority, "")
@@ -286,7 +296,9 @@ class U1Agent(P.pa.PrinterAgentBase):
                         or (use_ssl and route.scheme == "http" and route.path)):
                     return ""
                 base = P.base_url(announced, use_ssl=use_ssl)
-        if not store.confirm_agent_route(device, self._route_signature(base), explicit=not short):
+        url = P.urllib.parse.urlsplit(base)
+        if not store.confirm_agent_route(device, self._route_signature(base), explicit=not short,
+                                         original=original, plain=url.scheme == "http" and not url.path):
             return ""
         if not short:
             # A full choice resolves a previous conflict, including the host's split-port spelling.
@@ -318,6 +330,8 @@ class U1Agent(P.pa.PrinterAgentBase):
         # the address as given: an https scheme or a reverse-proxy path prefix is part of how the U1 is reached
         use_ssl = bool(getattr(params, "use_ssl", False))
         try:
+            with self._lock:
+                self._refused_host = P._hostname(given) if not bridged else ""
             base = P.base_url(given, port, use_ssl) if bridged else self._lan_base(params.dev_id, given, port, use_ssl)
         except (OSError, ValueError, P.PrinterError):
             return P.ERR_INVALID_HANDLE
@@ -332,6 +346,7 @@ class U1Agent(P.pa.PrinterAgentBase):
             P.log("network permission: can't remember %s (%s)" % (base, e))
         self._catalog_at = float("-inf")   # the first push re-reads Spooler's profiles.json
         with self._lock:   # one step: a reader under the lock never sees the new printer with the old one's id
+            self._refused_host = ""
             self.dev_id, self.host, self.api_key, self.base = params.dev_id, host, key, base
             self._bridged_preset = preset
             self.firmware = ""   # another printer, or the same one updated meanwhile
@@ -776,6 +791,7 @@ class U1Agent(P.pa.PrinterAgentBase):
         with self._lock:
             connected, key, base, current = self.host, self.api_key, self.base, self.client
             known_id = self.selected or self.dev_id
+            refused = self._refused_host
             if self._stop.is_set():
                 connected = key = base = ""
         if cfg.get("snapmaker_cloud") and asked in ("", P.snapcloud.HOST):
@@ -809,11 +825,16 @@ class U1Agent(P.pa.PrinterAgentBase):
                 if job.path and alias:
                     host = base   # keep the prefix when start_local_print compares this job with the connected U1
             # A refused reconnect cannot turn the same saved row into a Multi-device job at the proxy root.
-            dev_id = P.clean(getattr(params, "dev_id", "")) or known_id
-            if dev_id and not explicit_scheme and not job.path:
-                device = self._route_digest(dev_id.lower(), job.hostname)
-                if not self._settings().matches_agent_route(device, self._route_signature(base)):
+            dev_id = P.clean(getattr(params, "dev_id", ""))
+            if not explicit_scheme and not job.path:
+                if not dev_id and refused == job.hostname:
                     raise P.PrinterError(P.PRINTER_EDIT_ERRORS["address"]())
+                if dev_id or known_id:
+                    device, original = self._route_keys(dev_id or known_id, job.hostname)
+                    on_main = P.on_ui_thread if P._queue_on_main is not None else None
+                    if not self._settings().matches_agent_route(device, self._route_signature(base),
+                                                               original=original, on_main=on_main):
+                        raise P.PrinterError(P.PRINTER_EDIT_ERRORS["address"]())
         return host, key, P.Moonraker(base, key, timeout=10)
 
     def _job_check(self, params, verified=None):

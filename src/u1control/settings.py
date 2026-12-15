@@ -542,18 +542,22 @@ class Store:
                 raise Busy(tr("Settings not saved: another OrcaSlicer window is saving them. Try again."))
             yield
 
-    def matches_agent_route(self, device, route):
-        """Read-only on a job worker. Never ask the host for its config off the UI thread."""
+    def matches_agent_route(self, device, route, *, original=None, on_main=None):
+        """A different window can change a route between connection and submission."""
+        if not self.path and self._load and threading.current_thread() is not threading.main_thread():
+            # Host configuration can follow the current preset. Read it on the UI thread, never
+            # while holding the settings lock. Without a dispatcher require an explicit URL.
+            return on_main is not None and on_main(lambda: self.matches_agent_route(device, route, original=original))
         with self.lock:
-            data = self._read() if self.path else self.data
+            data = self._read() if self.path or self._load else self.data
             routes = data.get("agent_routes", {}) if data is not None and self._bad is None else None
-            return isinstance(routes, dict) and routes.get(device, route) == route
+            return isinstance(routes, dict) and (routes[device] == route if device in routes else original not in routes)
 
-    def confirm_agent_route(self, device, route, *, explicit=False):
+    def confirm_agent_route(self, device, route, *, explicit=False, original=None, plain=False):
         """Compare under the settings lock. Only a complete address may replace an earlier proxy choice.
 
         Both values are digests. Keep these private to the agent, out of effective settings and page edits.
-        A plain LAN connection (no route digest) needs no new entry.
+        A plain LAN connection needs no new entry. When replacing a proxy, keep its new port.
         """
         with self._write_lock():
             data = self._read()
@@ -567,7 +571,9 @@ class Store:
                     return True
                 if not explicit:
                     return False
-            elif not route:
+            elif not explicit and original in routes:
+                return False
+            elif plain:
                 return True
             elif len(routes) >= 256:   # never evict an existing choice to make room for an ambiguous one
                 return False

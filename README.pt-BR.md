@@ -160,7 +160,7 @@ Todos os testes automáticos rodam contra uma impressora falsa. Veja [o que os t
 
 O OrcaSlicer pode guardar apenas o servidor e a porta, sem o HTTPS e o trecho do endereço que identifica a impressora. Quando você usa HTTPS ou um caminho no proxy, o U1 Control guarda localmente os hashes do dispositivo e da rota. Eles não incluem a chave de API. Se não conseguir confirmar a rota salva, o plugin recusa a conexão para evitar a escolha de outra impressora.
 
-Confira o endereço completo no preset selecionado e no U1 Control, incluindo protocolo, porta e caminho. Se duas impressoras usarem o mesmo proxy e o OrcaSlicer enviar apenas o endereço curto, use um servidor ou uma porta diferente para cada uma. Uma seleção salva em uma versão antiga pode ainda não ter esse registro.
+Confira o endereço completo no preset selecionado e no U1 Control, incluindo protocolo, porta e caminho. Se duas impressoras usarem o mesmo proxy e o OrcaSlicer enviar apenas o endereço curto, use um servidor ou uma porta diferente para cada uma. Se a rota mudar em outra janela, reconecte usando o endereço completo antes de enviar um trabalho. Uma seleção salva em uma versão antiga pode ainda não ter esse registro.
 </details>
 
 <details>

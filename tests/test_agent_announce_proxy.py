@@ -1,9 +1,12 @@
 """LAN discovery and reconnect at the agent boundary. No network, poll thread or upload."""
 
 import json
+import queue
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -294,6 +297,90 @@ class AnnounceProxyTests(unittest.TestCase):
         self.check_lan(B, B)
         self.announce()
         self.check_lan(B, NAME, port=PORT)
+
+    def test_a_known_device_id_cannot_follow_a_different_echoed_host(self):
+        self.first_session()
+        self.reopen(A)
+        self.assertEqual(self.connect("other.invalid", HOST, port=PORT), self.p.ERR_INVALID_HANDLE)
+        with self.assertRaises(self.p.PrinterError):
+            self.agent._job_client(self.pa.PrintParams(dev_id=HOST, dev_ip="other.invalid:" + PORT))
+        self.lan.assert_not_called()
+        self.check_lan("http://other.invalid:8443", "other.invalid", "other.invalid:8443", port=PORT)
+
+    def test_clearing_the_selection_after_refusal_cannot_authorize_a_short_job(self):
+        self.first_session()
+        self.reopen(B)
+        self.assertEqual(self.connect(NAME, port=PORT), self.p.ERR_INVALID_HANDLE)
+        self.agent.set_user_selected_machine("")
+        for ip in (NAME, HOST):
+            with self.assertRaises(self.p.PrinterError):
+                self.agent._job_client(self.pa.PrintParams(dev_ip=ip, dev_id=""))
+        self.lan.assert_not_called()
+        self.check_lan(B, B)
+        self.check_send(B)
+
+    def test_a_config_only_store_created_before_another_selection_rechecks_jobs(self):
+        old = self.store
+        self.reopen(A)
+        self.first_session()
+        self.p._store = old
+        self.agent = self.p.U1Agent()
+        self.preset["print_host"] = B
+        self.announce()
+        self.lan.reset_mock()
+        self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+        with self.assertRaises(self.p.PrinterError):
+            self.agent._job_client(self.pa.PrintParams(dev_ip=HOST, dev_id=HOST))
+        self.lan.assert_not_called()
+
+    def test_bound_job_rechecks_the_profile_on_the_ui_thread_after_a_second_window_switches(self):
+        self.first_session()
+        self.reopen(A)
+        self.check_lan(A)
+        old, original = self.store, self.agent
+        self.reopen(B)
+        self.check_lan(B, B)
+        self.agent, self.p._store = original, old
+        self.lan.reset_mock()
+        readers = []
+        def load():
+            readers.append(threading.current_thread())
+            return self.profile
+        old._load = load
+        params = self.pa.PrintParams(dev_ip=NAME, dev_id=HOST)
+        mailbox = queue.Queue()
+        with mock.patch.object(self.p, "_queue_on_main", mailbox.put), ThreadPoolExecutor(1) as pool:
+            result = pool.submit(self.agent._job_client, params)
+            mailbox.get(timeout=2)()
+            with self.assertRaises(self.p.PrinterError):
+                result.result(timeout=2)
+        self.assertEqual(readers, [threading.current_thread()])
+        self.lan.assert_not_called()
+
+    def test_a_worker_cannot_read_host_configuration_if_the_ui_queue_is_absent(self):
+        self.first_session()
+        self.reopen(A)
+        self.check_lan(A)
+        self.lan.reset_mock()
+        with mock.patch.object(self.store, "_load") as load, mock.patch.object(self.p, "_queue_on_main", None), ThreadPoolExecutor(1) as pool:
+            with self.assertRaises(self.p.PrinterError):
+                pool.submit(self.agent._job_client, self.pa.PrintParams(dev_ip=HOST, dev_id=HOST)).result(timeout=2)
+        load.assert_not_called()
+        self.lan.assert_not_called()
+
+    def test_a_plain_root_selected_after_a_proxy_still_requires_its_port(self):
+        original = "https://" + NAME + "/u1-a"
+        self.first_session(original, NAME, "")
+        root = "http://" + NAME + ":9443"
+        self.reopen(root, NAME)
+        self.check_lan(root, root, NAME)
+        self.reopen(original, NAME)
+        self.assertEqual(self.connect(NAME, NAME), self.p.ERR_INVALID_HANDLE)
+        with self.assertRaises(self.p.PrinterError):
+            self.agent._job_client(self.pa.PrintParams(dev_ip=NAME, dev_id=NAME))
+        self.lan.assert_not_called()
+        self.reopen(root, NAME)
+        self.check_lan(root, NAME, NAME, port="9443")
 
     def test_first_unrelated_plain_lan_does_not_need_a_private_entry(self):
         self.check_lan("http://dupla.invalid:7125", NAME, NAME, port="7125")
