@@ -132,9 +132,10 @@ class Spoolman:
     def use_weight(self, spool_id, grams):
         return self.call("PUT", "/v1/spool/%d/use" % int(spool_id), body={"use_weight": round(float(grams), 2)})
 
-    def save_pa(self, spool_id, key, value):
+    def save_pa(self, spool_id, key, value, *, before_write=None):
         """Merge {key: value} into the spool's PA_FIELD, creating the text field first when Spoolman lacks it
-        (a PATCH with an unknown extra key is refused). Returns the spool's new matrix."""
+        (a PATCH with an unknown extra key is refused). before_write may raise before each mutation.
+        Returns the spool's new matrix."""
         if isinstance(spool_id, str) and spool_id.isdecimal():
             spool_id = int(spool_id)
         if type(spool_id) is not int or spool_id <= 0 or not _pa_entry(key, value):
@@ -164,7 +165,11 @@ class Spoolman:
         matrix = {**current, key: round(float(value), 6)}
         extra[PA_FIELD] = json.dumps(json.dumps(matrix))
         if not pa_types:
+            if before_write is not None:
+                before_write()
             self.call("POST", "/v1/field/spool/" + PA_FIELD, body={"name": "Pressure Advance Matrix", "field_type": "text"})
+        if before_write is not None:
+            before_write()
         self.call("PATCH", path, body={"extra": extra})
         return matrix
 

@@ -245,6 +245,32 @@ test('toolhead card: weight said once, pressure advance spelled out, Edit and Re
   eq(cmds('set_filament')[0].args.colour, '#abcdef', 'saved as #rrggbb, as before');
 `);
 
+test('Save to spool sends the clicked toolhead, its linked spool and the displayed pressure advance', `
+  await connect('stock', 5);
+  const view = VIEW({bindings: {'0': 7, '1': 11}});
+  view.extruders[0].pa = 0.02;
+  view.extruders[1].pa = 2;
+  view.heads[1] = head('PLA', {index: 1, nozzle: 'high_flow'});
+  await post({type: 'status', data: view});
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  await reply(last('cmd', 'spools'), {spools: ROWS, bindings: view.bindings, via: 'direct'});
+  assert(q('[data-save-pa="1"]').disabled, 'out-of-range reading cannot be saved');
+  view.extruders[1].pa = 0.0375;
+  await post({type: 'status', data: view});
+  await click(q('[data-save-pa="1"]'));
+  eq(cmds('save_pa').map(m => [m.args, m.gen]), [[{head: 1, expected_spool_id: 11, expected_pa: 0.0375, expected_nozzle: 'high_flow'}, 5]], 'T2 selection');
+  await fail(last('cmd', 'save_pa'), 'T2 changed');
+  eq(cmds('spools').length, 1, 'no success refresh on refusal');
+  view.bindings = {'1': 7};
+  view.extruders[1].pa = 0;
+  view.heads[1].nozzle = '';
+  await post({type: 'status', data: view});
+  await click(q('[data-save-pa="1"]'));
+  eq(last('cmd', 'save_pa').args, {head: 1, expected_spool_id: 7, expected_pa: 0, expected_nozzle: ''}, 'fresh click with zero PA');
+  await reply(last('cmd', 'save_pa'), {spool: 7, key: '0.4_standard', value: 0, pa: {'0.4_standard': 0}});
+  eq(cmds('spools').length, 2, 'one refresh on success');
+`);
+
 test('unload several: Cancel shows the close icon, not the unload icon', `
   await connect();
   await post({type: 'status', data: VIEW({feed: [{state: 'load_finish'}, {state: 'load_finish'}, {state: 'load_finish'}, {state: 'load_finish'}]})});

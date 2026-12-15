@@ -1191,23 +1191,67 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 raise PrinterError(tr("The toolhead map changed or is unavailable. Check it before printing again."))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
-    def cmd_save_pa(self, head):
-        """Save toolhead `head`'s pressure advance as the printer has it now into its bound spool (Spoolman only,
-        nothing goes to the printer), under the key of the nozzle it has: '<diameter>_<volume type>'."""
+    def cmd_save_pa(self, head, *, expected_spool_id=..., expected_pa=..., expected_nozzle=...):
+        """Save the requested head's current pressure advance to its linked spool, keyed by the fitted nozzle.
+        Confirm the values shown on the card. Older callers supply only the head, so pin its link before the query."""
+        def valid_pa(v):
+            return type(v) in (int, float) and 0 <= v < 2  # the range accepted by u1.stored_pa
+
+        confirmed = any(x is not ... for x in (expected_spool_id, expected_pa, expected_nozzle))
+        if not confirmed and isinstance(head, str) and head.isdecimal():
+            head = int(head)
+        if type(head) is not int:
+            raise ValueError(tr("bad toolhead"))
         head = _head(head)
-        client = self._client()
-        status = client.query({u1.EXTRUDERS[head]: ["pressure_advance", "nozzle_volume_type"], "configfile": ["settings"]})
-        ext_status = status.get(u1.EXTRUDERS[head]) or {}
-        value = u1._pa_value(ext_status.get("pressure_advance"))
-        key = u1.pa_key(u1.nozzle_diameters((status.get("configfile") or {}).get("settings"))[head],
-                        u1.norm_nozzle(ext_status.get("nozzle_volume_type")))
+        if confirmed and (type(expected_spool_id) is not int or expected_spool_id <= 0 or not valid_pa(expected_pa)
+                          or (expected_nozzle is not ... and not isinstance(expected_nozzle, str))):
+            raise ValueError(tr("invalid inputs for %s") % sm.PA_FIELD)
         with self.lock:
-            spool_id = self.bindings.get(head)
-        if spool_id is None:
-            raise ValueError(tr("T%d has no Spoolman spool") % (head + 1))
-        if value is None or key is None:
+            gen, client, _ = self._ctx()
+            if not confirmed:
+                expected_spool_id = self.bindings.get(head)
+            elif expected_nozzle is ... and self.last_view:
+                expected_nozzle = u1._dict(u1._at(self.last_view.get("heads"), head)).get("nozzle", ...)
+        changed = tr("T%d changed. Check the spool, nozzle and pressure advance before saving again.") % (head + 1)
+
+        def check_selection():
+            with self.lock:
+                if gen != self.generation:
+                    raise PrinterError(tr(STALE))
+                bound = self.bindings.get(head)
+                if type(bound) is not int or bound <= 0:
+                    raise ValueError(tr("T%d has no Spoolman spool") % (head + 1))
+                if bound != expected_spool_id:
+                    raise PrinterError(changed)
+                if confirmed and self.last_view is not None:  # a status update can arrive during Spoolman's reads
+                    shown = u1._dict(u1._at(self.last_view.get("extruders"), head)).get("pa")
+                    kind = u1._dict(u1._at(self.last_view.get("heads"), head)).get("nozzle", "")
+                    if (not valid_pa(shown) or shown != expected_pa
+                            or (expected_nozzle is not ... and kind != expected_nozzle)):
+                        raise PrinterError(changed)
+                return bound
+
+        spool_id = check_selection()
+        name = u1.EXTRUDERS[head]
+        status = u1._dict(client.query({name: ["pressure_advance", "nozzle_volume_type"], "configfile": ["settings"]}))
+        check_selection()
+        ext_status = u1._dict(status.get(name))
+        raw = ext_status.get("pressure_advance")
+        value = u1._pa_value(raw) if valid_pa(raw) else None  # same rounding as the card
+        nozzle = ext_status.get("nozzle_volume_type")
+        config = u1._dict(status.get("configfile"))
+        diameter = u1._dict(u1._dict(config.get("settings")).get(name)).get("nozzle_diameter")
+        try:
+            diameter = float(diameter) if not isinstance(diameter, bool) else 0
+        except (TypeError, ValueError, OverflowError):
+            diameter = 0
+        if not valid_pa(value) or not 0 < diameter < math.inf or (nozzle is not None and not isinstance(nozzle, str)):
             raise PrinterError(tr("the U1 didn't report T%d's pressure advance or nozzle") % (head + 1))
-        matrix = self._spoolman().save_pa(spool_id, key, value)
+        kind = u1.norm_nozzle(nozzle)
+        if confirmed and (value != expected_pa or (expected_nozzle is not ... and kind != expected_nozzle)):
+            raise PrinterError(changed)
+        key = u1.pa_key(diameter, kind)
+        matrix = self._spoolman().save_pa(spool_id, key, value, before_write=check_selection)
         self._reconcile()   # the page shows the stored value from the spool list
         return {"spool": spool_id, "key": key, "value": value, "pa": matrix}
 

@@ -175,8 +175,17 @@ const pick = (name: string | null) => pickPreset(i, realName(name));
 const matchLabels = computed(() => ({ change: t('match.change'), none: t('match.none'), review: t('match.unsure'), auto: t('match.auto'), autoHint: t('match.autoHint') }));
 // Pressure advance the head has now; Save keeps it on the linked spool (Spoolman only, keyed by the nozzle).
 const pa = computed(() => s.status?.extruders[i]?.pa ?? null);
+const paSelection = computed(() => {
+  const spool = linked.value, value = pa.value;
+  if (!spool || !Number.isSafeInteger(spool.id) || spool.id <= 0) return null;
+  if (value == null || !Number.isFinite(value) || value < 0 || value >= 2) return null;
+  return { head: i, expected_spool_id: spool.id, expected_pa: value, expected_nozzle: head.value?.nozzle ?? '' };
+});
 async function savePa() {
-  const r = await run({ key: `pa:${i}`, label: t('heads.savePaLabel', { n }), cmd: 'save_pa', args: { head: i }, okText: t('ok.savePa', { n }) });
+  const args = paSelection.value;
+  if (!args) return;
+  const r = await run({ key: `pa:${i}`, label: t('heads.savePaLabel', { n }), cmd: 'save_pa',
+    args, okText: t('ok.savePa', { n }) });
   if (r.ok) void loadSpools(true);
 }
 </script>
@@ -226,7 +235,7 @@ async function savePa() {
     <template v-if="!editing">
       <p v-if="tag || feedNote" class="oui-meta" :data-feed="feedNote ? i : undefined">{{ [tag ? t('heads.tagDetail', { text: tagText }) : '', feedNote].filter(Boolean).join(' · ') }}</p>
       <p v-if="pa != null && has" class="oui-meta oui-row" :data-pa="i">{{ t('heads.pa', { v: pa }) }}<template v-if="head.nozzle"> · {{ t('heads.nozzle', { nozzle: tMaybe(`nozzle.${head.nozzle}`, head.nozzle) }) }}</template>
-        <Button v-if="linked" text size="small" :label="t('heads.savePa')" :aria-label="t('heads.savePaLabel', { n })" :disabled="!!controlsOff || tracker.isBusy(`pa:${i}`)"
+        <Button v-if="linked" text size="small" :label="t('heads.savePa')" :aria-label="t('heads.savePaLabel', { n })" :disabled="!paSelection || !!controlsOff || tracker.isBusy(`pa:${i}`)"
                 :loading="tracker.isBusy(`pa:${i}`)" :data-save-pa="i" @click="savePa" /></p>
     </template>
     <form v-else :id="`hc-form-${i}`" class="hc-form" @submit.prevent="saveEdit">

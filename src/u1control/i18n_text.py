@@ -16,6 +16,11 @@ def _m(pt, es, de, zh):
 
 
 MESSAGES = {
+    "T%d changed. Check the spool, nozzle and pressure advance before saving again.": _m(
+        "T%d mudou. Confira a bobina, o bico e o avanço de pressão antes de salvar novamente.",
+        "T%d ha cambiado. Comprueba la bobina, la boquilla y el avance de presión antes de volver a guardar.",
+        "T%d hat sich geändert. Prüfen Sie vor dem erneuten Speichern Spule, Düse und Druckvorschub.",
+        "T%d 已更改。请先核对料盘、喷嘴和压力提前量，再重新保存。"),
     "The file changed or is unavailable. Refresh Files and select it again.": _m(
         "O arquivo mudou ou não está disponível. Atualize a lista de arquivos e selecione-o novamente.",
         "El archivo ha cambiado o no está disponible. Actualiza la lista de archivos y vuelve a seleccionarlo.",
