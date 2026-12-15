@@ -108,6 +108,8 @@ class U1Agent(P.pa.PrinterAgentBase):
         """Keep the public address and id together with the URL that produced them, from a single read."""
         with self._lock:
             host, dev_id, base, bridged_preset = self.host, self.dev_id, self.base, self._bridged_preset
+            if self._stop.is_set():
+                host = dev_id = ""
         cfg = self._settings().effective()
         # A LAN picked by the bridge can still be waiting for _bridge_target to follow Cloud.
         if host and bridged_preset and cfg.get("snapmaker_cloud") and host != P.snapcloud.HOST:
@@ -176,8 +178,9 @@ class U1Agent(P.pa.PrinterAgentBase):
             P.log("agent: discovery lists nothing: no U1 address set (set the printer preset's host to the U1's IP)")
         return host or ""
 
-    def _remember_announcement(self, host, dev_id, address):
-        """Only the URL belongs to this announcement. Never look up a later preset or reuse a key."""
+    @staticmethod
+    def _announcement_routes(host, address):
+        """The complete URL and the short spellings Orca can produce from it, without keys."""
         host = host.lower()
         routes = {host: ""}   # an unreadable source cannot authorize a connection to the proxy root
         try:
@@ -198,6 +201,10 @@ class U1Agent(P.pa.PrinterAgentBase):
                     routes[f"{host}:{default}"] = P.base_url(base, default)
                 elif authority != host and url.port == default:
                     routes[host] = url._replace(netloc=host).geturl()
+        return routes
+
+    def _remember_announcement(self, host, dev_id, address):
+        routes = self._announcement_routes(host, address)
         with self._lock:
             if self._cb.get("ssdp") is None:
                 return
@@ -226,13 +233,69 @@ class U1Agent(P.pa.PrinterAgentBase):
         return P.OK
 
     def bind_detect(self, dev_ip, sec_link, detect):
-        detect.dev_id = self.dev_id if self.host and self.host == P.host_of(dev_ip) else dev_ip
+        with self._lock:
+            active = not self._stop.is_set() and self.host and self.host == P.host_of(dev_ip)
+            detect.dev_id = self.dev_id if active else dev_ip
         detect.dev_name, detect.model_id = "Snapmaker U1", P.u1_model_id()
         detect.version = self.firmware
         detect.connect_type, detect.bind_state = "lan", "free"
         return P.OK
 
     # connection -------------------------------------------------------------------------------------------
+    @staticmethod
+    def _route_digest(*parts):
+        return P.hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+
+    def _route_signature(self, base):
+        url = P.urllib.parse.urlsplit(base)
+        if url.scheme == "http" and not url.path:
+            return ""
+        default = 443 if url.scheme == "https" else 80
+        return self._route_digest(url.scheme, url.hostname, url.port or default, url.path)
+
+    def _lan_base(self, dev_id, given, port, use_ssl):
+        """A saved Device row loses HTTPS and its prefix. A new announcement alone cannot change its U1."""
+        base = P.base_url(given, port, use_ssl)
+        host = P.host_of(given)
+        short = given == host
+        store = self._settings()
+        device = self._route_digest(dev_id.lower(), P._hostname(base))
+        if short:
+            authority = P.host_of(base).lower()
+            with self._lock:
+                announced = self._announced.get((dev_id, authority))
+                if announced is None:
+                    # Orca can fill a missing port from the *current* preset. A different device or an
+                    # explicit URL may choose that port, the echo of a known proxy may not.
+                    name = P._hostname(base)
+                    if any(identity == dev_id and P._hostname(other) == name
+                           and (not route or self._route_signature(route))
+                           for (identity, other), route in self._announced.items()):
+                        return ""
+            saved = store.raw().get("agent_routes", {})
+            if not isinstance(saved, dict):
+                return ""
+            if announced is None and saved.get(device):
+                # After restart, recover only a URL that matches the previous selection, never a saved key.
+                address = self._discovery_address(store.effective())
+                announced = self._announcement_routes(P.host_of(address), address).get(authority, "")
+            if announced is not None:
+                port = P.clean(str(port or ""))
+                route = P.urllib.parse.urlsplit(announced)
+                if (not announced or (port and port != str(route.port))
+                        or (use_ssl and route.scheme == "http" and route.path)):
+                    return ""
+                base = P.base_url(announced, use_ssl=use_ssl)
+        if not store.confirm_agent_route(device, self._route_signature(base), explicit=not short):
+            return ""
+        if not short:
+            # A full choice resolves a previous conflict, including the host's split-port spelling.
+            routes = self._announcement_routes(host, base)
+            with self._lock:
+                for authority, route in routes.items():
+                    self._announced[dev_id, authority] = route
+        return base
+
     def connect_printer(self, params):
         """UI thread: remember the printer and start the status thread (which does all the I/O)."""
         if self._unloaded:
@@ -254,17 +317,12 @@ class U1Agent(P.pa.PrinterAgentBase):
             return P.ERR_INVALID_HANDLE
         # the address as given: an https scheme or a reverse-proxy path prefix is part of how the U1 is reached
         use_ssl = bool(getattr(params, "use_ssl", False))
-        base = P.base_url(given, port, use_ssl)
-        if not bridged and given == host:   # only a short LAN address can be a discovery echo
-            with self._lock:
-                announced = self._announced.get((params.dev_id, P.host_of(base).lower()))
-            if announced is not None:
-                port = P.clean(str(port or ""))
-                route = P.urllib.parse.urlsplit(announced)
-                if (not announced or (port and port != str(route.port))
-                        or (use_ssl and route.scheme == "http" and route.path)):
-                    return P.ERR_INVALID_HANDLE
-                base = P.base_url(announced, use_ssl=use_ssl)
+        try:
+            base = P.base_url(given, port, use_ssl) if bridged else self._lan_base(params.dev_id, given, port, use_ssl)
+        except (OSError, ValueError, P.PrinterError):
+            return P.ERR_INVALID_HANDLE
+        if not base:
+            return P.ERR_INVALID_HANDLE
         P._agent_seen()   # OrcaSlicer uses us as the printer agent: its "Use printer agents" preference is on
         client = cloud or (P.Moonraker(base, key, timeout=5) if host != P.snapcloud.HOST else None)
         try:
@@ -717,6 +775,9 @@ class U1Agent(P.pa.PrinterAgentBase):
         cfg = self._settings().effective()
         with self._lock:
             connected, key, base, current = self.host, self.api_key, self.base, self.client
+            known_id = self.selected or self.dev_id
+            if self._stop.is_set():
+                connected = key = base = ""
         if cfg.get("snapmaker_cloud") and asked in ("", P.snapcloud.HOST):
             cloud = P.cloud_client(cfg)
             if cloud is None:
@@ -747,6 +808,12 @@ class U1Agent(P.pa.PrinterAgentBase):
                 base = P.base_url(address, port, use_ssl=secure and not explicit_scheme)
                 if job.path and alias:
                     host = base   # keep the prefix when start_local_print compares this job with the connected U1
+            # A refused reconnect cannot turn the same saved row into a Multi-device job at the proxy root.
+            dev_id = P.clean(getattr(params, "dev_id", "")) or known_id
+            if dev_id and not explicit_scheme and not job.path:
+                device = self._route_digest(dev_id.lower(), job.hostname)
+                if not self._settings().matches_agent_route(device, self._route_signature(base)):
+                    raise P.PrinterError(P.PRINTER_EDIT_ERRORS["address"]())
         return host, key, P.Moonraker(base, key, timeout=10)
 
     def _job_check(self, params, verified=None):
@@ -763,7 +830,7 @@ class U1Agent(P.pa.PrinterAgentBase):
     def _job_route(self, options, host, key, client):
         """Send always uses the named device. Print can start on a different saved LAN printer."""
         with self._lock:
-            connected, base = self.host, self.base
+            connected, base = ("", "") if self._stop.is_set() else (self.host, self.base)
         printers = []
         if host == P.snapcloud.HOST:
             # Every account printer advertises the same address. Compare serials instead.

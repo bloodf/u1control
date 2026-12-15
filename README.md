@@ -163,6 +163,14 @@ Every automated test runs against a fake printer. See [what the tests cover](doc
 ## ❓ FAQ
 
 <details>
+<summary>Why did the Device tab stop reconnecting through my reverse proxy?</summary>
+
+OrcaSlicer can save just the host and port, leaving out HTTPS and the part of the address that identifies a particular printer. U1 Control keeps local hashes of the device and route when you connect through HTTPS or a proxy path. Those hashes contain no API key. If it cannot match the saved route, it refuses the connection to avoid selecting another printer.
+
+Check the complete address in the selected preset and U1 Control, including the protocol, port and path. When two printers share a proxy and OrcaSlicer sends only a short address, give each printer a distinct host or port. A saved selection from an older version may have no matching record yet.
+</details>
+
+<details>
 <summary>Do I need the Extended Firmware?</summary>
 
 No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, time-lapses and power-loss resume work on the stock firmware. The Extended Firmware adds OpenRFID, OpenSpool and NTAG tags, the firmware settings and the Remote Screen. U1 Control finds out which firmware the printer runs by itself.

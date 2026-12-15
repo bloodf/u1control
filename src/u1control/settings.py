@@ -388,6 +388,7 @@ class Store:
         else:
             error = "not a JSON object"
         if isinstance(data, dict):
+            self._bad = None
             return data
         if self.path and text is not None:   # copied by the next save: reading writes nothing (registration runs
             self._bad = text                 # before OrcaSlicer's permissions, and refuses any write)
@@ -532,13 +533,50 @@ class Store:
         with self.lock:
             return dict(self.data)
 
-    def update(self, changes):
-        """Validate and persist {key: value}; unknown or invalid keys are ignored. Returns effective()."""
+    @contextlib.contextmanager
+    def _write_lock(self):
         with self.lock, (locks.exclusive(self.path + ".lock") if self.path else contextlib.nullcontext(True)) as got:
             if not got:   # another window holds it (only a live, hung one can: the OS frees a dead one's lock)
                 self.log("u1control: settings not saved: %s could not be locked against other OrcaSlicer windows"
                          % self.path)
                 raise Busy(tr("Settings not saved: another OrcaSlicer window is saving them. Try again."))
+            yield
+
+    def matches_agent_route(self, device, route):
+        """Read-only on a job worker. Never ask the host for its config off the UI thread."""
+        with self.lock:
+            data = self._read() if self.path else self.data
+            routes = data.get("agent_routes", {}) if data is not None and self._bad is None else None
+            return isinstance(routes, dict) and routes.get(device, route) == route
+
+    def confirm_agent_route(self, device, route, *, explicit=False):
+        """Compare under the settings lock. Only a complete address may replace an earlier proxy choice.
+
+        Both values are digests. Keep these private to the agent, out of effective settings and page edits.
+        A plain LAN connection (no route digest) needs no new entry.
+        """
+        with self._write_lock():
+            data = self._read()
+            if data is None or self._bad is not None:
+                return False
+            routes = data.get("agent_routes", {})
+            if not isinstance(routes, dict):
+                return False
+            if device in routes:
+                if routes[device] == route:
+                    return True
+                if not explicit:
+                    return False
+            elif not route:
+                return True
+            elif len(routes) >= 256:   # never evict an existing choice to make room for an ambiguous one
+                return False
+            self._write({**data, "agent_routes": {**routes, device: route}})
+            return True
+
+    def update(self, changes):
+        """Validate and persist {key: value}; unknown or invalid keys are ignored. Returns effective()."""
+        with self._write_lock():
             # what another window saved meanwhile is kept (it can't save between this read and write: the lock);
             # a file that can't be used now keeps what this one has
             stored = self._read()

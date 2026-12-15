@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -72,6 +73,232 @@ class AnnounceProxyTests(unittest.TestCase):
             self.assertEqual(self.agent.start_send_gcode_to_sdcard(params, None, None, None), self.p.OK)
         self.assertEqual(send.call_args.args[0].candidates, [expected])
 
+    def reopen(self, preset, selected=HOST):
+        # Reconstruct the agent and Store as after a restart. Only the saved profile survives.
+        self.preset["print_host"] = preset
+        self.store = self.p.settings.Store(load=lambda: self.profile, save=lambda s: setattr(self, "profile", s))
+        self.p._store = self.store
+        self.agent = self.p.U1Agent()
+        self.agent._refresh_catalog = mock.Mock()
+        self.agent._start_poll = mock.Mock()
+        self.agent.set_user_selected_machine(selected)
+        self.lan.reset_mock()
+
+    def first_session(self, address=A, public=HOST, port=PORT):
+        self.preset["print_host"] = address
+        self.announce(public)
+        self.check_lan(address, NAME, public, port=port, password="session-only", key="session-only")
+        self.announce(NAME, public)
+        self.agent.disconnect_printer()
+
+    def test_restart_recovers_only_a_matching_preset_without_its_key(self):
+        self.first_session()
+        self.reopen(A)
+        self.check_lan(A, NAME, port=PORT)
+        self.assertNotIn("session-only", self.profile)
+
+    def test_restart_cannot_connect_to_another_prefix_or_the_proxy_root(self):
+        self.first_session()
+        for current in (B, "https://" + HOST + "/U1-a", "", HOST, "http://" + HOST + "/u1-a"):
+            for advertise in (False, True):
+                with self.subTest(current=current, advertise=advertise):
+                    self.reopen(current)
+                    if advertise and current:
+                        self.announce()
+                    self.assertEqual(self.connect(NAME, port=PORT), self.p.ERR_INVALID_HANDLE)
+                    self.lan.assert_not_called()
+                    self.agent._start_poll.assert_not_called()
+
+    def test_default_tls_port_and_changed_port_after_restart(self):
+        url = "https://" + NAME + "/u1-a"
+        self.first_session(url, NAME, "")
+        explicit = "https://" + NAME + ":443/u1-a"
+        self.reopen(explicit, NAME)
+        self.announce(NAME + ":443")
+        self.agent.set_user_selected_machine(NAME)
+        self.check_lan(explicit, NAME, NAME, port="443")
+        self.reopen(url, NAME)
+        self.announce(NAME)
+        self.assertEqual(self.connect(NAME, NAME, port="9443"), self.p.ERR_INVALID_HANDLE)
+        self.lan.assert_not_called()
+
+    def test_preserve_tls_on_root_and_http_on_prefix(self):
+        for url in ("https://" + HOST, "http://" + HOST + "/case"):
+            with self.subTest(url=url):
+                self.profile = "{}"
+                self.reopen(url)
+                self.first_session(url)
+                self.reopen(url)
+                self.check_lan(url, NAME, port=PORT)
+
+    def test_explicit_choice_replaces_previous_proxy_destination(self):
+        self.first_session()
+        self.reopen(B)
+        self.announce()
+        self.assertEqual(self.connect(NAME, port=PORT), self.p.ERR_INVALID_HANDLE)
+        self.check_lan(B, B)
+        self.reopen(B)
+        self.announce()
+        self.check_lan(B, NAME, port=PORT)
+        self.reopen(A)
+        self.announce()
+        self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+        self.lan.assert_not_called()
+
+    def test_disconnect_then_discover_reads_current_preset_not_previous_client(self):
+        self.first_session()
+        self.agent.set_user_selected_machine("")
+        self.preset["print_host"] = B
+        self.announce()
+        self.assertEqual(self.connect(NAME, port=PORT), self.p.ERR_INVALID_HANDLE)
+        self.check_lan(B, B)
+
+    def test_last_client_and_its_password_are_unavailable_after_disconnect(self):
+        self.first_session()
+        self.lan.reset_mock()
+        with self.assertRaises(self.p.PrinterError):
+            self.agent._job_client(self.pa.PrintParams(dev_ip="", dev_id=HOST))
+        self.lan.assert_not_called()
+
+    def test_disconnected_jobs_must_not_fall_back_to_the_proxy_root(self):
+        self.first_session()
+        for ip in (NAME, HOST):
+            with self.subTest(ip=ip), self.assertRaises(self.p.PrinterError):
+                self.agent._job_client(self.pa.PrintParams(dev_ip=ip, dev_id=HOST))
+        self.reopen(B)
+        self.announce()
+        self.assertEqual(self.connect(NAME, port=PORT), self.p.ERR_INVALID_HANDLE)
+        with self.assertRaises(self.p.PrinterError):
+            self.agent._job_client(self.pa.PrintParams(dev_ip=HOST, dev_id=HOST))
+        self.lan.assert_not_called()
+        self.agent._job_client(self.pa.PrintParams(dev_ip=B, dev_id=HOST))
+        self.lan.assert_called_once_with(B, "", timeout=10)
+
+    def test_route_markers_keep_no_key_path_or_public_device_name(self):
+        self.profile = "{}"
+        self.reopen(A)
+        self.first_session()
+        routes = json.loads(self.profile)["agent_routes"]
+        self.assertEqual(len(routes), 1)
+        for value in (*routes, *routes.values()):
+            self.assertRegex(value, "^[0-9a-f]{64}$")
+        self.assertNotIn("agent_routes", self.store.effective())
+        self.store.update({"agent_routes": {}})
+        self.assertEqual(routes, self.store.raw()["agent_routes"])
+
+    def test_first_choice_cannot_be_replaced_by_another_window(self):
+        old = self.store
+        self.reopen(A)
+        self.first_session()
+        self.p._store = old   # this Store was loaded before the first window completed the selection
+        self.preset["print_host"] = B
+        self.agent = self.p.U1Agent()
+        self.agent._start_poll = self.agent._refresh_catalog = mock.Mock()
+        self.announce()
+        self.lan.reset_mock()
+        self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+        self.lan.assert_not_called()
+        old.update({"printer_name": "Office"})
+        self.reopen(A)
+        self.check_lan(A, NAME, port=PORT)
+
+    def test_unavailable_or_invalid_route_record_never_chooses_the_proxy(self):
+        self.first_session()
+        for data in ('{"agent_routes":false}', '{"agent_routes":[]}', 'null'):
+            with self.subTest(data=data):
+                self.profile = data
+                self.reopen(B)
+                self.announce()
+                self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+                self.lan.assert_not_called()
+                self.assertEqual(self.profile, data)
+
+    def test_route_cannot_be_saved_before_connect(self):
+        self.announce()
+        with mock.patch.object(self.store, "_save", side_effect=OSError("not saved")):
+            self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+        self.lan.assert_not_called()
+        self.assertNotIn("agent_routes", self.store.raw())
+        self.check_lan(A)
+
+    def test_file_backed_route_respects_another_windows_choice_and_preferences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            win1 = self.p.settings.Store(str(path))
+            win2 = self.p.settings.Store(str(path))
+            win2.update({"ui_theme": "dark"})
+            self.p._store = win1
+            self.first_session()
+            self.assertEqual(win1.effective()["ui_theme"], "dark")
+            self.p._store = win2
+            self.agent = self.p.U1Agent()
+            self.agent._refresh_catalog = self.agent._start_poll = mock.Mock()
+            self.preset["print_host"] = B
+            self.announce()
+            self.lan.reset_mock()
+            before = path.read_bytes()
+            self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+            with self.assertRaises(self.p.PrinterError):
+                self.agent._job_client(self.pa.PrintParams(dev_ip=HOST, dev_id=HOST))
+            self.lan.assert_not_called()
+            self.assertEqual(path.read_bytes(), before)
+            self.check_lan(B, B)
+            self.p._store = win1
+            self.assertFalse(win1.matches_agent_route(self.agent._route_digest(HOST, NAME),
+                                                       self.agent._route_signature(A)))
+
+    def test_unreadable_route_file_refuses_short_address_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            self.p._store = self.p.settings.Store(str(path))
+            self.first_session()
+            self.lan.reset_mock()
+            path.write_text("{broken")
+            self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+            with self.assertRaises(self.p.PrinterError):
+                self.agent._job_client(self.pa.PrintParams(dev_ip=HOST, dev_id=HOST))
+            self.assertEqual(path.read_text(), "{broken")
+            self.lan.assert_not_called()
+
+    def test_new_agent_cannot_use_a_port_from_another_preset_on_first_echo(self):
+        self.announce()
+        self.assertEqual(self.connect(NAME, port="9443"), self.p.ERR_INVALID_HANDLE)
+        self.lan.assert_not_called()
+        self.check_lan("https://" + NAME + ":9443", NAME, NAME + ":9443", port="9443", use_ssl=True)
+
+    def test_disconnected_short_job_without_id_does_not_inherit_a_proxy(self):
+        self.first_session()
+        self.lan.reset_mock()
+        for address in (NAME, HOST):
+            with self.subTest(address=address), self.assertRaises(self.p.PrinterError):
+                self.agent._job_client(self.pa.PrintParams(dev_ip=address))
+        self.lan.assert_not_called()
+
+    def test_restoring_a_damaged_file_does_not_require_an_unrelated_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            self.p._store = self.p.settings.Store(str(path), log=lambda _: None)
+            self.first_session()
+            before = path.read_bytes()
+            path.write_text("{")
+            self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+            path.write_bytes(before)
+            self.check_lan(A, NAME, port=PORT)
+            self.assertEqual(before, path.read_bytes())
+
+    def test_explicit_reselection_is_available_before_reopening(self):
+        self.first_session()
+        self.preset["print_host"] = B
+        self.announce()
+        self.assertEqual(self.connect(), self.p.ERR_INVALID_HANDLE)
+        self.check_lan(B, B)
+        self.announce()
+        self.check_lan(B, NAME, port=PORT)
+
+    def test_first_unrelated_plain_lan_does_not_need_a_private_entry(self):
+        self.check_lan("http://dupla.invalid:7125", NAME, NAME, port="7125")
+        self.assertNotIn("agent_routes", self.store.raw())
+
     def test_f2_announce_reaches_send_with_the_original_url(self):
         self.announce()
         self.assertEqual(self.connect(), self.p.OK)
@@ -127,8 +354,11 @@ class AnnounceProxyTests(unittest.TestCase):
         self.announce()
         self.assertEqual(self.connect(HOST, port="9443"), self.p.ERR_INVALID_HANDLE)
         self.lan.assert_not_called()
-        self.check_lan("https://dupla.invalid:9443", NAME, port="9443", use_ssl=True)
-        self.check_lan("http://dupla.invalid:7125", NAME, port="7125")
+        self.assertEqual(self.connect(NAME, port="9443", use_ssl=True), self.p.ERR_INVALID_HANDLE)
+        self.check_lan("https://dupla.invalid:9443", NAME, NAME + ":9443", port="9443", use_ssl=True)
+        # A second port under the same public ID could be from another preset. A new ID is unambiguous.
+        self.assertEqual(self.connect(NAME, port="7125"), self.p.ERR_INVALID_HANDLE)
+        self.check_lan("http://dupla.invalid:7125", NAME, NAME + ":7125", port="7125")
 
     def test_explicit_addresses_do_not_use_the_shortcut(self):
         self.announce()
@@ -177,7 +407,8 @@ class AnnounceProxyTests(unittest.TestCase):
         self.check_lan("https://" + NAME + ":443/u1-a", NAME, NAME, port="443")
         self.announce(NAME)
         self.check_lan("https://" + NAME + "/u1-a", NAME, NAME)
-        self.check_lan("http://" + NAME + ":7125", NAME, NAME, port="7125")
+        self.assertEqual(self.connect(NAME, NAME, port="7125"), self.p.ERR_INVALID_HANDLE)
+        self.check_lan("http://" + NAME + ":7125", "http://" + NAME, NAME, port="7125")
 
     def test_ssl_flag_does_not_move_an_http_prefix_to_another_origin(self):
         self.preset["print_host"] = "http://" + HOST + "/u1-a"
