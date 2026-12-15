@@ -122,7 +122,7 @@ async function powerDiscard() {
     </template>
     <template #actions>
       <OuiHint id="sync-help" end :label="t('heads.syncAbout')" :text="t('heads.syncHelp')" />
-      <Button severity="secondary" :label="t('heads.sync')" :loading="s.syncing" :disabled="!!controlsOff || s.syncing || deviceTab" :title="deviceTab ? t('devicetab.tabOnly') : undefined" data-focus-key="sync" data-test="sync" :aria-describedby="controlsOff ? 'heads-why' : 'sync-help'" @click="syncProject">
+      <Button class="u1-sync" severity="secondary" :label="t('heads.sync')" :loading="s.syncing" :disabled="!!controlsOff || s.syncing || deviceTab" :title="deviceTab ? t('devicetab.tabOnly') : undefined" data-focus-key="sync" data-test="sync" :aria-describedby="controlsOff ? 'heads-why' : 'sync-help'" @click="syncProject">
         <template #icon><OuiIcon :icon="check" :size="14" /></template></Button>
     </template>
   </OuiPageHeader>

@@ -1,11 +1,17 @@
 /* U1 Control's own layout on top of the shared foundation (@orca-plugins/ui-foundation): where the page's banners sit, the plain tables and
    a few lines the pages share. Colours are the foundation's --oui-* roles only; nothing here defines a colour. */
 
+/* On one line OuiAppBar counts one gap before the state. An auto margin avoids the spacer's second gap.
+   Let it measure the chip up to its 160px limit before deciding whether to stack the tabs. */
+.oui-appbar-row:not([data-stacked]) > .oui-spacer { display: none; }
+.oui-appbar-row:not([data-stacked]) > .oui-appbar-status { margin-inline-start: auto; }
+.oui-appbar-row:not([data-stacked]) .oui-status { max-width: max(100%, 160px); }
 
 /* The top of every page: its header, then the page-level banners (PageMessages is moved under the open tab's header)
    and the page's own. One grid item of .oui-page, so an empty banner place takes no room. The live regions stay in
    the DOM while empty (what is added later is then announced); each banner brings its own 12 px above it. */
 .u1-head { min-width: 0; }
+.u1-head .u1-sync.p-button { white-space: normal; }
 .u1-head .oui-banner { margin-top: var(--oui-s3); }
 .u1-head-settings { padding: 0 var(--oui-s4); }
 .u1-live { display: grid; gap: var(--oui-s2); min-width: 0; }

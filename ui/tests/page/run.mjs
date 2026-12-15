@@ -1924,6 +1924,30 @@ test('X02: official firmware is named, never "stock"', `
   assert(!text(q('.oui-appbar-status')).includes('firmware') && !text(q('.oui-appbar-status')).includes('u1:80'), 'the app bar holds the state only');
 `);
 
+test('dashboard header: the Portuguese ready state remains legible near the tab breakpoint', `
+  await ${PRINTERS_CFG};
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await document.fonts.ready; await settle();
+  const label = q('.oui-status-label', byTest('conn-state'));
+  eq(text(label), 'Pronta', 'Portuguese state');
+  const rect = label.getBoundingClientRect(), clip = q('.oui-appbar-status').getBoundingClientRect();
+  assert(rect.width > 0 && label.scrollWidth <= label.clientWidth + 1 &&
+    rect.left >= clip.left - 1 && rect.right <= clip.right + 1, 'whole status word is visible');
+`, { lang: 'pt_BR', size: [1080, 800] });
+
+test('dashboard header: project sync wraps without horizontal scrolling in Russian', `
+  await ${PRINTERS_CFG};
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await document.fonts.ready; await settle();
+  const sync = byTest('sync'), rect = sync.getBoundingClientRect();
+  const head = sync.closest('.u1-head');
+  assert(text(sync).includes('Применить к филаментам проекта'), 'Russian sync action');
+  assert(rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth &&
+    document.documentElement.scrollWidth <= innerWidth && head.scrollWidth <= head.clientWidth + 1 && sync.scrollWidth <= sync.clientWidth + 1, 'sync fits the dock');
+`, { lang: 'ru_RU', size: [320, 700] });
+
 test('X04: host language pt_BR gives Portuguese, including safety dialogs', `
   await until(() => last('hello'));
   eq(document.documentElement.lang, 'pt-BR', 'lang attribute');
