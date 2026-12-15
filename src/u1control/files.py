@@ -290,7 +290,7 @@ def _entries(listing, kind, key):
     """The listing's entries of one kind with a usable, visible name (a malformed entry is skipped)."""
     raw = listing.get(kind) if isinstance(listing, dict) else None
     return [e for e in raw if isinstance(e, dict) and isinstance(e.get(key), str) and e[key]
-            and not e[key].startswith(".")] if isinstance(raw, list) else []
+            and not e[key].startswith(".") and "/" not in e[key] and "\x00" not in e[key]] if isinstance(raw, list) else []
 
 
 def _best_thumb(meta):
@@ -384,7 +384,8 @@ def _new_file(folder, name):
 
 def _safe_path(path, roots=FILE_ROOTS):
     """Normalize a Moonraker path under one of roots; reject traversal."""
-    path = str(path or "").strip().strip("/")
+    # A trailing space is part of the printer's file or folder name. Stripping it can target a sibling.
+    path = str(path or "").strip("/")
     parts = [p for p in path.split("/") if p not in ("", ".")]
     if not parts or parts[0] not in roots or ".." in parts:
         raise ValueError(tr("bad path %r") % path)

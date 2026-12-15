@@ -2250,6 +2250,89 @@ const FILES_OPEN = `
   const folderEl = id => q('[data-folder="' + id + '"]');
   const bar = () => q('.oui-files-bar');
 `;
+// The page refresh keeps the list interactive while the answer is in flight.
+const FILES_REFRESH = `
+  ${FILES_OPEN}
+  await reply(last('cmd', 'timelapses'), {supported: false, videos: []});
+  await mouse(byTest('files-refresh'));
+  const next = ${JSON.stringify(ABC)};
+`;
+for (const action of ['print', 'delete']) test(`files: identity of the file awaiting ${action} changes during a refresh`, `
+  ${FILES_REFRESH}
+  await post({type: 'status', data: VIEW()});
+  if ('${action}' === 'print') { row('b').focus(); await press('Enter'); }
+  else { await tick(row('b')); await tick(row('c')); await mouse(btn('Delete', bar())); }
+  await until(dialogOpen);
+  assert(dialogText().includes('b.gcode'), 'the old file is being confirmed');
+  next.files[1].size++;
+  if ('${action}' === 'print') await reply(last('cmd', 'files'), next);   // the trees are still pending
+  else { document.activeElement.blur(); await again(TREE, next); }   // another window took focus
+  await until(() => !dialogOpen(), 'the old question is no longer actionable');
+  eq([cmds('print_file'), cmds('delete')], [[], []], 'no action on the replacement');
+  eq(picked(), '${action}' === 'delete' ? ['c.gcode'] : [], 'only unchanged selections survive');
+  assert(document.activeElement.closest('[data-test="files"]'), 'keyboard stays in the file browser');
+`);
+
+test('files: identity of a file being renamed changes before Enter', `
+  ${FILES_REFRESH}
+  await mouse(row('b')); await mouse(byTest('file-rename'));
+  await type(q('[data-files-newname]'), 'new.gcode');
+  next.files[1].modified++;
+  await again(TREE, next);
+  if (q('[data-files-newname]')) await press('Enter');
+  await settle();
+  eq(cmds('rename'), [], 'neither Enter nor losing focus renames the replacement');
+  assert(!q('[data-files-newname]'), 'the stale name field is gone');
+`);
+
+test('files: identity is checked again between two deletes', `
+  ${FILES_REFRESH}
+  await tick(row('a')); await tick(row('b')); await mouse(btn('Delete', bar()));
+  await until(dialogOpen); await mouse(q('[data-dlg="confirm"]'));
+  next.files[1].modified++;
+  await again(TREE, next);
+  await reply(cmds('delete')[0], true);
+  eq(cmds('delete').map(m => m.args.path), ['gcodes/a.gcode'], 'the second file was replaced');
+`);
+
+test('files: identity cannot be inferred from two versions at the same path', `
+  ${FILES_REFRESH}
+  next.files.push({...next.files[0], weight: 9});
+  await again(TREE, next);
+  assert(!row('a') && row('b'), 'omit the ambiguous path, keep its sibling');
+`);
+
+test('files: identity of a context menu target changes while the window is unfocused', `
+  ${FILES_REFRESH}
+  row('a').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+  await until(() => q('.oui-menu [role="menuitem"]'));
+  document.activeElement.blur();
+  next.files[0].time++;
+  await again(TREE, next);
+  assert(!q('.oui-menu'), 'menu commands must not refer to the new file');
+  eq(picked(), [], 'no implicit selection');
+`);
+
+test('files: identity of a vanished folder is not transferred to a previewed file', `
+  ${FILES_REFRESH}
+  await mouse(row('b'));
+  folderEl('gcodes/sub').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+  await until(() => q('.oui-menu [data-menu="delete"]'));
+  await click(q('.oui-menu [data-menu="delete"]')); await until(dialogOpen);
+  await again(['gcodes'], {...next, dirs: []});
+  await until(() => !dialogOpen(), 'no question about a missing folder');
+  eq([picked(), row('b').getAttribute('aria-current'), cmds('delete')], [[], 'true', []], 'still only looking');
+`);
+
+test('files: identity and keyboard focus do not follow a printer switch', `
+  ${FILES_OPEN}
+  await tick(row('b')); await mouse(btn('Delete', bar())); await until(dialogOpen);
+  await post({type: 'selection_changed'}); await connect('stock', 2);
+  await again(TREE, ${JSON.stringify(ABC)});
+  eq([dialogOpen(), picked(), cmds('delete')], [false, [], []], 'the old question and selection are gone');
+  eq(document.activeElement.dataset.tab, 'files', 'focus returns to the tab, away from the new targets');
+`);
+
 for (const action of ['delete', 'move']) for (const phase of ['connecting', 'connected']) for (const ok of [true, false]) {
   test(`files: stop batch ${action} while ${phase} to another printer after ${ok ? 'success' : 'failure'}`, `
     ${FILES_OPEN}

@@ -302,6 +302,22 @@ class FilesHost(files.FilesMixin):
 
 
 class FilesTests(unittest.TestCase):
+    def test_file_and_folder_paths_keep_the_listed_trailing_space(self):
+        client = FilesClient({"gcodes": {"files": [{"filename": "a.gcode"}, {"filename": "a.gcode "}],
+                                         "dirs": [{"dirname": "sub"}, {"dirname": "sub "}]}})
+        host = FilesHost(client)
+        listing = host.cmd_files()
+        host.cmd_delete("gcodes/" + listing["files"][1]["name"])
+        host.cmd_delete("gcodes/" + listing["dirs"][1]["name"], is_dir=True)
+        self.assertEqual([c for c in client.calls if c[0] in ("rm", "rmdir")],
+                         [("rm", "gcodes/a.gcode "), ("rmdir", "gcodes/sub ", True)])
+
+    def test_a_directory_entry_cannot_supply_another_path(self):
+        host = FilesHost(FilesClient({"gcodes": {"dirs": [{"dirname": "sub/other"}, {"dirname": "ok"}],
+                                                 "files": [{"filename": "sub/a.gcode"}, {"filename": "a.gcode"}]}}))
+        self.assertEqual([f["name"] for f in host.cmd_files()["files"]], ["a.gcode"])
+        self.assertEqual(host.cmd_folders(), ["gcodes", "gcodes/ok"])
+
     def test_thumbnail_of_a_file_without_previews_is_none(self):
         host = FilesHost(FilesClient(meta={"thumbnails": []}))
         self.assertIsNone(host.cmd_thumbnail("gcodes/a.gcode"))
