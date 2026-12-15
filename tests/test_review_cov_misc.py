@@ -454,6 +454,26 @@ class PeersTests(unittest.TestCase):
         self.assertIn("2", peer["detail"])
         self.assertEqual(peer["session"], "")
 
+    def test_invalid_stock_versions_do_not_look_active_or_leak_raw_values(self):
+        root = tmpdir(self)
+        link = peers.SpoolerLink(root, clock=lambda: 1000.0)
+        for invalid in (None, True, {"unexpected": "value"}, "1"):
+            for field in ({"version": invalid}, {"provides": {"stock": invalid}}):
+                with self.subTest(field=field):
+                    self.spooler_presence(root, **field)
+                    peer = link.spooler()
+                    self.assertEqual(peer["state"], "incompatible")
+                    self.assertEqual(peer["detail"], "")
+                    self.assertEqual(peer["session"], "")
+        self.spooler_presence(root, provides={})
+        self.assertEqual(link.spooler()["detail"], "")
+        self.spooler_presence(root, version=2)
+        self.assertIn("2", link.spooler()["detail"])
+
+    def test_boolean_cannot_claim_stock_version_one(self):
+        stock = peers.parse_stock({"schema": peers.STOCK_SCHEMA, "version": True}, None)
+        self.assertEqual(stock["code"], "format")
+
     def test_unreadable_stock_list_is_an_error(self):
         root = tmpdir(self)
         self.spooler_presence(root)

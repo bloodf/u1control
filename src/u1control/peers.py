@@ -127,8 +127,9 @@ def peer_status(doc, now=None, pid=None, plugin=SPOOLER):
         return "absent", ""
     if doc.get("schema") != SCHEMA or doc.get("plugin") != plugin:
         return "incompatible", tr("not a presence file")
-    if doc.get("version") != VERSION:
-        return "incompatible", tr("presence version %r") % (doc.get("version"),)
+    version = _num(doc.get("version"))
+    if version != VERSION:
+        return "incompatible", tr("presence version %r") % version if version is not None else ""
     ts, session = _num(doc.get("ts")), doc.get("session")
     if ts is None or not isinstance(session, str) or not session:
         return "incompatible", tr("presence without ts or session")
@@ -197,7 +198,7 @@ def parse_stock(doc, presence, now=None):
     """
     if doc is None:
         return dict(_WAITING)
-    if doc.get("schema") != STOCK_SCHEMA or doc.get("version") != STOCK_VERSION:
+    if doc.get("schema") != STOCK_SCHEMA or _num(doc.get("version")) != STOCK_VERSION:
         return {**_WAITING, "state": "error", "code": "format", "text": "Spooler's stock list has a format U1 Control doesn't read."}
     origin = doc.get("origin") if isinstance(doc.get("origin"), dict) else {}
     session = doc.get("session")
@@ -415,8 +416,10 @@ class SpoolerLink:
             state, detail = "active", ""
         spoolman = (doc or {}).get("spoolman") if isinstance((doc or {}).get("spoolman"), dict) else {}
         provides = (doc or {}).get("provides") if isinstance((doc or {}).get("provides"), dict) else {}
-        if state == "active" and provides.get("stock") != STOCK_VERSION:
-            state, detail = "incompatible", tr("stock list version %r") % (provides.get("stock"),)
+        stock_version = _num(provides.get("stock"))
+        if state == "active" and stock_version != STOCK_VERSION:
+            state = "incompatible"
+            detail = tr("stock list version %r") % stock_version if stock_version is not None else ""
         return {"state": state, "text": STATE_TEXT[state], "detail": detail,
                 "version": _text((doc or {}).get("plugin_version")),
                 "session": (doc or {}).get("session") if state == "active" else "",
