@@ -6,6 +6,7 @@ is read through P, the plugin module itself, so it behaves exactly as when it li
 import errno
 import json
 import os
+import re
 import threading
 
 from plugin_globals import current as P   # the plugin's globals: set by plugin.py right before it imports this
@@ -108,6 +109,46 @@ def _recheck_after_upload(client, before, name, label):
     if P.u1.multiace(after) and P.u1.map_left_over(after):   # multiACE routes: U1 Control sent no map
         raise P.bridge.Refused(409, P.tr("%s; the file is on the U1, nothing was started") % P.tr(P.u1.MAP_LEFT_OVER))
     return after
+
+
+PA_LINE_CHUNK = 64 * 1024   # the most of one line the PA scan holds: a longer line is skipped, never loaded whole
+
+
+def _stored_pa_heads(path, gone):
+    """The heads (0-based) whose PA gcode.stored_pressure_advance put into this file: its lines right after the first
+    PRINT_START, with the plugin's own comment. Read as a stream, up to the end of that block (or the file's: without
+    a PRINT_START there is none); an empty set once gone() says OrcaSlicer cancelled."""
+    heads = {name: t for t, name in enumerate(P.u1.EXTRUDERS)}
+    line_re = re.compile(r"SET_PRESSURE_ADVANCE EXTRUDER=(\w+) ADVANCE=-?\d+\.\d{4}  "
+                         + re.escape(P.gcode.MARK) + " spool pressure advance")
+    found, started, mid = set(), False, False
+    with open(path, "rb") as f:
+        for n, raw in enumerate(iter(lambda: f.readline(PA_LINE_CHUNK), b"")):
+            if n % 512 == 0 and gone():
+                return set()
+            whole, mid = not mid, not raw.endswith(b"\n")   # `raw` is the start of a line, a long line's rest if not whole
+            text = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if not started:
+                started = whole and bool(P.gcode.PRINT_START_RE.match(text))
+                continue
+            m = line_re.fullmatch(text) if whole and not mid else None
+            if not m or m.group(1) not in heads:
+                break
+            found.add(heads[m.group(1)])
+    return found
+
+
+def _stale_pa_head(path, before, after, gone):
+    """The first head (0-based) whose nozzle type differs between the two reads of one send (`before` the upload,
+    `after` it) and that has a PA line of the print setup in the file: that PA was picked for the other type's key.
+    The file is read only then. None: nothing differs or applies; multiACE (the file stays as sliced) and a cancel
+    (it ends the send itself) never refuse."""
+    moved = [t for t in range(P.u1.TOOLHEADS)
+             if P.agent.nozzle_kind(before["heads"][t]) != P.agent.nozzle_kind(after["heads"][t])]
+    if not moved or P.u1.multiace(before) or P.u1.multiace(after) or gone():
+        return None
+    stored = _stored_pa_heads(path, gone)
+    return next((t for t in moved if t in stored), None)
 
 
 def _route_hosts(cfg):
@@ -259,7 +300,11 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             P.log("print bridge: %s stored on %s, not started: print setup sent no toolhead map" % (name, client.address))
             raise P.bridge.Refused(409, P.tr(P.SETUP_SKIPPED) % label)
         if start:   # the upload can take minutes: the U1 now, not as it was before it
-            view = P._recheck_after_upload(client, view, name, label)
+            after = P._recheck_after_upload(client, view, name, label)
+            t = _stale_pa_head(path, view, after, gone)
+            if t is not None:   # the file went up with the PA of the other nozzle type
+                raise P.bridge.Refused(409, P.tr(P.agent.HEAD_CHANGED) % (t + 1, P.agent.nozzle_change(view["heads"][t], after["heads"][t])))
+            view = after
         if start and gone():
             raise P.UploadCancelled()
         if start:

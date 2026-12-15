@@ -528,5 +528,207 @@ class RunJobRoute(Base):
         self.assert_started(job, error, printer, pa_heads=(0, 1))
 
 
+class BridgePrinter(Printer):
+    """The print bridge uploads with a timeout the plugin's own routes don't pass."""
+
+    def upload(self, path, name, progress=None, cancelled=None, timeout=None):
+        return super().upload(path, name, progress=progress, cancelled=cancelled)
+
+
+class BridgeRoute(Base):
+    """plugin_bridge._bridge_upload for Print: a G-code the print setup prepared and routed, uploaded to the U1 and
+    started after the second read. A stored PA the file carries (right after PRINT_START, as gcode.stored_pressure_advance
+    writes it) went stale when that head's nozzle type differs between the two reads of this one send."""
+
+    HOST = "192.0.2.10"
+    PA = types.MappingProxyType({0: 0.045, 1: 0.060})
+
+    def setUp(self):
+        super().setUp()
+        self.P.get_store(None).update({"host": self.HOST})
+
+    def prepared(self, values=None, *, text=GCODE, pad=(), done=True, route=True, extra_after_start=()):
+        lines = text.split("\n")
+        if values:
+            lines = gcode.stored_pressure_advance(lines, values)
+        at = next((i for i, line in enumerate(lines) if line.startswith("PRINT_START")), 1) + 1
+        lines = lines[:1] + list(pad) + lines[1:at] + list(extra_after_start) + lines[at:]
+        if done:
+            lines.append(agent.SETUP_DONE)
+        if route:
+            lines.append(self.P.bridge.route_line(self.HOST, self.P.bridge_key()))
+        return "\n".join(lines) + "\n"
+
+    def send(self, printer, text=None, *, start=True, cancelled=None):
+        self.enterContext(mock.patch.object(self.P, "Moonraker", lambda host, key="", timeout=5, **kw: printer))
+        path = self.job_file(self.prepared(self.PA) if text is None else text, printer)
+        return self.P._bridge_upload(path, "part.gcode", 1, start, cancelled)
+
+    def refused(self, printer, text=None, **kw):
+        with self.assertRaises(self.P.bridge.Refused) as caught:
+            self.send(printer, text, **kw)
+        self.assertEqual(caught.exception.status, 409)
+        self.assertIn("upload", printer.calls)             # the file stays on the U1
+        self.assertNotIn("print_start", printer.calls)     # nothing is started
+        return str(caught.exception)
+
+    def started(self, printer, text=None, **kw):
+        self.send(printer, text, **kw)
+        self.assertEqual(printer.calls.count("print_start"), 1)
+
+    def stale(self, head, before, after):
+        return tr(FILE_ON_U1) % (head + 1, nozzle_text(before, after))
+
+    def test_a_stable_nozzle_prints_with_its_pa(self):
+        self.started(BridgePrinter())
+
+    def test_standard_to_high_flow_during_the_upload_is_refused_with_the_file_message(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        self.assertEqual(self.refused(printer), self.stale(0, STD, HF))
+        self.assertEqual(self.stale(0, STD, HF), tr(FILE_ON_U1) % (1, "Standard → High Flow"))
+
+    def test_every_head_that_got_a_pa_is_checked_by_its_extruder_name(self):
+        text = self.prepared({0: 0.045, 1: 0.060, 2: 0.050, 3: 0.055})
+        for head in range(4):   # extruder, extruder1, extruder2, extruder3
+            with self.subTest(head=head):
+                printer = BridgePrinter()
+                printer.on_upload = lambda p=printer, h=head: p.set_nozzle(h, HF)
+                self.assertEqual(self.refused(printer, text), self.stale(head, STD, HF))
+
+    def test_the_other_directions_are_refused_too(self):
+        for start, end in ((HF, STD), (ABSENT, HF), (HF, ABSENT)):
+            with self.subTest(start=start, end=end):
+                printer = BridgePrinter(nozzles=(start,) * 4)
+                printer.on_upload = lambda p=printer, e=end: p.set_nozzle(1, e)
+                self.assertEqual(self.refused(printer), self.stale(1, start, end))
+
+    def test_a_pa_of_zero_is_still_a_pa(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        text = self.prepared({0: 0.0, 1: 0.0})
+        self.assertIn("ADVANCE=0.0000", text)
+        self.assertEqual(self.refused(printer, text), self.stale(0, STD, HF))
+
+    def test_absent_and_standard_are_one_nozzle_type(self):
+        for start, end in ((ABSENT, STD), (STD, ABSENT)):
+            with self.subTest(start=start, end=end):
+                printer = BridgePrinter(nozzles=(start,) * 4)
+                printer.on_upload = lambda p=printer, e=end: p.set_nozzle(0, e)
+                self.started(printer)
+
+    def test_the_first_head_with_a_pa_line_among_the_changed_ones_is_named(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: (printer.set_nozzle(0, HF), printer.set_nozzle(1, HF))
+        self.assertEqual(self.refused(printer, self.prepared({1: 0.060})), self.stale(1, STD, HF))
+
+    def test_a_change_on_a_head_without_a_pa_line_prints(self):
+        for head in (1, 2, 3):
+            with self.subTest(head=head):
+                printer = BridgePrinter()
+                printer.on_upload = lambda p=printer, h=head: p.set_nozzle(h, HF)
+                self.started(printer, self.prepared({0: 0.045}))
+
+    def test_a_file_without_a_plugin_pa_prints(self):
+        manual = ["SET_PRESSURE_ADVANCE EXTRUDER=extruder ADVANCE=0.0450"]   # by hand, no u1control comment
+        for text in (self.prepared(), self.prepared(extra_after_start=manual)):
+            with self.subTest(manual="SET_PRESSURE_ADVANCE" in text):
+                printer = BridgePrinter()
+                printer.on_upload = lambda p=printer: p.set_nozzle(0, HF)
+                self.started(printer, text)
+
+    def test_without_a_print_start_line_there_is_no_pa_to_go_stale(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        self.started(printer, self.prepared(self.PA, text=NO_START))
+
+    def test_a_nozzle_that_was_already_different_at_the_first_read_is_nobodys_change(self):
+        self.started(BridgePrinter(nozzles=(HF,) * 4))   # the file's PA says nothing about the nozzle before that read
+
+    def test_send_only_never_reads_the_u1_again(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        self.send(printer, start=False)
+        self.assertEqual(printer.calls, ["status", "upload"])
+
+    def test_multiace_keeps_its_flow(self):
+        ace = {"mode": "multi", "units": [], "heads": {"0": [0, 1]}}
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        with mock.patch.object(u1, "ace_view", side_effect=[ace, ace]):
+            self.started(printer)
+
+    def test_a_pa_line_far_from_the_tail_is_found_after_a_big_thumbnail(self):
+        thumbnail = ["; " + "A" * 76] * 9000   # about 700 KiB before PRINT_START, 18 times the 8 KiB tail
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        self.assertEqual(self.refused(printer, self.prepared(self.PA, pad=thumbnail)), self.stale(0, STD, HF))
+
+    def test_a_giant_line_before_print_start_is_no_obstacle(self):
+        giant = ["; " + "B" * (3 * 1024 * 1024)]
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(1, HF)
+        self.assertEqual(self.refused(printer, self.prepared(self.PA, pad=giant)), self.stale(1, STD, HF))
+
+    def test_the_file_is_not_scanned_when_no_nozzle_type_differs(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_type(1, "PETG")
+        text, scans, real = self.prepared(self.PA), [], gcode.PRINT_START_RE   # built before the spy: it scans too
+        spy = types.SimpleNamespace(match=lambda line: scans.append(line) or real.match(line))
+        with mock.patch.object(gcode, "PRINT_START_RE", spy):
+            self.started(printer, text)
+        self.assertEqual(scans, [])
+
+    def test_a_filament_change_keeps_its_own_message_before_the_nozzle(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: (printer.set_type(1, "TPU"), printer.set_nozzle(0, HF))
+        message = self.refused(printer)
+        self.assertEqual(message, tr(FILE_ON_U1) % (2, "PETG → TPU"))
+        self.assertNotIn(nozzle_text(STD, HF), message)
+
+    def test_a_busy_printer_keeps_its_stored_not_started_reason(self):
+        printer = BridgePrinter()
+
+        def printing():
+            printer.state = "printing"
+            printer.set_nozzle(0, HF)
+        printer.on_upload = printing
+        message = self.refused(printer)
+        self.assertEqual(message, agent.busy_stored(printer.address, u1.summarize(printer.raw())))
+        self.assertNotIn(nozzle_text(STD, HF), message)
+
+    def test_a_toolhead_map_change_keeps_its_reason(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: (printer.task.update(extruder_map_table=[1, 0, 2, 3]), printer.set_nozzle(0, HF))
+        self.assertEqual(self.refused(printer), tr(self.P.MAP_CHANGED))
+
+    def test_a_route_without_a_setup_keeps_its_refusal_first(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        message = self.refused(printer, self.prepared(self.PA, done=False))
+        self.assertEqual(message, tr(self.P.SETUP_SKIPPED) % printer.address)
+        self.assertEqual(printer.calls.count("status"), 1)   # refused before the second read
+
+    def test_a_cancel_wins_over_a_stale_pa_and_nothing_starts(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        asked = []
+
+        def hung_up():   # 1: after the upload; 2: before the file is read; 3: while it is read; 4: before the start
+            asked.append(1)
+            return len(asked) >= 3
+        with self.assertRaises(self.P.UploadCancelled):
+            self.send(printer, self.prepared(self.PA, pad=["; x"] * 2000), cancelled=hung_up)
+        self.assertNotIn("print_start", printer.calls)
+
+    def test_a_cancel_before_the_file_is_read_is_not_refused_either(self):
+        printer = BridgePrinter()
+        printer.on_upload = lambda: printer.set_nozzle(0, HF)
+        asked = []
+        with self.assertRaises(self.P.UploadCancelled):
+            self.send(printer, cancelled=lambda: asked.append(1) or len(asked) >= 2)
+        self.assertNotIn("print_start", printer.calls)
+
+
 if __name__ == "__main__":
     unittest.main()
