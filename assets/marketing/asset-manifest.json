@@ -283,12 +283,12 @@
     {
       "file": "assets/readme/u1control-screenshot-dashboard-dark-pt-BR.png",
       "width": 1600,
-      "height": 1550,
+      "height": 1662,
       "bytes": 550575,
       "sha256": "021279389854d96461299139b9eb0a5b2acb38a13eafe8d43a1fe623d3e3b7b5",
       "date": "2026-11-19",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
-      "operation": "mock screenshot 'wide' (dark, pt-BR), 1280x1240 CSS px at 1.25x",
+      "operation": "mock screenshot 'wide' (dark, pt-BR), 1280x1330 CSS px at 1.25x",
       "use": "README screenshot",
       "frozen": true
     },
@@ -306,12 +306,12 @@
     {
       "file": "assets/readme/u1control-screenshot-dashboard-light-pt-BR.png",
       "width": 1600,
-      "height": 1550,
+      "height": 1662,
       "bytes": 539692,
       "sha256": "163c04de1cf15bb057e01e21aab9c045ff5e162dd1ce0e9a1b58e8ea6434085a",
       "date": "2026-11-19",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
-      "operation": "mock screenshot 'wide' (light, pt-BR), 1280x1240 CSS px at 1.25x",
+      "operation": "mock screenshot 'wide' (light, pt-BR), 1280x1330 CSS px at 1.25x",
       "use": "README screenshot",
       "frozen": true
     },
