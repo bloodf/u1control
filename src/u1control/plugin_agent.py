@@ -353,7 +353,7 @@ class U1Agent(P.pa.PrinterAgentBase):
             self.client = client
             self._stop = threading.Event()
             stop = self._stop
-        self._links = ([], {})   # another printer's links never reach this one's trays
+            self._links = ([], {})   # another printer's links never reach this one's trays
         self._refresh_catalog()
         self._start_poll(stop, client, bridged)
         return P.OK
@@ -397,7 +397,7 @@ class U1Agent(P.pa.PrinterAgentBase):
             self.firmware, self.view, self.camera_url, self.camera_mode = "", None, "", "None_"
             self._stop = threading.Event()
             new = self._stop
-        self._links = ([], {})   # the old printer's links never reach the new one's trays
+            self._links = ([], {})   # the old printer's links never reach the new one's trays
         if client is not None and getattr(client, "remote", False) is not True:
             try:
                 P.remember_origins(self._settings(), base)
@@ -467,21 +467,23 @@ class U1Agent(P.pa.PrinterAgentBase):
         except Exception as e:   # the trays keep the Spooler, Snapmaker and Generic ids
             P.log("agent: filament presets not indexed (%s)" % e)
         with self._lock:
-            host, client = self.host, self.client
+            host, client = self.base or self.host, self.client
+        if client is None:
+            return
         tracked = P.job_host(host, client)   # a Snapmaker Cloud U1 by its serial: its own Spoolman location
         known = P.settings.printer_locations(cfg, P.lan_default(cfg, host))
         name = P.job_label(tracked, "", cfg, known) if P.snapcloud.serial_of(tracked) else \
-            next((p["name"] for p in known if P.settings.same_printer(p["host"], host)),
+            next((p["name"] for p in known if self._same_spool_source(host, p["host"])),
                  P.settings.printer_label(P.clean(cfg.get("printer_name"))))
         args = (P.clean(cfg.get("spoolman_url")), name, P.settings.other_labels(known, tracked))
-        threading.Thread(target=self._load_links, args=args, name="u1control-links", daemon=True).start()
+        threading.Thread(target=self._load_links, args=(*args, client), name="u1control-links", daemon=True).start()
 
-    def _load_links(self, url, printer_name, others=()):
+    def _load_links(self, url, printer_name, others=(), expected=None):
         """Spools and links by Spoolman location ("<printer name> T<n>"), through the U1's own Spoolman link
         when it has one, else url."""
         with self._lock:
             client = self.client
-        if client is None or not self._links_busy.acquire(blocking=False):
+        if client is None or (expected is not None and client is not expected) or not self._links_busy.acquire(blocking=False):
             return   # not connected, or the last read is still running
         try:
             smc = P.sm.Spoolman(url, client)
@@ -495,18 +497,35 @@ class U1Agent(P.pa.PrinterAgentBase):
         finally:
             self._links_busy.release()
 
+    def _same_spool_source(self, base, other, *, tab=False):
+        """Keep proxy paths case-sensitive. A plain LAN tab can omit the agent's port."""
+        if not base or not other:
+            return False
+        a, b = P.base_url(base), P.base_url(other)
+        try:
+            u, v = P.urllib.parse.urlsplit(a), P.urllib.parse.urlsplit(b)
+            if u.path or v.path or u.scheme == "https" or v.scheme == "https":
+                return self._route_signature(a) == self._route_signature(b)
+            if tab and v.port is None:
+                return u.hostname == v.hostname
+            return P.settings.same_printer(a, b)
+        except ValueError:
+            return False
+
     def _bound_spools(self):
         """{toolhead index: Spoolman spool} for this U1's toolheads linked to spools: the tab's (up to date with
         every link made there, Extended Firmware's too) when it shows this U1, else the agent's own read: the links
         Extended Firmware keeps on the U1, or else Spoolman locations."""
         svc = P._service
-        spools, bindings = self._links
         tab = False
         with self._lock:   # one connection's address and view, never a reconnect's mix
-            host, view = self.host, self.view
+            spools, bindings = self._links
+            host, view = self.base or self.host, self.view
+            serial = P.snapcloud.serial_of(P.job_host(host, self.client)) if self.host == P.snapcloud.HOST else ""
         if svc is not None:
             with svc.lock:
-                if (svc.target and P._hostname(svc.target.host) == P._hostname(host)
+                if (svc.target and self._same_spool_source(host, svc.target.host, tab=True)
+                        and getattr(svc.target, "serial", "") == serial
                         and (svc.spools or getattr(svc, "spools_fresh", False))):
                     spools, bindings, tab = list(svc.spools), dict(svc.bindings), True
         if not tab:
