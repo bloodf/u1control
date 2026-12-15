@@ -167,6 +167,15 @@ class LazyPermissions(unittest.TestCase):
             reply = self.send(type="discover", force=False)
         self.assertEqual((reply["result"]["printers"], self.asked, self.searches), ([], [], []))
 
+    def test_cloud_recovery_never_discovers_on_lan_unless_asked(self):
+        self.store.update({"snapmaker_cloud": True})
+        with self.answer(True):
+            reply = self.send(type="discover", force=False)
+            self.assertEqual((reply["result"]["printers"], self.asked, self.searches), ([], [], []))
+            self.assertIn("result", self.send(type="discover", force=True))
+            self.assertEqual(len(self.searches), 1)
+            self.assertFalse(self.ns["allow_search"](self.store, False))
+
     def test_print_and_send_never_searches_without_the_grant(self):
         self.store.update({"printers": [{"name": "W", "host": "10.0.0.5", "api_key": "", "id": "SNA"}]})
         with self.answer(True):

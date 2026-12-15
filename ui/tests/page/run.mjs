@@ -3567,6 +3567,7 @@ test('cloud offline at start: a calm panel, no toast, no alert banner', `
   await fail(last('hello'), "The U1 didn't answer through Snapmaker Cloud. Check that it is on and online.", {kind: 'cloud', seen: Date.now() / 1000 - 600});
   await until(() => byTest('unreachable'), 'the panel');
   eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(!last('discover'), 'offline cloud printer must not start a LAN search');
   assert(text(byTest('unreachable')).includes('is offline'), 'says offline: ' + text(byTest('unreachable')));
   assert(!text(byTest('unreachable')).includes('didn'), 'no error text in the panel');
   for (let i = 0; i < 4; i++) await post({type: 'offline', error: "The U1 didn't answer through Snapmaker Cloud.", kind: 'cloud', seen: Date.now() / 1000 - 600});
@@ -3582,6 +3583,7 @@ test('cloud session held by another window: calm, and says so instead of "offlin
   await fail(last('hello'), why, {kind: 'elsewhere', seen: null});
   await until(() => byTest('unreachable'), 'the panel');
   eq(byTest('unreachable').getAttribute('role'), 'status', 'a state, not an alert');
+  assert(!last('discover'), 'offline cloud printer must not start a LAN search');
   assert(text(byTest('unreachable')).includes('another OrcaSlicer window'), 'says why: ' + text(byTest('unreachable')));
   assert(!text(byTest('unreachable')).includes('is offline'), 'never says the U1 is off: ' + text(byTest('unreachable')));
   await post({type: 'offline', error: why, kind: 'elsewhere', seen: null});
@@ -3882,6 +3884,17 @@ const CLOUD_TEXT = "{title: 'Snapmaker Cloud (experimental)', help: 'Help.', ena
   "account_help: 'Never kept.', email: 'Email', password: 'Password', code: 'Code from the email', region: 'Region', region_global: 'Global', " +
   "region_cn: 'China mainland', sign_in: 'Sign in', send_code: 'Email me a code', code_sent: 'Code sent.', use_password: 'Use my password', " +
   "signed_in_as: 'Signed in as %s', sign_out: 'Sign out', printer: 'Printer', choose_printer: 'Choose your U1', no_printers: 'No printer.', reload: 'Reload'}";
+test('Snapmaker Cloud: an unreachable cloud printer recovers through the account, without LAN discovery', PAGES_JS + `
+  await until(() => last('hello'));
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'automagic', snapmaker_cloud: true, cloud_text: ${CLOUD_TEXT}}});
+  await fail(last('hello'), 'Could not get a response.');
+  await until(() => byTest('unreachable'));
+  assert(!last('discover'), 'no local printer search for a cloud account');
+  await click(btn('Open Settings', byTest('unreachable')));
+  eq(shown(), ['cloud'], 'recover through Cloud settings');
+`, { lastPage: 'about' });
+
 test('Snapmaker Cloud: account setup has a direct path from the Dashboard without an external slicer', PAGES_JS + `
   await until(() => last('hello'));
   const cfg = gateway => post({type:'config', mode:'automagic', stored:{}, version:'t', spooler:{}, automations:[],

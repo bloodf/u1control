@@ -103,6 +103,7 @@ const interrupted = computed(() => {
 });
 /** A printer that never answered has nothing to show: one panel says so, in place of a dashboard of empty cards. */
 const unreachable = computed(() => s.phase === 'unreachable' && !s.status);
+const recoverCloud = computed(() => cloudOffline.value || cloudAccount.value || config.value?.settings.snapmaker_cloud === true);
 async function powerResume() {
   if (!await ask({ title: t('act.powerResume'), text: t('confirm.powerResume.text'), yes: t('confirm.powerResume.yes'), no: t('common.goBack') })) return;
   await run({ key: 'power', label: t('act.powerResume'), cmd: 'power_loss', args: { action: 'resume' }, okText: t('ok.powerResume'), timeoutMs: 60000 });
@@ -169,14 +170,15 @@ async function powerDiscard() {
         <Button :label="t('common.openSettings')" @click="openSettings('cloud')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
       </template>
     </OuiEmpty>
-    <OuiEmpty v-else state="offline" :title="t('target.offline.title')" :text="t('target.offline.body', { printer: printerName, error: s.error })">
+    <OuiEmpty v-else state="offline" :title="recoverCloud ? t('cloud.title') : t('target.offline.title')"
+      :text="recoverCloud ? s.error : t('target.offline.body', { printer: printerName, error: s.error })">
       <template #actions>
         <Button :label="t('common.retry')" @click="hello()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
-        <Button severity="secondary" :label="t('common.openSettings')" @click="openSettings('connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
+        <Button severity="secondary" :label="t('common.openSettings')" @click="openSettings(recoverCloud ? 'cloud' : 'connection')"><template #icon><OuiIcon :icon="settings" :size="14" /></template></Button>
       </template>
     </OuiEmpty>
     <!-- A new DHCP address: a saved U1 found elsewhere is followed by itself; one OrcaSlicer must allow first is offered. -->
-    <FoundPrinters v-if="!deviceTab" class="u1-first-found" moved auto />
+    <FoundPrinters v-if="!deviceTab && !recoverCloud" class="u1-first-found" moved auto />
   </OuiPanel>
   <template v-else>
     <SpoolerHint />

@@ -2011,6 +2011,10 @@ def allow_search(store, force, browser=False):
     """Before a network search: the mDNS group is asked for the first time a search runs, never at load (GitHub #198).
     False: an automatic search (a saved U1 there, or the user said no this session) skipped without a dialog.
     ValueError (shown) when the user says no; the next load asks for the group once a search was allowed."""
+    # A cloud hello can fail before the page receives its config. Even with a prior LAN grant, only
+    # an explicit search in Settings should look for local printers while using the account.
+    if not force and store.effective()["snapmaker_cloud"]:
+        return False
     if reachable(discover.MDNS_GROUP):
         return True
     if not force and (_scan["refused"] or store.effective()["printers"]):
