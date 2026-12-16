@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.41.0] - 2026-12-16
 
 ### Changed
 - The page now uses shared UI (`@orca-plugins/ui-foundation`) 6.0.0, built on Tailwind CSS 4 and Reka UI in place
