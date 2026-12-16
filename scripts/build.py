@@ -112,7 +112,7 @@ def dist_info(project, files):
         di + "top_level.txt": "u1control\n",
     }
     meta = {k: v.encode("utf-8") for k, v in meta.items()}
-    # the Vue page bundles Vue, Reka UI, Tailwind CSS, clsx, tailwind-merge, Lucide icons (MIT, ISC) and the Manrope font (OFL): their notices travel with the wheel, next to our LICENSE
+    # the Vue page bundles Vue, Reka UI, Floating UI, VueUse, TanStack Virtual, aria-hidden, ohash, Tailwind CSS, clsx, tailwind-merge, Lucide icons and the Manrope font (OFL): their notices travel with the wheel, next to our LICENSE
     meta[di + "licenses/LICENSE"] = (ROOT / "LICENSE").read_bytes()
     # the Dashboard's printer photo is Snapmaker's product image: its credit travels too
     meta[di + "licenses/NOTICE.md"] = (ROOT / "NOTICE.md").read_bytes()

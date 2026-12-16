@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- The page now uses shared UI (`@orca-plugins/ui-foundation`) 6.0.0, built on Tailwind CSS 4 and Reka UI in place
+  of PrimeVue. OrcaSlicer's web view must be **Chrome 111, Safari 16.4 or newer**.
+
 ### Fixed
 - Use Snapmaker Cloud with Snapmaker Orca closed. The separate read-only view now needs an explicit opt-in.
   Choose your U1 once after upgrading to bind it to your account and region. The plugin blocks stale uploads

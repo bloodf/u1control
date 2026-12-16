@@ -49,8 +49,6 @@ GitHub": `on: release: types: [published]`, `id-token: write`, audience `orcaclo
 
 - If the release touches paths, file locks, sockets or permissions, run the manual CI workflow (`ci.yml`, all three
   operating systems) on the release commit and put the run's address in the release PR (Fable review U1-024).
-- The page bundles a PrimeUI licence key (ui-foundation) that expires on 2027-11-13: renew it in ui-foundation
-  before August 2027 (U1-090).
 
 ## Verify afterwards
 

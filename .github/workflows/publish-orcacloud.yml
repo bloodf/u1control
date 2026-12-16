@@ -76,7 +76,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      # Vue 3 + PrimeVue from ui/ (exact versions, lockfile); every committed generated file must be exactly what this
+      # Vue 3 + Reka UI from ui/ (exact versions, lockfile); every committed generated file must be exactly what this
       # builds (the page, ui/build.json, the vendored foundation modules and images).
       - name: Build the page from ui/
         working-directory: ui
