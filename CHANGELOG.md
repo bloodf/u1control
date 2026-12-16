@@ -25,6 +25,10 @@
   identify each action by printer and address. Edits made while saving settings stay in the form.
 
 ### Added
+- Scheduled start in print setup: **Print now**, **At date & time** or **After delay**, up to 72 hours. The wait
+  is written into the G-code, so this computer can be turned off and stock firmware is enough; nothing heats or
+  homes before it ends, and you can cancel any time
+  ([#266](https://github.com/bloodf/u1control/issues/266)).
 - Confirmed stock-firmware filament deductions provide local receipts to compatible Spooler versions
   for Statistics without a second weight change ([#270](https://github.com/bloodf/u1control/issues/270)).
 

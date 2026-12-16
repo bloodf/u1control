@@ -28,6 +28,10 @@ MESH_RE = re.compile(r"^\s*BED_MESH_CALIBRATE\b(.*)$", re.I)
 PROBING_RE = re.compile(r"^\s*(G28\b[^;]*\bZ|G28\s*(;.*)?$|DETECT_BED_PLATE\b|BED_MESH_CALIBRATE\b)", re.I)   # bare G28 homes Z too
 WHOLE_MESH = "BED_MESH_CALIBRATE PROBE_COUNT=11,11"   # Snapmaker Orca's U1 line
 CHAMBER_WAIT = "WAIT_CHAMBER_TEMP TIMEOUT=180"
+MAX_SCHEDULE_S = 72 * 3600
+SCHEDULE_CHUNK_MS = 5000   # short dwells: a cancel is taken between two of them
+SCHEDULE_BEGIN = MARK + " schedule begin"
+SCHEDULE_END = MARK + " schedule end"
 
 
 def read(path):
@@ -497,6 +501,45 @@ def stored_pressure_advance(lines, values, mapping=None, cfg=None):
              for t, v in sorted(values.items())]
     lines = [moved.get(i, l) for i, l in enumerate(lines)] if moved else lines
     return lines[:at + 1] + added + lines[at + 1:]
+
+
+def _first_command(lines):
+    return next((i for i, l in enumerate(lines) if l.strip() and not l.lstrip().startswith(";")), len(lines))
+
+
+def _schedule_span(lines):
+    """(begin, end) slice of the scheduled wait, else None. It is only looked for above the first command."""
+    for i in range(_first_command(lines)):
+        if lines[i].startswith(SCHEDULE_BEGIN):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j] == SCHEDULE_END), None)
+            return None if end is None else (i, end + 1)
+    return None
+
+
+def has_schedule(lines):
+    return _schedule_span(lines) is not None
+
+
+def apply_schedule(lines, delay_s, label=""):
+    """Make the file itself wait delay_s before it does anything, so no computer has to stay on: dwells and a
+    countdown on the printer's screen before the first command, so nothing heats or homes until the wait is over.
+    An earlier wait is removed first; delay_s <= 0 only removes it. ValueError above MAX_SCHEDULE_S."""
+    span = _schedule_span(lines)
+    if span:
+        lines = lines[:span[0]] + lines[span[1]:]
+    if delay_s <= 0:
+        return lines
+    if delay_s > MAX_SCHEDULE_S:
+        raise ValueError("a scheduled start waits at most %d hours" % (MAX_SCHEDULE_S // 3600))
+    total = int(delay_s * 1000)
+    wait = [" ".join([SCHEDULE_BEGIN, *label.split()])]
+    for done in range(0, total, SCHEDULE_CHUNK_MS):
+        if done % 60000 == 0:
+            wait.append("M117 Scheduled: %dh %dm left" % divmod(-((done - total) // 60000), 60))
+        wait.append("G4 P%d" % min(SCHEDULE_CHUNK_MS, total - done))
+    wait += ["M117", SCHEDULE_END]
+    at = _first_command(lines)
+    return lines[:at] + wait + lines[at:]
 
 
 def tag_slicer(lines, version):

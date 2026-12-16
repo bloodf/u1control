@@ -1010,6 +1010,9 @@ class U1Agent(P.pa.PrinterAgentBase):
         if picked:
             host, key = picked["host"], picked["api_key"]
         P.log("agent: sent %s to %s: %s" % (job["filename"], host, job["script"].replace("\n", " | ")))
+        delay = (job.get("choice") or {}).get("delay_s", 0)
+        if delay:
+            P.log("agent: %s is scheduled: it waits %dh %02dm before printing" % (job["filename"], delay // 3600, delay % 3600 // 60))
         try:   # the print started: settings another window holds never fail it (as U1PrintSetup._postprocess)
             if job.get("choice"):
                 P.remember_choice(self._settings(), options, job["choice"])

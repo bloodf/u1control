@@ -549,6 +549,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
         # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
         if P.agent.setup_done(lines):   # this G-code went through print setup already: no second window
+            if P.gcode.has_schedule(lines):   # one-shot: an earlier wait is never sent again without asking
+                raise P.PrinterError(P.tr(SCHEDULE_USED))
             # The U1 clears the toolhead map and print options when a print ends: a second Print of this file sends
             # again what the first one sent (setup_sent_line), never into a running print
             sent = P.setup_sent(lines)
@@ -628,6 +630,12 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             P.run_off_thread(lambda: client.gcode(script))
         # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
         # the last line names the U1 picked, and the bridge sends it there.
+        delay = (choice or {}).get("delay_s", 0)
+        if delay and (busy or elsewhere):   # nothing is started: a stored file gets no stale wait
+            P.log("print setup: scheduled start left out of %s: it is stored, not started" % filename)
+        elif delay:
+            lines = P.gcode.apply_schedule(lines, delay)
+            P.log("print setup: %s is scheduled: it waits %dh %02dm once started" % (filename, delay // 3600, delay % 3600 // 60))
         if not ace or bridged:
             P.gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else
                                                    [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)])
@@ -937,6 +945,22 @@ def show_tab_after_print():
             P.log("U1 Control tab not shown after the print: %r" % e)
 
 
+SCHEDULE_BAD = "the scheduled start isn't valid; nothing was sent"
+SCHEDULE_ACE = "a scheduled start doesn't work with multiACE; choose Print now. Nothing was sent"
+SCHEDULE_USED = "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent"
+
+
+def _schedule_delay(schedule):
+    """The window's {"mode": "now" | "at" | "delay", "delay_s": int} as seconds to wait (0: now). Anything else
+    is refused: a print meant for later never starts at once."""
+    if schedule is None or (isinstance(schedule, dict) and schedule.get("mode") == "now"):
+        return 0
+    delay = schedule.get("delay_s") if isinstance(schedule, dict) else None
+    if type(delay) is not int or not 0 <= delay <= P.gcode.MAX_SCHEDULE_S or schedule.get("mode") not in ("at", "delay"):
+        raise P.PrinterError(P.tr(SCHEDULE_BAD))
+    return delay
+
+
 def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_default, ace=False):
     """The window's answer, checked: toolheads in range, warnings acknowledged for the toolheads shown last,
     only offered options (u1.pick_prefs), the exhaust fan left out while the cover recirculates. ace: multiACE
@@ -960,7 +984,10 @@ def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_d
     if P.u1.exhaust_blocked(mode):
         picked.pop("exhaust_fan", None)
     remember = answer.get("remember")
-    return {"map": final, "prefs": picked, "purifier": purifier, "heads": shown,
+    delay = _schedule_delay(answer.get("schedule"))
+    if delay and ace:   # multiACE's files stay as sliced
+        raise P.PrinterError(P.tr(SCHEDULE_ACE))
+    return {"map": final, "prefs": picked, "purifier": purifier, "heads": shown, "delay_s": delay,
             "remember": remember if isinstance(remember, bool) else remember_default}
 
 

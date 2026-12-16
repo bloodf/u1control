@@ -682,6 +682,7 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         if not done and not ace:
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
+            lines = gcode.apply_schedule(lines, (choice or {}).get("delay_s", 0))
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)
         return tmp, mapping, filaments, choice, done
     except BaseException:

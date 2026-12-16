@@ -746,6 +746,27 @@ test('setup: the print, the printer, a card per filament with its head, spool an
   const s0 = __t.submits[0];
   eq(s0.map, {0: 0, 1: 2, 2: 1, 3: 3}, 'map');
   eq([s0.prefs.tangle_level, s0.prefs.exhaust_fan, s0.remember], ['medium', 60, true], 'prefs as offered');
+  assert(!('schedule' in s0), 'Print now sends no schedule');
+`, { mode: 'setup', data: SETUP_FULL });
+
+test('setup: a scheduled start is sent only when chosen and valid', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!byTest('start-at') && !byTest('start-hours') && !byTest('start-hint'), 'Print now: no inputs');
+  const [now, at, delay] = qa('button', byTest('start-when'));
+  eq([text(now), text(at), text(delay)], ['Print now', 'At date & time', 'After delay'], 'choices');
+  const type = async (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); await settle(); };
+  await click(at);
+  assert(byTest('start-at').value.endsWith(':00') && !byTest('send').disabled, 'a full hour, ready to send');
+  await type(byTest('start-at'), '2000-01-01T00:00');
+  assert(byTest('send').disabled && text(document.body).includes('between 1 minute and 72 hours'), 'a past time blocks Send and says why');
+  await click(delay);
+  await type(byTest('start-hours'), '0');
+  assert(byTest('send').disabled, '0 minutes blocks Send');
+  await type(byTest('start-hours'), '2');
+  await type(byTest('start-minutes'), '30');
+  assert(byTest('start-hint') && !byTest('send').disabled, 'hint shown, ready');
+  await click(byTest('send'));
+  eq(__t.submits[0].schedule, { mode: 'delay', delay_s: 9000 }, 'schedule sent');
 `, { mode: 'setup', data: SETUP_FULL });
 
 test('setup: a colour mismatch is a warning with both colours, each named', `

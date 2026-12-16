@@ -441,3 +441,12 @@ FIRMWARE = {
     "Bypass Thermistor": "Přemostit termistor",
     "Bypass MCU (Disconnected)": "Přemostit MCU (odpojeno)",
 }
+
+CS.update({   # scheduled start (print setup)
+    "the scheduled start isn't valid; nothing was sent":
+        "naplánovaný start není platný; nic nebylo odesláno",
+    "a scheduled start doesn't work with multiACE; choose Print now. Nothing was sent":
+        "naplánovaný start s multiACE nefunguje; zvolte Tisknout hned. Nic nebylo odesláno",
+    "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
+        "tento G-code už má naplánovaný start; slicujte znovu a zvolte, kdy má začít. Nic nebylo odesláno",
+})

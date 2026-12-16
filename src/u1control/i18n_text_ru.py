@@ -436,3 +436,12 @@ RU_CLOUD = {
     "Sign in below to use your Snapmaker account.": "Войдите ниже, чтобы использовать свой аккаунт Snapmaker.",
 }
 RU.update(RU_CLOUD)
+
+RU.update({   # scheduled start (print setup)
+    "the scheduled start isn't valid; nothing was sent":
+        "запланированный запуск задан неверно; ничего не отправлено",
+    "a scheduled start doesn't work with multiACE; choose Print now. Nothing was sent":
+        "запланированный запуск не работает с multiACE; выберите «Печатать сейчас». Ничего не отправлено",
+    "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
+        "в этом G-code уже задан запланированный запуск; нарежьте модель заново, чтобы выбрать время начала. Ничего не отправлено",
+})

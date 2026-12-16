@@ -50,6 +50,17 @@ material and empty-toolhead checks. While the U1 is busy, **Send** through the p
 for later without changing print options or starting a second print. When resending G-code that already
 carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
 
+**Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
+from 1 minute to 72 hours. The wait is written at the top of the G-code as short dwells with a countdown on the
+U1's screen, before anything heats or homes, so the computer can be turned off and stock firmware is enough.
+Cancel on the U1 or in the Dashboard at any time. Things to know:
+
+- The wait begins when the print starts. With **Send** (nothing started), it begins when you start the stored
+  file, and printing that file again waits the same time again.
+- The choice applies to this print only and is never remembered. Slice again to send the job with another one.
+- Not offered while the U1 is busy or with multiACE. No wait is added to a file that is only stored, because the
+  U1 is busy or OrcaSlicer's preset points at another printer.
+
 Print setup runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**).
 It does not run for **Export G-code** or for **Print** on the U1 Control Files page (when the U1 still holds a toolhead
 map from an earlier print setup, that **Print** shows the map and asks first). With OrcaSlicer's

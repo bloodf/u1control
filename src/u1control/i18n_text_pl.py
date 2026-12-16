@@ -351,3 +351,12 @@ PL = {
     'state %r': 'stan %r',
     'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'To kopia przygotowana do jednego wydruku z multiACE; wyślij zadanie ponownie z OrcaSlicera',
 }
+
+PL.update({   # scheduled start (print setup)
+    "the scheduled start isn't valid; nothing was sent":
+        "zaplanowany start jest nieprawidłowy; nic nie wysłano",
+    "a scheduled start doesn't work with multiACE; choose Print now. Nothing was sent":
+        "zaplanowany start nie działa z multiACE; wybierz Drukuj teraz. Nic nie wysłano",
+    "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
+        "ten G-code ma już zaplanowany start; potnij model ponownie, aby wybrać godzinę rozpoczęcia. Nic nie wysłano",
+})
