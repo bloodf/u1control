@@ -521,9 +521,10 @@ def has_schedule(lines):
 
 
 def apply_schedule(lines, delay_s, label=""):
-    """Make the file itself wait delay_s before it does anything, so no computer has to stay on: dwells and a
-    countdown on the printer's screen before the first command, so nothing heats or homes until the wait is over.
-    An earlier wait is removed first; delay_s <= 0 only removes it. ValueError above MAX_SCHEDULE_S."""
+    """Make the file itself wait delay_s before it does anything, so no computer has to stay on: turn off any
+    active heaters first, then dwells and a countdown on the printer's screen before the first command, so nothing
+    heats or homes until the wait is over. An earlier wait is removed first; delay_s <= 0 only removes it.
+    ValueError above MAX_SCHEDULE_S."""
     span = _schedule_span(lines)
     if span:
         lines = lines[:span[0]] + lines[span[1]:]
@@ -532,7 +533,8 @@ def apply_schedule(lines, delay_s, label=""):
     if delay_s > MAX_SCHEDULE_S:
         raise ValueError("a scheduled start waits at most %d hours" % (MAX_SCHEDULE_S // 3600))
     total = int(delay_s * 1000)
-    wait = [" ".join([SCHEDULE_BEGIN, *label.split()])]
+    wait = [" ".join([SCHEDULE_BEGIN, *label.split()]),
+            "M140 S0", *("M104 T%d S0" % t for t in range(u1.TOOLHEADS))]
     for done in range(0, total, SCHEDULE_CHUNK_MS):
         if done % 60000 == 0:
             wait.append("M117 Scheduled: %dh %dm left" % divmod(-((done - total) // 60000), 60))

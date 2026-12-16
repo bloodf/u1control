@@ -51,9 +51,9 @@ for later without changing print options or starting a second print. When resend
 carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
-from 1 minute to 72 hours. The wait is written at the top of the G-code as short dwells with a countdown on the
-U1's screen, before anything heats or homes, so the computer can be turned off and stock firmware is enough.
-Cancel on the U1 or in the Dashboard at any time. Things to know:
+from 1 minute to 72 hours. It turns off active heaters and writes the wait at the top of the G-code as short
+dwells with a countdown on the U1's screen, before anything heats or homes, so the computer can be turned off
+and stock firmware is enough. Cancel on the U1 or in the Dashboard at any time. Things to know:
 
 - The wait begins when the print starts. With **Send** (nothing started), it begins when you start the stored
   file, and printing that file again waits the same time again.

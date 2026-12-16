@@ -35,9 +35,11 @@ class ApplySchedule(unittest.TestCase):
         out = gcode.apply_schedule(PART, 3600)
         self.assertEqual(out[:FIRST], PART[:FIRST])   # header and thumbnail stay on top
         self.assertTrue(out[FIRST].startswith(gcode.SCHEDULE_BEGIN))
+        self.assertEqual(out[FIRST + 1:FIRST + 6], ["M140 S0", "M104 T0 S0", "M104 T1 S0", "M104 T2 S0", "M104 T3 S0"])
+        self.assertLess(FIRST + 5, out.index(next(l for l in out if l.startswith("G4 P"))))
         self.assertEqual(out[out.index(gcode.SCHEDULE_END) + 1:], PART[FIRST:])
         for line in block(out):
-            self.assertRegex(line, r"^(;|G4 P\d+$|M117)")
+            self.assertRegex(line, r"^(;|M140 S0$|M104 T[0-3] S0$|G4 P\d+$|M117)")
 
     def test_before_print_start_when_it_is_the_first_command(self):
         out = gcode.apply_schedule(["; x", "PRINT_START"], 60)
