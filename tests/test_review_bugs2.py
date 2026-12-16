@@ -263,7 +263,7 @@ class ServiceInput(unittest.TestCase):
         for fps in (0, -1, math.inf, math.nan, None, "5", True):
             with self.subTest(fps=fps):
                 self.svc.set_camera_fps(fps)
-                self.assertEqual(self.svc.frame_interval, 0.2)
+                self.assertEqual(self.svc.camera.fps, 5)
 
     def test_args_that_are_not_an_object_get_an_error_reply(self):
         for args in (["M112"], "M112", 5):

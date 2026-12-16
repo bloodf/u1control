@@ -864,12 +864,11 @@ class ServicePlumbingTests(unittest.TestCase):
         svc = Service(pub.append, log=lambda m: None)
         self.addCleanup(svc.close)
         svc.touch(camera=True, screen=True)
-        svc.frame_same, svc.screen_digest = 3, b"d"
+        svc.screen_digest = b"d"
         svc.touch(camera=True, screen=True)   # already on: no fresh start
-        self.assertEqual((svc.frame_same, svc.screen_digest), (3, b"d"))
-        svc.camera_keepalive_at = 99.0
+        self.assertEqual((svc._camera_turns, svc.screen_digest), (0, b"d"))
         svc.touch(camera=False, screen=False)
-        self.assertEqual((svc.camera_on, svc.screen_on, svc.camera_keepalive_at), (False, False, 0.0))
+        self.assertEqual((svc.camera_on, svc.screen_on, svc._camera_turns), (False, False, 1))
 
     def test_close_from_one_of_its_own_threads_does_not_join_itself(self):
         svc = Service(lambda m: None, log=lambda m: None)
@@ -1083,20 +1082,6 @@ class ServiceMonitorTests(unittest.TestCase):
         self.client.metadata.side_effect = err
         self.assertIsNone(self.svc._estimate(self.client, "a.gcode"))
         self.assertEqual(self.svc.job_estimate, ("a.gcode", None))
-
-    def test_camera_keepalive_failure_is_logged_and_frame_still_read(self):
-        self.client.ws_call.side_effect = PrinterError("ws down")
-        self.client.raw.return_value = (b"\xff\xd8jpeg", {})
-        with self.bound():
-            self.svc._push_frame()
-        self.assertTrue(any("camera.start_monitor: ws down" in m for m in self.logs))
-        self.assertEqual(self.pub[-1]["type"], "frame")
-
-    def test_camera_answer_that_is_not_a_jpeg_raises(self):
-        self.svc.camera_keepalive_at = time.monotonic() + 100
-        self.client.raw.return_value = (b"<html>", {})
-        with self.bound(), self.assertRaisesRegex(PrinterError, "no image"):
-            self.svc._push_frame()
 
     def test_screen_answer_that_is_not_a_png_is_a_screen_error(self):
         self.svc.firmware = {"kind": "extended", "version": ""}

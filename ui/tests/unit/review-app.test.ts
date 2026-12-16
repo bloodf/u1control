@@ -625,6 +625,14 @@ test('start: plugin messages update the page; stop removes every listener and ti
   assert.equal(s.camError, 'no camera');
   deliver({ type: 'frame', image: 'data:2' });
   assert.deepEqual([s.frame, s.camError], ['data:2', '']);
+  s.video = true;   // the page's own player shows the video
+  deliver({ type: 'video', data: 'AA==', key: true });
+  assert.equal(s.video, true, 'the card handles the video itself');
+  deliver({ type: 'frame', image: 'data:3' });
+  assert.deepEqual([s.video, s.frame], [false, 'data:3'], 'single pictures take over');
+  s.video = true;
+  deliver({ type: 'camera_error', error: 'gone' });
+  assert.deepEqual([s.video, s.camError], [false, 'gone']);
 
   s.scrOn = false;
   deliver({ type: 'screen', image: 'scr' });
@@ -761,16 +769,16 @@ test('start: the lease asks for the camera and screen only on the Dashboard, in 
   Object.assign(s, { tab: 'dash', hidden: false, camOn: true, scrOn: true, camSeen: true, scrSeen: false, widgets: ['camera', 'screen'], stock: stockView() });
   posted.length = 0;
   mock.timers.tick(2000);
-  assert.deepEqual(sent('lease').at(-1), { type: 'lease', camera: true, screen: false, stock: true });
+  assert.deepEqual(sent('lease').at(-1), { type: 'lease', camera: true, mse: false, screen: false, stock: true });
   doc.hidden = true;
   docListeners.get('visibilitychange')!.forEach(f => f());
   assert.equal(s.hidden, true);
-  assert.deepEqual(sent('lease').at(-1), { type: 'lease', camera: false, screen: false, stock: false });
+  assert.deepEqual(sent('lease').at(-1), { type: 'lease', camera: false, mse: false, screen: false, stock: false });
   doc.hidden = false;
   docListeners.get('visibilitychange')!.forEach(f => f());
   s.tab = 'stock';
   store.lease();
-  assert.deepEqual(sent('lease').at(-1), { type: 'lease', camera: false, screen: false, stock: true });
+  assert.deepEqual(sent('lease').at(-1), { type: 'lease', camera: false, mse: false, screen: false, stock: true });
   posted.length = 0;
   mock.timers.tick(5000);
   assert.ok(sent('stock').length >= 1, 'stock read every 5 s while shown');

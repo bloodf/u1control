@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "u1control"
-MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text_ru", "i18n_text_cloud", "i18n_text_multiace", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "multiace_preflight", "preview", "agent", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "copies", "snapcloud", "mqtt", "snapid", "cloudlink", "service", "fleet", "mcp_ops", "plugin_globals", "plugin_bridge", "plugin_agent", "plugin_scripts")  # dependency order (the plugin_* parts import the plugin itself)
+MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text_ru", "i18n_text_cloud", "i18n_text_multiace", "i18n_text", "i18n", "bridge", "moonraker", "discover", "u1", "gcode", "multiace_preflight", "preview", "agent", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "stockview", "requirements", "copies", "snapcloud", "mqtt", "snapid", "cloudlink", "camera", "service", "fleet", "mcp_ops", "plugin_globals", "plugin_bridge", "plugin_agent", "plugin_scripts")  # dependency order (the plugin_* parts import the plugin itself)
 ART = ("toolhead-light-256.webp", "toolhead-dark-256.webp", "toolhead-filament-mask-256.webp")   # plugin.ART
 PAGE_ASSETS = ("app.js", "app.css")   # plugin.ASSETS: no WebView cap applies, they come over the page's messages
 PY_LIMIT = 150_000   # Orca Cloud's review rejects files over 150 kB: every .py the wheel carries stays under it (U1-003)

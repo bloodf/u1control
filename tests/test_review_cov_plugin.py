@@ -207,6 +207,21 @@ class ModuleHelpers(Base):
         self.ns["to_pages"]({"type": "reply", "id": 3}, got.append)
         self.assertEqual(got, [{"type": "reply", "id": 3}])
 
+    def test_camera_video_goes_only_to_the_pages_that_show_it(self):
+        tab, device = [], []
+        ns = self.ns
+        channel = types.SimpleNamespace(push=lambda m: device.append(m))   # falsy, as for a broadcast: the tab gets it too
+        video, frame = {"type": "video", "data": "AA=="}, {"type": "frame"}
+        for watching, to_tab, to_device in (({"tab"}, 1, 0), ({"device"}, 0, 1), ({"tab", "device"}, 1, 1), (set(), 0, 0)):
+            with self.subTest(watching=watching), \
+                    mock.patch.dict(ns, {"_bridge": types.SimpleNamespace(pages=types.SimpleNamespace(channel=channel)),
+                                         "_service": types.SimpleNamespace(camera_pages=lambda w=watching: w)}):
+                tab.clear(), device.clear()
+                ns["to_pages"](video, tab.append)
+                self.assertEqual((len(tab), len(device)), (to_tab, to_device))
+                ns["to_pages"](frame, tab.append)
+                self.assertEqual((tab[-1], device[-1]), (frame, frame))
+
     def test_host_language_attribute_or_raising_call(self):
         ns = self.ns
         vars(self.orca.host).pop("app_info", None)   # a pre-release build: app_language only

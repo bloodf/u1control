@@ -550,5 +550,5 @@ def unload_page(test, ns):
     ns["U1ControlPage"]().on_unload()
     test.assertIsNone(ns["_service"])
     if service is not None:
-        workers = service.worker, service.monitor, service.thumb_worker, service.tracker
+        workers = service.worker, service.monitor, service.thumb_worker, service.tracker, service.camera._thread
         test.assertEqual([worker.name for worker in workers if worker.is_alive()], [])

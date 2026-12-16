@@ -40,7 +40,7 @@ These settings are the same in Automagic and Expert mode.
 | Language | `ui_language` | auto | auto or a language | The page language (Settings > General > Language & appearance). Auto follows OrcaSlicer. |
 | Theme | `ui_theme` | auto | auto / light / dark | The page colours. Auto follows OrcaSlicer. |
 | Clock | `ui_clock` | auto | auto / 24 / 12 | How times are shown. |
-| Camera frame rate | `camera_fps` | 5 | 2 / 5 / 10 / 15 | The most pictures per second U1 Control asks the printer for while the camera is on. Each Dashboard camera widget can have its own. |
+| Camera frame rate | `camera_fps` | 5 | 2 / 5 / 10 / 15 / 30 | The most single pictures per second while the camera is on. Each Dashboard camera widget can have its own. The official firmware renews its picture about once a second, whatever you choose. With Extended Firmware the page plays the camera's H.264 video instead, at the rate the firmware is set to (Settings > Printer > Firmware; up to 30 fps at `1080p30`); this setting then applies only where the page can't play that video. |
 | Spoolman refresh | `spoolman_refresh_s` | 30 | 0 (off), 10 to 300 s | How often the page re-reads Spoolman while it shows spools. |
 | Show matched preset | `show_preset_match` | on | on / off | The toolhead cards show the OrcaSlicer preset each head gets. Off hides it; it is still used. |
 | multiACE preflight | `multiace_preflight` | off | on / off | Opt-in check of the heads before a multiACE print. Never turned on by Automagic. |

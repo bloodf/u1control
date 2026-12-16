@@ -31,7 +31,8 @@ plugin. The sources live in `src/u1control/`, and `scripts/build.py` packs them.
 | `filmatch.py`, `projectsync.py` | Filament preset matching (`matches.json`) and the sync of toolhead filaments into the project | no |
 | `wizard.py`, `guide.py` | The setup guide | no |
 | `locks.py`, `preview.py`, `i18n.py` | File locks, G-code preview pictures, and the translated texts the plugin sends | no |
-| `service.py` | Runs printer work for the U1 Control tab: command worker, status monitor, camera, Spoolman follow, job tracker | no |
+| `camera.py` | The live camera: Extended Firmware's H.264 stream remuxed to fragmented MP4 for the page's own player, its MJPEG stream, or single pictures; chooses between them | no |
+| `service.py` | Runs printer work for the U1 Control tab: command worker, status monitor, Spoolman follow, job tracker | no |
 | `plugin.py` | OrcaSlicer glue: the capabilities (including the `U1Agent` printer agent), settings wiring, preset changes | yes |
 | `ui/app.html` | The U1 Control tab and the print setup pop-up: one compiled Vue 3 + Tailwind CSS 4 + Reka UI page (built from the top-level `ui/` project; mode chosen by the boot JSON `plugin.page_html` fills in) | — |
 
@@ -92,14 +93,26 @@ threads the plugin starts:
   printer. Commands never wait for it. A cover is a JPEG of at most 1 MB; a bigger one is not fetched whole.
 - **Urgent commands:** emergency stop, pause and cancel each get their own short-lived thread, so they
   never wait behind a long job like a bed mesh. Downloads and Save picture also get their own thread.
-- **Monitor:** polls status every 2 s, follows RFID and Spoolman changes, and fetches camera frames at
-  most `camera_fps` per second (5 by default, 2 while nothing prints; see docs/settings.md), one at a time: the next is fetched
-  once the page has shown the last one (or after 2 s). An unchanged picture is not sent again and slows
-  the fetching down to once a second until the picture changes (docs/settings.md). It only runs while the page holds a lease, which the page renews every 2 s.
-  The lease lapses after 6 s. Status and camera have separate errors and retries: a broken camera shows
-  its own message and never delays status, RFID or Spoolman follow. While the firmware answer was unclear
-  it checks the firmware again every 30 s (see docs/firmware.md). It keeps the last camera frame for
-  Save picture (`snapshot`), which only writes it to a local file.
+- **Monitor:** polls status every 2 s, and follows RFID, Spoolman and touchscreen changes. It only runs while the page
+  holds a lease, which the page renews every 2 s. The lease lapses after 6 s. While the firmware answer was unclear
+  it checks the firmware again every 30 s (see docs/firmware.md).
+- **Camera** (`camera.py`): one thread chooses the source while a page's lease asks for the camera, and each source reads the
+  printer on a thread of its own, so a broken or slow camera shows its own message and never delays status, RFID or
+  Spoolman follow. The sources, best first:
+  1. `H264Relay` (Extended Firmware, when every page watching says it can play H.264): reads `/webcam/stream.h264`
+     and wraps each picture in fragmented MP4 without decoding it, so no ffmpeg is needed. Pictures go out in payloads of
+     at most 4, about 50 ms apart; a keyframe always begins a payload. The page plays them with Media Source
+     Extensions (`ui/src/core/player.ts`) and acknowledges each; with 45 outstanding the relay skips to a keyframe.
+     It runs at the printer's own rate.
+  2. `MjpegStream` (Extended Firmware): reads `/webcam/stream.mjpg`, keeps only the latest picture and sends at most
+     `camera_fps` a second, the next one once the page has shown the last (or after 2 s).
+  3. `SnapshotPoller` (stock firmware, or when both streams are missing): one GET per picture at the same pace. An
+     unchanged picture is not sent again and slows the asking down to once a second until the picture changes.
+
+  A source the printer doesn't have, or the page can't play, is left out for 30 s (longer each time, up to 10 minutes) and tried
+  again at once when the camera is turned on anew. A stream that drops is reconnected. Every address is fixed, without
+  a query, because OrcaSlicer saves a network permission per exact address. Save picture (`snapshot`) writes the last
+  picture shown to a local file; while the page plays the video it asks the printer for one.
 - **Job tracker:** follows every printer with a print u1control sent (`print_stats` every 5 s unless the
   monitor just looked), whether the page is open or not, and books its filament use when it finishes.
 - **Presence:** rewrites `<data folder>/u1control/presence.json` every 5 s from load to unload (see
@@ -145,10 +158,13 @@ This table lists the main messages; `_handle` in `plugin.py` has the full set.
 | type | fields | effect |
 |---|---|---|
 | `hello` | `id` | resolve the printer, connect, send `config`; with no usable U1 the error reply has `no_target: true` |
-| `lease` | `camera`, `screen`, `stock` | keep the monitor running; camera and remote screen on or off; `stock`: the Spools tab or the Dashboard is on screen, so Spooler keeps its list fresh |
+| `lease` | `camera`, `mse`, `screen`, `stock` | keep the monitor running; camera and remote screen on or off; `mse`: this page can play H.264 video itself; `stock`: the Spools tab or the Dashboard is on screen, so Spooler keeps its list fresh |
 | `cmd` | `id`, `cmd`, `args`, `gen` | run `Service.cmd_<cmd>(**args)` for printer generation `gen`; `stock` and `stock_assign` (`head`, `spool_id`, `key`, `force`) are the Spools tab's |
 | `frame_ack` | | the page has shown the last camera frame |
-| `camera_fps` | `value` | store the camera frame rate (2, 5, 10 or 15) and use it at once |
+| `video_ack` | | the page took one payload of the camera's video |
+| `video_reset` | | the page's player needs the video's init segment (again) |
+| `video_error` | | the page's player can't play the video: pictures instead, until the camera is turned on anew |
+| `camera_fps` | `value` | store the camera frame rate (2, 5, 10, 15 or 30) and use it at once |
 | `save_settings` | `settings` | validate and store settings |
 | `discover_add` | `id`, `ip`, `offer`, `use`, `api_key` | recheck the selected discovery result before probing and saving it. A typed key applies only to an offer asking for one. |
 | `sync_project` | `auto` | put filament profiles into the project |
@@ -160,6 +176,8 @@ Plugin to page:
 | `reply` | `id`, `result` or `error` (`connect` also returns `limits`: the hotend/bed °C the plugin clamps to) |
 | `status` | `data` (see `u1.summarize`; also `bindings` and `firmware`, which the page follows when the plugin learns more) |
 | `frame` | `image` (JPEG data URL) |
+| `video` | `codec` and `init` (a new stream's codec and init segment), or `data` and `key` (fragments; `key`: they begin with a keyframe), base64; only for the pages that show the camera |
+| `camera_error` | `error` (retried by itself) |
 | `screen` | `image` (PNG data URL), sent only when the touchscreen changed |
 | `screen_error` | `error` (remote screen off or unreachable; retried every 5 s) |
 | `rfid` | `heads` (changed indices), `tags` |

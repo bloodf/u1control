@@ -206,6 +206,10 @@ def to_pages(message, tab=None):
     post_message)."""
     running = _bridge
     pages = running.pages if running is not None else None
+    if message.get("type") == "video" and _service is not None:   # much data, only for the pages that show the camera:
+        watching = _service.camera_pages()                        # it would push the replies out of another page's queue
+        pages = pages if "device" in watching else None
+        tab = tab if "tab" in watching else None
     if pages is not None and pages.channel.push(message):
         return
     rid = message.get("id") if message.get("type") == "reply" else None
@@ -704,6 +708,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
 
     def _handle(self, data, browser):
         kind = data.get("type")
+        page = "device" if browser else "tab"   # whose lease it is
         svc = service(self._post)
         try:
             if browser and kind in BROWSER_REFUSED:
@@ -725,7 +730,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                     self._post({"type": "reply", "id": data.get("id"), "error": str(e), "no_target": True})
                     return
                 self._post({"type": "spools_cached", **svc.cached_spools()})   # before the printer answers
-                svc.touch(camera=False)
+                svc.touch(camera=False, page=page)
                 svc.set_camera_fps(self._config()["camera_fps"])
                 svc.submit(data.get("id"), "connect", {})
                 self._post(self._config_message())
@@ -738,9 +743,16 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             elif kind in CLOUD_MESSAGES:   # Settings > Snapmaker Cloud: account, printers, the chip's state
                 self._cloud(kind, data)
             elif kind == "lease":
-                svc.touch(camera=data.get("camera"), screen=data.get("screen"), stock=data.get("stock") is True)
+                svc.touch(camera=data.get("camera"), screen=data.get("screen"), stock=data.get("stock") is True,
+                          mse=data.get("mse") is True, page=page)
             elif kind == "frame_ack":
                 svc.ack_frame()
+            elif kind == "video_ack":     # the page took one payload of the camera's video
+                svc.camera.video_ack()
+            elif kind == "video_reset":   # its player needs the start of the stream again
+                svc.camera.video_reset()
+            elif kind == "video_error":   # its player can't play the stream: single pictures instead
+                svc.camera.video_error()
             elif kind == "cmd":
                 svc.touch()
                 gen = data.get("gen")

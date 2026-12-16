@@ -215,7 +215,7 @@ export const pl: Record<PolishKey, string> = {
   'cam.saveHint': 'Zapisuje widoczny obraz w Pobrane/u1control.',
   'cam.fps': 'Liczba klatek kamery',
   'cam.fpsOption': '{n} kl./s',
-  'cam.fpsHelp': 'Maksymalnie tyle zdjęć na sekundę; częstotliwość wybierasz w ustawieniach widżetu kamery (Edytuj układ). To drukarka decyduje, jak często zmienia się obraz z kamery (oficjalny firmware odświeża go we własnym tempie), a każde zdjęcie przechodzi przez OrcaSlicer pojedynczo, więc widoczna częstotliwość może być niższa. Gdy nic się nie drukuje albo obraz się nie zmienia, U1 Control pyta rzadziej.',
+  'cam.fpsHelp': 'Maksymalnie tyle zdjęć na sekundę; częstotliwość wybierasz w ustawieniach widżetu kamery (Edytuj układ). Oficjalny firmware odświeża obraz z kamery mniej więcej raz na sekundę, więc widoczna częstotliwość może być niższa. Z Extended Firmware U1 Control odtwarza wideo z kamery z częstotliwością ustawioną w Ustawienia > Drukarka > Firmware, do 30 fps przy 1080p30. Tam, gdzie wideo nie da się odtworzyć, widać pojedyncze zdjęcia z częstotliwością wybraną tutaj.',
   'scr.title': 'Ekran drukarki',
   'scr.show': 'Pokaż ekran',
   'scr.hide': 'Ukryj ekran',

@@ -77,10 +77,10 @@ Changing an Extended Firmware setting runs the option's command on the printer. 
 Klipper or reboot, which ends a running print, so while the U1 is printing or paused u1control refuses
 them (the page disables their Apply button and says why), together with Restart Klipper and Reboot.
 
-These stay available during a print, because their commands only restart nginx, Moonraker, SSH, the USB
-camera, the remote screen, VPN, cloud or metrics services, or the Firmware Config service itself:
-`web-frontend`, `firmware-config`, `remote-screen`, `ssh`, `camera-usb`, `camera-usb-resolution`,
-`camera-rtsp`, `vpn`, `cloud`, `object_processing`, `spoolman_tag_store`, `klipper-metrics`, and the
+These stay available during a print, because their commands only restart nginx, Moonraker, SSH, the
+cameras, the remote screen, VPN, cloud or metrics services, or the Firmware Config service itself:
+`web-frontend`, `firmware-config`, `remote-screen`, `ssh`, `camera-internal-resolution`, `camera-usb`,
+`camera-usb-resolution`, `camera-rtsp`, `vpn`, `cloud`, `object_processing`, `spoolman_tag_store`, `klipper-metrics`, and the
 Restart connection service action (it restarts Moonraker). Every other setting waits, including any setting a newer firmware release adds.
 The list (`extended.PRINT_SAFE`) comes from the option commands in the firmware's
 `firmware-config/functions/*.yaml` (main branch of 2026-11-07).
@@ -94,8 +94,10 @@ The list (`extended.PRINT_SAFE`) comes from the option commands in the firmware'
 | `POST /printer/print/start`, `/pause`, `/resume`, `/cancel` | print control |
 | websocket `printer.emergency_stop` | emergency stop (U1 offers it over websocket only); `M112` as fallback |
 | websocket `camera.start_monitor` | wakes the stock camera every 50 s |
-| `GET /server/files/camera/monitor.jpg` | stock camera frame |
-| `GET /webcam/snapshot.jpg` | Extended Firmware camera frame |
+| `GET /server/files/camera/monitor.jpg` | stock camera frame; the firmware renews it about once a second |
+| `GET /webcam/stream.h264` | Extended Firmware camera video (H.264, Annex B), at the resolution and rate of its internal camera setting: 30 fps at `1080p30` |
+| `GET /webcam/stream.mjpg` | Extended Firmware camera as MJPEG, where the page can't play H.264; also what OrcaSlicer's Device tab gets |
+| `GET /webcam/snapshot.jpg` | one Extended Firmware camera frame: Save picture, and the live picture when neither stream is there |
 | `GET /screen/snapshot` | Extended Firmware Remote Screen: the touchscreen as PNG (Settings > Firmware > Remote Screen must be on) |
 | `POST /screen/touch?a=tap&x=&y=` | tap the touchscreen at a framebuffer pixel |
 | `POST /screen/touch?a=down\|move&x=&y=`, `?a=up` | press, drag to, and release on the touchscreen (a drag is replayed in this order) |

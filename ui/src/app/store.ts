@@ -4,6 +4,7 @@ import { Tracker, message, type RunOptions } from '../core/tracker';
 import { t } from '../core/i18n';
 import { ask, cancelDialog } from '../core/dialog';
 import { withLink } from '../core/logic';
+import { playable } from '../core/player';
 import { autoRefresh, cleanEvery, userBusy, REFRESH_DEFAULT_S } from '../core/autorefresh';
 import type { Config, Heater, Info, PresetMatch, Requirement, Spool, Status, StockView, UsageView } from './types';
 
@@ -63,6 +64,8 @@ export const s = reactive({
   hidden: document.hidden,
   camOn: false,
   frame: '',
+  /** The page's own player shows the camera's video (core/player.ts); else the pictures come as `frame`. */
+  video: false,
   camError: '',
   scrOn: false,
   /** The widgets on the Dashboard's open layout: the camera and the screen stream only while theirs is there. */
@@ -240,7 +243,7 @@ function reset(): void {
   for (const key of tracker.pending.keys()) if (key === 'spools' || key.startsWith('bind:')) tracker.pending.delete(key);
   clearMatches();
   Object.assign(s, { info: null, error: '', offline: '', offlineKind: '', seenAt: 0, status: null, statusAt: 0, history: {}, historyAt: 0, spools: [], bindings: {}, spoolsVia: '',
-    spoolsError: '', spoolsLoaded: false, spoolsStale: false, binding: 0, frame: '', camError: '', screen: '', screenError: '', usageError: '' });
+    spoolsError: '', spoolsLoaded: false, spoolsStale: false, binding: 0, frame: '', video: false, camError: '', screen: '', screenError: '', usageError: '' });
   if (s.stock) s.stock = { ...s.stock, bindings: {}, same_spoolman: null, usage: 'unknown' };
   cancelDialog();
 }
@@ -461,8 +464,8 @@ function onMessage(m: any): void {
       s.offline = String(m.error ?? ''); s.offlineKind = offlineKind(m.kind);
       s.seenAt = typeof m.seen === 'number' ? m.seen * 1000 : s.statusAt;
       break;
-    case 'frame': s.frame = m.image; s.camError = ''; break;
-    case 'camera_error': if (s.camOn) { s.camError = String(m.error ?? ''); s.frame = ''; } break;
+    case 'frame': s.frame = m.image; s.video = false; s.camError = ''; break;
+    case 'camera_error': if (s.camOn) { s.camError = String(m.error ?? ''); s.frame = ''; s.video = false; } break;
     case 'screen': s.screen = m.image; s.screenError = ''; break;
     case 'screen_error': if (s.scrOn) { s.screen = ''; s.screenError = String(m.error ?? ''); } break;
     case 'requirements': if (Array.isArray(m.items)) { s.requirements = m.items; s.copies = Array.isArray(m.copies) ? m.copies.filter((c: unknown) => typeof c === 'string') : []; s.reqChecking = false; clearTimeout(reqTimer); } break;
@@ -485,7 +488,7 @@ export const onRfid = (h: (m: any) => void) => { rfidHandlers.add(h); return () 
 const stockShown = () => !s.hidden && (s.tab === 'dash' || s.tab === 'stock');
 export function lease(): void {
   const vis = !s.hidden && s.tab === 'dash';
-  bridge.post({ type: 'lease', camera: s.camOn && vis && s.camSeen && s.widgets.includes('camera'), screen: s.scrOn && vis && s.scrSeen && s.widgets.includes('screen'), stock: stockShown() && stockVisible.value });
+  bridge.post({ type: 'lease', camera: s.camOn && vis && s.camSeen && s.widgets.includes('camera'), mse: playable(), screen: s.scrOn && vis && s.scrSeen && s.widgets.includes('screen'), stock: stockShown() && stockVisible.value });
 }
 
 export function start(): () => void {

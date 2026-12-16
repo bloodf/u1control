@@ -86,8 +86,12 @@ class SnapshotTests(unittest.TestCase):
         self.svc.firmware = {"kind": "stock", "version": ""}
         self.svc.client.ws_call = lambda *a, **k: None   # camera.start_monitor (websocket only)
 
+    def show(self):
+        self.svc.touch(camera=True)
+        self.assertTrue(wait_for(lambda: self.svc.camera.picture(self.svc.client)))
+
     def test_saves_the_last_picture(self):
-        self.svc._push_frame()
+        self.show()
         reply = call(self, self.svc, self.pub, "snapshot")
         path = reply["result"]
         self.assertEqual(os.path.dirname(path), os.path.join(self.home, "Downloads", "u1control"))
@@ -98,16 +102,6 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotEqual(again, path)   # never overwrites
         self.assertTrue(os.path.exists(path))
 
-    def test_camera_asks_one_fixed_url(self):
-        # GitHub #48: OrcaSlicer saves a runtime network approval for the exact URL; a ?t= per frame asked forever.
-        seen, raw = [], self.svc.client.raw
-        self.svc.client.raw = lambda method, path, *a, **k: (seen.append((path, k.get("headers"))), raw(method, path, *a, **k))[1]
-        self.svc._push_frame()
-        self.svc.frame_ack.set()
-        self.svc._push_frame()
-        self.assertEqual([p for p, _ in seen], [service_mod.STOCK_CAMERA] * 2)
-        self.assertEqual(seen[0][1]["Cache-Control"], "no-cache")
-
     def test_without_a_picture_nothing_is_saved(self):
         self.assertIn("camera", call(self, self.svc, self.pub, "snapshot").get("error", ""))
         self.assertFalse(os.path.exists(os.path.join(self.home, "Downloads", "u1control")))
@@ -115,14 +109,17 @@ class SnapshotTests(unittest.TestCase):
     def test_an_old_picture_is_not_saved(self):
         # The frame is aged by arithmetic on its own timestamp, not by sleeping: time.monotonic() ticks every
         # ~15.6 ms on Windows (Python 3.12), so a short sleep could leave the age at exactly 0.
-        self.svc._push_frame()
-        data, at = self.svc.last_frame
-        self.svc.last_frame = (data, at - service_mod.SNAPSHOT_MAX_AGE - 1)
+        self.show()
+        source = self.svc.camera.source
+        source.stop()
+        source.poll = lambda: None   # nothing newer comes
+        data, at = source.last_frame
+        source.last_frame = (data, at - service_mod.SNAPSHOT_MAX_AGE - 1)
         self.assertIn("no recent camera picture", call(self, self.svc, self.pub, "snapshot").get("error", ""))
         self.assertFalse(os.path.exists(os.path.join(self.home, "Downloads", "u1control")))
 
     def test_a_picture_of_the_previous_printer_is_not_saved(self):
-        self.svc._push_frame()
+        self.show()
         other = fakes.FakePrinter()
         self.addCleanup(other.close)
         self.svc.set_target(Target(other.host))

@@ -306,6 +306,16 @@ class Moonraker:
         except (OSError, ValueError) as e:   # URLError, a timeout, a reset, an address urllib can't use
             raise _unreached(e) from e
 
+    def stream_request(self, path, timeout):
+        """(connection not opened yet, request target, headers) for a page of the U1's web server whose body does not
+        end (the camera's streams, WEB_PATHS): the caller reads it. Raises PermissionError as raw() does."""
+        ask_host_wide(self.web)
+        parts = urllib.parse.urlsplit(self.web)
+        secure = parts.scheme == "https"   # TLS to the proxy, verified as any https request is
+        connection = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        conn = connection(parts.hostname, parts.port or (443 if secure else 80), timeout=timeout)
+        return conn, parts.path + path, self._headers({"Accept": "*/*", "Cache-Control": "no-cache"})
+
     def download_to(self, path, open_out, timeout=30, limit=MAX_DOWNLOAD):
         """Stream /server/files/<path> into the binary file returned by open_out(), which is only
         called once the printer has answered, so a missing file creates nothing. Returns the byte count.

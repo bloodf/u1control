@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Live camera at up to 30 fps with Extended Firmware: the page plays the camera's H.264 video itself, at the rate the
+  firmware is set to. For 30 fps choose `1080p30` under Settings > Printer > Firmware. Where the video can't
+  play, you get the firmware's MJPEG stream, then single pictures. No ffmpeg is needed and OrcaSlicer asks for no
+  new permission.
+- The camera frame rate setting offers 30 fps again. It limits single pictures and MJPEG, not the video. The official
+  firmware still renews its camera picture only about once a second, whatever you choose.
+
+### Changed
+- The camera no longer slows to 2 pictures a second while nothing prints, and it runs apart from the status updates.
+- The internal camera's resolution can be changed during a print: it restarts only the camera service.
+- OrcaSlicer's Device tab shows Extended Firmware's camera as a moving MJPEG stream instead of single pictures.
+
 ## [0.41.0] - 2026-12-16
 
 ### Changed

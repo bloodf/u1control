@@ -224,7 +224,7 @@ export const de: Record<MessageKey, string> = {
   'cam.saveHint': 'Speichert das angezeigte Bild unter Downloads/u1control.',
   'cam.fps': 'Bildrate der Kamera',
   'cam.fpsOption': '{n} fps',
-  'cam.fpsHelp': 'Bis zu so viele Bilder pro Sekunde; die Rate wählen Sie in den Einstellungen des Kamera-Widgets (Layout bearbeiten). Der Drucker bestimmt, wie oft sich sein Kamerabild ändert (die offizielle Firmware erneuert es in ihrem eigenen Takt), und jedes Bild läuft einzeln durch OrcaSlicer; die sichtbare Rate kann daher niedriger sein. Solange nichts gedruckt wird oder sich das Bild nicht ändert, fragt U1 Control seltener nach.',
+  'cam.fpsHelp': 'Bis zu so viele Bilder pro Sekunde; die Rate wählen Sie in den Einstellungen des Kamera-Widgets (Layout bearbeiten). Die offizielle Firmware erneuert ihr Kamerabild etwa einmal pro Sekunde; die sichtbare Rate kann daher niedriger sein. Mit der Extended Firmware spielt U1 Control das Video der Kamera mit der unter Einstellungen > Drucker > Firmware gewählten Rate ab, bis zu 30 fps bei 1080p30. Wo das Video nicht abgespielt werden kann, sehen Sie einzelne Bilder mit der hier gewählten Rate.',
   'scr.title': 'Druckerbildschirm',
   'scr.show': 'Bildschirm anzeigen',
   'scr.hide': 'Bildschirm ausblenden',

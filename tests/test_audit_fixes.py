@@ -337,7 +337,7 @@ class ExtendedSettingTests(unittest.TestCase):
                     self.assertEqual(posted, [])
 
     def test_settings_that_leave_klipper_alone_apply_while_printing(self):
-        for setting_id in ("remote-screen", "ssh", "camera-usb"):
+        for setting_id in ("remote-screen", "ssh", "camera-usb", "camera-internal-resolution"):
             with self.subTest(setting_id=setting_id):
                 reply, posted = self.run_set("printing", setting_id)
                 self.assertTrue(reply["result"]["ok"], reply)

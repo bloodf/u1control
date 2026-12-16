@@ -264,6 +264,11 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(agent.camera_source(mjpeg, base), ("HTTP", base + "/webcam/?action=stream"))   # a stream plays
         webrtc = {"webcams": [{"service": "webrtc-camerastreamer", "stream_url": "/webcam/webrtc", "snapshot_url": "/s.jpg"}]}
         self.assertEqual(agent.camera_source(webrtc, base), ("HTTP_SNAPSHOT", base + "/s.jpg"))   # OrcaSlicer can't play it
+        for folder in ("/webcam/", "/webcam2/", "https://u1.example.com/webcam/"):   # the Extended Firmware's MJPEG beside it
+            webrtc = {"webcams": [{"service": "webrtc-camerastreamer", "stream_url": folder + "webrtc",
+                                   "snapshot_url": folder + "snapshot.jpg"}]}
+            whole = folder if "://" in folder else base + folder
+            self.assertEqual(agent.camera_source(webrtc, base), ("HTTPS" if "https" in folder else "HTTP", whole + "stream.mjpg"))
         self.assertEqual(agent.camera_source({"webcams": [{"stream_url": "rtsp://10.0.0.2/live"}]}, base),
                          ("RTSP", "rtsp://10.0.0.2/live"))
 

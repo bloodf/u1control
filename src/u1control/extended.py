@@ -24,10 +24,10 @@ ACTIONS = ("restart-klipper", "restart-moonraker", "reboot-system")
 PRINT_ENDING_ACTIONS = ("restart-klipper", "reboot-system")
 # Settings whose change leaves Klipper running, so they can change during a print. From the option commands in
 # firmware-config/functions/*.yaml (paxx12 Extended Firmware, main of 2026-11-07): these restart only nginx, Moonraker,
-# SSH, the USB camera, the remote screen, VPN, cloud or metrics services, or the Firmware Config service itself.
+# SSH, the cameras, the remote screen, VPN, cloud or metrics services, or the Firmware Config service itself.
 # Every other setting restarts Klipper or reboots, and so does any setting a newer release adds: those wait.
-PRINT_SAFE = ("web-frontend", "firmware-config", "remote-screen", "ssh", "camera-usb", "camera-usb-resolution",
-              "camera-rtsp", "vpn", "cloud", "object_processing", "spoolman_tag_store", "klipper-metrics")
+PRINT_SAFE = ("web-frontend", "firmware-config", "remote-screen", "ssh", "camera-internal-resolution", "camera-usb",
+              "camera-usb-resolution", "camera-rtsp", "vpn", "cloud", "object_processing", "spoolman_tag_store", "klipper-metrics")
 
 
 class Extended:

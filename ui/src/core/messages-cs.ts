@@ -215,7 +215,7 @@ export const cs: Record<CzechKey, string> = {
   'cam.saveHint': 'Uloží snímek z obrazovky do Downloads/u1control.',
   'cam.fps': 'Snímková frekvence kamery',
   'cam.fpsOption': '{n} fps',
-  'cam.fpsHelp': 'Maximální počet snímků za sekundu; frekvenci vybereš v nastavení widgetu kamery (Upravit rozložení). Tiskárna sama určuje, jak často se obraz mění (oficiální firmware jej obnovuje vlastním tempem), a snímky procházejí OrcaSlicerem po jednom, takže reálná frekvence může být nižší. Pokud se netiskne nebo se obraz nemění, U1 Control se dotazuje méně často.',
+  'cam.fpsHelp': 'Maximální počet snímků za sekundu; frekvenci vybereš v nastavení widgetu kamery (Upravit rozložení). Oficiální firmware obnovuje obraz z kamery zhruba jednou za sekundu, takže reálná frekvence může být nižší. S Extended Firmware přehrává U1 Control video z kamery ve frekvenci nastavené v Nastavení > Tiskárna > Firmware, až 30 fps při 1080p30. Kde video přehrát nejde, uvidíš jednotlivé snímky ve frekvenci zvolené zde.',
   'scr.title': 'Obrazovka tiskárny',
   'scr.show': 'Zobrazit obrazovku',
   'scr.hide': 'Skrýt obrazovku',

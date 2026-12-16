@@ -349,7 +349,8 @@ def speed_level(factor):
 
 def camera_source(webcams, base):
     """(CameraStreamMode name, absolute URL) for the Device tab, from a /server/webcams/list result: the first enabled
-    webcam's MJPEG or RTSP stream (OrcaSlicer plays those), else its snapshot; with no webcam (the stock firmware lists
+    webcam's MJPEG or RTSP stream (OrcaSlicer plays those; next to a WebRTC stream the Extended Firmware serves the
+    same camera as MJPEG), else its snapshot; with no webcam (the stock firmware lists
     none) the stock camera picture, which needs camera.start_monitor to stay current (monitor_due)."""
     def absolute(url):   # network streams only: never a local file or a script
         url = urllib.parse.urljoin(base.rstrip("/") + "/", url.strip()) if isinstance(url, str) and url.strip() else ""
@@ -363,6 +364,9 @@ def camera_source(webcams, base):
             return "RTSP", stream
         if stream and (not service or service.startswith("mjpegstreamer")):
             return ("HTTPS" if stream.lower().startswith("https://") else "HTTP"), stream
+        folder = stream[:-len("webrtc")] if service == "webrtc-camerastreamer" and stream.endswith("/webrtc") else ""
+        if folder and absolute(cam.get("snapshot_url")) == folder + "snapshot.jpg":
+            return ("HTTPS" if folder.lower().startswith("https://") else "HTTP"), folder + "stream.mjpg"
         if absolute(cam.get("snapshot_url")):
             return "HTTP_SNAPSHOT", absolute(cam.get("snapshot_url"))
     return "HTTP_SNAPSHOT", absolute(STOCK_CAMERA)

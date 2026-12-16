@@ -3371,7 +3371,8 @@ test('camera: the frame rate is a setting of its widget, starts at the stored ra
   await post({type: 'frame', image: ${JSON.stringify(PIXEL)}});
   await until(() => q('.oui-camera-overlay'), 'live');
   assert(text(q('.oui-camera-overlay')).includes('10 fps'), 'the picture says the stored rate: ' + text(q('.oui-camera-overlay')));
-  assert(text(q('#cam-fps-help')).includes('can be lower') && !text(q('#cam-fps-help')).includes('30'), 'does not promise the rate: ' + text(q('#cam-fps-help')));
+  const help = text(q('#cam-fps-help'));
+  assert(help.includes('can be lower') && help.includes('about once a second') && help.includes('30 fps at 1080p30'), 'promises no more than each firmware gives: ' + help);
   eq(last('camera_fps'), undefined, 'nothing sent while the rate is the stored one');
   await click(byTest('dash-edit'));
   await click(q('[data-settings="camera"]'));
@@ -3384,6 +3385,71 @@ test('camera: the frame rate is a setting of its widget, starts at the stored ra
   const layout = last('dashboard').value;
   eq(layout.layouts[layout.active].items.find(i => i.id === 'camera').cfg, {fps: 15}, 'kept with the layout');
   assert(text(q('.oui-camera-overlay')).includes('15 fps'), 'and said over the picture');
+`);
+
+// H.264 as the Extended Firmware streams it (tests/camera_30fps.h264: 2 s at 30 fps, 640 x 360), made into payloads by the
+// plugin's own camera.py: "at" is when H264Relay would send each.
+const CAMERA = JSON.parse(execFileSync('python3', ['-c', `import base64, json, re, sys
+sys.path.insert(0, "src/u1control")
+import camera
+raw = open("tests/camera_30fps.h264", "rb").read()
+cuts = [m.start() for m in re.finditer(b"\\x00\\x00\\x00\\x01\\x09", raw)] + [len(raw)]
+remux, batch, out, init, frames = camera.AnnexBRemuxer(), camera.Batcher(), [], None, 0
+for n, (a, b) in enumerate(zip(cuts, cuts[1:])):
+    now, payloads = n / 30, []
+    for e in remux.feed(raw[a:b], now * 1000):
+        if e[0] == "init":
+            init = e
+        else:
+            payloads, frames = payloads + batch.add(e[1], e[2]), frames + 1
+    out += [(now, p) for p in payloads + batch.due(now)]
+b64 = lambda x: base64.b64encode(x).decode()
+print(json.dumps({"codec": init[1], "init": b64(init[2]), "frames": frames, "media": [{"at": at * 1000, "data": b64(d), "key": k} for at, (d, k) in out]}))`],
+  { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20 }));
+
+test('camera: the page plays the printer\'s H.264 at 30 pictures a second, live, with Save picture', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW()});
+  await click(byTest('camera'));
+  eq(last('lease').mse, true, 'the lease says this page plays H.264');
+  await until(() => last('video_reset'), 'the attached player asks for the init segment');
+  const cam = ${JSON.stringify(CAMERA)};
+  const v = q('[data-test="cam-video"]');
+  assert(cam.media.length < cam.frames * 0.7, 'batched: ' + cam.media.length + ' payloads for ' + cam.frames + ' pictures');
+  await post({type: 'video', codec: cam.codec, init: cam.init});
+  assert(text(q('.oui-camera')).includes('Starting the camera') && !byTest('cam-save'), 'still starting until it plays');
+  const began = performance.now();
+  for (const m of cam.media) {
+    await sleep(Math.max(0, began + m.at - performance.now()));
+    await post({type: 'video', data: m.data, key: m.key});
+  }
+  eq(sent().filter(m => m.type === 'video_ack').length, cam.media.length, 'every payload acknowledged, the init segment not');
+  await until(() => v.videoWidth === 640 && v.currentTime > 1, 'plays: ' + v.videoWidth + ' t=' + v.currentTime + ' ' + (v.error && v.error.message));
+  const shown = v.getVideoPlaybackQuality().totalVideoFrames, end = v.buffered.end(v.buffered.length - 1);
+  assert(shown > cam.frames * 0.8 && end > 1.8 && end - v.currentTime <= 1.1, 'smooth and live: ' + shown + ' of ' + cam.frames + ', ' + v.currentTime + ' of ' + end);
+  assert(!v.classList.contains('cam-waiting') && !q('.oui-camera .oui-empty') && !q('img.oui-camera-picture'), 'the video is what is shown');
+  const over = text(q('.oui-camera-overlay'));
+  assert(over.includes('Live') && !over.includes('fps'), 'live, with no rate claimed: ' + over);
+  assert(!last('video_error') && !last('frame_ack'), 'no failure, no single picture');
+  await click(byTest('cam-save'));
+  eq(last('cmd', 'snapshot').args, {}, 'Save picture asks the plugin');
+  await post({type: 'camera_error', error: 'gone'});
+  assert(text(q('.oui-camera')).includes('Camera unavailable') || byTest('cam-retry'), 'an error replaces it');
+  assert(v.classList.contains('cam-waiting') && !byTest('cam-save'), 'no video behind it');
+  await post({type: 'frame', image: ${JSON.stringify(PIXEL)}});
+  assert(q('img.oui-camera-picture') && byTest('cam-save') && text(q('.oui-camera-overlay')).includes('fps'), 'single pictures take over');
+`);
+
+test('camera: a stream the page cannot decode is handed back to the plugin', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW()});
+  await click(byTest('camera'));
+  await until(() => last('video_reset'), 'player attached');
+  await post({type: 'video', codec: 'avc1.ffffff', init: ${JSON.stringify(CAMERA.init)}});
+  await until(() => last('video_error'), 'video_error');
+  assert(text(q('.oui-camera')).includes('Starting the camera') && !byTest('cam-save'), 'nothing is shown as playing');
+  await post({type: 'frame', image: ${JSON.stringify(PIXEL)}});
+  await until(() => last('frame_ack'), 'the plugin sends single pictures instead');
 `);
 
 test('settings: says whether the process preset runs the toolhead choice and when its pop-up opens', `

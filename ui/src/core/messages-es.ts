@@ -223,7 +223,7 @@ export const es: Record<MessageKey, string> = {
   'cam.saveHint': 'Guarda la imagen en pantalla en Descargas/u1control.',
   'cam.fps': 'Velocidad de fotogramas de la cámara',
   'cam.fpsOption': '{n} fps',
-  'cam.fpsHelp': 'Hasta este número de imágenes por segundo; elija la velocidad en los ajustes del widget de la cámara (Editar diseño). La impresora decide cada cuánto cambia la imagen de su cámara (el firmware oficial la renueva a su ritmo) y cada imagen pasa por OrcaSlicer de una en una, así que la velocidad que se ve puede ser menor. Mientras no se imprime nada, o la imagen no cambia, U1 Control pregunta con menos frecuencia.',
+  'cam.fpsHelp': 'Hasta este número de imágenes por segundo; elija la velocidad en los ajustes del widget de la cámara (Editar diseño). El firmware oficial renueva la imagen de su cámara más o menos una vez por segundo, así que la velocidad que se ve puede ser menor. Con Extended Firmware, U1 Control reproduce el vídeo de la cámara a la velocidad configurada en Ajustes > Impresora > Firmware, hasta 30 fps con 1080p30. Donde el vídeo no se puede reproducir, se ven imágenes sueltas a la velocidad elegida aquí.',
   'scr.title': 'Pantalla de la impresora',
   'scr.show': 'Mostrar pantalla',
   'scr.hide': 'Ocultar pantalla',

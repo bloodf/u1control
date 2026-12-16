@@ -1,7 +1,7 @@
 """Printer-side work for the U1 Control tab, kept free of the `orca` module so it is testable.
 
 Threads: one command worker (requests run in order), one thumbnail worker, one monitor (status,
-camera frames, Spoolman sync) that only runs while the page holds a lease, and one job tracker that
+screen, Spoolman sync) that only runs while the page holds a lease, the camera's own (camera.py), and one job tracker that
 follows the prints u1control sent whether the page is open or not. They are the plugin's own threads,
 so network I/O never blocks OrcaSlicer's UI or slicing threads.
 
@@ -30,6 +30,7 @@ import snapcloud
 import spoolman as sm
 import u1
 import usage
+from camera import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA, Camera, snapshot  # noqa: F401  (the paths: fleet, mcp_ops)
 from files import GCODE_ROOT, FilesMixin, _local_name, _new_file, _safe_path, download_folder  # noqa: F401  (_safe_path: used by tests and callers)
 from moonraker import REACH_REASONS, Moonraker, PrinterError
 from stockview import StockMixin
@@ -39,13 +40,6 @@ from i18n import tr
 LEASE_SECONDS = 6.0
 STATUS_EVERY = 2.0
 STATUS_RETRY = 3.0
-CAMERA_RETRY = 2.0
-CAMERA_KEEPALIVE = 50.0
-FRAME_MIN_INTERVAL = 0.2    # ~5 fps cap unless the camera_fps setting asks for more (set_camera_fps)
-FRAME_SLOWEST = 1.0         # s: an unchanging camera picture is still fetched this often
-FRAME_IDLE_INTERVAL = 0.5   # s: a printer that isn't printing is asked at most twice a second, whatever camera_fps says
-FRAME_SAME_BEFORE_SLOWING = 2   # unchanged pictures in a row before asking half as often
-FRAME_ACK_TIMEOUT = 2.0     # fetch the next frame without an ack after this long
 SNAPSHOT_MAX_AGE = 10.0     # s: Save picture keeps only a camera frame this fresh
 URGENT = ("emergency_stop", "pause", "cancel")   # never wait behind the command worker
 FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete")
@@ -53,13 +47,8 @@ SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
 DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "snapshot", "bed_mesh")  # own short-lived thread
 # ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman;
-# "snapshot" only writes the last camera picture to a local file)
+# "snapshot" only writes a camera picture to a local file)
 THUMB_QUEUE = 8             # thumbnails waiting at most; the page asks for a few at a time
-STOCK_CAMERA = "/server/files/camera/monitor.jpg"
-EXT_CAMERA = "/webcam/snapshot.jpg"
-# One fixed URL per picture, fresh through headers instead of a ?t= cache-buster: OrcaSlicer's permission check saves a
-# runtime approval for the exact URL, so a changing query asked again for every frame (GitHub #48).
-NO_CACHE = {"Cache-Control": "no-cache", "Pragma": "no-cache"}
 EXT_SCREEN = "/screen/snapshot"    # Extended Firmware remote screen (touchscreen mirror), PNG
 EXT_TOUCH = "/screen/touch"
 SCREEN_INTERVAL = 0.5             # remote screen refresh, as its own viewer (~2 Hz)
@@ -235,10 +224,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.closed = False
         self._closing = threading.Event()
         self.lease_until = 0.0
-        self.camera_on = False
+        self._camera_leases = {}    # page ("tab", "device") -> (until, wants the camera, can play H.264)
+        self._camera_turns = 0      # bumps when the last page turns the camera off: the next start is a fresh one
         self.screen_on = False
-        self.frame_ack = threading.Event()
-        self.frame_ack.set()
         # Prints u1control sent, until their filament use is booked; kept in ledger_path across restarts.
         self.ledger = usage.Ledger(usage.LedgerStore(ledger_path, log) if ledger_path else None)
         if self.ledger.restore_notice:
@@ -255,6 +243,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.thumb_worker = self._thread(self._work, self.thumbs, "thumbs")
         self.monitor = self._thread(self._watch, None, "monitor")
         self.tracker = self._thread(self._track, None, "jobs")
+        self.camera = Camera(self._camera_want, lambda m: self.publish(m), log)
 
     @staticmethod
     def _thread(fn, arg, name):
@@ -285,13 +274,6 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if self.target:
             self.print_runs.leave_dashboard((self.target.host, self.target.api_key))
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
-        self.last_frame_at = 0.0
-        self.frame_interval = FRAME_MIN_INTERVAL   # the camera_fps ceiling
-        self.frame_wait = FRAME_MIN_INTERVAL       # what is asked now: between frame_interval and FRAME_SLOWEST
-        self.frame_same = 0                        # unchanged pictures in a row
-        self.last_frame = None      # (JPEG bytes, time.monotonic()) of the selected printer's camera
-        self.camera_keepalive_at = 0.0
-        self.camera_retry_at = 0.0
         self.screen_at = 0.0
         self.screen_digest = None
 
@@ -317,6 +299,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 self._reset_printer_state()
             self.target = target
         if changed:
+            self.camera.drop()
             self.load_spool_cache(target)
         self.ledger.fill_api_key(target.ident, target.api_key)   # jobs restored from disk keep no key
         # Reporting off, or the user cleared this printer's Spoolman URL: stop waiting (and retrying) silently. A URL
@@ -334,31 +317,59 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             self.generation += 1
             self._reset_printer_state()
             self.target, self.client = None, None
+        self.camera.drop()
 
-    def touch(self, camera=None, screen=None, stock=None):
+    def touch(self, camera=None, screen=None, stock=None, mse=None, page="tab"):
+        """A page's lease. camera: it wants the live camera, mse: it can play H.264 itself; kept per page, so one that is
+        hidden does not turn off the camera of another."""
         if stock:
             self.want_stock()
         with self.lock:
-            self.lease_until = time.monotonic() + LEASE_SECONDS
+            now = time.monotonic()
+            self.lease_until = now + LEASE_SECONDS
             if screen is not None:
                 if screen and not self.screen_on:
                     self.screen_digest = None   # send the first frame even when unchanged
                 self.screen_on = bool(screen)
             if camera is not None:
-                if camera and not self.camera_on:   # a fresh start: full rate, and the first picture is always sent
-                    self.frame_wait, self.frame_same, self.last_frame = self.frame_interval, 0, None
-                self.camera_on = bool(camera)
-                if not camera:
-                    self.camera_keepalive_at = 0.0
+                before = self._watching(now)
+                self._camera_leases = {**self._camera_leases, page: (self.lease_until, bool(camera), mse is True)}
+                if before and not self._watching(now):
+                    self._camera_turns += 1
+        if camera is not None:
+            self.camera.wake()
 
     def set_camera_fps(self, fps):
-        """Most camera pictures a second to ask for (settings.CAMERA_FPS)."""
+        """Most single pictures a second (settings.CAMERA_FPS); the video runs at the printer's own rate."""
         if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 0 < fps < math.inf:
             return   # 0, negative or not a number: the current rate stays
-        self.frame_interval = self.frame_wait = 1.0 / fps
+        self.camera.set_fps(fps)
+
+    def _watching(self, now):   # caller holds self.lock
+        """{page: can play H.264} of the pages that want the camera now."""
+        return {page: mse for page, (until, on, mse) in self._camera_leases.items() if on and now < until}
+
+    @property
+    def camera_on(self):
+        with self.lock:
+            return bool(self._watching(time.monotonic()))
+
+    def camera_pages(self):
+        """The pages the camera's video goes to."""
+        with self.lock:
+            return set(self._watching(time.monotonic()))
+
+    def _camera_want(self):
+        """What camera.Camera runs: None, or (key, client, Extended Firmware, every page can play H.264)."""
+        with self.lock:
+            watching = self._watching(time.monotonic())
+            if self.closed or not watching or self.client is None or getattr(self.client, "remote", False) is True:
+                return None   # Snapmaker Cloud: no camera
+            extended = self.firmware["kind"] == "extended"
+            return (self.generation, self._camera_turns, extended), self.client, extended, all(watching.values())
 
     def ack_frame(self):
-        self.frame_ack.set()
+        self.camera.ack()
 
     def submit(self, request_id, command, args, gen=None):
         """gen: the generation the page last saw (from "connect"); a different one means the page asked
@@ -400,6 +411,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             self.thumbs.put_nowait(None)
         except queue.Full:
             pass
+        self.camera.close()
         for t in (self.worker, self.monitor, self.thumb_worker, self.tracker):
             if t is not threading.current_thread():
                 t.join(1.0)
@@ -492,9 +504,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 now = time.monotonic()
                 with self.lock:
                     active = now < self.lease_until and self.client is not None
-                    sees = active and getattr(self.client, "remote", False) is not True   # Snapmaker Cloud: no camera/screen
-                    camera = sees and self.camera_on
-                    screen = sees and self.screen_on
+                    # Snapmaker Cloud: no screen
+                    screen = active and self.screen_on and getattr(self.client, "remote", False) is not True
                     gen, client, target = self.generation, self.client, self.target
                 if not active:
                     time.sleep(0.25)
@@ -518,28 +529,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 if screen and now >= self.screen_at:
                     with self._bound(gen, client, target):
                         self._push_screen()
-                if camera and now >= self.camera_retry_at and self._frame_due():
-                    try:
-                        with self._bound(gen, client, target):
-                            self._push_frame()
-                    except Exception as e:   # the camera has its own error and retry: status keeps going
-                        self.camera_retry_at = time.monotonic() + CAMERA_RETRY
-                        if self._current(gen):
-                            self.publish({"type": "camera_error", "error": str(e)})
-                else:
-                    self._idle(camera)
+                time.sleep(0.2)
             except Exception as e:   # never let the monitor die: the page would get no status again until a restart
                 self.log("u1control: monitor round failed: %s\n%s" % (e, traceback.format_exc()))
                 time.sleep(STATUS_RETRY)
-
-    def _idle(self, camera):
-        """Between monitor rounds: wake when the page shows the last frame or the next one is due, not on a fast tick."""
-        if not camera:
-            time.sleep(0.2)
-        elif not self.frame_ack.is_set():
-            self.frame_ack.wait(0.05)
-        else:
-            time.sleep(min(0.05, max(0.005, self.last_frame_at + self.frame_wait - time.monotonic())))
 
     def _push_status(self):
         gen, client, target = self._snapshot()
@@ -660,56 +653,20 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if changed:
             self.publish({"type": "rfid", "heads": changed, "tags": tags})
 
-    def _frame_due(self):
-        """At most camera_fps (2 a second while nothing prints: little moves then), and the page must have shown the
-        previous frame (ack) unless FRAME_ACK_TIMEOUT passed."""
-        waited = time.monotonic() - self.last_frame_at
-        wait = self.frame_wait if u1.is_busy(self.last_state) else max(self.frame_wait, FRAME_IDLE_INTERVAL)
-        return waited >= wait and (self.frame_ack.is_set() or waited >= FRAME_ACK_TIMEOUT)
-
-    def _push_frame(self):
-        gen, client, _ = self._ctx()
-        extended = self.firmware["kind"] == "extended"
-        if not extended and time.monotonic() >= self.camera_keepalive_at:
-            try:
-                client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=4)
-            except (PrinterError, OSError, ValueError) as e:
-                self.log("u1control: camera.start_monitor: %s" % e)
-            self.camera_keepalive_at = time.monotonic() + CAMERA_KEEPALIVE
-        path = EXT_CAMERA if extended else STOCK_CAMERA
-        data, _ = client.raw("GET", path, headers=NO_CACHE, timeout=4)
-        if data[:2] != b"\xff\xd8":
-            raise PrinterError(tr("camera returned no image"))
-        with self.lock:
-            if gen != self.generation:
-                return   # a picture of the printer that is no longer selected
-            same = self.last_frame is not None and self.last_frame[0] == data
-            self.last_frame = (data, time.monotonic())   # still the picture on screen: Save picture may use it
-        self.last_frame_at = time.monotonic()
-        if same:
-            # The printer hasn't renewed its picture (the official firmware does that at its own pace): don't send it
-            # to the page again, and ask less often until it changes; camera_fps stays the ceiling.
-            self.frame_same += 1
-            if self.frame_same >= FRAME_SAME_BEFORE_SLOWING:
-                self.frame_wait = min(self.frame_wait * 2, FRAME_SLOWEST)
-            return
-        self.frame_same = 0
-        self.frame_wait = max(self.frame_interval, self.frame_wait / 2)
-        self.frame_ack.clear()
-        self.publish({"type": "frame", "image": "data:image/jpeg;base64," + base64.b64encode(data).decode()})
-
     def cmd_snapshot(self):
-        """Save the camera picture on screen (the last frame, at most SNAPSHOT_MAX_AGE s old) to the download
-        folder as '<printer> <date time>.jpg', never replacing a file. Returns the saved path."""
-        gen, _, target = self._ctx()
-        with self.lock:
-            frame = self.last_frame if gen == self.generation else None
-        if not frame or time.monotonic() - frame[1] > SNAPSHOT_MAX_AGE:
-            raise PrinterError(tr("no recent camera picture: start the camera first"))
+        """Save the camera picture on screen (the last one shown, at most SNAPSHOT_MAX_AGE s old; asked from the printer
+        while the page plays its video) to the download folder as '<printer> <date time>.jpg', never replacing a file.
+        Returns the saved path."""
+        _, client, target = self._ctx()
+        data, at = self.camera.picture(client) or (None, -math.inf)
+        if time.monotonic() - at > SNAPSHOT_MAX_AGE:
+            if not self.camera.streaming(client):
+                raise PrinterError(tr("no recent camera picture: start the camera first"))
+            data = snapshot(client, EXT_CAMERA)
         name = _local_name("%s %s.jpg" % (target.name.replace("/", "_"), time.strftime("%Y-%m-%d %H-%M-%S")))
         path, out = _new_file(download_folder(), name)
         with out:
-            out.write(frame[0])
+            out.write(data)
         return path
 
     def _push_screen(self):

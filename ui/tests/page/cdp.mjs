@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 export { launch, workers } from '@orca-plugins/ui-foundation/testing/chrome.mjs';   // one browser per run, at most 4 on the machine
 
-export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src data:";
+export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob:; connect-src 'none'; font-src data:";
 
 // The page is a shell whose loader asks for the app's script and styles ({type: "__asset", name, part}): the mock
 // answers from the built files in the plugin's parts (plugin.ASSET_PART characters, the whole text's sha256).

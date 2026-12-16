@@ -126,7 +126,8 @@ class DeviceTab(unittest.TestCase):
             return call
         host = self.orca.host
         kinds = [{"type": "hello"}, {"type": "requirements", "recheck": True}, {"type": "lease", "camera": False},
-                 {"type": "frame_ack"}, {"type": "cmd", "cmd": "status"}, {"type": "ui_language", "value": "de"},
+                 {"type": "frame_ack"}, {"type": "video_ack"}, {"type": "video_reset"}, {"type": "video_error"},
+                 {"type": "cmd", "cmd": "status"}, {"type": "ui_language", "value": "de"},
                  {"type": "ui_theme", "value": "dark"}, {"type": "ui_clock", "value": "24"}, {"type": "camera_fps", "value": 2},
                  {"type": "dashboard", "value": {}}, {"type": "spoolman_refresh", "value": 30}, {"type": "preset_matches"},
                  {"type": "preset_pick", "head": 0, "name": "x"}, {"type": "sync_project"}, {"type": "sync_project", "auto": True},

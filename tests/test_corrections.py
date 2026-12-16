@@ -196,7 +196,7 @@ class TargetIsolationTests(unittest.TestCase):
         svc.submit(41, "connect", {})
         self.assertEqual(reply(pub, 41)["result"]["limits"], {"hotend": 320, "bed": 110})
 
-    def test_frame_and_screen_of_the_old_printer_are_dropped(self):
+    def test_the_screen_of_the_old_printer_is_dropped(self):
         svc, pub = mem_service(self)
         svc.set_target(Target("printer-A"))
         svc.firmware = {"kind": "extended", "version": ""}
@@ -204,17 +204,11 @@ class TargetIsolationTests(unittest.TestCase):
 
         def raw(method, path, body=None, headers=None, timeout=None):
             svc.set_target(Target("printer-B"))   # the user switched while the picture was on its way
-            return (b"\xff\xd8jpeg" if "webcam" in path else b"\x89PNG\r\n\x1a\npng"), {}
+            return b"\x89PNG\r\n\x1a\npng", {}
         a.raw = raw
-        gen = svc.generation
-        with svc._bound(gen, a, svc.target):
-            svc._push_frame()
-        svc.set_target(Target("printer-A2"))
-        svc.firmware = {"kind": "extended", "version": ""}
-        svc.client.raw = raw
-        with svc._bound(svc.generation, svc.client, svc.target):
+        with svc._bound(svc.generation, a, svc.target):
             svc._push_screen()
-        self.assertEqual([m["type"] for m in pub if m["type"] in ("frame", "screen")], [])
+        self.assertEqual([m["type"] for m in pub if m["type"] == "screen"], [])
 
     def test_urgent_stop_goes_to_the_printer_it_was_pressed_for(self):
         svc, pub = mem_service(self)
@@ -615,29 +609,25 @@ class DownloadPublishTests(unittest.TestCase):
 
 class CameraErrorTests(unittest.TestCase):
     def test_camera_failures_do_not_hold_up_status(self):
-        with mock.patch.object(threading.Thread, "start", lambda self: None):
-            svc = Service(lambda m: out.append(m), log=lambda m: None, client_factory=MemClient)
-        out, clock, counts = [], [0.0], {"status": 0, "frame": 0}
-        svc.set_target(Target("printer-A"))
-        svc.lease_until, svc.camera_on = 1e9, True
-        svc._frame_due = lambda: True
-        svc._push_status = lambda: counts.__setitem__("status", counts["status"] + 1)
+        svc, pub = mem_service(self)
+        asked, release, counts = threading.Event(), threading.Event(), []
+        self.addCleanup(release.set)
 
-        def frame():
-            counts["frame"] += 1
+        def raw(*a, **k):
+            asked.set()
+            release.wait(10)   # a camera that does not answer
             raise PrinterError("camera unavailable")
-        svc._push_frame = frame
-
-        def sleep(n):
-            clock[0] += n
-            if clock[0] >= 10:
-                svc.closed = True
-        with mock.patch.object(service_mod.time, "monotonic", lambda: clock[0]), \
-                mock.patch.object(service_mod.time, "sleep", sleep):
-            svc._watch()
-        self.assertGreaterEqual(counts["status"], 5)                 # every STATUS_EVERY, as without a camera
-        self.assertLessEqual(counts["frame"], 10 / service_mod.CAMERA_RETRY + 1)
-        self.assertEqual({m["type"] for m in out}, {"camera_error"})  # never "offline"
+        svc._push_status = lambda: counts.append(1)
+        svc.set_target(Target("printer-A"))
+        svc.client.raw = raw
+        with mock.patch.object(service_mod, "STATUS_EVERY", 0.1):
+            svc.touch(camera=True)
+            self.assertTrue(asked.wait(5))
+            counts.clear()
+            self.assertTrue(wait_for(lambda: len(counts) >= 3))       # the status goes on meanwhile
+            release.set()
+            self.assertTrue(wait_for(lambda: any(m["type"] == "camera_error" for m in pub)))
+        self.assertNotIn("offline", {m["type"] for m in pub})
 
 
 # ---------------------------------------------------------------------- F06 / F12

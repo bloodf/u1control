@@ -223,7 +223,7 @@ export const zhCN: Record<MessageKey, string> = {
   'cam.saveHint': '把当前显示的画面保存到“下载/u1control”文件夹。',
   'cam.fps': '摄像头帧率',
   'cam.fpsOption': '{n} fps',
-  'cam.fpsHelp': '每秒最多获取这么多张画面；帧率在摄像头小组件的设置中选择（编辑布局）。摄像头画面多久变化一次由打印机决定（官方固件按自己的节奏更新），而且每张画面要逐张经过 OrcaSlicer，因此实际看到的帧率可能更低。没有打印或画面不变时，U1 Control 会降低请求频率。',
+  'cam.fpsHelp': '每秒最多获取这么多张画面；帧率在摄像头小组件的设置中选择（编辑布局）。官方固件大约每秒更新一次摄像头画面，因此实际看到的帧率可能更低。使用 Extended Firmware 时，U1 Control 会按“设置 > 打印机 > 固件”中设定的帧率播放摄像头视频，1080p30 时最高 30 fps。无法播放视频时，则按此处选择的帧率显示单张画面。',
   'scr.title': '打印机屏幕',
   'scr.show': '显示屏幕',
   'scr.hide': '隐藏屏幕',
