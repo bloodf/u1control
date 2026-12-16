@@ -3,7 +3,7 @@
 // pipeline), before anything is sent. The print at the top, one card per project filament with the toolhead it
 // prints from, the print options, then "Apply & continue". The plugin checks the answer again (warnings, offered
 // options, the exhaust fan); every option the printer's firmware lacks is simply not offered, so not shown.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import Checkbox from '@orca-plugins/ui-foundation/src/ui/Checkbox.vue';
 import Dialog from '@orca-plugins/ui-foundation/src/ui/Dialog.vue';
@@ -121,7 +121,17 @@ function openPicker(e: Event, f: SetupFilament) {
   opener = e.currentTarget as HTMLElement;
   picker.value?.show(e, opener);
 }
-function onPickerShown() { (document.querySelector('.su-pick [aria-checked="true"]') as HTMLElement | null ?? document.querySelector('.su-pick button') as HTMLElement | null)?.focus(); }
+// Focus the active head once the picker content actually mounts (reka-ui PopoverContent resolves asynchronously on first open).
+let focusedPicker: HTMLElement | null = null;
+function focusPicker(el: unknown) {
+  if (!(el instanceof HTMLElement)) { focusedPicker = null; return; }
+  if (el === focusedPicker) return;
+  focusedPicker = el;
+  void nextTick(() => {
+    if (!el.isConnected) return;
+    (el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+  });
+}
 function pick(h: number) {
   if (!picking.value) return;
   map[String(picking.value.index)] = h;
@@ -338,8 +348,8 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
     <OuiMenu ref="menu" />
   </main>
 
-  <Popover ref="picker" @show="onPickerShown">
-    <div v-if="picking" class="su-pick" role="radiogroup" :aria-label="t('setup.pickHead', { n: picking.index + 1 })">
+  <Popover ref="picker">
+    <div v-if="picking" :key="picking.index" :ref="focusPicker" class="su-pick" role="radiogroup" :aria-label="t('setup.pickHead', { n: picking.index + 1 })">
       <p class="oui-strong">{{ t('setup.pickHead', { n: picking.index + 1 }) }}</p>
       <button v-for="h in heads" :key="h.index" type="button" role="radio" class="su-pick-head" :aria-checked="map[String(picking.index)] === h.index"
               :data-pick="h.index" @click="pick(h.index)">
@@ -445,7 +455,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
 .su-remember { justify-self: start; font-weight: 600; }
 .su-remember-hint { display: block; font-weight: 400; }
 .su-actions { display: flex; flex-wrap: wrap; gap: var(--oui-s2); justify-content: center; }
-.su-apply.oui-btn { min-width: 14rem; font-size: 1.125rem; line-height: 1.4; padding: 0.625rem 0.875rem; }
+.su-apply.oui-btn { min-width: 14rem; font-size: 1.125rem; padding: 0.625rem 0.875rem; }
 .su-pick { display: grid; gap: 4px; min-width: 15rem; }
 .su-pick-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--oui-s2); padding: 6px 8px; border-radius: var(--oui-radius); cursor: pointer; }
 .su-pick-head:hover, .su-pick-head[aria-checked="true"] { background: var(--oui-primary-soft); }

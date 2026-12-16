@@ -36,7 +36,6 @@ async function connect(kind, gen) {
 }
 const EXPERT = dash => post({type: 'config', mode: 'expert', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'expert', ...(dash === undefined ? {} : {dashboard: dash})}});
 async function tab(name) { await click(q('[data-tab="' + name + '"]')); }
-const switched = el => !!el && el.getAttribute('aria-checked') === 'true';
 async function pick(root, label) {
   assert(root, 'select to open'); await reveal(root); root.click(); await until(() => q('.oui-select-overlay') && !q('.oui-select-overlay[class*="enter-active"]'), 'select overlay open');
   const opt = qa('.oui-select-overlay [role=option]').find(o => text(o) === label);
@@ -679,14 +678,14 @@ test('settings draft survives mode switch; Saved needs the plugin answer', `
   assert(document.body.textContent.includes('Unsaved changes'), 'unsaved change shown');
   await click(q('[data-mode="automagic"]'));
   await click(q('[data-mode="expert"]'));
-  assert(switched(q('#auto-rfid_auto_sync')), 'draft kept across Automagic/Expert');
+  assert(q('#auto-rfid_auto_sync').checked, 'draft kept across Automagic/Expert');
   await click(byTest('save'));
   const save = last('save_settings');
   eq([save.settings.mode, save.settings.rfid_auto_sync], ['expert', true], 'draft sent');
   assert(!document.body.textContent.includes('Settings saved'), 'no Saved before the answer');
   await fail(save, 'disk full');
   assert(alerts().includes('Not saved') && alerts().includes('disk full'), 'failure shown and kept');
-  assert(switched(q('#auto-rfid_auto_sync')), 'typed value kept after a failure');
+  assert(q('#auto-rfid_auto_sync').checked, 'typed value kept after a failure');
   await click(byTest('save'));
   const again = last('save_settings');
   await post({...config, mode: 'expert', settings: {...config.settings, mode: 'expert', rfid_auto_sync: true}, stored: {rfid_auto_sync: true}});
@@ -4049,12 +4048,12 @@ test('multiACE preflight: opt-in is explicit and survives mode changes', PAGES_J
   await tab('settings');
   await click(link('printing'));
   const toggle = q('#multiace-preflight-toggle');
-  assert(toggle && !switched(toggle), 'off by default');
+  assert(toggle && !toggle.checked, 'off by default');
   await click(toggle);
-  assert(switched(q('#multiace-preflight-toggle')), 'explicit opt-in');
+  assert(q('#multiace-preflight-toggle').checked, 'explicit opt-in');
   await click(q('[data-mode="expert"]'));
   await click(q('[data-mode="automagic"]'));
-  assert(switched(q('#multiace-preflight-toggle')), 'Automagic does not override explicit opt-in');
+  assert(q('#multiace-preflight-toggle').checked, 'Automagic does not override explicit opt-in');
   assert(text(byTest('multiace_select')).includes('Auto') && text(byTest('multiace_tolerance')).includes('Exact'), 'spool choices editable in Automagic');
   await pick(byTest('multiace_select'), 'Manual');
   await pick(byTest('multiace_tolerance'), 'Near');
@@ -4071,7 +4070,7 @@ test('Spoolman location mirror: its own switch in Connection & Spoolman, saved f
   await click(link('connection'));
   const sw = () => q('#sm-mirror-location');
   await until(sw, 'the switch on Connection & Spoolman');
-  assert(!switched(sw()) && !sw().disabled, 'off and editable in Automagic');
+  assert(!sw().checked && !sw().disabled, 'off and editable in Automagic');
   assert(text(q('#connection')).includes('Mirror loaded spools'), 'labelled');
   await click(sw());
   await click(byTest('save'));
@@ -4089,7 +4088,7 @@ test('external print setup: the saved choice and the active owner are distinct u
   assert(!byTest('external-setup'), 'old host does not offer the option');
   await mode(false, false);
   const input = () => q('#external-setup');
-  assert(input() && !switched(input()) && byTest('ps-on'), 'normal setup by default');
+  assert(input() && !input().checked && byTest('ps-on'), 'normal setup by default');
   await click(input());
   assert(!last('save_settings'), 'a draft leaves registration untouched');
   await click(byTest('save'));
@@ -4100,7 +4099,7 @@ test('external print setup: the saved choice and the active owner are distinct u
   assert(text(byTest('external-setup-status')).includes('Restart'), 'waiting to opt in');
   assert(!byTest('ps-on') && !byTest('ps-off'), 'never claim that a matching entry belongs to us');
   await mode(true, true);
-  assert(switched(input()) && text(byTest('external-setup-status')).includes('LAN'), 'active and explains direct connection');
+  assert(input().checked && text(byTest('external-setup-status')).includes('LAN'), 'active and explains direct connection');
   assert(!byTest('ps-when') && !byTest('ps-agent'), 'no conflicting instructions');
   await mode(true, false);
   assert(text(byTest('external-setup-status')).includes('Restart'), 'waiting to opt out');
@@ -4118,9 +4117,9 @@ test('switch to the U1 Control tab after a print: offered only when OrcaSlicer c
   assert(!byTest('show-tab-after-print'), 'an OrcaSlicer without show_page: no setting');
   await showCfg(true, false);
   await until(() => byTest('show-tab-after-print'), 'offered once OrcaSlicer can show the tab');
-  assert(!switched(q('#show-tab-after-print')), 'off by default');
+  assert(!q('#show-tab-after-print').checked, 'off by default');
   await click(q('#show-tab-after-print'));
-  assert(switched(q('#show-tab-after-print')), 'turned on');
+  assert(q('#show-tab-after-print').checked, 'turned on');
   await click(byTest('save'));
   eq(last('save_settings').settings.show_tab_after_print, true, 'the switch is saved');
 `);
@@ -4194,7 +4193,7 @@ test('Snapmaker Cloud: account setup has a direct path from the Dashboard withou
   await reply(last('cloud_state'), {state:'sign_in',text:'Sign in below.',signed_in:false, email:'', region:'global'});
   await until(() => byTest('cloud-login'), 'direct login shown');
   eq(byTest('cloud-chip').dataset.state, 'idle', 'first use is neutral');
-  assert(!switched(q('#c-gateway')), 'gateway off by default');
+  assert(!q('#c-gateway').checked, 'gateway off by default');
   await type(byTest('cloud-email'),'owner@example.invalid');
   await type(byTest('cloud-password'),'temporary');
   await click(q('#c-gateway'));
@@ -4204,7 +4203,7 @@ test('Snapmaker Cloud: account setup has a direct path from the Dashboard withou
   await cfg(true);
   await until(() => sent().filter(m=>m.type==='cloud_state').length===2, 'reread optional status');
   await reply(last('cloud_state'), {state:'not_running',text:'Sign in here.',signed_in:false});
-  assert(switched(q('#c-gateway')), 'explicit choice confirmed');
+  assert(q('#c-gateway').checked, 'explicit choice confirmed');
   assert(!JSON.stringify(sent()).includes('temporary'), 'no password in ordinary messages');
   await cfg(false);
   await post({type:'config',mode:'automagic',stored:{},version:'t',spooler:{},automations:[],settings:{mode:'automagic',snapmaker_cloud:false,cloud_text:${CLOUD_TEXT}}});
@@ -5135,12 +5134,12 @@ test('status block: a print that ended says what it took and offers Print again;
 test('controls: a light switch the printer refuses shows the light as it is again (U1-014)', `
   await connect('extended');
   await post({type: 'status', data: VIEW({light: false})});
-  assert(!switched(q('#light')), 'off to start');
+  assert(!q('#light').checked, 'off to start');
   await mouse(q('#light'));
   await until(() => last('cmd', 'light'), 'light sent');
   eq(last('cmd', 'light').args, {on: true}, 'asked to turn on');
   await fail(last('cmd', 'light'), 'refused');
-  await until(() => !switched(q('#light')), 'the switch is off again');
+  await until(() => !q('#light').checked, 'the switch is off again');
 `);
 
 test('controls: the top cover says its mode and Apply waits for a different one; a cover that is not fitted has no control', `

@@ -283,9 +283,9 @@ useFill(listBox, 320, () => !!virt.value);
 /* The link shows on the row under the pointer or holding the focus (Tab still reaches it); the row itself links too. Touch
    screens have no hover: there it always shows. */
 .sc-row:has(.sc-link:not(:disabled)) { cursor: pointer; }
-.sc-table .sc-link { opacity: 0; }
-.sc-row:hover .sc-link, .sc-row:focus-within .sc-link { opacity: 1; }
-@media (hover: none) { .sc-table .sc-link { opacity: 1; } }
+.sc-table .sc-link:not(:disabled) { opacity: 0; }
+.sc-row:hover .sc-link:not(:disabled), .sc-row:focus-within .sc-link:not(:disabled) { opacity: 1; }
+@media (hover: none) { .sc-table .sc-link:not(:disabled) { opacity: 1; } }
 /* The virtual scroller scrolls in place of the wrapper. */
 .sc-wrap[data-virtual] { display: flex; flex-direction: column; overflow: hidden; }
 .sc-wrap[data-virtual] > .sc-scroll { flex: 1 1 auto; min-height: 0; }

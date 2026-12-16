@@ -23,7 +23,7 @@ watch(() => s.tab, tab => { if (tab !== 'files') return; if (seen.value) void br
   <div class="u1-head">
     <OuiPageHeader :title="t('nav.files')" :meta="browser?.disk">
       <template #actions>
-        <Button severity="secondary" :label="t('common.refresh')" :loading="!!browser?.loading || !!timelapses?.loading" :disabled="!browser || !!readOnly" data-test="files-refresh" @click="reload">
+        <Button severity="secondary" :label="t('common.refresh')" :loading="!!browser?.loading && !!timelapses?.loading" :disabled="!browser || !!readOnly" data-test="files-refresh" @click="reload">
           <template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
       </template>
     </OuiPageHeader>
