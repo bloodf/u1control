@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiEmpty, OuiIcon, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { download, toolhead, upload, x } from '@orca-plugins/ui-foundation/src/icons';
 import HeadCard from './HeadCard.vue';
@@ -98,7 +98,7 @@ async function go() {
 .u1-many-head[aria-pressed="true"] { border-color: var(--oui-accent); background: color-mix(in srgb, var(--oui-accent) 18%, transparent); font-weight: 600; }
 .u1-many-head:disabled { opacity: .45; cursor: not-allowed; }
 .u1-many-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--oui-border); }
-.u1-many > .p-button { margin-left: auto; }
+.u1-many > .oui-btn { margin-left: auto; }
 /* Two cards a row in half the dashboard, four only when the widget is really wide. */
 .u1-heads .oui-cards { --oui-cards-4: 1300px; }
 /* The cards are as tall as their content: when the dashboard row is taller (the other half needs more), the room left is

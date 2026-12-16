@@ -3,7 +3,7 @@
 // the status block, then what you work on (toolheads, controls) beside what you watch (camera, printer screen).
 // The spool stock is its own tab (StockView).
 import { computed, markRaw, ref, watch } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiBanner, OuiDashboard, OuiEmpty, OuiHint, OuiIcon, OuiPageHeader, OuiPanel, validateLayout, replaceRetired, type OuiDashboardLabels, type OuiWidget } from '@orca-plugins/ui-foundation/src/components';
 import { ace, camera, check, files, fan, grid, hand, play, printer, refresh, settings, terminal, thermometer, toolhead, trash, zap } from '@orca-plugins/ui-foundation/src/icons';
 import JobCard from './JobCard.vue';

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiEmpty, OuiIcon, OuiMenu, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { download as downloadIcon, refresh, trash, video } from '@orca-plugins/ui-foundation/src/icons';
 import TimelapseCover from './TimelapseCover.vue';

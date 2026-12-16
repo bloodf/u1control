@@ -19,8 +19,8 @@ PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
 DIST_INFO = "u1control-%s.dist-info/" % PROJECT["version"]
 EXPECTED = {"u1control/%s.py" % n for n in ("__init__", "_assets") + build.MODULES} | {"u1control/app.html", "u1control/app.js", "u1control/app.css"} | {
     "u1control/" + n for n in build.ART} | {
-    DIST_INFO + n for n in ("METADATA", "WHEEL", "RECORD", "top_level.txt", "licenses/LICENSE", "licenses/NOTICE.md", "licenses/Lucide.txt",
-                            "licenses/Manrope.txt", "licenses/PrimeUIX.txt", "licenses/PrimeVue.txt", "licenses/Vue.txt")}
+    DIST_INFO + n for n in ("METADATA", "WHEEL", "RECORD", "top_level.txt", "licenses/LICENSE", "licenses/NOTICE.md", "licenses/Clsx.txt",
+                            "licenses/Lucide.txt", "licenses/Manrope.txt", "licenses/RekaUI.txt", "licenses/TailwindCSS.txt", "licenses/TailwindMerge.txt", "licenses/Vue.txt")}
 # (?<![.\w]): a JS method call such as RegExp .exec( in the embedded page is not Python exec().
 FORBIDDEN = re.compile(r"(?<![.\w])exec\(|(?<![.\w])eval\(|__import__|importlib")
 DYNAMIC_BUILTINS = {"exec", "eval", "compile", "__import__"}
@@ -67,10 +67,10 @@ class WheelTests(unittest.TestCase):
         self.assertEqual(self.read(DIST_INFO + "top_level.txt").strip(), "u1control")
 
     def test_licenses_travel_with_the_wheel(self):
-        """Our LICENSE and the notices of the bundled Vue, PrimeVue, PrimeUIX, Lucide icons and Manrope font, byte for byte."""
+        """Our LICENSE and the notices of the bundled Vue, Reka UI, Tailwind CSS, clsx, tailwind-merge, Lucide icons and Manrope font, byte for byte."""
         self.assertEqual(self.zip.read(DIST_INFO + "licenses/LICENSE"), (ROOT / "LICENSE").read_bytes())
         shared = sorted((ROOT / "ui" / "node_modules" / "@orca-plugins" / "ui-foundation" / "licenses").glob("*.txt"))
-        self.assertEqual({f.name for f in shared}, {"Lucide.txt", "Manrope.txt", "PrimeUIX.txt", "PrimeVue.txt", "Vue.txt"})
+        self.assertEqual({f.name for f in shared}, {"Clsx.txt", "Lucide.txt", "Manrope.txt", "RekaUI.txt", "TailwindCSS.txt", "TailwindMerge.txt", "Vue.txt"})
         for f in shared:
             self.assertEqual(self.zip.read(DIST_INFO + "licenses/" + f.name), f.read_bytes())
 

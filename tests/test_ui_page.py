@@ -1,4 +1,4 @@
-"""Behaviour of the compiled U1 Control page (Vue 3 + PrimeVue, ui/ -> src/u1control/ui/app.html): its real
+"""Behaviour of the compiled U1 Control page (Vue 3 + ui-foundation 6, ui/ -> src/u1control/ui/app.html): its real
 production build runs in an owned headless Chrome under a host-like CSP, with a scripted OrcaSlicer bridge
 (ui/tests/page/run.mjs). Replaces the former fake-DOM harness; every scenario of it was ported first.
 Needs Node.js (`node` on PATH or NODE=...) and Chrome/Chromium (found automatically or CHROME=...)."""

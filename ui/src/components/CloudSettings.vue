@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
-import ToggleSwitch from 'primevue/toggleswitch';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
+import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
+import ToggleSwitch from '@orca-plugins/ui-foundation/src/ui/ToggleSwitch.vue';
 import { OuiFormRow, OuiFormSection, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { external } from '@orca-plugins/ui-foundation/src/icons';
 import { config, saveOnly, saving } from '../app/settings';
@@ -210,7 +210,7 @@ function choose(sn: string): void {
 <style scoped>
 .cloud-row { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: var(--oui-s2); }
 .cloud-login { display: contents; }
-.cloud-row > * { min-width: 0; max-width: 100%; }
+.cloud-row > :deep(*) { min-width: 0; max-width: 100%; }
 .cloud-status { height: auto; min-height: 22px; padding-block: 4px; }
 .cloud-status :deep(.oui-status-label) { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .cloud-problem { overflow-wrap: anywhere; margin: 0; color: var(--oui-danger); font-size: 0.875rem; }

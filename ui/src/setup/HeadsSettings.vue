@@ -3,9 +3,9 @@
 // written with the Dashboard's own commands (set_filament, bind_spool, unbind_spool) through the U1 Control tab's
 // service. The plugin re-reads the toolheads after each change, so the mapping above follows.
 import { onMounted, reactive, ref } from 'vue';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
+import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
 import { OuiSpool } from '@orca-plugins/ui-foundation/src/components';
 import { spoolFraction } from '../core/spool-level';
 import * as bridge from '../core/bridge';

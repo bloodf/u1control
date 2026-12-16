@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import InputNumber from 'primevue/inputnumber';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputNumber from '@orca-plugins/ui-foundation/src/ui/InputNumber.vue';
 import { OuiEmpty, OuiPanel, OuiReadout, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { fan as fanIcon, thermometer } from '@orca-plugins/ui-foundation/src/icons';
 import { s, run, tracker, guidedWhy } from '../app/store';
@@ -102,7 +102,7 @@ async function setFan(f: FanRow) {
 .tf-fan > .oui-strong { overflow-wrap: anywhere; }
 .tf-fan-now { font-weight: 700; }
 .tf-fan-set { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--oui-s1); min-width: 0; }
-.tf-fan-set > .p-inputnumber { flex: 1 1 0; min-width: 0; }
+.tf-fan-set > .oui-inputnumber { flex: 1 1 0; min-width: 0; }
 .tf-note:empty { display: none; }
 /* Compact in a small widget: the readings, not the setters. */
 @container oui-widget (max-width: 220px) { .tf-fan-set { display: none; } }

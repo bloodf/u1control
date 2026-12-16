@@ -5,8 +5,8 @@
 // context menu. Naming (a new folder, a rename) is typed in the browser itself; moving and deleting a folder are the
 // browser's too (its context menus, and the buttons beside the path). FilesView makes a new one for every printer.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
 import { fuzzyFilter, OuiFileBrowser, OuiHint, OuiIcon, useFileBackend, type OuiFile, type OuiFileBackend, type OuiFileBrowserLabels, type OuiFileMenuItem } from '@orca-plugins/ui-foundation/src/components';
 import { download as downloadIcon, folderMove, printer, rename, trash } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';

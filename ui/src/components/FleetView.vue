@@ -5,7 +5,7 @@
 // cards from five printers on, and Pause, Resume and Cancel (asked first) on each printing card, as on the Dashboard.
 // Nothing here moves or heats.
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiBanner, OuiEmpty, OuiFleet, OuiIcon, OuiPageHeader, OuiPanel, type OuiFleetPrinter, type OuiState } from '@orca-plugins/ui-foundation/src/components';
 import { pause as pauseIcon, play, x } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';

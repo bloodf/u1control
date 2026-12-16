@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiIcon, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { files } from '@orca-plugins/ui-foundation/src/icons';
 import { s } from '../app/store';

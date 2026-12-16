@@ -2,11 +2,11 @@
 // The Stock tab: Spooler's Spoolman stock, linked to this U1's toolheads. Choose the toolhead once, in the rail; every
 // row then has one action, named with it. Every link still checks the spool in Spoolman and asks first.
 import { computed, nextTick, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
-import Checkbox from 'primevue/checkbox';
-import VirtualScroller from 'primevue/virtualscroller';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
+import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
+import Checkbox from '@orca-plugins/ui-foundation/src/ui/Checkbox.vue';
+import VirtualScroller from '@orca-plugins/ui-foundation/src/ui/VirtualScroller.vue';
 import { longList, OuiBanner, OuiDisclosure, OuiEmpty, OuiHint, OuiIcon, OuiLevel, OuiPageHeader, OuiPanel, OuiSpool, OuiStatus, OuiToolbar } from '@orca-plugins/ui-foundation/src/components';
 import { boxes, link as linkIcon, refresh, settings as settingsIcon } from '@orca-plugins/ui-foundation/src/icons';
 import { headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
@@ -297,7 +297,7 @@ useFill(listBox, 320, () => !!virt.value);
 /* Room for two lines of a translated amount or action within a 56 px table row. */
 .sc-wrap .sc-link { max-width: 100%; white-space: normal; }
 .sc-wrap:not(.sc-compact) td.sc-left { padding-block: var(--oui-s1); }
-.sv-list .p-select { min-width: 0; max-width: 100%; }
+.sv-list :deep(.oui-select) { min-width: 0; max-width: 100%; }
 .sc-id p:first-child { display: flex; align-items: flex-start; }
 .sc-id .oui-strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .sc-id .oui-strong:not(:last-child) { padding-inline-end: var(--oui-s2); }

@@ -21,8 +21,6 @@ LEAKS = (
 CLEAN = (
     "https://users.example.com/x C:\\Users\\<name>\\x fe80::1:2:3:4:5:6",
     "sha 3d3c42e5aac5ba805825da76410c181273ba90b1 printer-1 192.0.2.10 <serial>",
-    # the PrimeUI licence key the page bundles (U1-090) is allowed
-    "q=`e" "yJpZCI6IjRmYWE0NzViLTk3NjMtNDFlMi1iODgzLTJkZTdjMTI4M2QzNCIsInByb2R1Y3QiOiJwcmltZSJ9.x`",
 )
 
 

@@ -61,7 +61,7 @@ if (SCN === 'files') {
 if (SCN === 'console') { const i = document.querySelector('#console-cmd'); i.value = 'M105'; i.dispatchEvent(new Event('input')); }
 // The dashboard in edit mode: grid dots, frames and handles, one widget's settings open.
 if (SCN === 'edit') { document.querySelector('[data-test="dash-edit"]').click(); await sleep(100); document.querySelector('[data-settings="console"]')?.click(); }
-if (SCN === 'dialog') { document.querySelector('[data-test="cancel"]').focus(); document.querySelector('[data-test="cancel"]').click(); await until(() => document.querySelector('.p-dialog')); }
+if (SCN === 'dialog') { document.querySelector('[data-test="cancel"]').focus(); document.querySelector('[data-test="cancel"]').click(); await until(() => document.querySelector('.oui-dialog')); }
 await sleep(400);
 `;
 const SCENES = [
@@ -106,7 +106,7 @@ try {
         if (!b) return [c.dataset.widget, 0, 0, false]; const pr = p.getBoundingClientRect(), pad = parseFloat(getComputedStyle(b).paddingBottom);
         const bottom = Math.max(...[...b.children].map(k => k.getBoundingClientRect().bottom), b.getBoundingClientRect().top + pad);
         return [c.dataset.widget, Math.round(c.getBoundingClientRect().width), Math.round(c.getBoundingClientRect().height), Math.round(bottom - pr.top + pad), b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1]; });
-      const b = document.querySelector('.p-button'); const cs = b ? getComputedStyle(b) : null;
+      const b = document.querySelector('.oui-btn'); const cs = b ? getComputedStyle(b) : null;
       // Scroll in a scroll: a box that scrolls inside another scrolling box, or inside a page that scrolls itself
       // (popovers and dialogs, position: fixed, and boxes marked data-scroll-ok are left out).
       const scrolls = e => { const s = getComputedStyle(e); return /auto|scroll/.test(s.overflowY) && e.clientHeight > 0 && e.scrollHeight > e.clientHeight + 1; };

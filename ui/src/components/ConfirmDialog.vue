@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import Dialog from 'primevue/dialog';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
+import Dialog from '@orca-plugins/ui-foundation/src/ui/Dialog.vue';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
 import { dialog, close, restoreFocus } from '../core/dialog';
 import { t } from '../core/i18n';
 
 // Every protected decision of the page: a question with both answers named, a question with a field (rename, a
 // firmware input) or a list to pick from (move). Focus starts on the way back, or in the field, never on the action.
-// foundation-gap: OuiConfirm (5.0.7) has two buttons and no field or choice list, so this stays a PrimeVue Dialog with
+// foundation-gap: OuiConfirm has two buttons and no field or choice list, so this stays a Dialog with
 // OuiConfirm's hooks (data-dlg yes/no). The file browser's own delete question is OuiConfirm's.
 function onVisible(v: boolean) { if (!v) close(dialog.cancelValue); }
 function confirm() { close(dialog.input ? dialog.inputValue : true); }

@@ -345,7 +345,7 @@ def make_page(html, theme, stub_data, section=None, scroll=None, js=None, cut=No
         steps.append("setTimeout(()=>{%s},1300);" % js)
     if cut:
         steps.append("setTimeout(()=>{%s},1600);" % (CLEAN_CUT % cut))
-    steps.append("setTimeout(()=>{if(!document.querySelector('#app .p-button'))throw Error('Vue did not mount');document.documentElement.dataset.renderReady='true';},1800);")
+    steps.append("setTimeout(()=>{if(!document.querySelector('#app .oui-btn'))throw Error('Vue did not mount');document.documentElement.dataset.renderReady='true';},1800);")
     html = html.replace("<head>", "<head>" + head, 1)
     return html.replace("</body>", "<script>%s</script></body>" % "".join(steps), 1)
 

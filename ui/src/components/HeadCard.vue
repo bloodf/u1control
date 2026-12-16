@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
+import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
 import { groupByColour, normHex, OuiHint, OuiIcon, OuiLevel, OuiPresetMatch, OuiSlot, OuiSpool, OuiSpoolPick, OuiStatus, OuiSwatch, type OuiSpoolPickLabels } from '@orca-plugins/ui-foundation/src/components';
 import { chevronDown, download, home as parkIcon, upload, warning } from '@orca-plugins/ui-foundation/src/icons';
 import HeaterControl from './HeaterControl.vue';
@@ -134,7 +134,7 @@ function closePick() {
 // A press outside the open picker closes it; its dialog of one colour's spools is outside the card but belongs to it.
 function outside(e: Event) {
   const at = e.target as Element | null;
-  if (!at || panel.value?.contains(at) || trigger.value?.contains(at) || at.closest?.('.p-dialog-mask')) return;
+  if (!at || panel.value?.contains(at) || trigger.value?.contains(at) || at.closest?.('.oui-dialog-mask')) return;
   picking.value = false;
 }
 watch(picking, on => document[on ? 'addEventListener' : 'removeEventListener']('pointerdown', outside, true));
@@ -291,8 +291,8 @@ async function savePa() {
 /* Load, Unload, Edit and Read tag stay on one line: the text buttons are tight, and a narrow card (two a row in half the
    dashboard) drops the Load / Unload icons before it would wrap. */
 .oui-slot.hc { container: hc / inline-size; }
-.oui-slot.hc .oui-slot-actions .p-button-text { padding-inline: 6px; }
-@container hc (max-width: 290px) { .oui-slot-actions .p-button:not(.p-button-text) .oui-icon { display: none; } }
+.oui-slot.hc .oui-slot-actions .oui-btn-text { padding-inline: 6px; }
+@container hc (max-width: 290px) { .oui-slot-actions .oui-btn:not(.oui-btn-text) .oui-icon { display: none; } }
 .hc-tag { margin-inline-start: var(--oui-s2); }
 .hc-match { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid var(--oui-border); }
 .hc-match .oui-match-name { font-size: var(--oui-text-sm); }

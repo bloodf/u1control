@@ -46,6 +46,7 @@ class UiAssets(unittest.TestCase):
             self.assertEqual(text.count("__ICONS__"), 0)
             self.assertNotRegex(text, r"<script[^>]+src=|<link[^>]+href=\"https?:|@import\s*(?:url\(|['\"])|url\(https?:")
             self.assertNotRegex(text, r"\bnew Function\b|\beval\(")
+            self.assertNotRegex(text, r"PrimeVue|@primeuix|p-license-host|:lang\(ae,")
         self.assertIn("__VUE_OPTIONS_API__", (ROOT / "ui" / "vite.config.ts").read_text("utf-8"))
         self.assertFalse((UI / "setup.html").exists(), "the legacy setup page was replaced by the Vue page")
 

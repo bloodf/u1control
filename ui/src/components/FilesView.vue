@@ -2,7 +2,7 @@
 // The Files tab: the page header, the file browser of the connected printer (a new one for every printer, made the
 // first time the tab shows) and the time-lapses under it.
 import { ref, watch } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiEmpty, OuiIcon, OuiPageHeader, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { files, refresh } from '@orca-plugins/ui-foundation/src/icons';
 import FilesBrowser from './FilesBrowser.vue';

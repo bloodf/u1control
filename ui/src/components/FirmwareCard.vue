@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import Select from 'primevue/select';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
 import { OuiBanner, OuiEmpty, OuiFormRow, OuiIcon, OuiKeyValue, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { external, refresh, wrench } from '@orca-plugins/ui-foundation/src/icons';
 import * as bridge from '../core/bridge';

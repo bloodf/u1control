@@ -1,5 +1,5 @@
 // Modules that touch window/document, run against small fakes (no browser): the host bridge, the in-page dialog,
-// the decimal sign fix for InputNumber, the page language (i18n.ts), PrimeVue's labels and the theme follower.
+// the decimal sign fix for InputNumber, the page language (i18n.ts), the primitive labels and the theme follower.
 import { test, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
@@ -425,7 +425,7 @@ test('i18n: ago is seconds under a minute, minutes under an hour, else the time;
 });
 
 // ------------------------------------------------------------------ prime-locale
-test('primeLocale: own labels for es, de, zh-CN, pl, cs and ru; the foundation\'s for pt-BR; none for English', () => {
+test('primeLocale: foundation UI labels for es, de, zh-CN, pl, cs, ru and pt-BR; none for English', () => {
   assert.equal(primeLocale('es')?.accept, 'Confirmar');
   assert.equal(primeLocale('cs')?.aria?.close, 'Zavřít');
   assert.equal(primeLocale('ru')?.aria?.close, 'Закрыть');

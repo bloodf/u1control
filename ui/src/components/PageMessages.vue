@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiBanner, OuiIcon } from '@orca-plugins/ui-foundation/src/components';
 import { refresh, settings } from '@orca-plugins/ui-foundation/src/icons';
 import { s, openSettings, cloudSetup, tracker, hello, printerName, printing, statusAge, controlsOff, busy, cloudOffline, cloudElsewhere, cloudAccount, STALE_STATUS_S } from '../app/store';

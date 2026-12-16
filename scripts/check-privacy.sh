@@ -11,9 +11,8 @@ range="${1:-}"
 # MAC addresses. The [x] brackets keep this file from matching itself.
 pattern='(^|[^0-9.])10[.]25[.]([0-9]{1,3}[.][0-9]{1,3}([^0-9.]|$)|[^0-9]|$)|/[U]sers/[[:alnum:]_.-]+|/[h]ome/[[:alnum:]_][[:alnum:]_.-]*/|(^|[^[:alnum:]])[c]ortexos([^[:alnum:]]|$)|[[:alnum:]_.%+-]*([h]eitor|[m]orsch|[i]ngrid)[[:alnum:]_.%+-]*@[[:alnum:].-]+[.][[:alpha:]]{2,}'
 pattern="$pattern"'|(^|[^[:alnum:]])[A-Za-z]:[\/]+[U]sers[\/]+[[:alnum:]_.-]|-----[B]EGIN [A-Z ]*PRIVATE KEY-----|(^|[^[:alnum:]_])[g]h[pousr]_[[:alnum:]]{20,}|(^|[^[:xdigit:]:-])([[:xdigit:]]{2}[:-]){5}[[:xdigit:]]{2}([^[:xdigit:]:-]|$)'
-# JWT-like bearer tokens (case-sensitive). Allowed: the ui-foundation PrimeUI licence key bundled in app.js (U1-090).
+# JWT-like bearer tokens (case-sensitive).
 jwt='[e]yJ[A-Za-z0-9_-]{20,}[.]'
-allowed_jwt='eyJpZCI6IjRmYWE0NzViLTk3NjMtNDFlMi1iODgzLTJkZTdjMTI4M2QzNCIsInByb2R1Y3QiOiJwcmlt'
 
 fail() { echo "Privacy check failed ($1). Replace owner-specific details with placeholders." >&2; exit 1; }
 
@@ -30,7 +29,7 @@ status=0
 git grep -IqEi -e "$pattern" -- . || status=$?
 check "tracked files" "$status"
 status=0
-git grep -IohE -e "$jwt" -- . | grep -vqF "$allowed_jwt" || status=$?
+git grep -IqE -e "$jwt" -- . || status=$?
 check "token in tracked files" "$status"
 
 if [ -n "$range" ]; then

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import Button from 'primevue/button';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiPanel, OuiStatus, OuiSwatch } from '@orca-plugins/ui-foundation/src/components';
 import { ace as aceIcon } from '@orca-plugins/ui-foundation/src/icons';
 import { s, run, busy, controlsOff, tracker } from '../app/store';

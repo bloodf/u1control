@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, watch } from 'vue';
-import Button from 'primevue/button';
-import InputText from 'primevue/inputtext';
+import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
+import InputText from '@orca-plugins/ui-foundation/src/ui/InputText.vue';
 import { OuiIcon } from '@orca-plugins/ui-foundation/src/components';
 import { printer, refresh } from '@orca-plugins/ui-foundation/src/icons';
 import { s, findPrinters, addFound, offerId, type Found } from '../app/store';

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import Select from 'primevue/select';
+import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
 import { OuiFormRow, OuiFormSection, OuiStatus } from '@orca-plugins/ui-foundation/src/components';
 import { shieldCheck } from '@orca-plugins/ui-foundation/src/icons';
 import { s, tracker } from '../app/store';
