@@ -44,11 +44,10 @@ class ReleaseMetadata(unittest.TestCase):
 
     def test_mesh_names_the_installed_foundation(self):
         # U1-092: ui/scripts/emit.mjs writes it from the installed package on every page build
-        spec = json.loads((ROOT / "ui" / "package.json").read_text("utf-8"))["dependencies"]["@orca-plugins/ui-foundation"]
-        m = re.search(r"(?:#v|-)(\d+\.\d+\.\d+)(?:\.tgz)?$", spec)
-        self.assertIsNotNone(m, spec)
+        pkg = json.loads((ROOT / "ui" / "package.json").read_text("utf-8"))
+        tag = pkg["dependencies"]["@orca-plugins/ui-foundation"].rsplit("#v", 1)[1]
         plugin = (ROOT / "src" / "u1control" / "plugin.py").read_text("utf-8")
-        self.assertEqual(re.findall(r'(?m)^FOUNDATION = "([^"]*)"', plugin), [m.group(1)])
+        self.assertEqual(re.findall(r'(?m)^FOUNDATION = "([^"]*)"', plugin), [tag])
 
     def test_orca_cloud_copy_fits_the_changelog_field(self):
         full = release_notes.section(CHANGELOG, PROJECT["version"])
