@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.42.0] - 2026-12-18
 
 ### Added
 - Live camera at up to 30 fps with Extended Firmware: the page plays the camera's H.264 video itself, at the rate the
