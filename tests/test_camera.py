@@ -739,6 +739,7 @@ class ServiceCamera(unittest.TestCase):
         old = svc.camera.source
         svc.set_target(Target(CameraServer(self).host))
         self.pub.clear()
+        self.addCleanup(old.stop)                                        # or its thread reconnects until the run ends
         old._stop.clear()                                                # even if it were still running
         old.emit("frame", JPEG)
         self.assertNotIn("frame", self.types())
