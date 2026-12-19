@@ -4,9 +4,12 @@ a setup guide that opens right after install only when nothing was set up yet. F
 127.0.0.1, stubbed network search: no printer, no LAN traffic.
 Run: python3 -m unittest tests/test_wizard.py -v"""
 
+import builtins
+import contextlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -216,6 +219,111 @@ class FirstInstall(unittest.TestCase):
         self.addCleanup(ns["stop_link"])
         self.assertTrue(link.presence.write())
         self.assertTrue(os.path.isfile(link.presence.path))
+
+
+class FreshInstallGuide(unittest.TestCase):
+    """The guide opens about a second after a new install, before the tab's on_load, and its callbacks run outside
+    plugin callbacks: plugin.storage() raises all the way through. Its search and typed address failed with "'NoneType'
+    object has no attribute 'save_config'" (OrcaSlicer 2.5.4), and so did Settings until the next start."""
+
+    LAYOUTS = {"cloud": (("_subscribed", "user", "key"), ("_subscribed", "user", "key")),
+               "local": (("u1control_any.whl",), ("u1control_any",))}   # installed folder, its plugin_data folder
+
+    @classmethod
+    def setUpClass(cls):
+        import build
+        cls.artifact = str(build.build(out_dir=pathlib.Path(tempfile.mkdtemp())))
+
+    def install(self, layout):
+        """(orca, ns, <data>, the storage folder): no storage folder made yet, plugin.storage() refusing."""
+        installed, kept = self.LAYOUTS[layout]
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        package = os.path.join(data, "orca_plugins", *installed, "__whl_extracted__")
+        os.makedirs(package)
+        os.makedirs(os.path.join(data, "system"))
+        with zipfile.ZipFile(self.artifact) as z:
+            z.extractall(package)
+        orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1"})
+
+        def outside_callback():
+            raise RuntimeError("plugin.storage() must be called from a plugin callback")
+        orca.host.plugin.storage = outside_callback
+        ns = fakes.load_wheel(package)
+        reg = ns["mesh"]._registry()
+        self.addCleanup(setattr, reg, "entries", {})
+        self.addCleanup(setattr, reg, "inbox", {})
+        self.addCleanup(lambda: ns["leave_mesh"]())
+        self.addCleanup(fakes.unload_page, self, ns)
+        self.logged = []
+        ns["log"] = lambda m: self.logged.append(str(m))
+        return orca, ns, data, os.path.join(data, "orca_plugins", "plugin_data", *kept)
+
+    def register(self, orca, ns, data):
+        """register_capabilities; the writes under <data> before it asked for the permissions."""
+        _Writes.root, _Writes.seen = data, []
+
+        def permissions(**kw):
+            _Writes.on = False
+        _Writes.on = True
+        try:
+            with mock.patch.object(orca, "request_permissions", permissions), \
+                    mock.patch.object(ns["wizard"].Wizard, "activate", lambda *a, **k: None):
+                ns["U1Control"]().register_capabilities()
+        finally:
+            _Writes.on = False
+        return _Writes.seen
+
+    def test_the_whole_guide_before_the_tab_loads(self):
+        for layout in self.LAYOUTS:
+            with self.subTest(layout=layout):
+                fake = fakes.FakePrinter()
+                self.addCleanup(fake.close)
+                orca, ns, data, folder = self.install(layout)
+                self.assertEqual(self.register(orca, ns, data), [])
+                self.assertFalse(os.path.exists(os.path.join(folder, "settings.json")))
+                self.assertTrue(ns["needs_setup"]())
+                before, actions = ns["GUIDE_BEFORE"], ns["guide_actions"]()
+                with mock.patch.object(ns["discover"], "search", lambda *a, **k: list(FOUND)):
+                    before["find_printers"]({})
+                    found = actions["find_printers"]({})
+                self.assertEqual([i["id"] for i in found["data"]["items"]], ["10.0.0.7", "10.0.0.8"])
+                self.assertTrue(actions["use_printer"]({"typed": fake.host})["ok"])
+                with open(os.path.join(folder, "settings.json"), encoding="utf-8") as f:
+                    saved = json.load(f)
+                self.assertEqual(saved["host"], fake.host)
+                self.assertIn("http://127.0.0.1", saved["network_origins"])   # asked for at the next load
+                before["check_printer"]({})
+                self.assertTrue(actions["check_printer"]({})["ok"])
+                before["check_send"]({})
+                self.assertTrue(actions["check_send"]({})["ok"])
+                self.assertIsNone(ns["_storage_dir"])   # worked out, not OrcaSlicer's own answer: not kept
+                self.assertEqual([m for m in self.logged if "no storage folder" in m], [])
+
+                orca.host.plugin.storage = lambda: folder   # on_load is a plugin callback
+                page = ns["U1ControlPage"]()
+                page.post_message = lambda m: None
+                page.on_load()
+                self.assertEqual(ns["_storage_dir"], folder)
+                self.assertEqual(page._config()["host"], fake.host)
+                page.on_unload()
+
+    def test_the_folder_is_worked_out_without_looking_at_install_state(self):
+        for layout in self.LAYOUTS:
+            with self.subTest(layout=layout):
+                _, ns, data, folder = self.install(layout)
+                looked = []
+
+                def spy(real):
+                    return lambda path, *a, **k: (looked.append(str(path)), real(path, *a, **k))[1]
+                with contextlib.ExitStack() as patches:
+                    for owner, name in ((os, "stat"), (os, "lstat"), (os, "access"), (os, "listdir"), (os, "scandir"), (os, "open"),
+                                        (os.path, "isfile"), (os.path, "isdir"), (os.path, "exists"), (builtins, "open")):
+                        patches.enter_context(mock.patch.object(owner, name, spy(getattr(owner, name))))
+                    self.assertEqual(ns["_package_storage"](), folder)
+                self.assertIn(os.path.join(data, "system"), looked)   # the spies see what it does look at
+                self.assertEqual([p for p in looked if ".install_state.json" in p], [])
+                self.assertFalse(os.path.exists(folder))
 
 
 class InstallStateDenied(unittest.TestCase):

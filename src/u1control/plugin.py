@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import pathlib
 import pkgutil
 import re
 import sys
@@ -61,6 +62,7 @@ LEDGER_FILE = "usage_ledger.json"
 SPOOL_CACHE_FILE = "spool_cache.json"
 MAX_ORIGINS = 16   # printers and Spoolman addresses remembered for the load-time network permission
 _store = None
+_mem_store = None   # settings kept in memory while nothing can save them yet (get_store)
 _store_lock = threading.Lock()
 _page_ref = lambda: None   # the U1 Control tab once loaded (weakref)
 _external_setup = None   # fixed at first registration until the plugin reloads
@@ -303,39 +305,52 @@ def _storage():
 
     OrcaSlicer 2.5 only answers plugin.storage() inside a plugin callback (load, tab hooks); from a page message
     or a worker thread it raises "plugin.storage() must be called from a plugin callback". The first answer is
-    kept, so later calls from anywhere get the same folder.
+    kept, so later calls from anywhere get the same folder. Until then (registration, the setup guide it opens) the
+    folder is worked out from the package's path, and not kept.
     """
     global _storage_dir
     if _storage_dir:
         return _storage_dir
+    error = None
     try:
         _storage_dir = orca.host.plugin.storage() or None
-    except Exception as e:   # register_capabilities asks before 2.5.3 answers: said once
-        if str(e) not in _logged_once:
-            _logged_once.add(str(e))
-            log("no storage folder (%s)" % e)
-    return _storage_dir or ""
+    except Exception as e:
+        error = str(e)
+    folder = _storage_dir or _package_storage()
+    if not folder and error is not None and error not in _logged_once:   # said once
+        _logged_once.add(error)
+        log("no storage folder (%s)" % error)
+    return folder
 
 
-def _package_storage():
-    """The storage folder worked out from this package's path, for register_capabilities: OrcaSlicer 2.5.3 answers
-    plugin.storage() only once the plugin callbacks run. <data>/orca_plugins/<root> keeps its data in
-    <data>/orca_plugins/plugin_data/<root> (PluginManager::get_storage_dir), <root> being the folder with
-    .install_state.json. "" when not found. A new install's folder may not be made yet: it still counts, so the guide
-    and the mesh start (nothing is written before request_permissions)."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    while not os.path.isfile(os.path.join(here, ".install_state.json")):
-        here, below = os.path.dirname(here), here
-        if here == below:
-            return ""
-    data = peers.data_root(here)
+def _package_storage(path=None):
+    """The storage folder worked out from this package's path, as PluginManager::get_storage_dir names it: OrcaSlicer
+    2.5.3 and later answer plugin.storage() only inside the plugin callbacks. The wheel runs from
+    <data>/orca_plugins/<root>/__whl_extracted__, <root> being _subscribed/<user>/<key> for Orca Cloud's (data in
+    plugin_data/<root>) and the wheel's file name for a local one (plugin_data/<name without .whl>). "" when not found.
+    OrcaSlicer refuses plugins its .install_state.json, so that is never looked at. A new install's folder may not be
+    made yet: it still counts (nothing is written before request_permissions)."""
+    parts = pathlib.Path(os.path.abspath(path or __file__)).parts
+    if "__whl_extracted__" not in parts:
+        return ""
+    root = os.path.join(*parts[:parts.index("__whl_extracted__")])
+    data = peers.data_root(root)
+    if not data:
+        return ""
     plugins = os.path.join(data, "orca_plugins")
-    return os.path.join(plugins, "plugin_data", os.path.relpath(here, plugins)) if data else ""
+    rel = pathlib.Path(os.path.relpath(root, plugins)).parts
+    if len(rel) == 3 and rel[0] == "_subscribed":
+        key = rel
+    elif len(rel) == 1 and rel[0] != os.pardir:
+        key = (os.path.splitext(rel[0])[0],)
+    else:
+        return ""
+    return os.path.join(plugins, "plugin_data", *key)
 
 
 def load_settings(cap):
     """The saved settings at load, read only and kept nowhere: nothing is written before request_permissions."""
-    folder = _storage() or _package_storage()
+    folder = _storage()
     if folder:
         return settings.Store(os.path.join(folder, "settings.json"), log=log).effective()
     return settings.Store(load=lambda: json.dumps(_cap_config(cap).get("u1_settings") or {}), log=log).effective()
@@ -472,19 +487,37 @@ def publish_locations(cfg, link=None):
     link.presence.locations = settings.printer_locations(cfg, default)
 
 
-def get_store(cap):
-    """The shared settings store. The file lives in the plugin's storage folder; without one
-    (cloud plugin, nobody signed in) it falls back to `cap`'s config."""
-    global _store
+def _can_store_config(cap):
+    return cap is not None and callable(getattr(cap, "get_config", None)) and callable(getattr(cap, "save_config", None))
+
+
+def get_store(cap=None):
+    """The shared settings store. The file lives in the plugin's storage folder; without one (cloud plugin, nobody
+    signed in) it falls back to the config of `cap`, else of the loaded tab. With neither (the setup guide before the
+    tab loads, orca.base) the settings stay in memory, and move to the first store that can save them."""
+    global _store, _mem_store
     with _store_lock:
-        if _store is None:
-            try:
-                _store = settings.Store(os.path.join(_storage_or_raise(), "settings.json"), log=log)
-            except Exception as e:
+        if _store is not None:
+            return _store
+        try:
+            store = settings.Store(os.path.join(_storage_or_raise(), "settings.json"), log=log)
+        except Exception as e:
+            if _mem_store is None:   # said once, not at every read while in memory
                 log("settings: no storage folder (%s); using the plugin config" % e)
-                _store = settings.Store(load=lambda: json.dumps(_cap_config(cap).get("u1_settings") or {}),
-                                        save=lambda text: cap.save_config(
-                                            json.dumps({**_cap_config(cap), "u1_settings": json.loads(text)})), log=log)
+            target = cap if _can_store_config(cap) else _page_ref()
+            if not _can_store_config(target):
+                _mem_store = _mem_store or settings.Store(log=log)
+                return _mem_store
+            store = settings.Store(load=lambda: json.dumps(_cap_config(target).get("u1_settings") or {}),
+                                   save=lambda text: target.save_config(
+                                       json.dumps({**_cap_config(target), "u1_settings": json.loads(text)})), log=log)
+        _store = store
+        pending, _mem_store = _mem_store.raw() if _mem_store is not None else None, None
+        if pending:
+            try:
+                _store.update(pending)
+            except Exception as e:
+                log("settings: what was set before they could be saved is lost (%s)" % e)
         return _store
 
 
@@ -1852,7 +1885,7 @@ def cloud_account():
     """The Snapmaker account U1 Control signs in to (snapid.Account), or None without a storage folder."""
     global _cloud_account
     if _cloud_account is None:
-        folder = _storage() or _package_storage()
+        folder = _storage()
         if folder:
             _cloud_account = snapid.Account(os.path.join(folder, ACCOUNT_FILE))
     return _cloud_account
@@ -2117,7 +2150,10 @@ def allow_search(store, force, browser=False):
     except PermissionError:
         _scan["refused"] = True
         raise ValueError(tr(SEARCH_NOT_ALLOWED)) from None
-    remember_origins(store, "http://" + discover.MDNS_GROUP)
+    try:
+        remember_origins(store, "http://" + discover.MDNS_GROUP)
+    except Exception as e:   # only the next load's permission request misses it: the search goes on
+        log("network permission: can't remember %s (%s)" % (discover.MDNS_GROUP, e))
     return True
 
 
@@ -2474,7 +2510,10 @@ def _printer_saved(host):
     """The guide set Settings > Printer address: Spooler's map, the next load's permission, and the tab follow it."""
     store = get_store(None)
     publish_locations(store.effective())
-    remember_origins(store, host)
+    try:
+        remember_origins(store, host)
+    except Exception as e:   # the address is saved already
+        log("network permission: can't remember %s (%s)" % (host, e))
     page = _page_ref()
     if page is not None:
         page._post({"type": "selection_changed"})
@@ -2690,7 +2729,7 @@ class U1Control(orca.base):
         grants = {"threading": True, "fs_read": job_read_grants() + [os.path.join(d, agent.U1_PROFILE) for d in model_profile_dirs()]
                   + cloud_reads(self),
                   "fs_readwrite": [os.path.join(os.path.expanduser("~"), "Downloads", "u1control") + "/*"]}
-        folder = _storage() or _package_storage()   # 2.5.3 answers storage() only once the callbacks run
+        folder = _storage()
         try:   # the guide's language: Settings', else OrcaSlicer's (read only: no store is kept before permissions)
             stored = load_settings(self)
             saved_external = stored.get("external_print_setup") is True

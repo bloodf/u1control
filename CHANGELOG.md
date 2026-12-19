@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.42.1] - 2026-12-19
+
+### Fixed
+- On a new install, the setup guide finds your U1 and saves the address you type. Both failed with "'NoneType' object
+  has no attribute 'save_config'", and Settings kept failing until OrcaSlicer was restarted.
+- If the plugin's storage folder isn't available yet, settings are kept in memory and saved once the U1 Control tab
+  has loaded.
+- Searching the network or choosing a printer no longer fails when another OrcaSlicer window is saving settings at
+  that moment and the address can't be remembered for the next start's network permission.
+
 ## [0.42.0] - 2026-12-18
 
 ### Added
