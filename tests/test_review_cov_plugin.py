@@ -289,6 +289,65 @@ class ModuleHelpers(Base):
         self.assertIn("Bench", json.loads(cap.get_config())["u1_settings"]["printer_name"])
         self.assertTrue(self.logs("using the plugin config"))
 
+    def test_package_storage_only_for_an_installed_wheel(self):
+        data = os.path.join(self.storage, "data")
+        plugins = os.path.join(data, "orca_plugins")
+        where = lambda *parts: self.ns["_package_storage"](os.path.join(plugins, *parts, "u1control", "plugin.py"))
+        cloud = ("_subscribed", "user", "key", "__whl_extracted__")
+        self.assertEqual(where(*cloud), "")   # no system/ beside it: not OrcaSlicer's data folder
+        os.makedirs(os.path.join(data, "system"))
+        kept = os.path.join(plugins, "plugin_data")
+        self.assertEqual(where(*cloud), os.path.join(kept, "_subscribed", "user", "key"))
+        self.assertEqual(where("u1control_any.whl", "__whl_extracted__"), os.path.join(kept, "u1control_any"))
+        for parts in (("u1control",), ("__whl_extracted__",), ("_subscribed", "user", "__whl_extracted__"),
+                      ("a", "b", "c", "__whl_extracted__")):
+            with self.subTest(parts=parts):
+                self.assertEqual(where(*parts), "")
+        self.assertEqual(self.ns["_package_storage"](), "")   # this wheel is imported from its zip
+
+    def test_without_any_storage_settings_wait_in_memory_for_the_tab(self):
+        for storage in (boom, lambda: ""):
+            for cap in (None, object()):   # object(): orca.base, which has no plugin config
+                with self.subTest(storage=storage, cap=cap):
+                    self.ns["_store"], self.ns["_mem_store"] = None, None
+                    self.orca.host.plugin.storage = storage
+                    self.ns["get_store"](cap).update({"host": "192.0.2.10"})
+                    self.assertIsNone(self.ns["_store"])
+                    self.assertEqual(self.ns["get_store"]().effective()["host"], "192.0.2.10")   # kept meanwhile
+                    page = self.page()
+                    store = self.ns["get_store"](page)
+                    self.assertIs(self.ns["_store"], store)
+                    self.assertIsNone(self.ns["_mem_store"])
+                    self.assertEqual(store.effective()["host"], "192.0.2.10")
+                    self.assertEqual(json.loads(page.get_config())["u1_settings"]["host"], "192.0.2.10")
+
+    def test_settings_in_memory_that_cant_be_saved_are_said(self):
+        self.orca.host.plugin.storage = boom
+        self.ns["get_store"](None).update({"host": "192.0.2.10"})
+        page = self.page()
+        page.save_config = boom
+        self.assertIs(self.ns["get_store"](page), self.ns["_store"])
+        self.assertTrue(self.logs("is lost (host gone)"))
+
+    def test_get_store_without_a_capability_uses_the_loaded_tab(self):
+        self.orca.host.plugin.storage = boom
+        page = self.page()
+        page.on_load()
+        self.ns["_store"] = None   # as if nothing had asked yet
+        self.ns["get_store"](None).update({"host": "192.0.2.10"})
+        self.assertIsNotNone(self.ns["_store"])
+        self.assertEqual(json.loads(page.get_config())["u1_settings"]["host"], "192.0.2.10")
+
+    def test_a_network_address_not_remembered_never_stops_the_search_or_the_guide(self):
+        def busy(*a):
+            raise self.ns["settings"].Busy("another window")
+        store = self.ns["get_store"](None)
+        self.ns["remember_origins"] = busy
+        self.assertTrue(self.ns["allow_search"](store, True))
+        self.assertTrue(self.ns["guide_actions"]()["use_printer"]({"typed": "192.0.2.10"})["ok"])
+        self.assertEqual(store.effective()["host"], "192.0.2.10")
+        self.assertEqual(len([m for m in self.logged if "network permission: can't remember" in m]), 2)
+
     def test_cap_config_bad_json_or_not_a_dict(self):
         cap = types.SimpleNamespace(get_config=lambda: "{not json")
         self.assertEqual(self.ns["_cap_config"](cap), {})
