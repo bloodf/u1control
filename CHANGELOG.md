@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.2] - 2026-12-21
+
+### Fixed
+- The Heads choice for dynamic flow calibration no longer stays hidden, and a print no longer calibrates every head
+  instead of the ones you picked, on a U1 whose G-code help leaves out `SET_PRINT_PREFERENCES` (#279). U1 Control now
+  also reads the printer's full command list, over the local network and Snapmaker Cloud. Thanks @AliTavsan.
+
 ## [0.42.1] - 2026-12-19
 
 ### Fixed

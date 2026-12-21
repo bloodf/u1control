@@ -27,7 +27,7 @@ import mqtt
 import snapcloud
 import snapid
 from i18n import tr
-from moonraker import PrinterError, UploadCancelled, ask_host_wide
+from moonraker import PrinterError, UploadCancelled, ask_host_wide, merge_gcode_commands
 
 AMAZON_ROOT_CA1 = """-----BEGIN CERTIFICATE-----
 MIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF
@@ -513,11 +513,10 @@ class Cloud:
 
     def query(self, objects):
         result = self.ws_call("printer.objects.query", {"objects": {k: list(v) if v else None for k, v in objects.items()}})
-        return (result or {}).get("status", {})
+        return result.get("status", {}) if isinstance(result, dict) else {}
 
     def gcode_commands(self):
-        result = self.ws_call("printer.gcode.help")
-        return frozenset(str(k).upper() for k in result) if isinstance(result, dict) else frozenset()
+        return merge_gcode_commands(self.ws_call("printer.gcode.help"), self.query)
 
     def gcode(self, script, timeout=30):
         return self.ws_call("printer.gcode.script", {"script": script}, timeout)
