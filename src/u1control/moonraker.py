@@ -254,6 +254,25 @@ for _h in (urllib.request.ProxyHandler({}), _AskHostWide(), urllib.request.Unkno
 del _h
 
 
+# The commands U1 Control looks for before it offers an option (u1.FEATURE_COMMANDS and the live cover fans).
+FEATURE_COMMANDS = frozenset({"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER", "SET_PURIFIER_MODE"})
+
+
+def merge_gcode_commands(primary, query):
+    """The printer's command names, upper case: primary (gcode/help) plus, when it lacks one of FEATURE_COMMANDS, the
+    gcode object's "commands". Klipper's help leaves out commands without a description; there their value is {}."""
+    cmds = frozenset(str(k).upper() for k in primary) if isinstance(primary, dict) else frozenset()
+    if FEATURE_COMMANDS <= cmds:
+        return cmds
+    try:
+        status = query({"gcode": ["commands"]})
+    except PrinterError:
+        return cmds
+    gcode = status.get("gcode") if isinstance(status, dict) else None
+    extra = gcode.get("commands") if isinstance(gcode, dict) else None
+    return cmds | frozenset(str(k).upper() for k in extra) if isinstance(extra, dict) else cmds
+
+
 class Moonraker:
     def __init__(self, host, api_key="", timeout=5.0, opener=None):
         base = normalize_host(host)
@@ -418,9 +437,8 @@ class Moonraker:
         return status if isinstance(status, dict) else {}
 
     def gcode_commands(self):
-        """The G-code commands this printer's Klipper registers (read-only GET /printer/gcode/help), upper case."""
-        result = self.request("GET", "/printer/gcode/help")
-        return frozenset(str(k).upper() for k in result) if isinstance(result, dict) else frozenset()
+        """The G-code commands this printer's Klipper registers (read only), upper case."""
+        return merge_gcode_commands(self.request("GET", "/printer/gcode/help"), self.query)
 
     def gcode(self, script, timeout=30):
         return self.request("POST", "/printer/gcode/script", json_body={"script": script}, timeout=timeout)

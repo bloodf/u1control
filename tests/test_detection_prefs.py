@@ -5,14 +5,16 @@ purifier.py)."""
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
 
+import cloudlink  # noqa: E402
 import fakes  # noqa: E402
 import gcode  # noqa: E402
 import u1  # noqa: E402
-from moonraker import PrinterError  # noqa: E402
+from moonraker import Moonraker, PrinterError  # noqa: E402
 from service import Service, Target  # noqa: E402
 from test_corrections import with_machine  # noqa: E402
 
@@ -193,10 +195,79 @@ class GcodeHelp(unittest.TestCase):
     def test_reads_the_command_list(self):
         fake = fakes.FakePrinter()
         self.addCleanup(fake.close)
-        from moonraker import Moonraker
         fake.commands = {"set_purifier": "", "PAUSE": ""}
         self.assertEqual(Moonraker(fake.host).gcode_commands(), frozenset({"SET_PURIFIER", "PAUSE"}))
         self.assertEqual(fake.scripts, [])   # a read: nothing sent to the printer
+
+
+class CommandListFallback(unittest.TestCase):
+    """GitHub #279: /printer/gcode/help leaves out commands without a description; the gcode object's "commands"
+    lists them, with an empty {} as the value."""
+    HELP = {c: "" for c in U1_COMMANDS - {"SET_PRINT_PREFERENCES"}}
+
+    def lan(self, commands, gcode_object):
+        fake = fakes.FakePrinter()
+        self.addCleanup(fake.close)
+        fake.commands, fake.extra = commands, {"gcode": gcode_object}
+        client = Moonraker(fake.host)
+        client.request = mock.Mock(wraps=client.request)
+        return client, lambda: [c.args[1] for c in client.request.call_args_list]
+
+    def cloud(self, commands, answer):
+        client = cloudlink.Cloud(mock.Mock(sn="U1SN0001"))
+
+        def call(method, params, timeout):
+            if method == "printer.gcode.help":
+                return commands
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        client.link.call.side_effect = call
+        return client, lambda: [c.args[:2] for c in client.link.call.call_args_list]
+
+    def assert_heads_offered(self, commands):
+        self.assertIn("SET_PRINT_PREFERENCES", commands)
+        self.assertEqual(u1.offered_extras({}, Offering.VIEW, commands)["flow_calibrate_heads"], [0, 1, 2, 3])
+        prefs = u1.clean_prefs({"flow_calibrate": True, "flow_calibrate_heads": [1]}, commands)
+        self.assertEqual(u1.preference_commands(prefs),
+                         ["SET_PRINT_PREFERENCES FLOW_CALIBRATE=1 FLOW_CALIBRATE_EXTRUDERS=1"])
+
+    def test_lan_reads_the_gcode_object_too(self):
+        client, calls = self.lan(self.HELP, {"commands": {"SET_PRINT_PREFERENCES": {}}})
+        self.assert_heads_offered(client.gcode_commands())
+        self.assertEqual(calls(), ["/printer/gcode/help", "/printer/objects/query?gcode=commands"])
+
+    def test_cloud_reads_the_gcode_object_too(self):
+        client, calls = self.cloud(self.HELP, {"status": {"gcode": {"commands": {"SET_PRINT_PREFERENCES": {}}}}})
+        self.assert_heads_offered(client.gcode_commands())
+        self.assertEqual(calls(), [("printer.gcode.help", None),
+                                   ("printer.objects.query", {"objects": {"gcode": ["commands"]}})])
+
+    def test_a_complete_help_list_asks_nothing_more(self):
+        full = {c: "" for c in U1_COMMANDS}
+        for client, calls in (self.lan(full, {}), self.cloud(full, {})):
+            self.assertEqual(client.gcode_commands(), U1_COMMANDS)
+            self.assertEqual(len(calls()), 1)
+
+    def test_a_failed_or_malformed_fallback_keeps_the_help_list(self):
+        for gcode_object in (None, [], {}, {"commands": None}, {"commands": ["SET_PRINT_PREFERENCES"]}):
+            for client, _ in (self.lan(self.HELP, gcode_object),
+                              self.cloud(self.HELP, {"status": {"gcode": gcode_object}})):
+                with self.subTest(client=type(client).__name__, gcode=gcode_object):
+                    self.assertEqual(client.gcode_commands(), frozenset(self.HELP))
+        for answer in (None, ["status"], {"status": None}, PrinterError("no answer")):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.cloud(self.HELP, answer)[0].gcode_commands(), frozenset(self.HELP))
+        client, _ = self.lan(self.HELP, {})
+        with mock.patch.object(client, "query", side_effect=PrinterError("no answer")):
+            self.assertEqual(client.gcode_commands(), frozenset(self.HELP))
+
+    def test_a_pending_network_permission_is_not_swallowed(self):
+        lan, _ = self.lan(self.HELP, {})
+        for client in (lan, self.cloud(self.HELP, {})[0]):
+            with mock.patch.object(client, "query", side_effect=PermissionError("pending")), \
+                    self.assertRaises(PermissionError):
+                client.gcode_commands()
 
 
 class ServicePreferences(unittest.TestCase):
