@@ -364,7 +364,9 @@ def camera_source(webcams, base):
             return "RTSP", stream
         if stream and (not service or service.startswith("mjpegstreamer")):
             return ("HTTPS" if stream.lower().startswith("https://") else "HTTP"), stream
-        folder = stream[:-len("webrtc")] if service == "webrtc-camerastreamer" and stream.endswith("/webrtc") else ""
+        # WebRTC, or the bloodf fork's player page (service iframe, .../player): the same folder serves MJPEG
+        folder = stream[:-len("webrtc")] if service == "webrtc-camerastreamer" and stream.endswith("/webrtc") else \
+            stream[:-len("player")] if service == "iframe" and stream.endswith("/player") else ""
         if folder and absolute(cam.get("snapshot_url")) == folder + "snapshot.jpg":
             return ("HTTPS" if folder.lower().startswith("https://") else "HTTP"), folder + "stream.mjpg"
         if absolute(cam.get("snapshot_url")):

@@ -4,6 +4,7 @@ import { s } from '../app/store';
 import { t } from '../core/i18n';
 import type { MessageKey } from '../core/messages';
 import { figureSpools, type FigureSpool } from '../core/figure';
+import { colourPaint } from '../core/spool-level';
 import photo from '../assets/printer/u1.webp';
 import map1 from '../assets/printer/t1.webp';
 import map2 from '../assets/printer/t2.webp';
@@ -39,7 +40,7 @@ function paint(sp: FigureSpool): string {
   if (sp.empty) return '#8e9398';
   const cs = sp.colours;
   if (!cs) return sp.colour || '#9a9a9a';
-  return 'linear-gradient(90deg, ' + cs.map((c, i) => `${c} ${(i * 100) / cs.length}% ${((i + 1) * 100) / cs.length}%`).join(', ') + ')';
+  return colourPaint(cs, sp.gradient);
 }
 const reels = computed(() => spools.value.map((sp, i) => ({ sp, ...REELS[i], paint: paint(sp) })));
 const halo = computed(() => (working.value && props.active ? REELS[props.active - 1] : null));

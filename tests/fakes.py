@@ -133,6 +133,9 @@ class FakePrinter:
         self.estimated_time = None   # every file's metadata estimated_time (the slicer's estimate, s)
         self.extra = {}   # more status objects (multiACE's "ace", extruder fields, configfile), merged into status()
         self.fields = []   # Spoolman spool extra fields (GET /api/v1/field/spool)
+        # ("GET" | "POST", path) -> (status, body[, content type]) or a function (query, json body) giving one; served
+        # before every other route (the bloodf firmware's endpoints in test_wave7). Each hit: (method, path, body).
+        self.routes, self.hits = {}, []
         handler = self._handler()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -192,9 +195,20 @@ class FakePrinter:
                 except ValueError:
                     return {}
 
+            def _route(self, method, u, q, body=None):
+                route = fake.routes.get((method, u.path))
+                if route is None:
+                    return False
+                fake.hits.append((method, u.path, body))
+                answer = route(q, body) if callable(route) else route
+                self._send(*answer)
+                return True
+
             def do_GET(self):
                 u = urllib.parse.urlsplit(self.path)
                 q = dict(urllib.parse.parse_qsl(u.query))
+                if self._route("GET", u, q):
+                    return
                 if u.path == "/printer/info":
                     return self._send(200, {"result": {"software_version": fake.version, "state": "ready", "hostname": "u1"}})
                 if u.path == "/printer/gcode/help":
@@ -259,6 +273,8 @@ class FakePrinter:
                 u = urllib.parse.urlsplit(self.path)
                 q = dict(urllib.parse.parse_qsl(u.query))
                 body = self._body()
+                if self._route("POST", u, q, body):
+                    return
                 if u.path == "/printer/gcode/script":
                     if fake.hold is not None and body.get("script", "").startswith("M109"):
                         fake.hold.wait(10)   # a long G-code line (heating) the test releases

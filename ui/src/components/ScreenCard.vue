@@ -30,10 +30,12 @@ function toScreen(img: HTMLImageElement, cx: number, cy: number, clamp: boolean)
   if (clamp) return [Math.min(Math.max(px, 0), w - 1), Math.min(Math.max(py, 0), h - 1)];
   return px >= 0 && py >= 0 && px < w && py < h ? [px, py] : null;
 }
+// bloodf Extended Firmware: the remote screen may be view only (GET /screen/mode); the picture stays, touches are off.
+const viewOnly = computed(() => !!s.status?.screen_view_only);
 const TAP_SLOP = 6, STEP = 3, MAX_POINTS = 5000;   // CSS px: under TAP_SLOP is a tap; a point is kept every STEP
 let drag: { id: number; x: number; y: number; lx: number; ly: number; far: boolean; points: [number, number][] } | null = null;
 function down(e: PointerEvent) {
-  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (viewOnly.value || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
   drag = null;   // a press the picture never saw the end of (it was swapped out) doesn't block this one
   const img = e.currentTarget as HTMLImageElement, p = toScreen(img, e.clientX, e.clientY, true);
   if (!p) return;
@@ -82,9 +84,10 @@ function up(e: PointerEvent) {
           <template #icon><OuiIcon :icon="hand" :size="14" /></template></Button>
       </template>
     </OuiEmpty>
-    <div v-else class="u1-view-screen" :style="{ '--u1-scr-w': dim.w, '--u1-scr-h': dim.h }" :role="s.screen ? undefined : 'status'" :aria-busy="tracker.isBusy('screen')" :data-busy="tracker.isBusy('screen') || undefined">
-      <img v-if="s.screen" :src="s.screen" :alt="t('scr.alt')" @load="sized" draggable="false" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
+    <div v-else class="u1-view-screen" :data-view-only="viewOnly || undefined" :style="{ '--u1-scr-w': dim.w, '--u1-scr-h': dim.h }" :role="s.screen ? undefined : 'status'" :aria-busy="tracker.isBusy('screen')" :data-busy="tracker.isBusy('screen') || undefined">
+      <img v-if="s.screen" :src="s.screen" :alt="viewOnly ? t('scr.altViewOnly') : t('scr.alt')" @load="sized" draggable="false" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
       <OuiEmpty v-else :state="s.screenError ? 'error' : 'loading'" :title="s.screenError || t('scr.connecting')" />
+      <span v-if="s.screen && viewOnly" class="oui-chip u1-scr-chip" role="status" data-test="screen-view-only">{{ t('scr.viewOnly') }}</span>
     </div>
   </OuiPanel>
 </template>
@@ -98,6 +101,10 @@ function up(e: PointerEvent) {
 .u1-view-screen img { width: 100%; height: 100%; min-height: 0; object-fit: contain; cursor: pointer; }
 /* A tap waiting for the printer: said by the cursor, never by anything that takes room. Taps stay allowed. */
 .u1-view-screen[data-busy] img { cursor: progress; }
+/* View only: the picture, no touches (the firmware refuses them); said by a chip over its corner. */
+.u1-view-screen[data-view-only] { position: relative; }
+.u1-view-screen[data-view-only] img { cursor: default; }
+.u1-scr-chip { position: absolute; inset-block-start: var(--oui-s2); inset-inline-end: var(--oui-s2); }
 /* A drag on the picture is the printer's scroll, not the page's: no panning, selecting or image dragging. */
 .u1-view-screen img { touch-action: none; user-select: none; -webkit-user-drag: none; }
 </style>

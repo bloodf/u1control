@@ -10,7 +10,7 @@ export interface DialogRequest {
   yes?: string;
   no?: string;
   danger?: boolean;
-  input?: { label: string; value: string; placeholder?: string };
+  input?: { label: string; value: string; placeholder?: string; /** may be left empty */ optional?: boolean };
   choices?: ChoiceItem[];
 }
 interface Open extends DialogRequest { visible: boolean; resolve: ((v: any) => void) | null; cancelValue: unknown; inputValue: string }

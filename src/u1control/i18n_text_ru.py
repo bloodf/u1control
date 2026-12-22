@@ -445,3 +445,7 @@ RU.update({   # scheduled start (print setup)
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "в этом G-code уже задан запланированный запуск; нарежьте модель заново, чтобы выбрать время начала. Ничего не отправлено",
 })
+
+from i18n_text_wave7 import WAVE7  # noqa: E402
+
+RU.update({key: langs["ru"] for key, langs in WAVE7.items()})

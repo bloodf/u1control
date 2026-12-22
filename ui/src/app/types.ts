@@ -1,5 +1,6 @@
 /** A toolhead (u1.describe_toolheads). loaded: a named filament; unnamed: filament nobody has named (its record says NONE). */
 export interface Head { loaded: boolean; unnamed?: boolean; type: string; vendor: string; sub_type: string; colour: string; colours?: string[]; official?: boolean;
+  /** colours drawn as a gradient (filament_color_multi mode 1), else as segments */ gradient?: boolean;
   /** standard | high_flow; '' when the firmware doesn't say (before 1.6.0). */ nozzle?: string }
 export interface Heater { temp: number | null; target: number | null; active?: boolean; picked?: boolean; /** pressure advance now */ pa?: number | null }
 export interface Tag { vendor?: string; manufacturer?: string; type?: string; sub_type?: string; uid?: string; official?: boolean;
@@ -9,11 +10,14 @@ export interface Driver { name: string; temp: number | null; state: 'ok' | 'otpw
 export interface Status {
   state: string; message?: string; filename?: string; job_id?: string; progress?: number; layer?: number; total_layers?: number;
   print_duration?: number; total_duration?: number; left?: number | null; extruders: Heater[]; bed: Heater; heads: Head[];
-  rfid?: (Tag | null)[]; options?: Record<string, boolean>; features?: string[]; purifier?: { fitted?: boolean; mode?: string | number; recirculating?: boolean; exhaust?: number | null; inner?: number | null };
-  fan?: number | null; aux_fan?: number | null; chamber?: number | null; drivers?: Driver[];
+  rfid?: (Tag | null)[]; options?: Record<string, boolean>; features?: string[]; purifier?: { fitted?: boolean; mode?: string | number; recirculating?: boolean; exhaust?: number | null; inner?: number | null;
+    /** bloodf Extended: a hand-set exhaust speed holds in every mode (lock), and one is held now (override) */ exhaust_lock?: boolean; exhaust_override?: boolean };
+  fan?: number | null; aux_fan?: number | null; chamber?: number | null; mainboard_temp?: number | null; drivers?: Driver[];
   feed?: { state?: string; detected?: boolean }[]; busy?: boolean; machine_state?: string; bindings?: Record<string, number>;
   light?: boolean | null; speed_factor?: number; power_loss?: boolean; reprint?: unknown; exceptions?: unknown[];
-  firmware?: { kind: string; version?: string }; ace?: Ace | null;
+  firmware?: Firmware; ace?: Ace | null;
+  /** bloodf Extended Firmware (Wave 7): its cameras ('internal', 'usb'), the one shown, controls, remote screen mode */
+  cameras?: string[]; camera?: string; camera_controls?: boolean; screen_view_only?: boolean;
   /** filament -> toolhead the next print follows (extruder_map_table); [0, 1, 2, 3, …] is the U1's own. */
   extruder_map?: number[] | null;
   read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
@@ -23,7 +27,10 @@ export interface Status {
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;
   units: { index: number; name: string; connected: boolean; temp: number | null; humidity: number | null; dryer: boolean;
     drying: { temp: number | null; left: number | null } | null; slots: { material: string; status: string; brand: string; colour: string | null }[] }[] }
-export interface Info { lan_only?: string; address: string; firmware: { kind: string; version?: string }; printer: string; generation: number;
+/** fork: paxx12 | bloodf ('' on the official firmware); source_url: the firmware's project page, when it says. */
+export interface Firmware { kind: string; version?: string; fork?: string; source_url?: string; active_layer?: string }
+export interface Info { lan_only?: string; address: string; firmware: Firmware; printer: string; generation: number;
+  cameras?: string[]; camera?: string; camera_controls?: boolean; screen_view_only?: boolean;
   limits?: { hotend: number; bed: number } }
 export interface Spool { id: number; name: string; vendor: string; material: string; colour?: string; colours?: string[];
   remaining?: number | null; initial?: number | null; location?: string; filament_id?: number; low?: boolean; use_first?: boolean;

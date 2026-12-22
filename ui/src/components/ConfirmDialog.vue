@@ -29,7 +29,7 @@ function confirm() { close(dialog.input ? dialog.inputValue : true); }
     <template #footer>
       <Button :label="dialog.no ?? t('common.goBack')" severity="secondary" :autofocus="!dialog.input" data-dlg="no" @click="close(dialog.cancelValue)" />
       <Button v-if="!dialog.choices" :label="dialog.yes ?? t('common.ok')" :severity="dialog.danger ? 'danger' : undefined" data-dlg="yes"
-              :disabled="!!dialog.input && !dialog.inputValue.trim()" @click="confirm" />
+              :disabled="!!dialog.input && !dialog.input.optional && !dialog.inputValue.trim()" @click="confirm" />
     </template>
   </Dialog>
 </template>

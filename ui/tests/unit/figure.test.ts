@@ -87,3 +87,11 @@ test('filament nobody has named is drawn, not an empty reel', () => {
   const [t1] = figureSpools([{ ...head('', '#FFFFFF'), unnamed: true }], {}, []);
   assert.deepEqual([t1.empty, t1.colour, t1.material, t1.source], [false, '#FFFFFF', '', 'printer']);
 });
+
+test('the printer\'s gradient colours are marked so on its reel', () => {
+  const heads: Head[] = [{ ...head('PLA'), colours: ['#ff0000', '#0000ff'], gradient: true }, { ...head('PLA'), colours: ['#ff0000', '#0000ff'] },
+    head('PLA'), head('PLA')];
+  const [a, b] = figureSpools(heads, {}, []);
+  assert.equal(a.gradient, true);
+  assert.equal(b.gradient, false);
+});

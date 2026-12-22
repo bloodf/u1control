@@ -13,7 +13,7 @@ import { ask } from '../core/dialog';
 import { t, fmt, tMaybe } from '../core/i18n';
 import { spoolName } from '../core/spool-name';
 import { family, typeOptions } from '../core/logic';
-import { AT_INLET, headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
+import { AT_INLET, colourPaint, headColours, headFraction, headGradient, levelTone, present, spoolFraction } from '../core/spool-level';
 import type { Spool, Tag } from '../app/types';
 
 // One toolhead as a neutral card: a 4 px strip of its filament's colour, the spool, what is left of the linked
@@ -100,6 +100,9 @@ const bound = computed(() => s.bindings[String(i)] ?? null);
 // printer's own colours (every colour of a multi-colour spool, as segments).
 const linked = computed(() => (bound.value != null ? s.spools.find(x => x.id === bound.value) ?? null : null));
 const colours = computed(() => headColours(linked.value, head.value));
+// The printer's colours as one gradient (filament_color_multi mode 1): OuiSlot draws segments, so its strip and reel are
+// painted over (style below).
+const gradient = computed(() => (colours.value && headGradient(linked.value, head.value) ? colourPaint(colours.value, true) : ''));
 // Filament left (headFraction), given to OuiSlot as remaining/initial; null when unknown, which draws the full reel with
 // the unknown badge. The weight line below is ours.
 const fraction = computed(() => headFraction(has.value, linked.value));
@@ -193,7 +196,7 @@ async function savePa() {
 <template>
   <OuiSlot v-if="head" class="hc" :label="`T${n}`" :tool="(n as 1 | 2 | 3 | 4)" :name="head.loaded ? [head.type, head.sub_type].filter(Boolean).join(' ') || t('common.unknown') : has ? t('heads.unnamed') : null"
            :material="head.loaded ? head.vendor || head.type : null" :color="linked?.colour || head.colour || null" :colors="colours"
-           :remaining="fraction" :initial="1" :active="active" :data-unnamed="(has && !head.loaded) || undefined" :empty-label="t('heads.noFilament')" :aria-label="`T${n}`">
+           :remaining="fraction" :initial="1" :active="active" :data-unnamed="(has && !head.loaded) || undefined" :data-gradient="gradient ? '' : undefined" :style="gradient ? { '--hc-gradient': gradient } : undefined" :empty-label="t('heads.noFilament')" :aria-label="`T${n}`">
     <template #state>
       <OuiStatus v-if="!has" state="idle">{{ t('heads.empty') }}</OuiStatus>
       <OuiStatus v-else-if="active && s.status?.state === 'printing'" state="busy">{{ t('status.state.printing') }}</OuiStatus>
@@ -316,6 +319,9 @@ async function savePa() {
 .hc-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--oui-s2); align-items: center; }
 .hc-grid > label { font-size: var(--oui-text-sm); font-weight: 600; color: var(--oui-muted); }
 .hc-grid > .hc-label { font-size: var(--oui-text-sm); font-weight: 600; color: var(--oui-muted); }
+/* A gradient spool (the printer's filament_color_multi mode 1): its colours blend, where OuiSlot draws segments. */
+.hc[data-gradient] .oui-slot-strip { background: var(--hc-gradient) !important; }
+.hc[data-gradient] .oui-spool { --oui-spool-paint: var(--hc-gradient) !important; }
 /* Colour: the spools' colours as swatches, then any other colour (system picker or hex code). */
 .hc-colours { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .hc-sw { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }

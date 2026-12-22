@@ -10,6 +10,7 @@ export interface FigureSpool {
   colour: string | null; /** Multi-colour filament, painted side by side. */ colours: string[] | null;
   /** Filament left, 0..1; null when the weight is unknown. */ fraction: number | null;
   material: string; name: ColourName | null; source: 'spoolman' | 'printer' | 'none';
+  /** The printer's colours run as one gradient (filament_color_multi mode 1). */ gradient?: boolean;
 }
 
 /** '#rgb', '#rrggbb' or '#rrggbbaa' (with or without '#') as [r, g, b] 0..255; null when it isn't a colour. */
@@ -60,6 +61,6 @@ export function figureSpools(heads: Head[] | undefined, bindings: Record<string,
     const printed = (head.colours ?? []).filter(c => parseHex(c));
     const colours = printed.length > 1 ? printed : null;
     return { n: i + 1, empty: false, colour: parseHex(head.colour) ? head.colour : null, colours, fraction: null,
-      material: head.type || '', name: colours ? 'multi' : colourName(head.colour), source: 'printer' };
+      material: head.type || '', name: colours ? 'multi' : colourName(head.colour), source: 'printer', gradient: !!colours && head.gradient === true };
   });
 }
