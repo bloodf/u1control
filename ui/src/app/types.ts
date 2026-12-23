@@ -18,6 +18,8 @@ export interface Status {
   firmware?: Firmware; ace?: Ace | null;
   /** bloodf Extended Firmware (Wave 7): its cameras ('internal', 'usb'), the one shown, controls, remote screen mode */
   cameras?: string[]; camera?: string; camera_controls?: boolean; screen_view_only?: boolean;
+  /** bloodf Wave 7: discovery (its features list gates every part below) and the live parts the status follows */
+  capabilities?: { features?: string[] } | null; wave7?: Wave7 | null;
   /** filament -> toolhead the next print follows (extruder_map_table); [0, 1, 2, 3, …] is the U1's own. */
   extruder_map?: number[] | null;
   read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
@@ -29,7 +31,7 @@ export interface Ace { mode: string; swapping: boolean; heads: Record<string, [n
     drying: { temp: number | null; left: number | null } | null; slots: { material: string; status: string; brand: string; colour: string | null }[] }[] }
 /** fork: paxx12 | bloodf ('' on the official firmware); source_url: the firmware's project page, when it says. */
 export interface Firmware { kind: string; version?: string; fork?: string; source_url?: string; active_layer?: string }
-export interface Info { lan_only?: string; address: string; firmware: Firmware; printer: string; generation: number;
+export interface Info { lan_only?: string; capabilities?: { features?: string[] } | null; address: string; firmware: Firmware; printer: string; generation: number;
   cameras?: string[]; camera?: string; camera_controls?: boolean; screen_view_only?: boolean;
   limits?: { hotend: number; bed: number } }
 export interface Spool { id: number; name: string; vendor: string; material: string; colour?: string; colours?: string[];
@@ -61,3 +63,13 @@ export interface Requirement { id: 'printer_agents' | 'extended_firmware' | 'spo
 export interface PresetMatch { head: number; name: string; source: 'linked' | 'remembered' | 'spooler' | 'auto' | 'none'; score: number | null;
   reasons: unknown; confident: boolean; candidates: { name: string; score: number; reasons: unknown; shown?: string }[]; remembered_key: string;
   /** The name the card shows (a Spooler preset as Spooler/<preset>); name is what is picked and applied. */ shown?: string }
+/** bloodf Extended Firmware Wave 7, as the status carries it (wave7_ops._w7_view): each null where the printer lacks it. */
+export interface Schedule { scheduled: boolean; state: string; filename: string; start_at: number | null; remaining_s: number | null;
+  preheat_lead_s: number | null; preheat_bed_temp: number | null; preheat_chamber_temp: number | null; preheat_started: boolean; error: string }
+export interface NightMode { active: boolean; in_schedule_window: boolean; schedule_enabled: boolean; dim_backlight: boolean; backlight_available: boolean;
+  start_time: string; end_time: string; backlight_pct: number | null; manual_override: boolean | null; error: string }
+export interface Soak { active?: boolean; stage?: string; target_temp?: number; current_temp?: number; hold_remaining_s?: number; elapsed_s?: number }
+export interface PauseAt { enabled?: boolean; target_layer?: number; current_layer?: number; total_layer?: number }
+export interface HealthAlert { code: string; severity: string; message: string }
+export interface Wave7 { schedule?: Schedule | null; night_mode?: NightMode | null; chamber_soak?: Soak | null; pause_at_layer?: PauseAt | null;
+  quiet_mode?: { enabled?: boolean } | null; health_alerts?: HealthAlert[] }

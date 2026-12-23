@@ -136,6 +136,7 @@ class FakePrinter:
         # ("GET" | "POST", path) -> (status, body[, content type]) or a function (query, json body) giving one; served
         # before every other route (the bloodf firmware's endpoints in test_wave7). Each hit: (method, path, body).
         self.routes, self.hits = {}, []
+        self.requests = []   # every request: (method, path with its query), routed or not
         handler = self._handler()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -205,6 +206,7 @@ class FakePrinter:
                 return True
 
             def do_GET(self):
+                fake.requests.append(("GET", self.path))
                 u = urllib.parse.urlsplit(self.path)
                 q = dict(urllib.parse.parse_qsl(u.query))
                 if self._route("GET", u, q):
@@ -270,6 +272,7 @@ class FakePrinter:
                 return self._send(404, {"error": {"message": "not found"}})
 
             def do_POST(self):
+                fake.requests.append(("POST", self.path))
                 u = urllib.parse.urlsplit(self.path)
                 q = dict(urllib.parse.parse_qsl(u.query))
                 body = self._body()

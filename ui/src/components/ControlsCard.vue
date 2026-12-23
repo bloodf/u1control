@@ -7,6 +7,7 @@ import ToggleSwitch from '@orca-plugins/ui-foundation/src/ui/ToggleSwitch.vue';
 import { OuiControlRow, OuiEmpty, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
 import { light, speed as speedIcon, thermometer, wind } from '@orca-plugins/ui-foundation/src/icons';
 import HeaterControl from './HeaterControl.vue';
+import Wave7Controls from './Wave7Controls.vue';
 import { s, run, tracker, controlsOff } from '../app/store';
 import { useSnapBack } from '../core/snapback';
 import { locale, t } from '../core/i18n';
@@ -85,6 +86,7 @@ async function setLight(on: boolean) {
           <ToggleSwitch :key="lightSwitch.key.value" input-id="light" :model-value="!!st.light" :disabled="!!controlsOff || tracker.isBusy('light')" :aria-describedby="why" @update:model-value="setLight" />
         </OuiControlRow>
       </div>
+      <Wave7Controls />
     </div>
     <OuiEmpty v-else-if="s.phase === 'unreachable'" compact state="offline" :title="t('status.noStatus')" />
     <div v-else class="oui-stack u1-skel" aria-busy="true"><span class="oui-skeleton" /><span class="oui-skeleton" /><span class="oui-skeleton" /></div>

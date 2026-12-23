@@ -4,6 +4,7 @@ import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiEmpty, OuiIcon, OuiJob, OuiPanel, OuiReadout, OuiStatus, type OuiState } from '@orca-plugins/ui-foundation/src/components';
 import { calendar, clock, files, hourglass, layers, pause as pauseIcon, play, x } from '@orca-plugins/ui-foundation/src/icons';
 import PrinterFigure from './PrinterFigure.vue';
+import Wave7Job from './Wave7Job.vue';
 import { s, run, tracker, controlsOff, guidedWhy, printing, printerName, stale, printFile, confirmCancel } from '../app/store';
 import { t, tMaybe, fmt } from '../core/i18n';
 
@@ -108,6 +109,7 @@ async function cancel() {
           <template #icon><OuiIcon :icon="files" :size="14" /></template></Button>
       </div>
     </div></div>
+    <Wave7Job v-if="st" />
   </OuiPanel>
 </template>
 

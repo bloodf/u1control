@@ -21,6 +21,7 @@ import SpoolerHint from './SpoolerHint.vue';
 import FoundPrinters from './FoundPrinters.vue';
 import { s, openSettings, cloudSetup, run, hello, controlsOff, printerName, fwText, stale, syncProject, lease, cloudOffline, cloudElsewhere, cloudAccount } from '../app/store';
 import { deviceTab } from '../core/host';
+import { has7, w7 } from '../app/wave7';
 import { exceptionParts, reprintParts } from '../core/logic';
 import { config } from '../app/settings';
 import { CAMERA_FPS } from '../app/camera';
@@ -92,6 +93,7 @@ watch(() => { const st = validateLayout(layout.value, widgets.value, defaults.va
   ids => { s.widgets = ids.split(','); lease(); }, { immediate: true });
 
 const st = computed(() => s.status);
+const healthAlerts = computed(() => (has7('u1_health') ? w7.value?.health_alerts ?? [] : []));
 // What the printer reports is said in words: its own short text and code, never the record it sent.
 const exceptions = computed(() => [...new Set((st.value?.exceptions ?? []).map(x => {
   const { name, code } = exceptionParts(x);
@@ -132,6 +134,11 @@ async function powerDiscard() {
   <OuiBanner :show="!!exceptions.length" tone="error" :title="t('exceptions.title')" dismissible :dismiss-key="`exceptions:${exceptions.join('|')}`" :close-label="t('common.close')" data-test="exceptions">
     <ul class="u1-plain-list"><li v-for="e in exceptions" :key="e">{{ e }}</li></ul></OuiBanner>
   <!-- Not dismissible: it holds the only Resume and Discard controls. -->
+  <!-- bloodf Wave 7 health alerts (eMMC wear, out-of-memory kills, a hot CPU, a rolled back layer): once per set of codes. -->
+  <OuiBanner :show="!!healthAlerts.length" tone="warn" :title="t('w7.health.alertTitle')" dismissible :dismiss-key="`w7-health:${healthAlerts.map(a => a.code).join('|')}`" :close-label="t('common.close')" data-test="w7-health-banner">
+    <ul class="u1-plain-list"><li v-for="a in healthAlerts" :key="a.code">{{ a.message }}</li></ul>
+    <template #actions><Button size="small" severity="secondary" :label="t('w7.health.open')" @click="openSettings('w7-health')" /></template>
+  </OuiBanner>
   <OuiBanner v-if="st?.power_loss" role="note" tone="warn" :icon="zap" :title="t('power.title')" data-test="power-loss">
     <template v-if="interrupted">{{ interrupted }}</template>
     <template #actions>

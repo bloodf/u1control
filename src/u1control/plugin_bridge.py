@@ -9,6 +9,7 @@ import os
 import re
 import threading
 
+import wave7_ops
 from plugin_globals import current as P   # the plugin's globals: set by plugin.py right before it imports this
 
 
@@ -327,7 +328,11 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             raise P.UploadCancelled()
         if start:
             step = "start"
-            client.print_start(name)
+            planned = wave7_ops.read_schedule_line(P._tail_lines(path)) if cloud is None else None
+            if planned:   # bloodf print_schedule: the printer starts it at the time picked in the print setup
+                wave7_ops.arm(client, name, planned)
+            else:
+                client.print_start(name)
             P.show_tab_after_print()
     except PermissionError as e:   # OrcaSlicer's network permission (the cloud's file storage) is still being asked
         # its dialog opens only after this upload failed (U1-052): say plainly what to do; a file's errno stays as is
@@ -630,15 +635,19 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             P.run_off_thread(lambda: client.gcode(script))
         # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
         # the last line names the U1 picked, and the bridge sends it there.
-        delay = (choice or {}).get("delay_s", 0)
+        delay, planned = (choice or {}).get("delay_s", 0), None
         if delay and (busy or elsewhere):   # nothing is started: a stored file gets no stale wait
             P.log("print setup: scheduled start left out of %s: it is stored, not started" % filename)
+        elif delay and bridged and choice.get("printer_schedule"):   # the bridge arms it on the printer once uploaded
+            planned = wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat"))
+            P.log("print setup: %s is scheduled on the printer itself, %dh %02dm from now" % (filename, delay // 3600, delay % 3600 // 60))
         elif delay:
             lines = P.gcode.apply_schedule(lines, delay)
             P.log("print setup: %s is scheduled: it waits %dh %02dm once started" % (filename, delay // 3600, delay % 3600 // 60))
         if not ace or bridged:
             P.gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else
                                                    [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)])
+                        + ([wave7_ops.schedule_line(planned)] if planned else [])
                         + ([P.bridge.route_line(host, P.bridge_key()) if cloud is None else
                             P.bridge.route_line(P.cloud_route(cloud), P.bridge_key(), P.CLOUD_ROUTE)]
                            if bridged else []), newline)
@@ -862,7 +871,8 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
               "features": P.u1.features(commands), "tags": P.rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "ace_mode": (view.get("ace") or {}).get("mode"), "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
               "ui_theme": options["ui_theme"], "top_view": top, "commands": commands,
-              "printers": list(printers), "printer_index": printer_index}
+              "printers": list(printers), "printer_index": printer_index,
+              "printer_schedule": wave7_ops.schedules_itself(P._service, host, P.settings.same_printer)}
     basic = {p[0] for p in P.u1.PREFERENCES if p[4]}
 
     def reread(picked_client, picked_host, picked_view):
@@ -886,6 +896,10 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
         % (P.time.monotonic() - started, "from the tab" if known is not None else "asked"))
     choice = P.ask_setup(job, cancelled, filaments, view["heads"], mapping, offered,
                        P.settings.setup_purifier(options), client, extras, options["ui_language"], host)
+    picked = (choice.get("printer") or {}).get("host") or host
+    if choice.get("delay_s") and wave7_ops.schedules_itself(P._service, picked, P.settings.same_printer):
+        # bloodf print_schedule: the printer keeps the start (it survives a restart); no wait in the G-code
+        choice = {**choice, "printer_schedule": True, "start_at": round(P.time.time() + choice["delay_s"], 1)}
     return {"commands": commands, **choice}   # remembered by the caller once the print was accepted
 
 
@@ -961,6 +975,18 @@ def _schedule_delay(schedule):
     return delay
 
 
+def _preheat(schedule):
+    """The window's optional preheat for a start the printer keeps itself: {"bed": deg C, "lead_min": minutes before}
+    as print_schedule's preheat_bed_temp and preheat_lead_s; None when not asked for."""
+    pre = schedule.get("preheat") if isinstance(schedule, dict) else None
+    if pre is None:
+        return None
+    bed, lead = (pre.get("bed"), pre.get("lead_min")) if isinstance(pre, dict) else (None, None)
+    if type(bed) is not int or not 30 <= bed <= P.u1.BED_MAX or type(lead) is not int or not 1 <= lead <= 120:
+        raise P.PrinterError(P.tr(SCHEDULE_BAD))
+    return {"preheat_bed_temp": bed, "preheat_lead_s": lead * 60}
+
+
 def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_default, ace=False):
     """The window's answer, checked: toolheads in range, warnings acknowledged for the toolheads shown last,
     only offered options (u1.pick_prefs), the exhaust fan left out while the cover recirculates. ace: multiACE
@@ -988,6 +1014,7 @@ def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_d
     if delay and ace:   # multiACE's files stay as sliced
         raise P.PrinterError(P.tr(SCHEDULE_ACE))
     return {"map": final, "prefs": picked, "purifier": purifier, "heads": shown, "delay_s": delay,
+            "preheat": _preheat(answer.get("schedule")) if delay else None,
             "remember": remember if isinstance(remember, bool) else remember_default}
 
 
@@ -1013,6 +1040,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         "ace_advice": extras.get("ace_advice") or [],
         "pa": {str(t): v for t, v in (extras.get("pa") or {}).items()}, "stored_pa": bool(extras.get("stored_pa")),
         "printers": [{"name": p["name"], "address": p["host"]} for p in printers], "printer_index": extras.get("printer_index", 0),
+        "printer_schedule": bool(extras.get("printer_schedule")),
     }
     html = P.page_html("setup", data, language=language, theme=extras.get("ui_theme", "auto"))
     if len(html.encode("utf-8")) > P.SETUP_PAGE_LIMIT and (data["job"] or {}).get("preview"):

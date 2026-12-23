@@ -31,6 +31,7 @@ import spoolman as sm
 import u1
 import usage
 import wave7
+from wave7_ops import Wave7Mixin
 from camera import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA, Camera, ext_snapshot, snapshot  # noqa: F401  (the paths: fleet, mcp_ops)
 from files import GCODE_ROOT, FilesMixin, _local_name, _new_file, _safe_path, download_folder  # noqa: F401  (_safe_path: used by tests and callers)
 from moonraker import REACH_REASONS, Moonraker, PrinterError
@@ -209,7 +210,7 @@ def connect(host, api_key=""):
     return Moonraker(host, api_key)
 
 
-class Service(FilesMixin, usage.UsageMixin, StockMixin):
+class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
     def __init__(self, publish, log=print, client_factory=connect, ledger_path=None, spool_cache_path=None):
         self.publish = publish
         self._cache_saved = None
@@ -280,6 +281,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.screen_digest = None
         # bloodf Extended Firmware (Wave 7), read at connect; the stock firmware and paxx12's keep these defaults
         self.capabilities, self.spoollink, self.cameras = None, None, ["internal"]
+        self._w7, self._w7_at, self._w7_gone = {}, {}, {}   # Wave 7 reads in the status (wave7_ops)
         self.camera_id, self.screen_view_only = "internal", False
 
     # ------------------------------------------------------------------ plumbing
@@ -552,7 +554,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     not self.firmware_sure and time.monotonic() >= self.firmware_retry_at)
             if check:
                 self.cmd_connect()
-            status = client.query(u1.STATUS_OBJECTS)
+            status = client.query({**u1.STATUS_OBJECTS, **self._w7_objects()})   # {} on stock and paxx12
             if not self._current(gen):
                 return   # the target changed while we were asking: this answer is about the old printer
             view = u1.with_ace_labels(u1.summarize(status), client)
@@ -567,7 +569,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             for name, step in (("cloud links", lambda: self._move_cloud_links(view["heads"], gen)),
                                ("spool follow", lambda: self._spoolman_follow(view, gen)),
                                ("location mirror", lambda: self._mirror_locations(view.get("spool_ids"), gen)),
-                               ("usage ledger", lambda: self._observe_jobs(target, view))):
+                               ("usage ledger", lambda: self._observe_jobs(target, view)),
+                               ("wave7", lambda: self._w7_poll(client, gen, status))):
                 try:
                     step()
                 except Exception as e:
@@ -1037,6 +1040,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if sure or self.firmware["kind"] != "extended":   # no answer never turns Extended back into stock
                 self.firmware = firmware
                 self.capabilities = caps
+                self._w7, self._w7_at, self._w7_gone = {}, {}, {}   # read again for what it lists now
                 self.spoollink = extras.get("spoollink")
                 self.cameras = extras.get("cameras") or ["internal"]
                 self.screen_view_only = extras.get("view_only") is True
@@ -1077,7 +1081,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             caps = self.capabilities
             return {"capabilities": caps, "spoollink": self.spoollink, "cameras": list(self.cameras),
                     "camera": self.camera_id, "screen_view_only": self.screen_view_only,
-                    "camera_controls": wave7.has_feature(caps, "camera_controls")}
+                    "camera_controls": wave7.has_feature(caps, "camera_controls"), **self._w7_view()}
 
     def _screen_mode(self, client, gen):
         view_only = self._optional("screen mode", lambda: wave7.screen_view_only(client, self.capabilities), False)

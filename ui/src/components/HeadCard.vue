@@ -6,6 +6,7 @@ import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
 import { groupByColour, normHex, OuiHint, OuiIcon, OuiLevel, OuiPresetMatch, OuiSlot, OuiSpool, OuiSpoolPick, OuiStatus, OuiSwatch, type OuiSpoolPickLabels } from '@orca-plugins/ui-foundation/src/components';
 import { chevronDown, download, home as parkIcon, upload, warning } from '@orca-plugins/ui-foundation/src/icons';
 import HeaterControl from './HeaterControl.vue';
+import RfidStudio from './RfidStudio.vue';
 import { config } from '../app/settings';
 import { s, run, tracker, busy, controlsOff, loadSpools, relink, guidedWhy, pickPreset } from '../app/store';
 import { presetLabel } from '../core/match';
@@ -273,6 +274,7 @@ async function savePa() {
               :data-focus-key="`edit:${i}`" :data-edit="i" @click="startEdit" />
       <Button size="small" severity="secondary" text :label="t('heads.readTag')" :aria-label="t('heads.rfidLabel', { n })" :disabled="!!controlsOff || tracker.isBusy(`rfid:${i}`)" :aria-describedby="offWhy"
               :loading="tracker.isBusy(`rfid:${i}`)" :data-focus-key="`rfid:${i}`" :data-rfid="i" @click="rfid" />
+      <RfidStudio :index="i" />
     </template>
   </OuiSlot>
 </template>

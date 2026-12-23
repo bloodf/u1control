@@ -114,7 +114,12 @@ const startOptions = computed(() => (['now', 'at', 'delay'] as const).map(v => (
 // A busy U1 starts nothing and multiACE's files stay as sliced: no wait is offered or sent.
 const scheduling = computed(() => !busy.value && !multiace.value && startWhen.value !== 'now');
 const startDelay = (now: number) => (scheduling.value ? scheduleDelay(startWhen.value, startAt.value, startHours.value, startMinutes.value, now) : 0);
-const startBad = computed(() => startDelay(clock.value) === null);
+// bloodf print_schedule: the printer keeps the start itself (no wait in the file), and may preheat the bed first.
+const ownSchedule = computed(() => !!(D as { printer_schedule?: boolean }).printer_schedule && printerIndex.value === (D.printer_index ?? 0));
+const preheatOn = ref(false), preheatBed = ref<number | string>(60), preheatLead = ref<number | string>(15);
+const preheatBad = computed(() => ownSchedule.value && scheduling.value && preheatOn.value && !(Number.isInteger(+preheatBed.value) && +preheatBed.value >= 30 && +preheatBed.value <= 110
+  && Number.isInteger(+preheatLead.value) && +preheatLead.value >= 1 && +preheatLead.value <= 120));
+const startBad = computed(() => startDelay(clock.value) === null || preheatBad.value);
 const canSend = computed(() => !sent.value && !switching.value && !offline.value && !startBad.value && (!warnings.value.length || acked.value));
 // Busy is said once, by the banner; Apply points at it.
 const why = computed(() => (sent.value ? '' : warnings.value.length && !acked.value ? t('setup.needAck') : startBad.value ? t('setup.start.invalid') : ''));
@@ -199,7 +204,7 @@ function send() {
   const out: Record<string, Pref> = { ...prefs };
   if (recirculating.value) delete out.exhaust_fan;   // the plugin drops it too (u1.exhaust_blocked)
   bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value,
-    stored_pa: !!paText.value && storedPa.value, ...(delay ? { schedule: { mode: startWhen.value, delay_s: delay } } : {}), ...(printers.length ? { printer: printerIndex.value } : {}) });
+    stored_pa: !!paText.value && storedPa.value, ...(delay ? { schedule: { mode: startWhen.value, delay_s: delay, ...(ownSchedule.value && preheatOn.value ? { preheat: { bed: +preheatBed.value, lead_min: +preheatLead.value } } : {}) } } : {}), ...(printers.length ? { printer: printerIndex.value } : {}) });
 }
 const cancel = () => { if (!sent.value) bridge.submit({ cancelled: true }); };
 const openSettings = () => bridge.post({ open_settings: true });
@@ -359,7 +364,14 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
                                         :aria-invalid="startBad || undefined" data-test="start-minutes" />{{ t('setup.start.minutes') }}</label>
         </template>
       </div>
-      <p v-if="scheduling" class="u1-note" data-test="start-hint">{{ t('setup.start.hint') }}</p>
+      <p v-if="scheduling" class="u1-note" data-test="start-hint">{{ t(ownSchedule ? 'w7.setup.ownHint' : 'setup.start.hint') }}</p>
+      <div v-if="scheduling && ownSchedule" class="su-start-row" data-test="start-preheat">
+        <label class="su-check"><input v-model="preheatOn" type="checkbox" :disabled="sent" />{{ t('w7.setup.preheat') }}</label>
+        <template v-if="preheatOn">
+          <label class="su-check"><input v-model="preheatBed" type="number" min="30" max="110" step="1" class="su-input su-num" :disabled="sent" :aria-invalid="preheatBad || undefined" data-test="preheat-bed" />°C</label>
+          <label class="su-check"><input v-model="preheatLead" type="number" min="1" max="120" step="1" class="su-input su-num" :disabled="sent" :aria-invalid="preheatBad || undefined" data-test="preheat-lead" />{{ t('w7.setup.minBefore') }}</label>
+        </template>
+      </div>
     </div>
 
     <div class="su-send">
