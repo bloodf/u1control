@@ -85,8 +85,8 @@ def model_id(profile_dirs=(), version=""):
             return found
     return version_model_id(version) or U1_MODEL_ID
 CHAMBER_LIGHT = "chamber_light"
-# The stock firmware's camera picture, renewed only for ~60 s after camera.start_monitor (u1control's own camera does the
-# same keepalive, service.py CAMERA_KEEPALIVE)
+# The stock firmware's camera picture, renewed until 361 s after the last camera.start_monitor; camera.stop_monitor doesn't
+# end it sooner (u1control's own camera does the same keepalive, camera.py CAMERA_KEEPALIVE)
 STOCK_CAMERA = "/server/files/camera/monitor.jpg"
 MONITOR_EVERY = 50.0    # s between camera.start_monitor requests while the Device tab shows the camera
 MONITOR_WATCHED = 10.0  # s since the Device tab last asked for the camera URL that still count as "showing it"

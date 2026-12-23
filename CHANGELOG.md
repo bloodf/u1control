@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- AI assistants: the camera snapshot on the official firmware is a current picture. It could be the last picture of
+  the camera's previous run, hours old.
+
 ## [0.44.0] - 2026-12-23
 
 ### Added

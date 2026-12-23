@@ -182,6 +182,25 @@ class Ops(unittest.TestCase):
         with open(reply["path"], "rb") as f:
             self.assertEqual(f.read(), JPEG)
 
+    def test_stock_camera_snapshot_is_a_new_picture(self):
+        """Official firmware: monitor.jpg still holds the previous run's last picture for about 0.6 s after
+        camera.start_monitor, so the snapshot waits for one that differs from it."""
+        old, new = JPEG + b"old", JPEG + b"new"
+        served, calls = iter([old, old, old, new]), []
+
+        class Client:
+            def raw(self, method, path, **kw):
+                if path == mcp_ops.EXT_CAMERA:
+                    raise mcp_ops.PrinterError("no Extended Firmware camera")
+                return next(served), {}
+
+            def ws_call(self, method, params, timeout=None):
+                calls.append(method)
+
+        with mock.patch.object(mcp_ops.time, "sleep"):
+            self.assertEqual(mcp_ops.Ops._picture(Client()), new)
+        self.assertEqual(calls, ["camera.start_monitor"])
+
     def test_files_and_toolheads(self):
         files = self.run_op("files", {"limit": 1})
         self.assertEqual((files["folders"], [f["name"] for f in files["files"]], files["more"]), (["sub"], ["b.gcode"], 1))
