@@ -56,14 +56,31 @@ def http_error(code, body, ctype):
 class Detection(unittest.TestCase):
     def test_stock_paxx12_and_bloodf(self):
         self.assertEqual(u1.detect_firmware({"software_version": "2.0.0.205"}),
-                         {"kind": "stock", "version": "2.0.0.205", "fork": "", "source_url": "", "active_layer": ""})
+                         {"kind": "stock", "version": "2.0.0.205", "fork": "", "brand": "", "source_url": "",
+                          "active_layer": ""})
         paxx = u1.detect_firmware({"software_version": "2.0.0-paxx12-24"}, {"Version": "2.0.0-paxx12-24", "Profile": "extended"})
-        self.assertEqual((paxx["kind"], paxx["fork"]), ("extended", "paxx12"))
+        self.assertEqual((paxx["kind"], paxx["fork"], paxx["brand"]), ("extended", "paxx12", ""))
         nested = u1.detect_firmware({}, NESTED_STATUS)
-        self.assertEqual(nested, {"kind": "extended", "version": "2.1.0", "fork": "bloodf", "active_layer": "7.0.3",
-                                  "source_url": "https://github.com/bloodf/SnapmakerU1-Extended-Firmware"})
+        self.assertEqual(nested, {"kind": "extended", "version": "2.1.0", "fork": "bloodf", "brand": "ForgeU1",
+                                  "active_layer": "7.0.3", "source_url": "https://github.com/bloodf/SnapmakerU1-Extended-Firmware"})
         self.assertEqual(u1.detect_firmware({"software_version": "2.1.0"}, {}, CAPS)["fork"], "bloodf")
         self.assertEqual(u1.detect_firmware({}, {"Source": "javascript:alert(1)"})["source_url"], "")
+
+    def test_forgeu1_with_and_without_capabilities(self):
+        info = {"software_version": "2.2.0-forgeu1-1"}
+        caps = {**CAPS, "version": "2.2.0-forgeu1-1", "brand": "ForgeU1", "source_url": "https://github.com/bloodf/ForgeU1"}
+        for got in (u1.detect_firmware(info), u1.detect_firmware(info, None, caps)):
+            self.assertEqual((got["kind"], got["fork"], got["brand"], got["version"]),
+                             ("extended", "bloodf", "ForgeU1", "2.2.0-forgeu1-1"))
+        self.assertEqual(u1.detect_firmware(info, None, caps)["source_url"], "https://github.com/bloodf/ForgeU1")
+        self.assertEqual(u1.detect_firmware({"software_version": "2.1.0-bloodf-3"})["brand"], "ForgeU1")
+        only_brand = u1.detect_firmware({"software_version": "2.2.0"}, None, {"brand": "ForgeU1"})
+        self.assertEqual((only_brand["kind"], only_brand["fork"]), ("extended", "bloodf"))
+        # paxx12 and stock never pick up the ForgeU1 brand
+        paxx = u1.detect_firmware({"software_version": "2.0.0-paxx12-24"}, {"Version": "2.0.0-paxx12-24"})
+        self.assertEqual((paxx["kind"], paxx["fork"], paxx["brand"]), ("extended", "paxx12", ""))
+        stock = u1.detect_firmware({"software_version": "2.0.0.205"}, None, {})
+        self.assertEqual((stock["kind"], stock["fork"], stock["brand"]), ("stock", "", ""))
 
     def test_ext_facts_takes_text_only(self):
         self.assertEqual(u1.ext_facts(NESTED_STATUS)["Profile"], "extended")
@@ -323,6 +340,11 @@ class StockAndPaxx12(unittest.TestCase):
         svc, pub = make_service(self, fake, spoolman_url="http://" + fake.host)
         info = call(self, svc, pub, "connect")["result"]
         self.assertEqual((info["firmware"]["fork"], info["capabilities"], info["spoollink"]), ("paxx12", None, None))
+        asked = {path.split("?")[0] for _, path in fake.requests}
+        self.assertFalse(asked & {"/server/spoollink/status", "/screen/mode", "/server/webcams/list"}, asked)
+        svc.screen_mode_due = True
+        svc._screen_mode(svc._client(), svc.generation)
+        self.assertNotIn("/screen/mode", {path.split("?")[0] for _, path in fake.requests})
         svc.cmd_spools()
         svc._bind(0, svc.cached_spool(7))
         self.assertIn("SET_SPOOL_ID CHANNEL=0 SPOOL_ID=7", fake.scripts)

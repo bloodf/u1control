@@ -446,6 +446,17 @@ RU.update({   # scheduled start (print setup)
         "в этом G-code уже задан запланированный запуск; нарежьте модель заново, чтобы выбрать время начала. Ничего не отправлено",
 })
 
+RU.update({   # recording an unconfirmed use by hand (usage_book)
+    'That unconfirmed entry is already being recorded in Spoolman.':
+        'Эта неподтверждённая запись уже списывается в Spoolman.',
+    'That spool is archived in Spoolman; nothing was recorded.':
+        'Эта катушка в Spoolman в архиве; ничего не списано.',
+    "This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand.":
+        'Эту запись нельзя списать отсюда: возможно, она уже есть в Spoolman. Проверьте эту катушку вручную.',
+    'That entry belongs to another spool; nothing was recorded.':
+        'Эта запись относится к другой катушке; ничего не списано.',
+})
+
 from i18n_text_wave7 import WAVE7  # noqa: E402
 
 RU.update({key: langs["ru"] for key, langs in WAVE7.items()})

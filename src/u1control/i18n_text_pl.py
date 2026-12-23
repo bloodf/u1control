@@ -360,3 +360,14 @@ PL.update({   # scheduled start (print setup)
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "ten G-code ma już zaplanowany start; potnij model ponownie, aby wybrać godzinę rozpoczęcia. Nic nie wysłano",
 })
+
+PL.update({   # recording an unconfirmed use by hand (usage_book)
+    'That unconfirmed entry is already being recorded in Spoolman.':
+        'Ten niepotwierdzony wpis jest już zapisywany w Spoolmanie.',
+    'That spool is archived in Spoolman; nothing was recorded.':
+        'Ta szpula jest zarchiwizowana w Spoolmanie; niczego nie zapisano.',
+    "This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand.":
+        'Tego wpisu nie można zapisać stąd: Spoolman może już go mieć. Sprawdź tę szpulę ręcznie.',
+    'That entry belongs to another spool; nothing was recorded.':
+        'Ten wpis dotyczy innej szpuli; niczego nie zapisano.',
+})

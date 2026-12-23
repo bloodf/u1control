@@ -576,21 +576,25 @@ def ext_facts(ext_status):
 
 
 def detect_firmware(printer_info, ext_status=None, capabilities=None):
-    """{'kind': 'extended'|'stock', 'version', 'fork': 'paxx12'|'bloodf'|'', 'source_url', 'active_layer'}.
+    """{'kind': 'extended'|'stock', 'version', 'fork': 'paxx12'|'bloodf'|'', 'brand', 'source_url', 'active_layer'}.
     Extended writes '-paxx12' into /etc/FULLVERSION, which Klipper reports as software_version; a Firmware Config API
-    answer confirms it. The bloodf fork says so in GET /firmware-config/api/capabilities (fork) or its Source."""
+    answer confirms it. ForgeU1 (the bloodf fork) says so in GET /firmware-config/api/capabilities (fork, brand) or
+    its Source, and versions it '-forgeu1-' (older builds '-bloodf-')."""
     version = str((printer_info or {}).get("software_version") or "")
     facts, caps = ext_facts(ext_status), capabilities if isinstance(capabilities, dict) else {}
     low = version.lower()
-    bloodf = caps.get("fork") == "bloodf" or "bloodf" in low
-    extended = bloodf or "paxx12" in low or isinstance(ext_status, dict)
+    brand = str(caps.get("brand") or "").strip()[:64]
+    forgeu1 = caps.get("fork") == "bloodf" or brand.lower() == "forgeu1" or "forgeu1" in low or "bloodf" in low
+    extended = forgeu1 or "paxx12" in low or isinstance(ext_status, dict)
     version = version or str(facts.get("Version") or caps.get("version") or "")
     source = str(caps.get("source_url") or facts.get("Source") or "").strip()
     source = source if source.startswith("https://") and len(source) < 256 else ""   # a link the page opens
-    bloodf = bloodf or "/bloodf/" in source.lower()
+    forgeu1 = forgeu1 or "/bloodf/" in source.lower()
+    extended = extended or forgeu1
     layer = str(caps.get("active_layer") or facts.get("Active Layer") or "").strip()[:64]
     return {"kind": "extended" if extended else "stock", "version": version,
-            "fork": "bloodf" if bloodf else "paxx12" if extended else "", "source_url": source, "active_layer": layer}
+            "fork": "bloodf" if forgeu1 else "paxx12" if extended else "",
+            "brand": brand or ("ForgeU1" if forgeu1 else ""), "source_url": source, "active_layer": layer}
 
 
 # --------------------------------------------------------------------- mapping

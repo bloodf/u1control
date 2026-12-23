@@ -29,8 +29,9 @@ export interface Status {
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;
   units: { index: number; name: string; connected: boolean; temp: number | null; humidity: number | null; dryer: boolean;
     drying: { temp: number | null; left: number | null } | null; slots: { material: string; status: string; brand: string; colour: string | null }[] }[] }
-/** fork: paxx12 | bloodf ('' on the official firmware); source_url: the firmware's project page, when it says. */
-export interface Firmware { kind: string; version?: string; fork?: string; source_url?: string; active_layer?: string }
+/** fork: paxx12 | bloodf ('' on the official firmware); brand: 'ForgeU1' on the bloodf fork ('' otherwise);
+ *  source_url: the firmware's project page, when it says. */
+export interface Firmware { kind: string; version?: string; fork?: string; brand?: string; source_url?: string; active_layer?: string }
 export interface Info { lan_only?: string; capabilities?: { features?: string[] } | null; address: string; firmware: Firmware; printer: string; generation: number;
   cameras?: string[]; camera?: string; camera_controls?: boolean; screen_view_only?: boolean;
   limits?: { hotend: number; bed: number } }
@@ -44,7 +45,13 @@ export interface StockView {
   same_spoolman: boolean | null; usage: string; bindings: Record<string, number>;
 }
 export interface UsageEntry { id: string; at: number | null; spool?: number | null; grams?: number; head?: number; file?: string;
-  error?: string; printer?: string; printer_name?: string; acknowledged_at?: number; spool_name?: string }
+  error?: string; printer?: string; printer_name?: string; acknowledged_at?: number; spool_name?: string;
+  /** Recordable in Spoolman from the page (usage_book): no Spoolman call was made for it ("restart" / "unseen"). */
+  can_book?: boolean;
+  /** For the Spoolman and the printer the page shows: its spool list and toolhead links apply. */
+  same_spoolman?: boolean; same_printer?: boolean;
+  /** Recorded in Spoolman from the page at this time (acknowledged entries). */
+  booked_at?: number }
 export interface UsageView { pending: { file: string; printer: string }[]; unconfirmed: UsageEntry[]; acknowledged: UsageEntry[];
   acknowledged_total: number; save_error: string; restore_notice: string }
 export interface Automation { key: string; label: string; help: string; automagic: unknown; choices: string[] | null }

@@ -168,8 +168,15 @@ What u1control books, and when:
   printer, file, toolhead, spool and grams. `cmd usage` returns them with the ledger's notices (file set
   aside, unreadable entries skipped, can't be saved). After checking the spool in Spoolman yourself,
   `cmd usage_ack {id}` moves the entry to `acknowledged` in the same file with `acknowledged_at`. That is
-  a local note only: it sends nothing to Spoolman and is not a confirmation from Spoolman. There is no
-  "book it now" action, because u1control can't prove the earlier call wasn't applied.
+  a local note only: it sends nothing to Spoolman and is not a confirmation from Spoolman.
+- `cmd usage` marks each entry `can_book` only when no Spoolman call was made for it: `error` is
+  `restart` (finished while OrcaSlicer was closed) or `unseen`, with grams and a Spoolman address. After
+  the user confirms, `cmd usage_book {id, spool_id?}` reads the spool in that Spoolman first (reachable,
+  present, not archived; nothing changes when it isn't), saves the entry as tried (`closed`), then sends
+  one "use" call. Success moves the entry to `acknowledged` with `booked_at` and writes a receipt to
+  `prints.json`; a failure leaves it listed with Spoolman's reason, no longer recordable. Entries whose
+  call was tried (`closed`, a Spoolman reason, older text) are never offered: u1control can't prove that
+  call wasn't applied. Spoolman addresses reach the page without credentials.
 
 ### Confirmed weights in Spooler Statistics
 
@@ -182,7 +189,7 @@ The file has schema `u1control-prints`, version 1 and a `prints` list of up to 2
 record has a stable job `id`, `started_at` and `finished_at` in Unix seconds, a normalized file name
 without its folders, a printer label and `slots` of zero-based head, spool ID and confirmed grams.
 A later successful head updates the same print. Cancelled, unseen and unconfirmed use contributes
-no rows. The private ledger preserves the receipts across restarts, including a failed local copy.
+no rows, until the user records it in Spoolman from the U1 Control tab (`usage_book`). The private ledger preserves the receipts across restarts, including a failed local copy.
 
 `server` is the SHA-256 hex digest of the normalized Spoolman origin. `job_key` hashes the normalized
 printer address, a zero byte and the normalized printer file path as UTF-8. A port or folder change

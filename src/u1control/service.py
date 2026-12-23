@@ -47,8 +47,9 @@ URGENT = ("emergency_stop", "pause", "cancel")   # never wait behind the command
 FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete")
 SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
-DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "snapshot", "bed_mesh")  # own short-lived thread
-# ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman;
+DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "usage_book", "snapshot", "bed_mesh")  # own short-lived thread
+# ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman; "usage_book"
+# talks to Spoolman directly, never the printer, for one entry the user confirmed;
 # "snapshot" only writes a camera picture to a local file)
 THUMB_QUEUE = 8             # thumbnails waiting at most; the page asks for a few at a time
 EXT_SCREEN = "/screen/snapshot"    # Extended Firmware remote screen (touchscreen mirror), PNG
@@ -1029,7 +1030,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
         status, conclusive = ext.Extended(client).probe()
         caps = self._optional("capabilities", lambda: ext.Extended(client).capabilities()) if status is not None else None
         firmware = u1.detect_firmware(info, status, caps)
-        extras = self._wave7_probe(client, caps) if firmware["kind"] == "extended" else {}
+        # only a printer whose capabilities answered (ForgeU1) is asked for its own parts: paxx12 and stock get nothing new
+        extras = self._wave7_probe(client, caps) if firmware["kind"] == "extended" and isinstance(caps, dict) else {}
         if getattr(client, "read_only", False) is True and not firmware["version"]:   # Snapmaker Orca's: no version
             firmware = {"kind": "unknown", "version": ""}
         commands = self._commands(client)
@@ -1084,6 +1086,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
                     "camera_controls": wave7.has_feature(caps, "camera_controls"), **self._w7_view()}
 
     def _screen_mode(self, client, gen):
+        if not isinstance(self.capabilities, dict):   # paxx12: no /screen/mode to ask
+            return
         view_only = self._optional("screen mode", lambda: wave7.screen_view_only(client, self.capabilities), False)
         with self.lock:
             if gen == self.generation:
@@ -1343,7 +1347,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
         try:
             client.raw("POST", "%s?%s" % (EXT_TOUCH, query), b"", timeout=4)
         except PrinterError as e:
-            if e.status != 403 or not wave7.screen_view_only(client):
+            if e.status != 403 or not isinstance(self.capabilities, dict) or not wave7.screen_view_only(client):
                 raise
             with self.lock:
                 self.screen_view_only = True

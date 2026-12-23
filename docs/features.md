@@ -288,7 +288,9 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
     material and grams left. Pick a spool and its filament is written to the head. Change the filament
     on the printer and the closest spool is linked. For prints sent through the U1 print setup, each
     head's estimated filament use is recorded when the print finishes (stock firmware; see
-    [the Spooler contract](spooler-contract.md#filament-use) for what is and isn't covered).
+    [the Spooler contract](spooler-contract.md#filament-use) for what is and isn't covered). A print that
+    finished while OrcaSlicer was closed is listed under unconfirmed filament use; **Record in Spoolman** records
+    it there once, after you confirm. A Spoolman call that failed is never sent again: check that spool by hand.
   - With the Extended Firmware: the printer's touchscreen (Remote Screen), live, and tappable with a mouse or touch
     (the keyboard can't operate it).
   - Resume or discard a print interrupted by a power cut, and see the printer's error list.
@@ -336,6 +338,33 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
   <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/firmware-support-dark.png">
   <img src="../assets/diagrams/firmware-support-light.png" alt="Features on stock firmware and on Extended Firmware">
 </picture>
+
+U1 Control works on three firmwares and finds out which one the printer runs on every connection:
+
+| Firmware | How U1 Control tells | What it uses |
+|---|---|---|
+| Stock Snapmaker firmware | No Firmware Config API answer | Moonraker and Klipper only. Nothing below is asked. |
+| [paxx12 U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) | `-paxx12` in the version, or a Firmware Config API answer | The firmware settings, Remote Screen and the extra RFID tag formats. `GET /firmware-config/api/capabilities` answers 404, so nothing from ForgeU1 is asked. |
+| [ForgeU1](https://github.com/bloodf/ForgeU1) (recommended) | `fork: "bloodf"` or `brand: "ForgeU1"` in `GET /firmware-config/api/capabilities`, `-forgeu1-` (older builds `-bloodf-`) in the version, or a `/bloodf/` project page | Everything paxx12's firmware offers, plus the parts below. |
+
+ForgeU1 ([forgeu1.vercel.app](https://forgeu1.vercel.app)) is the recommended firmware: the printer and U1 Control stay in full sync, and the tab gets the features below. Nothing below is asked unless the printer answers `GET /firmware-config/api/capabilities`, and each part with a capability name is used only when the printer lists it in that answer's `features`. A printer without that answer (stock, paxx12, Snapmaker Cloud) shows none of them and is asked nothing new. A listed endpoint that answers 404 is shown as not supported, not as a fault. **Settings > About > Requirements** names ForgeU1 next to the version, and **Settings > Printer > Firmware** links the firmware's own project page.
+
+| ForgeU1 feature | Capability | Where | What it does |
+|---|---|---|---|
+| Print scheduler | `print_schedule` | Print setup, job card | A scheduled start is handed to the printer, with an optional bed preheat a set number of minutes before. The printer keeps it through a restart, and the file holds no wait. The printer agent and the print bridge arm it too. The job card shows the armed start, a missed start and **Cancel the scheduled print**. Other printers keep the G-code wait. |
+| RFID Studio | `rfid_api` | Toolhead card | **Inspect tag** shows the chip, whether it is writable, free space and what is on it. **Write tag** writes an OpenSpool record filled from the linked Spoolman spool (nozzle and bed limits too), with progress, **Stop writing the tag** and a re-read after. |
+| SpoolLink | `GET /server/spoollink/status` (`assign_supported`) | Toolhead card | Assigns a Spoolman spool to a toolhead on the printer directly, with `SET_SPOOL_ID` as the fallback. The Spoolman location mirror is skipped when SpoolLink already does it. |
+| USB camera and camera controls | `cameras` list, `camera_controls` | Camera widget | A second camera at `/webcam2/` next to the internal one, picked when both are there, and the camera's own controls. A 401 or 403 says the camera needs a sign-in. |
+| Remote Screen view-only | `GET /screen/mode` | Printer screen widget | The picture stays; touches are not sent. |
+| Chamber soak | `chamber_soak` | Controls widget | Start a soak with a chamber target and hold time, follow heating, holding and ready, or cancel it. |
+| Night mode | `night_mode_schedule` | Controls widget | Turn night mode on or off, or set it on every night between two times, with the touchscreen dimmed to a chosen brightness. |
+| Pause at layer | `pause_at_layer` | Job card | Pause the running print at a chosen layer, or cancel that pause. |
+| AI defect checks | `ai_detection` | Settings > Printer, job card | Detector state, spaghetti, foreign object and nozzle clump checks on or off, sensitivity, and **Check bed now** or **Check for spaghetti** on demand. A 409 says the printer is busy. |
+| Quick reprint preflight | `print_preflight`, `quick_reprint` | Job card | The printer's own check of the last file before a reprint. When it finds differences, U1 Control lists them and asks before **Start anyway**. |
+| Hardware health | `u1_health` | Settings > Printer, Dashboard | eMMC wear, memory and swap, out-of-memory kills, electronics temperatures, the active and previous firmware layer, and tool changes with their errors. A problem shows an alert on the Dashboard. |
+| Calibration and shaper graphs | `calibration_api` | Settings > Printer | Smart Flow state per toolhead (reset, mark valid, save K to the spool), Input Shaper results and graphs per axis, Phase Stepping state, and an Adaptive PA sweep for a chosen toolhead and nozzle temperature. |
+
+ForgeU1 also sends the paxx12 firmware's data in a newer shape (nested status sections, settings and options that each say whether they may change during a print, optional inputs, its own actions and downloads, plain-text error bodies), the purifier exhaust lock with a way back to automatic, the mainboard temperature and gradient multi-colour spools. U1 Control reads both shapes.
 
 ## Automagic and Expert
 

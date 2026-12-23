@@ -1424,6 +1424,29 @@ MESSAGES.update({
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent": {**_m("este G-code já tem um início agendado; fatie novamente para escolher quando começar. Nada foi enviado", "este G-code ya tiene un inicio programado; lamínelo de nuevo para elegir cuándo empieza. No se ha enviado nada", "dieser G-Code enthält bereits einen geplanten Start; slicen Sie erneut, um den Zeitpunkt zu wählen. Es wurde nichts gesendet", "此 G-code 已包含定时开始；请重新切片以选择开始时间。未发送任何内容"), "pl": PL["this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent"], "cs": CS["this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent"], "ru": RU["this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent"]},
 })
 
+MESSAGES.update({   # recording an unconfirmed use by hand (usage_book)
+    'That unconfirmed entry is already being recorded in Spoolman.': {**_m('Esse lançamento não confirmado já está sendo lançado no Spoolman.',
+        'Esa entrada sin confirmar ya se está registrando en Spoolman.',
+        'Dieser unbestätigte Eintrag wird bereits in Spoolman eingetragen.',
+        '该未确认记录正在记入 Spoolman。'),
+        "pl": PL['That unconfirmed entry is already being recorded in Spoolman.'], "cs": CS['That unconfirmed entry is already being recorded in Spoolman.'], "ru": RU['That unconfirmed entry is already being recorded in Spoolman.']},
+    'That spool is archived in Spoolman; nothing was recorded.': {**_m('Essa bobina está arquivada no Spoolman; nada foi lançado.',
+        'Esa bobina está archivada en Spoolman; no se registró nada.',
+        'Diese Spule ist in Spoolman archiviert; es wurde nichts eingetragen.',
+        '该料盘已在 Spoolman 中归档；未记录任何内容。'),
+        "pl": PL['That spool is archived in Spoolman; nothing was recorded.'], "cs": CS['That spool is archived in Spoolman; nothing was recorded.'], "ru": RU['That spool is archived in Spoolman; nothing was recorded.']},
+    "This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand.": {**_m('Este lançamento não pode ser feito daqui: o Spoolman talvez já o tenha. Confira essa bobina à mão.',
+        'Esta entrada no se puede registrar desde aquí: puede que Spoolman ya la tenga. Compruebe esa bobina a mano.',
+        'Dieser Eintrag kann hier nicht eingetragen werden: Spoolman hat ihn möglicherweise schon. Prüfen Sie diese Spule von Hand.',
+        '无法在此记录该条目：Spoolman 可能已经记录过。请手动检查这个料盘。'),
+        "pl": PL["This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand."], "cs": CS["This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand."], "ru": RU["This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand."]},
+    'That entry belongs to another spool; nothing was recorded.': {**_m('Esse lançamento é de outra bobina; nada foi lançado.',
+        'Esa entrada es de otra bobina; no se registró nada.',
+        'Dieser Eintrag gehört zu einer anderen Spule; es wurde nichts eingetragen.',
+        '该条目属于另一个料盘；未记录任何内容。'),
+        "pl": PL['That entry belongs to another spool; nothing was recorded.'], "cs": CS['That entry belongs to another spool; nothing was recorded.'], "ru": RU['That entry belongs to another spool; nothing was recorded.']},
+})
+
 from i18n_text_wave7 import WAVE7  # noqa: E402  (bloodf Extended Firmware texts, every language)
 
 MESSAGES.update(WAVE7)

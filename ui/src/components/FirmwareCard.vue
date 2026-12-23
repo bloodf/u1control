@@ -11,7 +11,7 @@ import { t } from '../core/i18n';
 import { openUrl } from '../app/links';
 import { message } from '../core/tracker';
 
-const EXT_URL = 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware';
+const EXT_URL = 'https://github.com/bloodf/ForgeU1';   // recommended; paxx12's Extended Firmware and stock work too
 
 interface Opt { value: string; label: string; confirm?: string; hidden?: boolean; print_safe?: boolean; inputs?: { name: string; label: string; placeholder?: string; regex?: string; optional?: boolean }[] }
 interface Item { id: string; label: string; description?: string; current?: string; hidden?: boolean; print_safe?: boolean; options: Opt[] }

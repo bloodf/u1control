@@ -1989,6 +1989,77 @@ test('U05: a failed acknowledgement keeps the entry and says why', `
   assert(text(byTest('usage-card')).includes('none linked'), 'unlinked spool said, not hidden');
 `);
 
+test('U05: a print that finished while OrcaSlicer was closed is recorded in Spoolman only after confirmation', `
+  await connect();
+  await until(() => last('cmd', 'usage'));
+  const entry = {id: 'r1', at: 1794300000, spool: 7, spool_name: 'Prusament Matte Black', grams: 12.5, head: 1, file: 'gcodes/benchy.gcode', error: 'restart', printer: 'u1:80', can_book: true, same_spoolman: true, same_printer: true};
+  await reply(last('cmd', 'usage'), {pending: [], unconfirmed: [entry], acknowledged: [], acknowledged_total: 0, save_error: '', restore_notice: ''});
+  await click(byTest('usage-review'));
+  const book = q('[data-book="r1"]');
+  assert(book && text(book) === 'Record in Spoolman', 'Record in Spoolman offered: ' + text(byTest('usage-card')));
+  assert(btn('Mark the use on T2 of benchy.gcode as checked'), 'Checked in Spoolman still offered beside it');
+  await click(book);
+  for (const s of ['12.5 g', 'Prusament Matte Black', 'T2', 'benchy.gcode', 'finished'])
+    assert(dialogText().includes(s), 'the confirmation names ' + s + ': ' + dialogText());
+  await no();
+  eq(cmds('usage_book'), [], 'cancel sends nothing');
+  await click(q('[data-book="r1"]'));
+  await yes();
+  eq(cmds('usage_book').map(m => m.args), [{id: 'r1'}], 'the entry, on its own spool');
+  await reply(last('cmd', 'usage_book'), {pending: [], unconfirmed: [], acknowledged: [{...entry, acknowledged_at: 1794300100, booked_at: 1794300100}], acknowledged_total: 1, save_error: '', restore_notice: ''});
+  assert(!byTest('usage-card').checkVisibility() || !text(byTest('usage-card')).includes('Record in Spoolman'), 'no longer listed');
+  assert(text(document.body).includes('recorded in Spoolman'), 'the recent list says it was recorded: ' + text(document.body));
+`);
+
+test('U05: an entry without a spool asks which spool, the one on that toolhead first', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  await reply(last('cmd', 'spools'), {spools: [{id: 3, vendor: 'Generic', name: 'Galaxy Blue', material: 'PETG'}, {id: 9, vendor: 'Generic', name: 'Matte Black', material: 'PLA'}], bindings: {'0': 9}, via: 'direct'});
+  await until(() => last('cmd', 'usage'));
+  const entry = {id: 'u1', at: 1794300000, spool: null, grams: 3, head: 0, file: 'a.gcode', error: 'unseen', printer: 'u1:80', can_book: true, same_spoolman: true, same_printer: true};
+  await reply(last('cmd', 'usage'), {pending: [], unconfirmed: [entry], acknowledged: [], acknowledged_total: 0, save_error: '', restore_notice: ''});
+  await click(byTest('usage-review'));
+  await click(q('[data-book="u1"]'));
+  await until(dialogOpen, 'spool chooser');
+  const choices = qa('.dlg-choice', dialogEl()).map(text);
+  eq(choices, ['Generic Matte Black (on T1 now)', 'Generic Galaxy Blue'], 'the spool on T1 first, labelled');
+  await no();
+  eq(cmds('usage_book'), [], 'cancel at the chooser sends nothing');
+  await click(q('[data-book="u1"]'));
+  await until(dialogOpen, 'spool chooser');
+  await click(qa('.dlg-choice', dialogEl()).find(b => text(b) === 'Generic Galaxy Blue'));
+  await until(() => dialogOpen() && q('[data-dlg="yes"]', dialogEl()), 'confirmation');
+  assert(dialogText().includes('Generic Galaxy Blue') && dialogText().includes('3.0 g'), 'confirmation names the chosen spool: ' + dialogText());
+  await yes();
+  eq(cmds('usage_book').map(m => m.args), [{id: 'u1', spool_id: 3}], 'the chosen spool sent');
+`);
+
+test('U05: an entry whose Spoolman call was tried is never offered for recording', `
+  await connect();
+  await until(() => last('cmd', 'usage'));
+  const entry = {id: 't1', at: 1794300000, spool: 7, grams: 2, head: 0, file: 'a.gcode', error: 'timeout', printer: 'u1:80', can_book: false, same_spoolman: true, same_printer: true};
+  await reply(last('cmd', 'usage'), {pending: [], unconfirmed: [entry], acknowledged: [], acknowledged_total: 0, save_error: '', restore_notice: ''});
+  await click(byTest('usage-review'));
+  assert(!q('[data-book]') && !qa('button', byTest('usage-card')).some(b => text(b) === 'Record in Spoolman'), 'no Record in Spoolman');
+  assert(btn('Mark the use on T1 of a.gcode as checked'), 'only Checked in Spoolman');
+`);
+
+test('U05: a failed recording reloads the list, so the entry shows why and is no longer recordable', `
+  await connect();
+  await until(() => last('cmd', 'usage'));
+  const entry = {id: 'r2', at: 1794300000, spool: 7, spool_name: 'Black', grams: 2, head: 0, file: 'a.gcode', error: 'restart', printer: 'u1:80', can_book: true, same_spoolman: true, same_printer: true};
+  await reply(last('cmd', 'usage'), {pending: [], unconfirmed: [entry], acknowledged: [], acknowledged_total: 0, save_error: '', restore_notice: ''});
+  await click(byTest('usage-review'));
+  const asked = cmds('usage').length;
+  await click(q('[data-book="r2"]')); await yes();
+  await fail(last('cmd', 'usage_book'), 'Spoolman may not have recorded 2 g on Black (T1): Spoolman didn’t answer in time.');
+  await until(() => cmds('usage').length > asked, 'usage asked again');
+  await reply(last('cmd', 'usage'), {pending: [], unconfirmed: [{...entry, error: 'timeout', can_book: false}], acknowledged: [], acknowledged_total: 0, save_error: '', restore_notice: ''});
+  assert(!q('[data-book]'), 'Record in Spoolman gone');
+  assert(text(byTest('usage-card')).includes('Spoolman didn’t answer in time'), 'says why: ' + text(byTest('usage-card')));
+`);
+
 test('X02: official firmware is named, never "stock"', `
   await connect('stock');
   eq(text(byTest('firmware')), 'Official firmware 1', 'firmware pill');
@@ -3502,6 +3573,23 @@ for (const [lang, shown] of [['de_DE', '2,5'], ['es_ES', '2,5'], ['pt_BR', '2,5'
 
 // ------------------------------------------------------------------ requirements (Settings > Requirements)
 
+for (const [name, firmware, shown] of [['ForgeU1', {kind: 'extended', version: '2.2.0-forgeu1-1', fork: 'bloodf', brand: 'ForgeU1'}, true],
+  ['paxx12', {kind: 'extended', version: '2.0.0-paxx12-24', fork: 'paxx12', brand: ''}, false]]) {
+  test('requirements: ' + name + ' firmware row ' + (shown ? 'names ForgeU1' : 'stays as before'), `
+    await until(() => last('hello'), 'hello sent');
+    await reply(last('hello'), {firmware: ${JSON.stringify(firmware)}, address: 'u1:80', printer: 'Bench U1', generation: 1, limits: {hotend: 320, bed: 110}});
+    await post({type: 'status', data: VIEW()});
+    await until(() => last('cmd', 'spools'));
+    await reply(last('cmd', 'spools'), {spools: [], bindings: {}, via: 'direct'});
+    await tab('settings');
+    await until(() => last('requirements'), 'the page asks which requirements are there');
+    await post({type: 'requirements', items: REQS('ok', 'ok', 'ok')});
+    eq(reqStatus('ext'), 'Ready', 'the firmware is there');
+    const detail = text(q('.oui-req-detail', reqRow('ext')));
+    ${shown ? "eq(detail, 'ForgeU1 · Version 1.0', 'the brand beside the version');" : "eq(detail, 'Version 1.0', 'the version only');"}
+  `);
+}
+
 test('requirements: one section; each row says status, why and how; Check again asks anew', `
   await connect('stock');
   await post({type: 'status', data: VIEW()});
@@ -3523,7 +3611,7 @@ test('requirements: one section; each row says status, why and how; Check again 
   assert(text(q('.oui-req-link', reqRow('ext'))).length && !q('a[target]', reqRow('ext')), 'links the project, never as a link OrcaSlicer would load in the tab');
   await click(q('.oui-req-link', reqRow('ext')));
   await until(() => last('open_url'), 'opened by the plugin, in the system browser');
-  eq(last('open_url').url, 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware', 'the project page');
+  eq(last('open_url').url, 'https://github.com/bloodf/ForgeU1', 'the recommended project page');
   eq(reqStatus('spoolman'), 'Missing', 'no Spoolman');
   assert(text(reqRow('spoolman')).includes('Not set'), 'the detail says none is set');
   assert(reqSteps('spoolman').some(x => x.startsWith('macOS')) && reqSteps('spoolman').some(x => x.startsWith('Linux')), 'one line per OS: ' + reqSteps('spoolman'));

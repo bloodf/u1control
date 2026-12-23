@@ -125,7 +125,7 @@ const langOptions = computed(() => [
   ...LOCALES.map(value => ({ value, label: t(`lang.${value}`) }))]);
 // Settings > Requirements: what some features need and the plugin can't install. The plugin's check
 // (requirements.py, the "requirements" message) is the one source; each row is ui-foundation's OuiRequirement.
-const EXT_URL = 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware';
+const EXT_URL = 'https://github.com/bloodf/ForgeU1';   // recommended; paxx12's Extended Firmware and stock work too
 const AGENT_DOCS = 'https://github.com/bloodf/u1control/blob/main/docs/features.md#printer-agent';
 const SPOOLMAN_URL = 'https://github.com/Donkie/Spoolman';
 type ReqStatus = 'found' | 'missing' | 'checking' | 'unknown';
@@ -141,9 +141,11 @@ const reqs = computed(() => {
   const smWhere = sm.details.url ? t('req.sm.direct', { url: sm.details.url }) : sm.details.via === 'printer' ? t('req.sm.printer')
     : sm.status === 'missing' ? t('req.sm.missing') : sm.status === 'unknown' ? t('req.sm.unknown') : '';
   const lines = (...keys: string[]) => keys.map(k => t(k as any)).join('\n');
+  const brand = s.info?.firmware.brand === 'ForgeU1' ? 'ForgeU1' : '';
   return [
     { key: 'ext', test: 'req-ext', name: t('req.ext.name'), why: t('req.ext.why'), status: asked(FOUND[ext.status]),
-      detail: ext.status === 'unknown' ? t('req.ext.unknown') : ext.status === 'missing' ? t('req.ext.missing') : ext.details.version ? t('req.ext.version', { version: ext.details.version }) : '',
+      detail: ext.status === 'unknown' ? t('req.ext.unknown') : ext.status === 'missing' ? t('req.ext.missing')
+        : [brand, ext.details.version ? t('req.ext.version', { version: ext.details.version }) : ''].filter(Boolean).join(' · '),
       install: lines('req.ext.step1', 'req.ext.step2', 'req.ext.step3', 'req.ext.step4'), url: EXT_URL, urlLabel: t('ext.link') },
     { key: 'spoolman', test: 'req-spoolman', name: t('sm.title'), why: t('req.sm.why'), status: smState,
       detail: [smWhere, s.spoolsLoaded || s.spoolsError ? smInfo.value : ''].filter(Boolean).join(' · '),

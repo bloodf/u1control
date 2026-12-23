@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.44.0] - 2026-12-23
+
+### Added
+- ForgeU1 support. [ForgeU1](https://github.com/bloodf/ForgeU1) ([forgeu1.vercel.app](https://forgeu1.vercel.app))
+  is the recommended U1 firmware for full sync between the printer and U1 Control. U1 Control recognises it by its
+  capabilities answer (`brand`, `fork`), by `-forgeu1-` or `-bloodf-` in the version, or by its project page, and
+  Settings > About > Requirements names it next to the version. Each part below is used only where the printer
+  lists it:
+  - Print scheduler: a scheduled start from print setup is kept by the printer, through a restart, with an optional
+    bed preheat. The job card shows the armed start, a missed start and a way to cancel it.
+  - RFID Studio: inspect a toolhead's tag and write an OpenSpool record filled from the linked Spoolman spool.
+  - SpoolLink, which links a spool to a toolhead on the printer itself; a USB camera next to the internal one;
+    camera controls; and a remote screen that may be view only.
+  - Chamber soak and night mode (on, off or every night) in the Controls widget; pause at a chosen layer in the job
+    card.
+  - AI defect checks: detector state, spaghetti, foreign object and nozzle clump checks, sensitivity, and a check on
+    demand.
+  - Quick reprint with the printer's own check first; differences are listed before you start anyway.
+  - Hardware health (storage wear, memory, electronics temperatures, firmware layer, tool changes) with a Dashboard
+    alert, and calibration in Settings > Printer: Smart Flow, Input Shaper graphs, Phase Stepping and an Adaptive PA
+    sweep.
+  - The newer firmware data shape: nested status sections, per-setting print safety, optional inputs, the
+    firmware's own actions and downloads, the purifier exhaust lock, the mainboard temperature and gradient spools.
+
+### Changed
+- The firmware link and setup steps now point to ForgeU1, and say that paxx12 U1 Extended Firmware and the stock
+  firmware keep working.
+- The stock firmware and paxx12 U1 Extended Firmware work as before: a printer that doesn't answer the capabilities
+  request is asked nothing new.
+
+## [0.43.0] - 2026-12-23
+
+### Added
+- When a print finishes while OrcaSlicer is closed, U1 Control can now record its filament use in Spoolman for you.
+  Under **Unconfirmed filament use**, choose **Record in Spoolman** on the entry. If no spool was linked to that
+  toolhead, pick the spool first; the one on that toolhead now is listed first. U1 Control asks you to confirm,
+  sends the use once, and the entry moves to the recent list as recorded in Spoolman. Spooler's statistics show the
+  print too.
+- Uses whose Spoolman update was tried and may have gone through (Spoolman didn't answer, OrcaSlicer closed during
+  the call) are still never sent again. Check them in Spoolman and mark them as checked, as before.
+
 ## [0.42.2] - 2026-12-21
 
 ### Fixed
