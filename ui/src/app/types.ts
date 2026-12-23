@@ -35,7 +35,13 @@ export interface StockView {
   same_spoolman: boolean | null; usage: string; bindings: Record<string, number>;
 }
 export interface UsageEntry { id: string; at: number | null; spool?: number | null; grams?: number; head?: number; file?: string;
-  error?: string; printer?: string; printer_name?: string; acknowledged_at?: number; spool_name?: string }
+  error?: string; printer?: string; printer_name?: string; acknowledged_at?: number; spool_name?: string;
+  /** Recordable in Spoolman from the page (usage_book): no Spoolman call was made for it ("restart" / "unseen"). */
+  can_book?: boolean;
+  /** For the Spoolman and the printer the page shows: its spool list and toolhead links apply. */
+  same_spoolman?: boolean; same_printer?: boolean;
+  /** Recorded in Spoolman from the page at this time (acknowledged entries). */
+  booked_at?: number }
 export interface UsageView { pending: { file: string; printer: string }[]; unconfirmed: UsageEntry[]; acknowledged: UsageEntry[];
   acknowledged_total: number; save_error: string; restore_notice: string }
 export interface Automation { key: string; label: string; help: string; automagic: unknown; choices: string[] | null }

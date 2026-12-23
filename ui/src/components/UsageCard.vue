@@ -2,21 +2,29 @@
 import { computed, ref, watch } from 'vue';
 import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiBanner, OuiDisclosure, OuiIcon, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
-import { check, eye, warning } from '@orca-plugins/ui-foundation/src/icons';
-import { s, run, tracker } from '../app/store';
-import { ask } from '../core/dialog';
+import { check, eye, scale, warning } from '@orca-plugins/ui-foundation/src/icons';
+import { s, run, tracker, loadSpools, loadStock, loadUsage } from '../app/store';
+import { ask, choose } from '../core/dialog';
+import { spoolName } from '../core/spool-name';
 import { t, tn, tMaybe, fmt } from '../core/i18n';
 import type { UsageEntry } from '../app/types';
 
 // U05: prints whose Spoolman update wasn't confirmed stay listed with their identity until the user marks them
-// checked. Marking is local and audited by the plugin (usage_ack); nothing is booked again from here.
+// checked. Marking is local and audited by the plugin (usage_ack). Only an entry no Spoolman call was made for
+// (can_book: finished while OrcaSlicer was closed, or never seen printing) may be recorded in Spoolman from here
+// (usage_book), once, after an explicit confirmation; a call that was tried is never sent again.
 // One banner says it; Review opens the list.
 const u = computed(() => s.usage);
 const list = computed(() => u.value?.unconfirmed ?? []);
 const show = computed(() => !!(list.value.length || u.value?.save_error || u.value?.restore_notice || s.usageError));
 const fileName = (e: UsageEntry) => (e.file ? e.file.split('/').pop() : '') || t('common.unknown');
-// The spool by the name saved with the entry; older entries kept only its Spoolman number.
-const spool = (e: UsageEntry) => e.spool_name || (e.spool != null ? t('usage.spool', { id: e.spool }) : t('usage.noSpool'));
+// The spool by the name saved with the entry, else by the page's list when it is the same Spoolman; older entries kept
+// only its Spoolman number.
+const spool = (e: UsageEntry) => e.spool_name
+  || (e.spool != null ? (e.same_spoolman && spoolName(s.spools, e.spool)) || t('usage.spool', { id: e.spool }) : t('usage.noSpool'));
+// Recordable: the plugin allows it, and a spool is known or can be chosen from the same Spoolman's list.
+const canBook = (e: UsageEntry) => Boolean(e.can_book && (e.spool != null || (e.same_spoolman && s.spools.length > 0)));
+const rowBusy = (e: UsageEntry) => tracker.isBusy(`book:${e.id}`) || tracker.isBusy(`ack:${e.id}`);
 // Why: a code said in the page's language; older entries kept the English text itself.
 const why = (e: UsageEntry) => (e.error ? tMaybe(`usage.why.${e.error}`, e.error) : '');
 const when = (e: UsageEntry) => (e.at ? fmt.dateTime(e.at) : t('usage.unknownTime'));
@@ -35,6 +43,37 @@ async function ack(e: UsageEntry) {
     yes: t('confirm.ack.yes'), no: t('common.goBack') })) return;
   const r = await run({ key: `ack:${e.id}`, label: t('act.usageAck'), cmd: 'usage_ack', args: { id: e.id } });
   if (r.ok) s.usage = r.result;
+}
+
+/** The spool to record an entry without one on: the page's Spoolman list, the spool on that toolhead now first. */
+async function pickSpool(e: UsageEntry, n: number): Promise<number | null> {
+  const current = e.same_printer ? s.bindings[String(e.head ?? 0)] : undefined;
+  const ordered = [...s.spools].sort((a, b) => Number(b.id === current) - Number(a.id === current));
+  const choices = ordered.map(sp => {
+    const name = spoolName(s.spools, sp.id, t('usage.spool', { id: sp.id }));
+    return { value: String(sp.id), label: sp.id === current ? t('usage.currentOnHead', { name, n }) : name };
+  });
+  const picked = await choose({ title: t('confirm.pick.title', { n }),
+    text: t('confirm.pick.text', { n, file: fileName(e), grams: fmt.number(e.grams ?? 0, 1) }), choices, no: t('common.goBack') });
+  return picked == null ? null : Number(picked);
+}
+
+async function book(e: UsageEntry) {
+  const n = (e.head ?? 0) + 1, grams = fmt.number(e.grams ?? 0, 1);
+  const spoolId = e.spool != null ? e.spool : await pickSpool(e, n);
+  if (spoolId == null) return;
+  const spoolLabel = e.spool != null ? spool(e) : spoolName(s.spools, spoolId, t('usage.spool', { id: spoolId }));
+  if (!await ask({ title: t('confirm.book.title'), text: t('confirm.book.text', { grams, spool: spoolLabel, n, file: fileName(e) }),
+    yes: t('confirm.book.yes', { grams }), no: t('common.goBack') })) return;
+  const r = await run({ key: `book:${e.id}`, label: t('act.usageBook'), cmd: 'usage_book',
+    args: e.spool != null ? { id: e.id } : { id: e.id, spool_id: spoolId } });
+  if (r.ok) {
+    s.usage = r.result;
+    void loadSpools(true);   // the spool's remaining weight changed in Spoolman
+    void loadStock(false);
+  } else {
+    void loadUsage();   // a failed call leaves it listed as maybe applied: no longer recordable
+  }
 }
 </script>
 <template>
@@ -69,9 +108,13 @@ async function ack(e: UsageEntry) {
               <td :class="{ 'oui-muted': e.spool == null }">{{ spool(e) }}</td>
               <td>{{ when(e) }}</td>
               <td class="oui-meta uc-why">{{ why(e) }}</td>
-              <td class="oui-end"><Button size="small" severity="secondary" :label="t('usage.ack')" :loading="tracker.isBusy(`ack:${e.id}`)"
-                          :aria-label="t('usage.ackLabel', { n: (e.head ?? 0) + 1, file: fileName(e) })" :data-focus-key="`ack:${e.id}`" @click="ack(e)">
-                <template #icon><OuiIcon :icon="check" :size="14" /></template></Button></td>
+              <td class="oui-end"><div class="uc-actions">
+                <Button v-if="canBook(e)" size="small" :label="t('usage.book')" :loading="tracker.isBusy(`book:${e.id}`)" :disabled="rowBusy(e)"
+                        :aria-label="t('usage.bookLabel', { n: (e.head ?? 0) + 1, file: fileName(e) })" :data-book="e.id" :data-focus-key="`book:${e.id}`" @click="book(e)">
+                  <template #icon><OuiIcon :icon="scale" :size="14" /></template></Button>
+                <Button size="small" severity="secondary" :label="t('usage.ack')" :loading="tracker.isBusy(`ack:${e.id}`)" :disabled="rowBusy(e)"
+                        :aria-label="t('usage.ackLabel', { n: (e.head ?? 0) + 1, file: fileName(e) })" :data-focus-key="`ack:${e.id}`" @click="ack(e)">
+                  <template #icon><OuiIcon :icon="check" :size="14" /></template></Button></div></td>
             </tr>
           </tbody>
         </table>
@@ -81,7 +124,8 @@ async function ack(e: UsageEntry) {
       <p v-if="u?.pending.length" class="oui-meta">{{ tn('usage.tracking', u.pending.length) }}</p>
       <OuiDisclosure v-if="u?.acknowledged.length" :title="t('usage.recent', { total: u.acknowledged_total })">
         <ul class="oui-meta uc-recent"><li v-for="e in u.acknowledged" :key="e.id">{{ fileName(e) }} · T{{ (e.head ?? 0) + 1 }} · {{ fmt.number(e.grams ?? 0, 1) }} g ·
-          {{ t('usage.checkedAt', { when: e.acknowledged_at ? fmt.dateTime(e.acknowledged_at) : t('usage.unknownTime') }) }}</li></ul></OuiDisclosure>
+          {{ e.booked_at ? t('usage.bookedAt', { when: fmt.dateTime(e.booked_at) })
+            : t('usage.checkedAt', { when: e.acknowledged_at ? fmt.dateTime(e.acknowledged_at) : t('usage.unknownTime') }) }}</li></ul></OuiDisclosure>
     </div>
   </div>
 </template>
@@ -89,5 +133,6 @@ async function ack(e: UsageEntry) {
 .uc-file, .uc-why { overflow-wrap: anywhere; max-width: 260px; }
 .uc-alerts:empty { display: none; }   /* no stack gap for an empty live region; it comes back with its first message */
 .uc-more { padding-inline: var(--oui-s2); gap: var(--oui-s1); }
+.uc-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--oui-s2); }
 .uc-recent { margin: var(--oui-s1) 0 0; padding-inline-start: var(--oui-s4); }
 </style>

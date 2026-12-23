@@ -445,3 +445,14 @@ RU.update({   # scheduled start (print setup)
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "в этом G-code уже задан запланированный запуск; нарежьте модель заново, чтобы выбрать время начала. Ничего не отправлено",
 })
+
+RU.update({   # recording an unconfirmed use by hand (usage_book)
+    'That unconfirmed entry is already being recorded in Spoolman.':
+        'Эта неподтверждённая запись уже списывается в Spoolman.',
+    'That spool is archived in Spoolman; nothing was recorded.':
+        'Эта катушка в Spoolman в архиве; ничего не списано.',
+    "This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand.":
+        'Эту запись нельзя списать отсюда: возможно, она уже есть в Spoolman. Проверьте эту катушку вручную.',
+    'That entry belongs to another spool; nothing was recorded.':
+        'Эта запись относится к другой катушке; ничего не списано.',
+})
