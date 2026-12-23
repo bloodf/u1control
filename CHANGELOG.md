@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.43.0] - 2026-12-23
+
+### Added
+- When a print finishes while OrcaSlicer is closed, U1 Control can now record its filament use in Spoolman for you.
+  Under **Unconfirmed filament use**, choose **Record in Spoolman** on the entry. If no spool was linked to that
+  toolhead, pick the spool first; the one on that toolhead now is listed first. U1 Control asks you to confirm,
+  sends the use once, and the entry moves to the recent list as recorded in Spoolman. Spooler's statistics show the
+  print too.
+- Uses whose Spoolman update was tried and may have gone through (Spoolman didn't answer, OrcaSlicer closed during
+  the call) are still never sent again. Check them in Spoolman and mark them as checked, as before.
+
 ## [0.42.2] - 2026-12-21
 
 ### Fixed

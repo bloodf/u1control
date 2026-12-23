@@ -45,8 +45,9 @@ URGENT = ("emergency_stop", "pause", "cancel")   # never wait behind the command
 FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete")
 SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
-DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "snapshot", "bed_mesh")  # own short-lived thread
-# ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman;
+DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "usage_book", "snapshot", "bed_mesh")  # own short-lived thread
+# ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman; "usage_book"
+# talks to Spoolman directly, never the printer, for one entry the user confirmed;
 # "snapshot" only writes a camera picture to a local file)
 THUMB_QUEUE = 8             # thumbnails waiting at most; the page asks for a few at a time
 EXT_SCREEN = "/screen/snapshot"    # Extended Firmware remote screen (touchscreen mirror), PNG

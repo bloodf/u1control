@@ -16,10 +16,12 @@ Free of the `orca` module.
 
 import hashlib
 import json
+import math
 import os
 import threading
 import time
 import traceback
+import urllib.parse
 import uuid
 
 import extended as ext
@@ -41,6 +43,7 @@ MAX_PRINTS = 200                # confirmed prints shared with Spooler for its s
 MAX_ACKNOWLEDGED = 50           # entries the user marked as checked in Spoolman, kept for audit
 MAX_JOBS = 200
 LEDGER_VERSION = 1
+BOOKABLE_ERRORS = ("restart", "unseen")   # unconfirmed with no Spoolman call made: the user may record them from the page
 ACTIVE = ("printing", "paused")
 FAILED = ("cancelled", "error")
 
@@ -223,15 +226,31 @@ class LedgerStore:
         sid = (job.bindings or {}).get(head)
         if not job.report or not job.finished_at or not job.path or not server or not sid or not grams:
             return
+        self._remember(job.id, server, job.printer_name, job.host, job.path, job.started_at or job.created,
+                       job.finished_at, head, sid, grams)
+
+    def note_entry_use(self, entry, spool_id, now=None):
+        """An unconfirmed use the user recorded in Spoolman from the page (cmd usage_book): the same receipt as
+        note_use, so Spooler's statistics show the print. Spooler never sends a weight change for it."""
+        now = time.time() if now is None else now
+        server = peers.normalize_origin(entry.get("spoolman"))
+        path, host = job_key(entry.get("file")), str(entry.get("printer") or "")
+        if not server or not path or not host:
+            return
+        started = entry.get("started_at") or entry.get("at") or now
+        self._remember(entry.get("job"), server, entry.get("printer_name") or "", host, path, started,
+                       max(entry.get("at") or now, started), int(entry["head"]), int(spool_id), float(entry["grams"]))
+
+    def _remember(self, job_id, server, printer_name, host, path, started_at, finished_at, head, sid, grams):
         digest = lambda text: hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()  # noqa: E731
-        previous = next((p for p in self.prints if p["id"] == job.id), {})
+        previous = next((p for p in self.prints if p["id"] == job_id), {})
         slots = [s for s in previous.get("slots", []) if s["head"] != head]
         slots.append({"head": head, "spool": sid, "grams": grams})
-        record = _receipt({"id": job.id, "server": digest(server), "printer": job.printer_name, "file": job.path,
-                           "job_key": digest((peers.normalize_origin(job.host) or job.host) + "\0" + job.path),
-                           "started_at": job.started_at or job.created, "finished_at": job.finished_at, "slots": slots})
+        record = _receipt({"id": job_id, "server": digest(server), "printer": printer_name, "file": path,
+                           "job_key": digest((peers.normalize_origin(host) or host) + "\0" + path),
+                           "started_at": started_at, "finished_at": finished_at, "slots": slots})
         if record:
-            self.prints = ([p for p in self.prints if p["id"] != job.id] + [record])[-MAX_PRINTS:]
+            self.prints = ([p for p in self.prints if p["id"] != job_id] + [record])[-MAX_PRINTS:]
             self.publish_pending = True
 
     def _publish(self):
@@ -283,6 +302,7 @@ class Ledger:
         self.keys = {}            # host -> API key fill_api_key was given: for jobs taken over from another window later
         self.save_error = ""
         self.restore_notice = ""
+        self._booking = set()     # ids of unconfirmed entries the user is recording in Spoolman right now
         if store is not None:
             self._restore(*store.load())
             self._save()
@@ -490,6 +510,8 @@ class Ledger:
             entry = next((u for u in self.unconfirmed if u.get("id") == entry_id), None)
             if entry is None:
                 raise ValueError(tr("That unconfirmed entry is no longer listed; nothing was changed."))
+            if entry_id in self._booking:
+                raise ValueError(tr("That unconfirmed entry is already being recorded in Spoolman."))
             done = {**entry, "acknowledged_at": time.time() if now is None else now}
             self.unconfirmed = [u for u in self.unconfirmed if u is not entry]
             self.acknowledged = (self.acknowledged + [done])[-MAX_ACKNOWLEDGED:]
@@ -498,6 +520,100 @@ class Ledger:
                 self.acknowledged = [u for u in self.acknowledged if u is not done]
                 raise ValueError(self.save_error)
             return done
+
+    # Recording an unconfirmed use by hand (cmd usage_book). Only entries no Spoolman call was made for (bookable)
+    # qualify. The entry is saved as tried ("closed") before its one Spoolman call, so neither a crash nor a failed
+    # answer can lead to a second call: either it ends acknowledged, or it stays listed as maybe applied.
+
+    def begin_manual_book(self, entry_id, spool_id=None):
+        """(a copy of the entry, the spool id to record it on), and the entry is held until release_manual_book.
+        Raises ValueError when it can't be recorded. Writes nothing."""
+        with self.lock:
+            if getattr(self.store, "owned", None) is False and self.store.claim():
+                self._restore(*self.store.load())
+            entry = next((u for u in self.unconfirmed if u.get("id") == entry_id), None)
+            if entry is None:
+                raise ValueError(tr("That unconfirmed entry is no longer listed; nothing was changed."))
+            if entry_id in self._booking:
+                raise ValueError(tr("That unconfirmed entry is already being recorded in Spoolman."))
+            if not bookable(entry):
+                raise ValueError(tr("This entry can't be recorded from here: Spoolman may already have it. Check that "
+                                    "spool by hand."))
+            if sm.valid_spool_id(entry.get("spool")):
+                if spool_id is not None and spool_id != entry["spool"]:
+                    raise ValueError(tr("That entry belongs to another spool; nothing was recorded."))
+                sid = entry["spool"]
+            elif sm.valid_spool_id(spool_id):
+                sid = spool_id
+            else:
+                raise ValueError(tr("no spool chosen"))
+            self._booking.add(entry_id)
+            return dict(entry), sid
+
+    def commit_manual_intent(self, entry_id, spool_id, spool_name):
+        """Save the entry as tried before its Spoolman call. Raises ValueError (nothing changed) when that can't be."""
+        with self.lock:
+            entry = next((u for u in self.unconfirmed if u.get("id") == entry_id), None)
+            if entry is None:
+                raise ValueError(tr("That unconfirmed entry is no longer listed; nothing was changed."))
+            tried = {**entry, "spool": spool_id, "spool_name": spool_name, "error": "closed"}
+            self.unconfirmed = [tried if u is entry else u for u in self.unconfirmed]
+            if not self._save():
+                self.unconfirmed = [entry if u is tried else u for u in self.unconfirmed]
+                raise ValueError(self.save_error)
+
+    def finish_manual_book(self, entry_id, spool_id, spool_name, now=None):
+        """Spoolman took it: acknowledged (booked_at), with a receipt for Spooler's statistics. A save that fails now
+        leaves it in memory only (save_error says so); it is never listed as recordable again."""
+        ts = time.time() if now is None else now
+        with self.lock:
+            entry = next((u for u in self.unconfirmed if u.get("id") == entry_id), None)
+            if entry is None:   # pushed out of the list meanwhile (MAX_UNCONFIRMED)
+                return
+            done = {**entry, "acknowledged_at": ts, "booked_at": ts, "spool": spool_id, "spool_name": spool_name}
+            self.unconfirmed = [u for u in self.unconfirmed if u is not entry]
+            self.acknowledged = (self.acknowledged + [done])[-MAX_ACKNOWLEDGED:]
+            if isinstance(self.store, LedgerStore):
+                self.store.note_entry_use(done, spool_id, ts)
+            self._save()
+
+    def fail_manual_book(self, entry_id, code, spool_id, spool_name):
+        """The Spoolman call failed: it may have been applied, so the entry says why and can't be recorded again."""
+        with self.lock:
+            self.unconfirmed = [{**u, "spool": spool_id, "spool_name": spool_name, "error": code}
+                                if u.get("id") == entry_id else u for u in self.unconfirmed]
+            self._save()
+
+    def release_manual_book(self, entry_id):
+        with self.lock:
+            self._booking.discard(entry_id)
+
+
+def bookable(entry):
+    """Whether the user may record this unconfirmed use in Spoolman from the page: only when no Spoolman call was made
+    for it (the print finished while OrcaSlicer was closed, or wasn't seen printing), with grams and a Spoolman
+    address to record it at. Any other entry ("closed", a SPOOLMAN_REASONS code, older English text) may already be
+    in Spoolman: recording it again could count it twice."""
+    if not isinstance(entry, dict) or entry.get("error") not in BOOKABLE_ERRORS:
+        return False
+    grams, url, head = entry.get("grams"), entry.get("spoolman"), entry.get("head")
+    if type(grams) not in (int, float) or not math.isfinite(grams) or round(float(grams), 2) <= 0:
+        return False
+    if type(head) is not int or not 0 <= head < u1.TOOLHEADS:
+        return False
+    return isinstance(url, str) and url.strip().lower().startswith(("http://", "https://")) \
+        and bool(peers.normalize_origin(url))
+
+
+def without_credentials(url):
+    """A Spoolman address as the page may show it: 'http://user:pass@box:7912/x' -> 'http://box:7912/x'."""
+    if not isinstance(url, str) or "@" not in url:
+        return url
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
 
 
 def _with_id(entry):
@@ -512,7 +628,8 @@ def _unconfirmed(job, head, grams, error, spool_name=""):
     "unseen"); entries from older files hold English text instead. spool_name: how the page names the spool."""
     return {"id": uuid.uuid4().hex, "at": time.time(), "spool": (job.bindings or {}).get(head), "grams": grams,
             "head": head, "file": job.path, "error": error, "job": job.id, "printer": job.host,
-            "printer_name": job.printer_name, "spoolman": job.spoolman_url, "spool_name": spool_name}
+            "printer_name": job.printer_name, "spoolman": job.spoolman_url, "spool_name": spool_name,
+            "started_at": job.started_at or job.created}
 
 
 def said(e):
@@ -651,7 +768,8 @@ class UsageMixin:
         elif outcome in ("ambiguous", "restart"):
             why = "restart" if outcome == "restart" else "unseen"
             for head, grams in sorted(job.per_head.items()):
-                self.ledger.unconfirmed_use(_unconfirmed(job, head, grams, why))
+                name = self._spool_name(job, (job.bindings or {}).get(head), None)
+                self.ledger.unconfirmed_use(_unconfirmed(job, head, grams, why, name))
             if outcome == "restart":
                 self._notice(tr("%s was printing before OrcaSlicer closed and u1control didn't see how it ended, so its "
                              "filament use was not recorded. Check Spoolman.") % job.path)
@@ -759,16 +877,62 @@ class UsageMixin:
         return firmware["kind"] == "extended"
 
     def cmd_usage(self):
-        """What the page shows about filament use: unconfirmed entries (with identity), the last acknowledged
-        ones, and notices about the ledger file (set aside, unreadable entries, can't be saved)."""
+        """What the page shows about filament use: unconfirmed entries (with identity, whether it may record them in
+        Spoolman, and whether they are for the Spoolman and printer it shows), the last acknowledged ones, and notices
+        about the ledger file (set aside, unreadable entries, can't be saved). Spoolman addresses without credentials."""
+        with self.lock:
+            target, via_printer = self.target, self.spoolman is not None and self.spoolman.via_moonraker
+        origin = "" if target is None or via_printer else peers.normalize_origin(target.spoolman_url or self.spooler_spoolman())
         with self.ledger.lock:   # _book changes per_head from the tracker thread
             pending = [{"file": j.path, "printer": j.host, "grams": dict(j.per_head)} for j in self.ledger.jobs.values()]
+            unconfirmed, acknowledged = list(self.ledger.unconfirmed), list(self.ledger.acknowledged[-5:])
+        shown = lambda u: {**u, "spoolman": without_credentials(u.get("spoolman"))}  # noqa: E731
+        unconfirmed = [{**shown(u), "can_book": bookable(u),
+                        "same_spoolman": bool(origin and peers.normalize_origin(u.get("spoolman")) == origin),
+                        "same_printer": bool(target is not None and u.get("printer") == target.job_ident)}
+                       for u in unconfirmed]
         return {"pending": pending,
-                "unconfirmed": list(self.ledger.unconfirmed), "acknowledged": list(self.ledger.acknowledged[-5:]),
+                "unconfirmed": unconfirmed, "acknowledged": [shown(u) for u in acknowledged],
                 "acknowledged_total": len(self.ledger.acknowledged),
                 "save_error": self.ledger.save_error, "restore_notice": self.ledger.restore_notice}
 
     def cmd_usage_ack(self, id):
         """Mark one unconfirmed use as checked by the user. Local and audited; never a Spoolman call."""
         self.ledger.acknowledge(str(id))
+        return self.cmd_usage()
+
+    def cmd_usage_book(self, id, spool_id=None):
+        """Record one unconfirmed use in Spoolman because the user asked, only for an entry no Spoolman call was made
+        for (bookable). spool_id: the spool to record it on, for an entry that names none. Spoolman is read first
+        (reachable, the spool there and not archived) without changing the entry, so an offline Spoolman leaves it
+        recordable later. Then the entry is saved as tried, and Spoolman's "use" is called once: an error leaves it
+        listed as maybe applied, never recordable again."""
+        entry, sid = self.ledger.begin_manual_book(str(id), spool_id)
+        try:
+            smc = sm.Spoolman(entry["spoolman"])
+            smc.connect()
+            raw = smc.spool(sid)
+            if not isinstance(raw, dict) or raw.get("id") != sid:
+                raise sm.SpoolmanError(tr(sm.SPOOLMAN_REASONS["wrong"]))
+            if raw.get("archived"):
+                raise ValueError(tr("That spool is archived in Spoolman; nothing was recorded."))
+            name = entry.get("spool_name") or spool_name(sm.spool_view(raw))
+            self.ledger.commit_manual_intent(entry["id"], sid, name)
+            try:
+                smc.use_weight(sid, entry["grams"])
+            except (PrinterError, sm.SpoolmanError, OSError, ValueError) as e:
+                code = getattr(e, "code", None)
+                code = code if code in sm.SPOOLMAN_REASONS else "failed"
+                self.ledger.fail_manual_book(entry["id"], code, sid, name)
+                self.log("u1control: recording %s g of T%d on spool %d by hand failed: %s"
+                         % (round(float(entry["grams"]), 2), int(entry["head"]) + 1, sid, e))
+                raise ValueError(tr("Spoolman may not have recorded %s g on %s (T%d): %s. Check that spool before adding "
+                                    "it by hand; u1control won't repeat it.")
+                                 % (round(float(entry["grams"]), 2), name or tr("the spool"), int(entry["head"]) + 1,
+                                    tr(sm.SPOOLMAN_REASONS[code]))) from e
+            self.ledger.finish_manual_book(entry["id"], sid, name)
+        finally:
+            self.ledger.release_manual_book(entry["id"])
+        if self.ledger.save_error:
+            self.log("u1control: " + self.ledger.save_error)
         return self.cmd_usage()

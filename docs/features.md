@@ -288,7 +288,9 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
     material and grams left. Pick a spool and its filament is written to the head. Change the filament
     on the printer and the closest spool is linked. For prints sent through the U1 print setup, each
     head's estimated filament use is recorded when the print finishes (stock firmware; see
-    [the Spooler contract](spooler-contract.md#filament-use) for what is and isn't covered).
+    [the Spooler contract](spooler-contract.md#filament-use) for what is and isn't covered). A print that
+    finished while OrcaSlicer was closed is listed under unconfirmed filament use; **Record in Spoolman** records
+    it there once, after you confirm. A Spoolman call that failed is never sent again: check that spool by hand.
   - With the Extended Firmware: the printer's touchscreen (Remote Screen), live, and tappable with a mouse or touch
     (the keyboard can't operate it).
   - Resume or discard a print interrupted by a power cut, and see the printer's error list.

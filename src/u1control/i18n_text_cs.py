@@ -450,3 +450,14 @@ CS.update({   # scheduled start (print setup)
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "tento G-code už má naplánovaný start; slicujte znovu a zvolte, kdy má začít. Nic nebylo odesláno",
 })
+
+CS.update({   # recording an unconfirmed use by hand (usage_book)
+    'That unconfirmed entry is already being recorded in Spoolman.':
+        'Tento nepotvrzený záznam se už do Spoolmanu zapisuje.',
+    'That spool is archived in Spoolman; nothing was recorded.':
+        'Tato cívka je ve Spoolmanu archivovaná; nic nebylo zapsáno.',
+    "This entry can't be recorded from here: Spoolman may already have it. Check that spool by hand.":
+        'Tento záznam odsud zapsat nejde: Spoolman ho možná už má. Zkontroluj tu cívku ručně.',
+    'That entry belongs to another spool; nothing was recorded.':
+        'Tento záznam patří k jiné cívce; nic nebylo zapsáno.',
+})
