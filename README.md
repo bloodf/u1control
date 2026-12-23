@@ -21,7 +21,9 @@
 
 ## ✨ What it does
 
-U1 Control is an OrcaSlicer 2.5 plugin for the Snapmaker U1. It adds a printer tab with the camera, the four toolheads, RFID tags, Spoolman spools, a file manager and the firmware settings. When you press **Print**, it matches every filament to a toolhead and fixes the U1 G-code, the way Snapmaker Orca does. It works with the stock Snapmaker firmware and with the [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), stays on your local network by default (Snapmaker Cloud is opt-in) and needs no extra Python packages.
+U1 Control is an OrcaSlicer 2.5 plugin for the Snapmaker U1. It adds a printer tab with the camera, the four toolheads, RFID tags, Spoolman spools, a file manager and the firmware settings. When you press **Print**, it matches every filament to a toolhead and fixes the U1 G-code, the way Snapmaker Orca does. It stays on your local network by default (Snapmaker Cloud is opt-in) and needs no extra Python packages.
+
+U1 Control works on the stock Snapmaker firmware and on paxx12's [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware). It works best with [ForgeU1](https://github.com/bloodf/ForgeU1) ([forgeu1.vercel.app](https://forgeu1.vercel.app)), which keeps the printer and the tab in full sync and adds the print scheduler, RFID Studio, a USB camera, health data and more. U1 Control finds out which firmware the printer runs and only uses what that firmware offers.
 
 <p align="center">
   <picture>
@@ -46,7 +48,7 @@ From a file:
 |---|---|
 | OrcaSlicer | 2.5.0 or newer |
 | Printer | Snapmaker U1 on the same network as the computer |
-| Firmware | Stock Snapmaker firmware or U1 Extended Firmware |
+| Firmware | Stock Snapmaker firmware, paxx12 U1 Extended Firmware, or [ForgeU1](https://github.com/bloodf/ForgeU1) (recommended) |
 | Spoolman | Optional |
 | Python packages | None |
 
@@ -95,20 +97,34 @@ From a file:
 | Nozzles and pressure advance | The print setup warns when a filament was sliced for a Standard nozzle and goes to a High Flow one, or the other way round (firmware 1.6.0+). Save a toolhead's pressure advance to its Spoolman spool and apply it at print start when you choose to. The chosen value also takes the place of OrcaSlicer's fixed per-filament default (`SET_PRESSURE_ADVANCE ADVANCE=..; Override pressure advance value` after each tool change) on the toolhead each filament is mapped to, so those lines no longer undo it. Only a line placed where the slicer places it, with PA on, adaptive PA off and the filament's own value in the file's settings, is changed (and can be changed back); manual commands, adaptive PA and calibration (PA tower) stay as they are. A hand-written line with the same text in the same place cannot be told apart and is changed too. |
 | multiACE | With [multiACE](https://github.com/decay71/multiACE), U1 Control leaves the toolhead routing and the file to it, and a Dashboard widget shows the ACE units, slots, humidity and drying. |
 | Spooler | With [Spooler](https://github.com/bloodf/spooler) installed, each toolhead gets Spooler's filament profile and the **Spools** tab lists Spooler's stock. |
+| Print scheduler (ForgeU1) | A scheduled start from print setup is kept by the printer itself, with an optional bed preheat, even through a restart, and the file holds no wait. The job card shows the armed start, a missed start and **Cancel**. |
+| RFID Studio (ForgeU1) | Read a toolhead's tag in detail and write an OpenSpool record filled from the linked Spoolman spool, with progress, cancel and a re-read after. |
+| Camera and live controls (ForgeU1) | A USB camera next to the internal one, camera controls, and SpoolLink, which assigns a Spoolman spool to a toolhead directly on the printer. |
+| Chamber soak, pause at layer, night mode (ForgeU1) | Start or cancel a chamber soak and turn night mode on or set its schedule from the Controls widget. Pause the running print at a chosen layer from the job card. |
+| AI defect checks (ForgeU1) | The printer's camera checks for spaghetti, foreign objects on the bed and nozzle clumps: detector state, each check on or off, sensitivity, and a check on demand. |
+| Quick reprint and preflight (ForgeU1) | **Quick reprint** runs the last file again after the printer's own check. If the printer finds differences, U1 Control lists them and asks before **Start anyway**. |
+| Health and calibration (ForgeU1) | Storage wear, memory, electronics temperatures, firmware layer and tool changes, with an alert on the Dashboard, and Smart Flow, Input Shaper graphs, Phase Stepping and an Adaptive PA sweep in Settings > Printer. |
 
 Most of it works on the stock firmware:
 
-| Feature | Stock firmware | Extended Firmware |
-|---|:---:|:---:|
-| Print setup and toolhead mapping | yes | yes |
-| Camera | yes | yes |
-| Toolheads, load and unload | yes | yes |
-| RFID: Snapmaker tags | yes | yes |
-| RFID: OpenRFID, OpenSpool, NTAG | no | yes |
-| Spoolman per toolhead | yes | yes |
-| Files and time-lapses | yes | yes |
-| Firmware settings | no | yes |
-| Power-loss resume | yes | yes |
+| Feature | Stock firmware | paxx12 Extended Firmware | ForgeU1 |
+|---|:---:|:---:|:---:|
+| Print setup and toolhead mapping | yes | yes | yes |
+| Camera | yes | yes | yes |
+| Toolheads, load and unload | yes | yes | yes |
+| RFID: Snapmaker tags | yes | yes | yes |
+| RFID: OpenRFID, OpenSpool, NTAG | no | yes | yes |
+| Spoolman per toolhead | yes | yes | yes |
+| Files and time-lapses | yes | yes | yes |
+| Firmware settings and Remote Screen | no | yes | yes |
+| Power-loss resume | yes | yes | yes |
+| Print scheduler on the printer | no | no | yes |
+| RFID Studio (write OpenSpool tags) | no | no | yes |
+| USB camera, camera controls, SpoolLink | no | no | yes |
+| Chamber soak, pause at layer, night mode | no | no | yes |
+| AI defect checks | no | no | yes |
+| Quick reprint preflight | no | no | yes |
+| Health data and calibration graphs | no | no | yes |
 
 **Snapmaker Cloud (experimental, off by default).** Keep OrcaSlicer open. Snapmaker Orca can stay closed.
 In Settings > Snapmaker Cloud, sign in with your email and password or an emailed code. Choose your U1.
@@ -171,9 +187,9 @@ Check the complete address in the selected preset and U1 Control, including the 
 </details>
 
 <details>
-<summary>Do I need the Extended Firmware?</summary>
+<summary>Do I need ForgeU1 or Extended Firmware?</summary>
 
-No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, time-lapses and power-loss resume work on the stock firmware. The Extended Firmware adds OpenRFID, OpenSpool and NTAG tags, the firmware settings and the Remote Screen. U1 Control finds out which firmware the printer runs by itself.
+No. Print setup, the camera, toolheads, Snapmaker RFID tags, Spoolman, files, time-lapses and power-loss resume work on the stock firmware. paxx12's U1 Extended Firmware adds OpenRFID, OpenSpool and NTAG tags, the firmware settings and the Remote Screen. [ForgeU1](https://github.com/bloodf/ForgeU1) is the recommended firmware: it has all of that and adds the print scheduler, RFID Studio, the USB camera and camera controls, chamber soak, pause at layer, night mode, AI defect checks, quick reprint preflight, health data and calibration graphs. U1 Control finds out which firmware the printer runs by itself and asks a stock or paxx12 printer nothing new.
 </details>
 
 <details>

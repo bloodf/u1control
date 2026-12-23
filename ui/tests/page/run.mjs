@@ -3573,6 +3573,23 @@ for (const [lang, shown] of [['de_DE', '2,5'], ['es_ES', '2,5'], ['pt_BR', '2,5'
 
 // ------------------------------------------------------------------ requirements (Settings > Requirements)
 
+for (const [name, firmware, shown] of [['ForgeU1', {kind: 'extended', version: '2.2.0-forgeu1-1', fork: 'bloodf', brand: 'ForgeU1'}, true],
+  ['paxx12', {kind: 'extended', version: '2.0.0-paxx12-24', fork: 'paxx12', brand: ''}, false]]) {
+  test('requirements: ' + name + ' firmware row ' + (shown ? 'names ForgeU1' : 'stays as before'), `
+    await until(() => last('hello'), 'hello sent');
+    await reply(last('hello'), {firmware: ${JSON.stringify(firmware)}, address: 'u1:80', printer: 'Bench U1', generation: 1, limits: {hotend: 320, bed: 110}});
+    await post({type: 'status', data: VIEW()});
+    await until(() => last('cmd', 'spools'));
+    await reply(last('cmd', 'spools'), {spools: [], bindings: {}, via: 'direct'});
+    await tab('settings');
+    await until(() => last('requirements'), 'the page asks which requirements are there');
+    await post({type: 'requirements', items: REQS('ok', 'ok', 'ok')});
+    eq(reqStatus('ext'), 'Ready', 'the firmware is there');
+    const detail = text(q('.oui-req-detail', reqRow('ext')));
+    ${shown ? "eq(detail, 'ForgeU1 · Version 1.0', 'the brand beside the version');" : "eq(detail, 'Version 1.0', 'the version only');"}
+  `);
+}
+
 test('requirements: one section; each row says status, why and how; Check again asks anew', `
   await connect('stock');
   await post({type: 'status', data: VIEW()});
@@ -3594,7 +3611,7 @@ test('requirements: one section; each row says status, why and how; Check again 
   assert(text(q('.oui-req-link', reqRow('ext'))).length && !q('a[target]', reqRow('ext')), 'links the project, never as a link OrcaSlicer would load in the tab');
   await click(q('.oui-req-link', reqRow('ext')));
   await until(() => last('open_url'), 'opened by the plugin, in the system browser');
-  eq(last('open_url').url, 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware', 'the project page');
+  eq(last('open_url').url, 'https://github.com/bloodf/ForgeU1', 'the recommended project page');
   eq(reqStatus('spoolman'), 'Missing', 'no Spoolman');
   assert(text(reqRow('spoolman')).includes('Not set'), 'the detail says none is set');
   assert(reqSteps('spoolman').some(x => x.startsWith('macOS')) && reqSteps('spoolman').some(x => x.startsWith('Linux')), 'one line per OS: ' + reqSteps('spoolman'));
@@ -5749,6 +5766,287 @@ test('shell finds window.orca injected after it starts', `
   await until(() => q('#app > *'), 'app mounted');
   await connect();
 `, { noMount: true, init: '{ const o = window.orca; delete window.orca; setTimeout(() => { window.orca = o; }, 300); }' });
+
+// ------------------------------------------------------------------ bloodf Extended Firmware (Wave 7)
+const W7_SETTINGS = [{id: 'web', label: 'Web', items: [
+  {id: 'mirror', label: 'Mirror location', description: '', help_url: '', current: 'off', hidden: false, print_safe: true, options: [
+    {value: 'on', label: 'On', confirm: '', hidden: false, print_safe: true, inputs: [{name: 'PRINTER_NAME', label: 'Printer name', placeholder: '', regex: '', optional: true}]},
+    {value: 'off', label: 'Off', confirm: '', hidden: false, print_safe: true, inputs: []}]},
+  {id: 'mixed', label: 'Mixed', description: '', help_url: '', current: 'a', hidden: false, print_safe: true, options: [
+    {value: 'a', label: 'Alpha', confirm: '', hidden: false, print_safe: true, inputs: []},
+    {value: 'b', label: 'Beta', confirm: '', hidden: false, print_safe: false, inputs: []}]}]}];
+const W7_STATUS = [{id: 'version', title: 'System Information', items: [{label: 'Version', value: '2.1.0'}, {label: 'Active Layer', value: '7.0.3'}]}];
+const W7_ACTIONS = [{id: 'troubleshooting', label: 'Troubleshooting', items: [
+  {id: 'download-logs', label: 'Download logs', description: 'Pack the logs', help_url: '', confirm: 'Collect the logs?', background: false, download: true, print_safe: true, quick: false},
+  {id: 'reboot-system', label: 'Reboot', description: '', help_url: '', confirm: '', background: false, download: false, print_safe: false, quick: false}]}];
+const W7_REPLY = {status: W7_STATUS, settings: W7_SETTINGS, actions: W7_ACTIONS, source_url: 'https://github.com/bloodf/SnapmakerU1-Extended-Firmware'};
+
+test('bloodf firmware: its sections, its project page and its own actions; a download is saved', `
+  await connect('extended');
+  await until(() => last('cmd', 'spools'));
+  await reply(last('cmd', 'spools'), {spools: [], bindings: {}, via: 'direct'});
+  await tab('settings');
+  await until(() => last('cmd', 'ext_settings'), 'firmware settings asked');
+  await reply(last('cmd', 'ext_settings'), ${JSON.stringify(W7_REPLY)});
+  const body = text(q('#fw-h').closest('section'));
+  assert(body.includes('System Information') && body.includes('7.0.3'), 'the firmware sections, as text: ' + body);
+  assert(!body.includes('[object') && !body.includes('{"'), 'no section printed as an object: ' + body);
+  assert(byTest('fw-source') && byTest('fw-source').getAttribute('href').includes('/bloodf/'), 'the firmware links its own project page');
+  assert(!btn('Restart Klipper'), 'its own actions replace the three restarts');
+  await click(btn('Run Download logs'));
+  await until(dialogOpen);
+  assert(dialogText().includes('Collect the logs?'), "the action's own question: " + dialogText());
+  await yes();
+  await reply(last('cmd', 'ext_action'), {ok: true, log: 'SUCCESS: done'});
+  eq(last('cmd', 'ext_action').args, {action_id: 'download-logs'}, 'runs the action');
+  await until(() => last('cmd', 'ext_download'), 'then saves its file');
+  await reply(last('cmd', 'ext_download'), '/example/Downloads/logs.tar.gz');
+  await until(() => toasts().includes('Saved to'), 'says where: ' + toasts());
+`);
+
+test('bloodf firmware: an optional input may stay empty; a value of its own can wait for the print', `
+  await connect('extended');
+  await until(() => last('cmd', 'spools'));
+  await reply(last('cmd', 'spools'), {spools: [], bindings: {}, via: 'direct'});
+  await tab('settings');
+  await until(() => last('cmd', 'ext_settings'));
+  await reply(last('cmd', 'ext_settings'), ${JSON.stringify(W7_REPLY)});
+  await pick(q('#ext-l-mirror').closest('.fw-item').querySelector('.oui-select'), 'On');
+  await click(btn('Apply Mirror location'));
+  await until(dialogOpen);
+  assert(dialogText().includes('Optional'), 'says it may stay empty: ' + dialogText());
+  assert(!q('[data-dlg="yes"]').disabled, 'Apply works with the field empty');
+  await yes();
+  await until(dialogOpen);
+  await yes();
+  eq(last('cmd', 'ext_set').args, {setting_id: 'mirror', value: 'on', inputs: {PRINTER_NAME: ''}}, 'sent empty');
+  await reply(last('cmd', 'ext_set'), {ok: true, log: 'SUCCESS'});
+  await until(() => cmds('ext_settings').length === 2);
+  await reply(last('cmd', 'ext_settings'), ${JSON.stringify(W7_REPLY)});
+  await post({type: 'status', data: VIEW({state: 'printing', busy: true})});
+  assert(!btn('Apply Mixed').disabled, 'Alpha is print safe');
+  await pick(q('#ext-l-mixed').closest('.fw-item').querySelector('.oui-select'), 'Beta');
+  assert(btn('Apply Mixed').disabled, 'Beta blocks while printing');
+  assert(btn('Run Reboot').disabled && !btn('Run Download logs').disabled, 'actions follow their own block_while_printing');
+`);
+
+test('bloodf firmware: the USB camera beside the internal one, and the picture controls', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW()});
+  eq(byTest('cam-pick'), null, 'one camera: no picker');
+  eq(byTest('cam-ctl'), null, 'no controls on firmware without them');
+  await post({type: 'status', data: VIEW({cameras: ['internal', 'usb'], camera: 'internal', camera_controls: true})});
+  await until(() => byTest('cam-pick'), 'two cameras: the picker');
+  await click(qa('button', byTest('cam-pick')).find(b => text(b) === 'USB'));
+  eq(last('cmd', 'select_camera').args, {camera: 'usb'}, 'asks for the USB camera');
+  await reply(last('cmd', 'select_camera'), {camera: 'usb'});
+  await click(byTest('cam-ctl'));
+  await until(() => last('cmd', 'camera_controls'), 'controls read when opened');
+  eq(last('cmd', 'camera_controls').args, {camera: 'usb'});
+  await reply(last('cmd', 'camera_controls'), {available: true, brightness: 4, contrast: null, exposure: null, gain: null, white_balance: null,
+    flip: {horizontal: false, vertical: null}, ranges: {brightness: [-64, 64, 1]}, presets: ['light_on']});
+  const box = byTest('cam-controls');
+  assert(text(box).includes('Brightness') && !text(box).includes('Contrast'), 'only the controls the camera has: ' + text(box));
+  await click(btn('Flip horizontally'));
+  eq(last('cmd', 'camera_controls').args, {camera: 'usb', values: {flip: {horizontal: true}}}, 'flip sent');
+`);
+
+test('bloodf firmware: a view-only remote screen shows the picture and sends no touch', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW({screen_view_only: true})});
+  await click(byTest('screen-show'));
+  await post({type: 'screen', image: ${JSON.stringify(PIXEL)}});
+  await until(() => byTest('screen-view-only'), 'says view only');
+  await mouse(q('.u1-view-screen img')); await settle();
+  eq(cmds('screen_touch').length + cmds('screen_swipe').length, 0, 'no touch sent');
+  await post({type: 'status', data: VIEW({screen_view_only: false})});
+  await until(() => !byTest('screen-view-only'), 'touch back on');
+`);
+
+test('bloodf firmware: a locked exhaust is set in recirculation, one held by hand goes back to automatic; the mainboard reads', `
+  await connect('extended');
+  await post({type: 'status', data: VIEW({features: ['cover_fan'], mainboard_temp: 44.2,
+    purifier: {fitted: true, mode: 3, recirculating: true, exhaust: 0.4, inner: 0.3, exhaust_lock: true, exhaust_override: true}})});
+  assert(!q('#fan-exhaust').disabled, 'the firmware keeps a hand-set speed: the field stays on');
+  assert(text(byTest('tf-mainboard')).includes('44 °C'), 'mainboard: ' + text(byTest('tf-mainboard')));
+  await click(btn('Back to automatic'));
+  eq(cmds('unlock_exhaust').length, 1, 'unlock sent');
+  await post({type: 'status', data: VIEW({features: ['cover_fan'], purifier: {fitted: true, mode: 3, recirculating: true, exhaust: 0, inner: 0.3}})});
+  assert(q('#fan-exhaust').disabled && !byTest('tf-exhaust-held') && !byTest('tf-mainboard'), 'stock and paxx12: as before');
+`);
+
+test('a gradient spool (filament_color_multi mode 1) blends its colours; segments otherwise', DASH_JS + `
+  await READY();
+  await post({type: 'status', data: VIEW({heads: [
+    head('PLA', {index: 0, colour: '#FF0000', colours: ['#FF0000', '#0000FF'], gradient: true}),
+    head('PLA', {index: 1, colour: '#FF0000', colours: ['#FF0000', '#0000FF']}),
+    head('PLA', {index: 2}), head('PLA', {index: 3})]})});
+  const cards = qa('.hc', cell('heads'));
+  const strip = i => getComputedStyle(q('.oui-slot-strip', cards[i])).backgroundImage;
+  assert(cards[0].hasAttribute('data-gradient') && !strip(0).includes('%'), 'T1 blends: ' + strip(0));
+  assert(!cards[1].hasAttribute('data-gradient') && strip(1).includes('%'), 'T2 segments: ' + strip(1));
+`);
+
+// ------------------------------------------------------------------ bloodf Wave 7 features (Slice 2)
+const W7_FEATS = ['rfid_api', 'print_schedule', 'calibration_api', 'u1_health', 'chamber_soak', 'pause_at_layer', 'quiet_mode',
+  'night_mode_schedule', 'ai_detection', 'print_preflight', 'quick_reprint'];
+const W7_CMDS = ['schedule_status', 'schedule_cancel', 'rfid_peek', 'rfid_write', 'rfid_status', 'preflight', 'quick_reprint', 'health',
+  'calibration_summary', 'ai_status', 'night_mode_status', 'night_mode_toggle', 'chamber_soak', 'pause_at_layer'];
+const W7_UI = '[data-test^="w7-"], [data-rfid-peek], #w7-health, #w7-cal, #w7-ai';
+const W7_JS = `
+const W7 = (wave7, extra) => VIEW({capabilities: {features: ${JSON.stringify(W7_FEATS)}}, wave7: {chamber_soak: null, pause_at_layer: null,
+  quiet_mode: null, schedule: null, night_mode: null, health_alerts: [], ...wave7}, ...extra});
+const w7Asked = () => ${JSON.stringify(W7_CMDS)}.flatMap(c => cmds(c).map(m => m.cmd));
+`;
+
+for (const [name, kind, caps] of [['stock', 'stock', undefined], ['paxx12 (capabilities 404)', 'extended', null]]) {
+  test(`Wave 7: ${name} shows none of it and asks nothing`, W7_JS + `
+    await connect('${kind}');
+    await post({type: 'status', data: VIEW({state: 'complete', filename: 'a.gcode', ${caps === null ? 'capabilities: null, ' : ''}heads: [0, 1, 2, 3].map(i => head('PLA', {index: i}))})});
+    await settle();
+    eq(qa('${W7_UI}').length, 0, 'no Wave 7 element on the dashboard');
+    await tab('settings'); await settle();
+    eq(qa('${W7_UI}').length, 0, 'no Wave 7 card in the settings');
+    eq(w7Asked(), [], 'no Wave 7 command sent');
+  `);
+}
+
+test('Wave 7: the printer keeps the scheduled start; cancel asks first', W7_JS + `
+  await connect('extended');
+  await post({type: 'status', data: W7({schedule: {scheduled: true, state: 'waiting', filename: 'a.gcode', start_at: Date.now() / 1000 + 3600,
+    preheat_bed_temp: 60, preheat_lead_s: 900, preheat_started: false, error: ''}})});
+  await until(() => byTest('w7-schedule'), 'the schedule strip');
+  assert(text(byTest('w7-schedule')).includes('a.gcode') && text(byTest('w7-schedule')).includes('60 °C'), 'file and preheat: ' + text(byTest('w7-schedule')));
+  await click(byTest('w7-sched-cancel'));
+  await until(dialogOpen, 'asks first');
+  await no();
+  eq(cmds('schedule_cancel').length, 0, 'Go back cancels nothing');
+  await click(byTest('w7-sched-cancel'));
+  await until(dialogOpen);
+  await yes();
+  await until(() => last('cmd', 'schedule_cancel'), 'cancel sent');
+  await reply(last('cmd', 'schedule_cancel'), {scheduled: false, state: 'cancelled'});
+  await post({type: 'status', data: W7({schedule: {scheduled: false, state: 'cancelled', filename: 'a.gcode'}})});
+  await until(() => !byTest('w7-schedule'), 'strip gone');
+  await post({type: 'status', data: W7({schedule: {scheduled: false, state: 'missed_schedule_window', filename: 'a.gcode', error: 'printer was off'}})});
+  await until(() => byTest('w7-sched-missed'), 'a missed start is said');
+  assert(text(byTest('w7-sched-missed')).includes('printer was off'), text(byTest('w7-sched-missed')));
+`);
+
+test('Wave 7: pause at a layer of the running print, then cancel it', W7_JS + `
+  await connect('extended');
+  await post({type: 'status', data: W7({pause_at_layer: {enabled: false, current_layer: 3, total_layer: 40}}, {state: 'printing', busy: true, filename: 'a.gcode'})});
+  await until(() => byTest('w7-pal'), 'pause at layer row');
+  assert(byTest('w7-pal-set').disabled, 'Apply waits for a layer');
+  await type(q('#w7-pal'), '12');
+  q('#w7-pal').blur(); await settle();
+  await click(byTest('w7-pal-set'));
+  eq(last('cmd', 'pause_at_layer').args, {enable: true, layer: 12}, 'layer sent');
+  await reply(last('cmd', 'pause_at_layer'), true);
+  await post({type: 'status', data: W7({pause_at_layer: {enabled: true, target_layer: 12, current_layer: 4}}, {state: 'printing', busy: true, filename: 'a.gcode'})});
+  await until(() => text(byTest('w7-pal')).includes('12'), 'says the layer');
+  await click(byTest('w7-pal-off'));
+  eq(last('cmd', 'pause_at_layer').args, {enable: false}, 'cleared');
+`);
+
+test('Wave 7: quick reprint shows the printer check, asks on a mismatch (409), says busy', W7_JS + `
+  await connect('extended');
+  await post({type: 'status', data: W7({}, {state: 'complete', filename: 'a.gcode'})});
+  await until(() => last('cmd', 'preflight'), 'the check asked for the last file');
+  eq(last('cmd', 'preflight').args, {filename: 'a.gcode'});
+  await reply(last('cmd', 'preflight'), {ok: false, filename: 'a.gcode', mismatches: [{message: 'T2 holds PETG, the file wants PLA'}], warnings: [], clean_bed: true});
+  await until(() => byTest('w7-preflight'), 'issues listed');
+  assert(text(byTest('w7-preflight')).includes('PETG'), text(byTest('w7-preflight')));
+  await click(byTest('w7-quick-reprint'));
+  eq(last('cmd', 'quick_reprint').args, {filename: 'a.gcode', force: false, run_bed_check: false}, 'first try, not forced');
+  await reply(last('cmd', 'quick_reprint'), {started: false, reason: 'mismatch', message: 'Preflight failed: T2 PETG != PLA'});
+  await until(dialogOpen, 'asks to start anyway');
+  assert(dialogText().includes('T2 PETG'), dialogText());
+  await yes();
+  await until(() => cmds('quick_reprint').length === 2, 'forced');
+  eq(last('cmd', 'quick_reprint').args.force, true);
+  await reply(last('cmd', 'quick_reprint'), {started: true, ok: false});
+  await until(() => toasts().includes('Reprint started'), 'started: ' + toasts());
+  await click(byTest('w7-quick-reprint'));
+  await reply(last('cmd', 'quick_reprint'), {started: false, reason: 'busy', message: 'Cannot reprint while printer is printing'});
+  await until(() => toasts().includes('Cannot reprint'), 'busy said: ' + toasts());
+  await click(byTest('w7-quick-reprint'));
+  await fail(last('cmd', 'quick_reprint'), 'quick reprint is disabled');
+  await until(() => toasts().includes('disabled'), 'a 403 is an error toast: ' + toasts());
+`);
+
+test('Wave 7: night mode toggle and settings; chamber soak start and cancel', W7_JS + `
+  await connect('extended');
+  await post({type: 'status', data: W7({night_mode: {active: false, schedule_enabled: true, start_time: '22:00', end_time: '07:00', dim_backlight: true,
+    backlight_available: true, backlight_pct: 15}, chamber_soak: {active: false, stage: 'idle'}})});
+  await until(() => byTest('w7-night') && byTest('w7-soak'), 'both rows');
+  assert(text(byTest('w7-night')).includes('22:00'), text(byTest('w7-night')));
+  await click(q('[role=switch], input[type=checkbox]', byTest('w7-night')));
+  eq(last('cmd', 'night_mode_toggle').args, {enable: true}, 'toggled');
+  await reply(last('cmd', 'night_mode_toggle'), {active: true});
+  await click(byTest('w7-night-edit'));
+  await until(() => byTest('w7-night-form'), 'settings form');
+  await click(byTest('w7-night-save'));
+  await until(() => last('cmd', 'night_mode_config'), 'saved');
+  eq(last('cmd', 'night_mode_config').args.cfg.start_time, '22:00');
+  await reply(last('cmd', 'night_mode_config'), {});
+  await click(byTest('w7-soak-start'));
+  eq(last('cmd', 'chamber_soak').args, {target: 45, hold: 600}, 'soak with its defaults');
+  await reply(last('cmd', 'chamber_soak'), true);
+  await post({type: 'status', data: W7({chamber_soak: {active: true, stage: 'holding', current_temp: 44, target_temp: 45, hold_remaining_s: 300}})});
+  await until(() => text(byTest('w7-soak')).includes('44 / 45'), 'soak progress: ' + text(byTest('w7-soak')));
+  await click(btn('Cancel the chamber soak'));
+  await until(() => last('cmd', 'chamber_soak_cancel'), 'cancel sent');
+`);
+
+test('Wave 7: RFID Studio inspects a tag and writes one, then the printer reads it in', W7_JS + `
+  await connect('extended');
+  await post({type: 'status', data: W7({})});
+  await until(() => q('[data-rfid-peek="1"]'), 'inspect button');
+  await click(q('[data-rfid-peek="1"]'));
+  eq(last('cmd', 'rfid_peek').args, {head: 1});
+  await reply(last('cmd', 'rfid_peek'), {writer_enabled: true, state: 'idle', uid: '04A1B2C3D4E5F6', chip: 'NTAG215', writable: true, free_bytes: 400,
+    progress: null, total: null, error_code: '', message: '', openspool: {VENDOR: 'Acme', MAIN_TYPE: 'PLA'}});
+  await until(() => q('[data-rfid-result="1"]'), 'the tag');
+  assert(text(q('[data-rfid-result="1"]')).includes('NTAG215') && text(q('[data-rfid-result="1"]')).includes('Acme PLA'), text(q('[data-rfid-result="1"]')));
+  await click(q('[data-rfid-write="1"]'));
+  await until(() => q('[data-rfid-form="1"]'), 'write form');
+  await click(q('[data-rfid-send="1"]'));
+  await until(() => last('cmd', 'rfid_write'), 'write sent');
+  const w = last('cmd', 'rfid_write').args;
+  eq([w.head, w.payload.uid, w.payload.type, w.payload.overwrite], [1, '04A1B2C3D4E5F6', 'PLA', true], 'what is written');
+  await reply(last('cmd', 'rfid_write'), {state: 'writing', progress: 0, total: 5});
+  await until(() => last('cmd', 'rfid_status'), 'follows the write', 3000);
+  await reply(last('cmd', 'rfid_status'), {state: 'done', progress: 5, total: 5});
+  await until(() => last('cmd', 'reread_rfid'), 'the printer reads the tag in');
+  eq(last('cmd', 'reread_rfid').args, {head: 1});
+  await until(() => toasts().includes('Tag of T2 written'), toasts());
+`);
+
+test('Wave 7: health alert on the dashboard; health, calibration and camera checks in the settings', W7_JS + `
+  await connect('extended');
+  await post({type: 'status', data: W7({health_alerts: [{code: 'emmc_wear', severity: 'warning', message: 'eMMC wear B 80%'}]})});
+  await until(() => byTest('w7-health-banner'), 'the alert banner');
+  assert(text(byTest('w7-health-banner')).includes('eMMC wear'), text(byTest('w7-health-banner')));
+  await tab('settings');
+  await until(() => last('cmd', 'health') && last('cmd', 'calibration_summary') && last('cmd', 'ai_status'), 'the three cards read');
+  await reply(last('cmd', 'health'), {emmc: {pre_eol: 'normal'}, memory: {}, thermal: {}, modular_layer: {}, toolchanger: {},
+    alerts: [{code: 'emmc_wear', severity: 'warning', message: 'eMMC wear B 80%'}]});
+  await reply(last('cmd', 'calibration_summary'), {smart_flow: {}, input_shaper: {graphs_enabled: true, artifacts: [{name: 'shaper_calibrate_x.png', kind: 'png'}]}, phase_stepping: {}, wave7_flows: {},
+    macros: {smart_flow: false, apa: false, phase: false}});
+  await reply(last('cmd', 'ai_status'), {available: true, lmd_running: true, main_enable: true, sensitivity: 'low',
+    noodle: {enable: true, sensitivity: 'low'}, clean_bed: {enable: false, sensitivity: ''}, wraphead: {enable: null, sensitivity: ''}});
+  await until(() => byTest('w7-health-alerts'), 'alerts in the card');
+  await until(() => q('[data-graph="shaper_calibrate_x.png"]'), 'the shaper graph button');
+  await click(q('[data-graph="shaper_calibrate_x.png"]'));
+  await reply(last('cmd', 'calibration_artifact'), {name: 'shaper_calibrate_x.png', png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='});
+  await until(() => byTest('w7-graph'), 'graph shown');
+  assert(q('img', byTest('w7-graph')).src.startsWith('data:image/png;base64,'), 'a data: picture');
+  await until(() => byTest('w7-ai-lmd'), 'detector state');
+  await click(byTest('w7-ai-bed'));
+  await fail(last('cmd', 'ai_trigger'), 'the U1 is busy; wait for it to finish first');
+  await until(() => toasts().includes('busy'), 'a 409 says busy: ' + toasts());
+`);
 
 // ------------------------------------------------------------------ runner
 const workers = workerCount();   // WORKERS: default 2, 1..4

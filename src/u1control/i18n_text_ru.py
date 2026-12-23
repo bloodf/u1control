@@ -456,3 +456,7 @@ RU.update({   # recording an unconfirmed use by hand (usage_book)
     'That entry belongs to another spool; nothing was recorded.':
         'Эта запись относится к другой катушке; ничего не списано.',
 })
+
+from i18n_text_wave7 import WAVE7  # noqa: E402
+
+RU.update({key: langs["ru"] for key, langs in WAVE7.items()})

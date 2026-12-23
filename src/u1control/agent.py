@@ -29,6 +29,7 @@ import filmatch
 import gcode
 import multiace_preflight
 import u1
+import wave7_ops
 from filmatch import GENERIC_IDS  # noqa: F401
 from i18n import tr
 from moonraker import UploadCancelled as Cancelled  # noqa: F401  (raised by run_job and send_job)
@@ -364,7 +365,9 @@ def camera_source(webcams, base):
             return "RTSP", stream
         if stream and (not service or service.startswith("mjpegstreamer")):
             return ("HTTPS" if stream.lower().startswith("https://") else "HTTP"), stream
-        folder = stream[:-len("webrtc")] if service == "webrtc-camerastreamer" and stream.endswith("/webrtc") else ""
+        # WebRTC, or the bloodf fork's player page (service iframe, .../player): the same folder serves MJPEG
+        folder = stream[:-len("webrtc")] if service == "webrtc-camerastreamer" and stream.endswith("/webrtc") else \
+            stream[:-len("player")] if service == "iframe" and stream.endswith("/player") else ""
         if folder and absolute(cam.get("snapshot_url")) == folder + "snapshot.jpg":
             return ("HTTPS" if folder.lower().startswith("https://") else "HTTP"), folder + "stream.mjpg"
         if absolute(cam.get("snapshot_url")):
@@ -686,7 +689,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         if not done and not ace:
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
-            lines = gcode.apply_schedule(lines, (choice or {}).get("delay_s", 0))
+            # a start the printer keeps itself (bloodf print_schedule, run_job arms it) needs no wait in the file
+            lines = gcode.apply_schedule(lines, 0 if (choice or {}).get("printer_schedule") else (choice or {}).get("delay_s", 0))
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)
         return tmp, mapping, filaments, choice, done
     except BaseException:
@@ -888,7 +892,10 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
             if cancelled and cancelled():
                 raise Cancelled()
-        client.print_start(filename)
+        if choice and choice.get("printer_schedule") and choice.get("delay_s"):
+            wave7_ops.arm(client, filename, wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat")))
+        else:
+            client.print_start(filename)
         if getattr(client, "remote", False) is True:   # Snapmaker Cloud's storage may rename it: tracked as the U1 prints it
             filename = stored_name(uploaded, filename)
         return {"filename": filename, "mapping": mapping, "filaments": filaments, "script": script, "choice": choice}

@@ -34,7 +34,7 @@ MAX_DOWNLOAD = 4 * 1024 ** 3   # bytes: a saved printer file (time-lapses are te
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 FALLBACK_STATUSES = (404, 502, 503)   # "not Moonraker here": try the next candidate port
 # Served by the U1's web server on port 80, never by Moonraker on :7125 (Extended camera, remote screen, Firmware Config)
-WEB_PATHS = ("/webcam/", "/screen/", "/firmware-config/")
+WEB_PATHS = ("/webcam/", "/webcam2/", "/screen/", "/firmware-config/")
 ACTION_TIMEOUT = 60.0   # s: Moonraker answers pause/resume/cancel only once Klipper's macro (park, reheat) has run
 NO_ANSWER = "no answer from the printer in time; it may still be doing it. Check its state before trying again"
 
@@ -625,16 +625,30 @@ def _unreached(e):
 
 def _http_error(e):
     try:
-        msg = json.loads(e.read(65536).decode("utf-8"))["error"]["message"]
+        body = e.read(65536).decode("utf-8", "replace")
     except Exception:
-        msg = "HTTP %d" % e.code
+        body = ""
     finally:
         e.close()
+    try:
+        msg = json.loads(body)["error"]["message"]
+    except Exception:
+        msg = _plain_error(body, e) or "HTTP %d" % e.code
     if e.code in (401, 403):
         msg = tr("access denied (%s); set the API key in the printer connection settings") % msg
     err = PrinterError(tr("printer said: %s") % msg)
     err.status = e.code
     return err
+
+
+def _plain_error(body, e):
+    """The first line of a text/plain error (Firmware Config's "ERROR: Another operation is already in progress" with
+    its 409), without the "ERROR:"; "" for any other body (a web page is not a message)."""
+    kind = ((getattr(e, "headers", None) or {}).get("Content-Type") or "").split(";", 1)[0].strip().lower()
+    line = next((l.strip() for l in body.splitlines() if l.strip()), "")
+    if kind != "text/plain" or not line:
+        return ""
+    return (line[6:].strip() if line.upper().startswith("ERROR:") else line)[:300]
 
 
 def _read_handshake(sock, limit=16384):

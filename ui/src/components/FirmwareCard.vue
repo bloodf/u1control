@@ -11,16 +11,23 @@ import { t } from '../core/i18n';
 import { openUrl } from '../app/links';
 import { message } from '../core/tracker';
 
-const EXT_URL = 'https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware';
+const EXT_URL = 'https://github.com/bloodf/ForgeU1';   // recommended; paxx12's Extended Firmware and stock work too
 
-interface Opt { value: string; label: string; confirm?: string; hidden?: boolean; inputs?: { name: string; label: string; placeholder?: string; regex?: string }[] }
+interface Opt { value: string; label: string; confirm?: string; hidden?: boolean; print_safe?: boolean; inputs?: { name: string; label: string; placeholder?: string; regex?: string; optional?: boolean }[] }
 interface Item { id: string; label: string; description?: string; current?: string; hidden?: boolean; print_safe?: boolean; options: Opt[] }
 interface Group { id: string; label: string; items: Item[] }
+/** extended.normalize_status: the firmware's own sections (an untitled one from an older release's flat answer). */
+interface Section { id: string; title: string; items: { label: string; value: string }[] }
+/** extended.normalize_actions: what the release lists itself (bloodf); none listed: the three restarts below. */
+interface Action { id: string; label: string; description?: string; confirm?: string; download?: boolean; print_safe?: boolean; quick?: boolean }
+interface ActionGroup { id: string; label: string; items: Action[] }
 
 const state = ref<'idle' | 'loading' | 'ok' | 'error'>('idle');
 const error = ref('');
-const status = ref<Record<string, unknown>>({});
+const sections = ref<Section[]>([]);
 const groups = ref<Group[]>([]);
+const listed = ref<ActionGroup[] | null>(null);
+const source = ref('');
 const chosen = reactive<Record<string, string | null>>({});
 const log = ref('');
 
@@ -34,8 +41,10 @@ async function load(again = false) {
   try {
     const r = await bridge.command('ext_settings', {}, s.info.generation);
     if (epoch !== s.epoch) return;
-    status.value = r.status || {};
+    sections.value = Array.isArray(r.status) ? r.status : [];
     groups.value = r.settings || [];
+    listed.value = Array.isArray(r.actions) && r.actions.length ? r.actions : null;   // none listed: the three restarts
+    source.value = typeof r.source_url === 'string' ? r.source_url : '';
     for (const g of groups.value) for (const x of g.items) if (!again || !was.has(x.id) || chosen[x.id] === was.get(x.id)) chosen[x.id] = x.current ?? null;
     state.value = 'ok';
   } catch (e) {
@@ -44,26 +53,28 @@ async function load(again = false) {
     state.value = 'error';
   }
 }
-watch(() => [s.epoch, s.info?.firmware.kind, remoteWhy.value], () => { groups.value = []; log.value = ''; void load(); }, { immediate: true });
+watch(() => [s.epoch, s.info?.firmware.kind, remoteWhy.value], () => { groups.value = []; sections.value = []; listed.value = null; log.value = ''; void load(); }, { immediate: true });
 
 const visibleItems = (g: Group) => g.items.filter(x => !x.hidden);
-// Settings that restart Klipper or reboot (print_safe false, see extended.PRINT_SAFE) would end a running print.
-const waits = (x: Item) => printing.value && !x.print_safe;
+// Settings that restart Klipper or reboot (print_safe false: the firmware's block_while_printing, else
+// extended.PRINT_SAFE) would end a running print. A value of its own may say otherwise: the one picked counts.
+const waits = (x: Item) => printing.value && !(x.options.find(o => o.value === chosen[x.id])?.print_safe ?? x.print_safe);
 const options = (x: Item) => {
   const opts = x.options.filter(o => !o.hidden || o.value === x.current);
   const known = opts.some(o => o.value === x.current);
   return [...(known || !x.current ? [] : [{ value: '', label: t('ext.unknownValue', { value: x.current }), disabled: true }]),
     ...opts.map(o => ({ value: o.value, label: o.label }))];
 };
-const show = (v: unknown) => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 async function inputs(opt: Opt): Promise<Record<string, string> | null> {
   const values: Record<string, string> = {};
   for (const inp of opt.inputs ?? []) {
     const label = inp.placeholder ? t('ext.inputExample', { label: inp.label, example: inp.placeholder }) : t('ext.input', { label: inp.label });
-    const v = ((await prompt({ title: opt.label, text: label, yes: t('common.apply'), no: t('common.goBack'), input: { label: inp.label, value: '', placeholder: inp.placeholder } })) || '').trim();
-    if (!v) return null;   // the printer's own pattern (inp.regex) is checked by the printer, never run here (U1-093)
-    values[inp.name] = v;
+    const text = inp.optional ? `${label}\n${t('ext.inputOptional')}` : label;
+    const r = await prompt({ title: opt.label, text, yes: t('common.apply'), no: t('common.goBack'), input: { label: inp.label, value: '', placeholder: inp.placeholder, optional: inp.optional } });
+    const v = (r ?? '').trim();
+    if (r === null || (!v && !inp.optional)) return null;   // the printer's own pattern (inp.regex) is checked by the printer, never run here (U1-093)
+    values[inp.name] = v;   // an optional one left empty goes as "": the firmware keeps its own default
   }
   return values;
 }
@@ -88,12 +99,22 @@ async function apply(x: Item) {
 }
 const actions = [{ id: 'restart-klipper', label: 'ext.restartKlipper', ends: true }, { id: 'restart-moonraker', label: 'ext.restartMoonraker' },
   { id: 'reboot-system', label: 'ext.reboot', danger: true, ends: true }] as const;
-async function action(id: string, name: string, danger = false) {
-  if (!await ask({ title: name, text: t('confirm.extAction.text', { name }), yes: name, no: t('common.goBack'), danger })) return;
+async function action(id: string, name: string, danger = false, a?: Action) {
+  const text = (a?.confirm ? a.confirm + '\n\n' : '') + t('confirm.extAction.text', { name });
+  if (!await ask({ title: name, text, yes: name, no: t('common.goBack'), danger })) return;
   const r = await run({ key: `exta:${id}`, label: t('act.extAction'), cmd: 'ext_action', args: { action_id: id }, timeoutMs: 120000 });
-  if (r.ok) { result(r.result, t('ok.extAction')); void load(true); }
+  if (!r.ok) return;
+  result(r.result, t('ok.extAction'));
+  // An action that leaves a file (logs, a config backup): saved to the download folder, never over another file.
+  if (a?.download && r.result?.ok) {
+    const d = await run({ key: `extd:${id}`, label: t('act.extDownload'), cmd: 'ext_download', args: { action_id: id }, timeoutMs: 180000 });
+    if (d.ok) tracker.notify('success', t('ok.saved', { path: d.result }));
+  }
+  void load(true);
 }
-const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({ label, value: show(v) })));
+const ends = (a: Action) => printing.value && a.print_safe === false;
+const visibleSections = computed(() => sections.value.filter(x => x.items.length));
+const home = computed(() => source.value || s.info?.firmware.source_url || '');
 </script>
 <template>
   <!-- Built like a settings section (OuiFormSection), with its heading id kept for the section's label. -->
@@ -110,8 +131,12 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
       <template #actions><Button size="small" severity="secondary" :label="t('common.retry')" @click="load()"><template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button></template>
     </OuiEmpty>
     <template v-else-if="state === 'ok'">
-      <div v-show="facts.length || printing" class="oui-stack u1-pad">
-        <OuiKeyValue v-if="facts.length" :items="facts" />
+      <div v-show="visibleSections.length || printing || home" class="oui-stack u1-pad">
+        <section v-for="x in visibleSections" :key="x.id" class="fw-sec" :aria-label="x.title || undefined" data-test="fw-section">
+          <h3 v-if="x.title" class="oui-label">{{ x.title }}</h3>
+          <OuiKeyValue :items="x.items" />
+        </section>
+        <a v-if="home" class="u1-inline" :href="home" data-test="fw-source" @click.prevent="openUrl(home)"><OuiIcon :icon="external" :size="14" />{{ t('ext.source') }}</a>
         <!-- Said once for this panel; the Apply buttons and actions it turns off point here. -->
         <OuiBanner :show="printing" id="ext-print-why" role="note" tone="info" :title="t('ext.printWhy')" data-test="ext-print-why"
                    dismissible :dismiss-key="`ext-print-why:${s.status?.filename ?? ''}`" :close-label="t('common.close')" />
@@ -126,10 +151,22 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
           </OuiFormRow>
         </template>
       </div>
+      <!-- The release's own actions (bloodf), grouped as it groups them; each asks first. -->
+      <div v-if="listed" class="oui-formsection-rows fw-rows" data-test="fw-actions">
+        <template v-for="g in listed" :key="g.id">
+          <h3 class="oui-label fw-g">{{ g.label }}</h3>
+          <OuiFormRow v-for="a in g.items" :id="`ext-a-${a.id}`" :key="a.id" class="fw-item" :label="a.label" :hint="a.description">
+            <Button :severity="a.id === 'reboot-system' ? 'danger' : 'secondary'" :outlined="a.id === 'reboot-system'" :label="a.download ? t('ext.runDownload') : t('ext.run')"
+                    :aria-label="t('ext.runLabel', { label: a.label })" :loading="tracker.isBusy(`exta:${a.id}`) || tracker.isBusy(`extd:${a.id}`)"
+                    :disabled="ends(a)" :aria-describedby="ends(a) ? 'ext-print-why' : undefined" :data-focus-key="`exta:${a.id}`"
+                    @click="action(a.id, a.label, a.id === 'reboot-system', a)" />
+          </OuiFormRow>
+        </template>
+      </div>
       <pre v-if="log" class="oui-error-detail oui-well fw-log" data-scroll-ok :aria-label="t('ext.log')" tabindex="0">{{ log }}</pre>
     </template>
     <!-- Restarts and the reboot: apart from the settings, the reboot in red, and each asks first. -->
-    <template v-if="state === 'ok' && targetKnown && s.info?.firmware.kind === 'extended'" #footer>
+    <template v-if="state === 'ok' && targetKnown && s.info?.firmware.kind === 'extended' && !listed" #footer>
       <Button v-for="a in actions" :key="a.id" :severity="'danger' in a ? 'danger' : 'secondary'" :outlined="'danger' in a" size="small" :label="t(a.label)" :loading="tracker.isBusy(`exta:${a.id}`)"
               :class="{ 'fw-danger': 'danger' in a }" :disabled="printing && 'ends' in a" :aria-describedby="printing && 'ends' in a ? 'ext-print-why' : undefined"
               :data-focus-key="`exta:${a.id}`" @click="action(a.id, t(a.label), 'danger' in a)" />
@@ -142,4 +179,5 @@ const facts = computed(() => Object.entries(status.value).map(([label, v]) => ({
 .fw-rows:empty { display: none; }
 .fw-log { max-height: 240px; overflow: auto; margin: 0 var(--oui-s4) var(--oui-s4); padding: var(--oui-s2); }
 .fw-danger { margin-inline-start: auto; }
+.fw-sec { display: grid; gap: var(--oui-s1); }
 </style>

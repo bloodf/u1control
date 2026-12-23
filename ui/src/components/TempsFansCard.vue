@@ -23,7 +23,11 @@ const deg = (v: unknown) => (typeof v === 'number' ? `${Math.round(v)} °C` : nu
 const drivers = computed(() => (st.value?.drivers ?? []).filter(d => d.temp != null || d.state === 'otpw' || d.state === 'ot'));
 
 interface FanRow { id: string; label: string; now: string | null; input: string; key: string; cmd: string; act: string; done: string; off: boolean; why?: string }
-const blocked = computed(() => !!st.value?.purifier?.recirculating);
+// bloodf Extended Firmware with exhaust_manual_lock: the firmware keeps a hand-set exhaust speed in every mode, so
+// recirculation no longer turns the field off; one held now can be handed back to the mode (exhaust_override).
+const blocked = computed(() => !!st.value?.purifier?.recirculating && !st.value?.purifier?.exhaust_lock);
+const held = computed(() => !!st.value?.purifier?.exhaust_override);
+const unlock = () => run({ key: 'fan:unlock', label: t('fan.unlock'), cmd: 'unlock_exhaust', okText: t('ok.fanUnlock') });
 const fans = computed<FanRow[]>(() => {
   const p = st.value?.purifier;
   // Set here only when the printer has SET_PURIFIER; without it the two cover fans are readings.
@@ -53,6 +57,7 @@ async function setFan(f: FanRow) {
     <template #title><span id="tf-h">{{ t('tf.title') }}</span></template>
     <div v-if="st" class="tf">
       <OuiReadout v-if="show('chamber')" :icon="thermometer" :label="t('tf.chamber')" :value="deg(st.chamber)" size="sm" :unknown-label="t('common.unknown')" data-test="tf-chamber" />
+      <OuiReadout v-if="show('chamber') && typeof st.mainboard_temp === 'number'" :icon="thermometer" :label="t('tf.mainboard')" :value="deg(st.mainboard_temp)" size="sm" data-test="tf-mainboard" />
       <div v-if="show('drivers')" class="tf-group" data-test="tf-drivers">
         <p class="oui-label">{{ t('widget.drivers') }}</p>
         <dl v-if="drivers.length" class="tf-drivers">
@@ -81,6 +86,10 @@ async function setFan(f: FanRow) {
           </div>
         </div>
         <p id="fan-exhaust-why" role="status" class="oui-meta tf-note">{{ blocked && fans.some(f => f.id === 'exhaust' && f.cmd) ? t('fan.exhaustBlocked') : '' }}</p>
+        <div v-if="held" class="tf-held" data-test="tf-exhaust-held">
+          <p class="oui-meta">{{ t('fan.exhaustHeld') }}</p>
+          <Button severity="secondary" size="small" :label="t('fan.unlock')" :loading="tracker.isBusy('fan:unlock')" data-focus-key="fan-unlock" @click="unlock" />
+        </div>
       </div>
     </div>
     <OuiEmpty v-else-if="s.phase === 'unreachable'" compact state="offline" :title="t('status.noStatus')" />
@@ -104,6 +113,7 @@ async function setFan(f: FanRow) {
 .tf-fan-set { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--oui-s1); min-width: 0; }
 .tf-fan-set > .oui-inputnumber { flex: 1 1 0; min-width: 0; }
 .tf-note:empty { display: none; }
+.tf-held { display: flex; flex-wrap: wrap; align-items: center; gap: var(--oui-s2); }
 /* Compact in a small widget: the readings, not the setters. */
 @container oui-widget (max-width: 220px) { .tf-fan-set { display: none; } }
 </style>

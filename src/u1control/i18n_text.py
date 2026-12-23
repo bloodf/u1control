@@ -1446,3 +1446,7 @@ MESSAGES.update({   # recording an unconfirmed use by hand (usage_book)
         '该条目属于另一个料盘；未记录任何内容。'),
         "pl": PL['That entry belongs to another spool; nothing was recorded.'], "cs": CS['That entry belongs to another spool; nothing was recorded.'], "ru": RU['That entry belongs to another spool; nothing was recorded.']},
 })
+
+from i18n_text_wave7 import WAVE7  # noqa: E402  (bloodf Extended Firmware texts, every language)
+
+MESSAGES.update(WAVE7)

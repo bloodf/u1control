@@ -1,11 +1,14 @@
-"""paxx12 U1 Extended Firmware: Firmware Config REST API at http://<ip>/firmware-config/api/.
+"""U1 Extended Firmware (paxx12 and the bloodf fork): Firmware Config REST API at http://<ip>/firmware-config/api/.
 
 Needs Advanced Mode on the printer and [web] firmware_config: true. Setting changes stream a
 text/plain log that ends in 'SUCCESS: ...' or 'ERROR: ...'.
 
 GET /settings answers {group: {"label", "items": [{"id", "label", "description", "help_url", "current",
 "hidden", "options": {value: {"label", "confirm"?, "hidden"?, "inputs"?: [{"name", "label",
-"placeholder", "regex"}]}}}]}} (firmware-config.py, release v2.0.0-paxx12-24, handle_get_settings).
+"placeholder", "regex", "optional"?}]}}}]}} (firmware-config.py, release v2.0.0-paxx12-24, handle_get_settings).
+The bloodf fork (Wave 7) adds "block_while_printing" to every setting and option, GET /capabilities, GET /actions and
+/quick-actions ({group: {"label", "items": [{"id", "label", "confirm", "background", "download_file", ...}]}}) and
+POST /action/<id>/download. Each is optional here: an older release just lacks it.
 """
 
 import json
@@ -26,8 +29,10 @@ PRINT_ENDING_ACTIONS = ("restart-klipper", "reboot-system")
 # firmware-config/functions/*.yaml (paxx12 Extended Firmware, main of 2026-11-07): these restart only nginx, Moonraker,
 # SSH, the cameras, the remote screen, VPN, cloud or metrics services, or the Firmware Config service itself.
 # Every other setting restarts Klipper or reboots, and so does any setting a newer release adds: those wait.
+# A release that sends block_while_printing (bloodf Wave 7) says it itself; this list is only for one that doesn't.
 PRINT_SAFE = ("web-frontend", "firmware-config", "remote-screen", "ssh", "camera-internal-resolution", "camera-usb",
               "camera-usb-resolution", "camera-rtsp", "vpn", "cloud", "object_processing", "spoolman_tag_store", "klipper-metrics")
+DOWNLOAD_MAX = 256 * 1024 * 1024   # an action's file (logs, a config backup): more is not one of those
 
 
 class Extended:
@@ -73,6 +78,41 @@ class Extended:
         """The firmware's settings as groups, see normalize_settings."""
         return normalize_settings(self._get("/settings"))
 
+    def _optional(self, path, timeout=4):
+        """The JSON answer of an endpoint a release may not have, or None (a 4xx, the web UI's page, a broken answer)."""
+        try:
+            return self._get(path, timeout=timeout)
+        except PrinterError as e:
+            if e.status is not None and e.status >= 500:
+                raise
+            return None
+
+    def capabilities(self):
+        """bloodf Wave 7 discovery (api_version, fork, cameras, features, ...), or None before it."""
+        if getattr(self.mr, "remote", False) is True:
+            return None
+        data = self._optional("/capabilities", timeout=3)
+        return data if isinstance(data, dict) else None
+
+    def actions(self):
+        """[{"group", "label", "items": [action]}] of GET /quick-actions then /actions (normalize_actions), or None when
+        the release has neither: the page then offers the three restarts every release has (ACTIONS)."""
+        groups, found = [], False
+        for path, quick in (("/quick-actions", True), ("/actions", False)):
+            data = self._optional(path)
+            if isinstance(data, dict):
+                found = True
+                groups += normalize_actions(data, quick)
+        return groups if found else None
+
+    def download(self, action_id):
+        """(bytes, file name) of an action's download_file (POST /action/<id>/download)."""
+        if not SETTING_ID_RE.match(action_id or ""):
+            raise PrinterError(tr("unsupported action %r") % action_id)
+        data, headers = self.mr.raw("POST", "%s/action/%s/download" % (API, action_id), timeout=120, limit=DOWNLOAD_MAX)
+        m = re.search(r'filename="?([^";/\\]+)"?', headers.get("Content-Disposition") or "")
+        return data, (m[1].strip() if m else "") or action_id
+
     def set(self, setting_id, value, inputs=None):
         if not SETTING_ID_RE.match(setting_id or "") or not VALUE_RE.match(str(value)):
             raise PrinterError(tr("invalid setting %r=%r") % (setting_id, value))
@@ -85,8 +125,9 @@ class Extended:
                               body, {"Content-Type": "application/json"} if body else None, timeout=180)
         return _outcome(data)
 
-    def action(self, action_id):
-        if action_id not in ACTIONS:
+    def action(self, action_id, allowed=ACTIONS):
+        """allowed: ACTIONS, or the ids the release lists itself (actions()); any other is refused before a request."""
+        if action_id not in allowed or not SETTING_ID_RE.match(action_id or ""):
             raise PrinterError(tr("unsupported action %r") % action_id)
         data, _ = self.mr.raw("POST", "%s/action/%s" % (API, action_id), timeout=120)
         return _outcome(data)
@@ -119,33 +160,44 @@ def _inputs(raw):
         if not isinstance(i, dict) or not INPUT_NAME_RE.match(_text(i.get("name"))):
             raise ValueError("input")
         out.append({"name": i["name"], "label": _text(i.get("label")) or i["name"],
-                    "placeholder": _text(i.get("placeholder")), "regex": _text(i.get("regex"))})
+                    "placeholder": _text(i.get("placeholder")), "regex": _text(i.get("regex")),
+                    **({"optional": True} if i.get("optional") is True else {})})   # may be sent empty
     return out
 
 
-def _option(value, raw):
+def _confirm(raw):
+    confirm = raw.get("confirm")
+    return confirm if isinstance(confirm, str) else ("" if not confirm else tr("Apply this change?"))
+
+
+def _safe(raw, fallback):
+    """Not block_while_printing, where the release says (bloodf Wave 7); else fallback."""
+    bwp = raw.get("block_while_printing")
+    return not bwp if isinstance(bwp, bool) else fallback
+
+
+def _option(value, raw, safe=False):
     if not isinstance(raw, dict) or not VALUE_RE.match(str(value)):
         raise ValueError("option %r" % value)
-    confirm = raw.get("confirm")
-    return {"value": str(value), "label": tr(_text(raw.get("label"))) or str(value),
-            "confirm": confirm if isinstance(confirm, str) else ("" if not confirm else tr("Apply this change?")),
-            "hidden": raw.get("hidden") is True, "inputs": _inputs(raw.get("inputs"))}
+    return {"value": str(value), "label": tr(_text(raw.get("label"))) or str(value), "confirm": _confirm(raw),
+            "hidden": raw.get("hidden") is True, "inputs": _inputs(raw.get("inputs")), "print_safe": _safe(raw, safe)}
 
 
 def _item(raw):
     if not isinstance(raw, dict) or not SETTING_ID_RE.match(_text(raw.get("id"))) or not isinstance(raw.get("options"), dict):
         raise ValueError("setting")
     current = raw.get("current")
+    safe = _safe(raw, raw["id"] in PRINT_SAFE)
     return {"id": raw["id"], "label": tr(_text(raw.get("label"))) or raw["id"], "description": tr(_text(raw.get("description"))),
             "help_url": _text(raw.get("help_url")), "current": "" if current is None else json.dumps(current) if isinstance(current, bool) else str(current),
-            "hidden": raw.get("hidden") is True, "print_safe": raw["id"] in PRINT_SAFE,
-            "options": [_option(k, v) for k, v in raw["options"].items()]}
+            "hidden": raw.get("hidden") is True, "print_safe": safe,
+            "options": [_option(k, v, safe) for k, v in raw["options"].items()]}
 
 
 def normalize_settings(data):
     """[{"id", "label", "items": [{"id", "label", "description", "help_url", "current", "hidden", "print_safe",
     "options": [{"value", "label", "confirm", "hidden", "inputs": [...]}]}]}] from the API answer.
-    print_safe: the setting can change during a print (PRINT_SAFE).
+    print_safe: the setting (or that option) can change during a print: block_while_printing, else PRINT_SAFE.
     Raises PrinterError when the answer has another shape."""
     try:
         if not isinstance(data, dict):
@@ -159,3 +211,54 @@ def normalize_settings(data):
         return groups
     except ValueError as e:
         raise PrinterError(tr("Firmware Config sent settings u1control can't read (%s)") % e) from e
+
+
+def print_safe(groups, setting_id, value):
+    """Whether setting_id=value may change during a print, from normalize_settings groups; PRINT_SAFE when not listed."""
+    for g in groups or ():
+        for item in g["items"]:
+            if item["id"] == setting_id:
+                opt = next((o for o in item["options"] if o["value"] == str(value)), None)
+                return (opt or item)["print_safe"]
+    return setting_id in PRINT_SAFE
+
+
+def normalize_actions(data, quick=False):
+    """[{"id", "label", "items": [{"id", "label", "description", "help_url", "confirm", "background", "download",
+    "print_safe", "quick"}]}] from GET /actions or /quick-actions; hidden actions and unreadable ids left out."""
+    groups = []
+    for gid, group in (data.items() if isinstance(data, dict) else ()):
+        items = group.get("items") if isinstance(group, dict) else None
+        out = [{"id": a["id"], "label": tr(_text(a.get("label"))) or a["id"], "description": tr(_text(a.get("description"))),
+                "help_url": _text(a.get("help_url")), "confirm": _confirm(a), "background": a.get("background") is True,
+                "download": bool(_text(a.get("download_file"))), "print_safe": _safe(a, a["id"] not in PRINT_ENDING_ACTIONS),
+                "quick": quick}
+               for a in (items if isinstance(items, list) else ())
+               if isinstance(a, dict) and SETTING_ID_RE.match(_text(a.get("id"))) and a.get("hidden") is not True]
+        if out:
+            groups.append({"id": str(gid)[:64], "label": tr(_text(group.get("label"))) or str(gid)[:64], "items": out})
+    return groups
+
+
+def find_action(groups, action_id):
+    return next((a for g in groups or () for a in g["items"] if a["id"] == action_id), None)
+
+
+def normalize_status(data):
+    """[{"id", "title", "items": [{"label", "value"}]}] of GET /status: the sections newer releases send (hidden ones and
+    empty values left out), or paxx12's flat {label: value} as one untitled section. Values are always text."""
+    sections, flat = [], []
+    for key, value in (data.items() if isinstance(data, dict) else ()):
+        if isinstance(value, dict) and isinstance(value.get("items"), list):
+            if value.get("hidden") is True:
+                continue
+            items = [{"label": _text(i.get("label")), "value": str(i["value"]).strip()} for i in value["items"]
+                     if isinstance(i, dict) and _text(i.get("label")) and isinstance(i.get("value"), (str, int, float))
+                     and not isinstance(i.get("value"), bool) and str(i["value"]).strip()]
+            if items:
+                sections.append({"id": str(key)[:64], "title": tr(_text(value.get("title"))) or str(key)[:64], "items": items})
+        elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            flat.append({"label": str(key), "value": str(value)})
+        elif isinstance(value, bool):
+            flat.append({"label": str(key), "value": json.dumps(value)})
+    return ([{"id": "", "title": "", "items": flat}] if flat else []) + sections

@@ -98,6 +98,7 @@ STATUS_OBJECTS = {
     "fan": ["speed"],
     "fan_generic cavity_fan": ["speed"],        # M106 P2: the aux_cool_fan of [fan] (U1 printer.cfg)
     "temperature_sensor cavity": ["temperature"],
+    "temperature_sensor Mainboard": ["temperature"],   # bloodf Extended Firmware (Wave 7); absent elsewhere
     **{obj: ["temperature", "drv_status"] for _, obj in DRIVERS},
     "filament_detect": ["info", "state"],   # RFID: Snapmaker, OpenRFID, OpenSpool, external readers
     "filament_feed left": None,   # keyed extruderN: channel_state, filament_detected, ...
@@ -151,13 +152,15 @@ def describe_toolheads(task):
         ftype = str(_at(task.get("filament_type"), t, "") or "")
         none = ftype.upper() in ("", "NONE")
         exist = _at(task.get("filament_exist"), t)
+        multi = _at(task.get("filament_color_multi"), t)
         heads.append({
             "index": t,
             "type": "" if none else ftype,
             "vendor": _not_none(_at(task.get("filament_vendor"), t, "")),
             "sub_type": _not_none(_at(task.get("filament_sub_type"), t, "")),
             "colour": norm_colour(_at(task.get("filament_color_rgba"), t)),
-            "colours": multi_colours(_at(task.get("filament_color_multi"), t)),
+            "colours": multi_colours(multi),
+            "gradient": isinstance(multi, dict) and type(multi.get("mode")) is int and multi["mode"] == 1,
             "official": bool(_at(task.get("filament_official"), t, False)),
             # loaded: a named filament, the only kind a preset or a mapping can be matched to. unnamed: filament in the
             # head that nobody has named (no tag, never set up on the screen): its record says NONE, but it is not empty.
@@ -169,8 +172,8 @@ def describe_toolheads(task):
 
 def multi_colours(multi):
     """Every colour of a spool from its filament_color_multi record {nums, alpha, mode, colors: [RRGGBB, ...]}: the
-    first `nums` listed colours (the firmware's own count, never more than it lists). `mode` is not documented, so the
-    colours are drawn as segments, as OrcaSlicer's own U1 sync does."""
+    first `nums` listed colours (the firmware's own count, never more than it lists). `mode` (0 segment, 1 gradient,
+    docs/design/filament_detect.md of the Extended Firmware) is the head's "gradient"; segments otherwise."""
     if not isinstance(multi, dict) or not isinstance(multi.get("colors"), list):
         return []
     colours = [c for c in (norm_colour(x) for x in multi["colors"]) if c]
@@ -354,15 +357,16 @@ def exhaust_blocked(mode):
     return not isinstance(mode, bool) and mode in RECIRCULATION_MODES
 
 
-def cover_fan_command(fan, percent, mode=None):
+def cover_fan_command(fan, percent, mode=None, lock=False):
     """SET_PURIFIER for one top-cover fan now (purifier.py cmd_SET_PURIFIER: FAN=exhaust|inner, SPEED 0..1;
-    0 turns it off after the firmware's delay). mode: the purifier's current mode (exhaust refused in recirculation)."""
+    0 turns it off after the firmware's delay). mode: the purifier's current mode (exhaust refused in recirculation),
+    unless lock: the firmware keeps a speed set by hand in every mode (purifier exhaust_manual_lock, bloodf Extended)."""
     if fan not in COVER_FAN_LIVE:
         raise ValueError(tr("unknown top-cover fan %r") % (fan,))
     pct = clean_prefs({COVER_FAN_LIVE[fan]: percent}).get(COVER_FAN_LIVE[fan])
     if pct is None:
         raise ValueError(tr("nothing to change"))
-    if fan == "exhaust" and pct > 0 and exhaust_blocked(mode):
+    if fan == "exhaust" and pct > 0 and exhaust_blocked(mode) and lock is not True:
         raise ValueError(tr(EXHAUST_BLOCKED))
     return "SET_PURIFIER FAN=%s SPEED=%.2f" % (fan, pct / 100)
 
@@ -446,10 +450,15 @@ def summarize(status):
         "purifier": {"fitted": purifier.get("power_detected"), "mode": purifier.get("mode"),
                      "recirculating": exhaust_blocked(purifier.get("mode")),
                      "exhaust": _dict(purifier.get("exhaust_fan")).get("speed"),
-                     "inner": _dict(purifier.get("inner_fan")).get("speed")},
+                     "inner": _dict(purifier.get("inner_fan")).get("speed"),
+                     # bloodf Extended Firmware: a hand-set exhaust speed held in every mode until EXHAUST_LOCK=0
+                     "exhaust_lock": purifier.get("exhaust_manual_lock") is True,
+                     "exhaust_override": purifier.get("exhaust_manual_override") is True,
+                     "exhaust_min": purifier.get("exhaust_min_speed")},
         "fan": _dict(status.get("fan")).get("speed"),
         "aux_fan": _dict(status.get("fan_generic cavity_fan")).get("speed"),
         "chamber": _dict(status.get("temperature_sensor cavity")).get("temperature"),
+        "mainboard_temp": _dict(status.get("temperature_sensor Mainboard")).get("temperature"),
         "drivers": driver_states(status),
         "feed": feed_states(status),
         "rfid": rfid_tags(status.get("filament_detect")),
@@ -551,14 +560,41 @@ def is_busy(state):
 
 # --------------------------------------------------------------------- firmware
 
-def detect_firmware(printer_info, ext_status=None):
-    """{'kind': 'extended'|'stock', 'version': str}. Extended writes '-paxx12' into /etc/FULLVERSION,
-    which Klipper reports as software_version; a Firmware Config API answer confirms it."""
+def ext_facts(ext_status):
+    """{label: text} of a Firmware Config GET /api/status answer: paxx12's flat {"Version": ...}, or the sections newer
+    releases send ({"version": {"title", "items": [{"label", "value"}]}}). Only text values; nothing else is trusted."""
+    out = {}
+    for key, value in (ext_status.items() if isinstance(ext_status, dict) else ()):
+        items = value.get("items") if isinstance(value, dict) else None
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and isinstance(item.get("label"), str) and isinstance(item.get("value"), str):
+                    out.setdefault(item["label"], item["value"].strip())
+        elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            out.setdefault(str(key), str(value))
+    return out
+
+
+def detect_firmware(printer_info, ext_status=None, capabilities=None):
+    """{'kind': 'extended'|'stock', 'version', 'fork': 'paxx12'|'bloodf'|'', 'brand', 'source_url', 'active_layer'}.
+    Extended writes '-paxx12' into /etc/FULLVERSION, which Klipper reports as software_version; a Firmware Config API
+    answer confirms it. ForgeU1 (the bloodf fork) says so in GET /firmware-config/api/capabilities (fork, brand) or
+    its Source, and versions it '-forgeu1-' (older builds '-bloodf-')."""
     version = str((printer_info or {}).get("software_version") or "")
-    extended = "paxx12" in version.lower() or isinstance(ext_status, dict)
-    if isinstance(ext_status, dict) and ext_status.get("Version"):
-        version = version or str(ext_status["Version"])
-    return {"kind": "extended" if extended else "stock", "version": version}
+    facts, caps = ext_facts(ext_status), capabilities if isinstance(capabilities, dict) else {}
+    low = version.lower()
+    brand = str(caps.get("brand") or "").strip()[:64]
+    forgeu1 = caps.get("fork") == "bloodf" or brand.lower() == "forgeu1" or "forgeu1" in low or "bloodf" in low
+    extended = forgeu1 or "paxx12" in low or isinstance(ext_status, dict)
+    version = version or str(facts.get("Version") or caps.get("version") or "")
+    source = str(caps.get("source_url") or facts.get("Source") or "").strip()
+    source = source if source.startswith("https://") and len(source) < 256 else ""   # a link the page opens
+    forgeu1 = forgeu1 or "/bloodf/" in source.lower()
+    extended = extended or forgeu1
+    layer = str(caps.get("active_layer") or facts.get("Active Layer") or "").strip()[:64]
+    return {"kind": "extended" if extended else "stock", "version": version,
+            "fork": "bloodf" if forgeu1 else "paxx12" if extended else "",
+            "brand": brand or ("ForgeU1" if forgeu1 else ""), "source_url": source, "active_layer": layer}
 
 
 # --------------------------------------------------------------------- mapping

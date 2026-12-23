@@ -38,6 +38,19 @@ export function loadable(head: { loaded?: boolean; unnamed?: boolean } | null | 
 
 /** Every colour of what a toolhead prints with, or null for one colour: its linked Spoolman spool's (when it has a colour),
  *  else the printer's own record of a multi-colour spool (filament_color_multi). */
+/** Whether a head's colours run as one gradient (the printer's filament_color_multi mode 1), not segments: only for
+ * the printer's own colours, never a linked Spoolman spool's. */
+export function headGradient(spool: { colour?: string | null; colours?: string[] } | null | undefined,
+  head: { colours?: string[]; gradient?: boolean } | null | undefined): boolean {
+  return !(spool && (spool.colour || spool.colours?.length)) && head?.gradient === true && (head.colours?.length ?? 0) > 1;
+}
+
+/** CSS paint of several colours: one smooth gradient, or side-by-side segments. */
+export function colourPaint(cs: string[], gradient = false): string {
+  return gradient ? `linear-gradient(90deg, ${cs.join(', ')})`
+    : 'linear-gradient(90deg, ' + cs.map((c, i) => `${c} ${(i * 100) / cs.length}% ${((i + 1) * 100) / cs.length}%`).join(', ') + ')';
+}
+
 export function headColours(spool: { colour?: string | null; colours?: string[] } | null | undefined,
   head: { colours?: string[] } | null | undefined): string[] | null {
   const list = spool && (spool.colour || spool.colours?.length) ? spool.colours : head?.colours;

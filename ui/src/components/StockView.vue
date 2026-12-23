@@ -9,7 +9,7 @@ import Checkbox from '@orca-plugins/ui-foundation/src/ui/Checkbox.vue';
 import VirtualScroller from '@orca-plugins/ui-foundation/src/ui/VirtualScroller.vue';
 import { longList, OuiBanner, OuiDisclosure, OuiEmpty, OuiHint, OuiIcon, OuiLevel, OuiPageHeader, OuiPanel, OuiSpool, OuiStatus, OuiToolbar } from '@orca-plugins/ui-foundation/src/components';
 import { boxes, link as linkIcon, refresh, settings as settingsIcon } from '@orca-plugins/ui-foundation/src/icons';
-import { headColours, headFraction, levelTone, present, spoolFraction } from '../core/spool-level';
+import { headColours, headFraction, headGradient, levelTone, present, spoolFraction } from '../core/spool-level';
 import { s, run, tracker, loadStock, loadSpools, relink, busy, controlsOff, targetKnown, printerName, reqStatus, openSettings } from '../app/store';
 import { ask } from '../core/dialog';
 import { t, tn, tMaybe, fmt } from '../core/i18n';
@@ -122,7 +122,7 @@ const whyId = computed(() => (!why.value ? undefined : !targetKnown.value || !s.
 const targets = computed(() => [0, 1, 2, 3].map(i => {
   const h = s.status?.heads[i], id = s.bindings[String(i)];
   const sp = id == null ? null : s.spools.find(x => x.id === id) ?? null;
-  return { i, n: (i + 1) as 1 | 2 | 3 | 4, loaded: present(h), colour: sp?.colour || h?.colour || null, colours: headColours(sp, h),
+  return { i, n: (i + 1) as 1 | 2 | 3 | 4, loaded: present(h), colour: sp?.colour || h?.colour || null, colours: headColours(sp, h), gradient: headGradient(sp, h),
     fraction: headFraction(present(h), sp), name: sp?.name || [h?.type, h?.sub_type].filter(Boolean).join(' ') || (h?.unnamed ? t('heads.unnamed') : ''),
     meta: [sp?.material || h?.vendor, sp?.remaining != null ? fmt.grams(sp.remaining) : ''].filter(Boolean).join(' · ') };
 }));
@@ -209,7 +209,7 @@ useFill(listBox, 320, () => !!virt.value);
       <div class="sv-targets" role="radiogroup" :aria-label="t('stock.linkTo')" data-test="stock-head" @keydown="onTargetKey">
         <button v-for="x in targets" :key="x.i" type="button" role="radio" class="sv-target" :aria-checked="head === x.i" :tabindex="head === x.i ? 0 : -1" :data-stock-target="x.i" @click="head = x.i">
           <span class="oui-slot-badge oui-num" :data-tool="x.n">T{{ x.n }}</span>
-          <OuiSpool :color="x.loaded ? x.colour : null" :colors="x.loaded ? x.colours : null" :fraction="x.fraction" :size="32" />
+          <OuiSpool :color="x.loaded ? x.colour : null" :colors="x.loaded ? x.colours : null" :direction="x.gradient ? 'longitudinal' : null" :fraction="x.fraction" :size="32" />
           <span v-if="x.loaded" class="sv-target-id"><span class="oui-strong oui-truncate">{{ x.name || t('common.unknown') }}</span><span class="oui-meta oui-num oui-truncate">{{ x.meta }}</span></span>
           <span v-else class="sv-target-id oui-muted">{{ s.status ? t('heads.empty') : t('common.unknown') }}</span>
         </button>

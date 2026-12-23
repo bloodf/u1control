@@ -1,7 +1,7 @@
 // How much of a spool is left, for the drawn spool and the level bar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headColours, headFraction, levelTone, present, spoolFraction } from '../../src/core/spool-level.ts';
+import { colourPaint, headColours, headFraction, headGradient, levelTone, present, spoolFraction } from '../../src/core/spool-level.ts';
 
 test('fraction needs both weights', () => {
   assert.equal(spoolFraction(250, 1000), 0.25);
@@ -44,4 +44,14 @@ test('every colour of a multi-colour spool: the linked spool\'s, else the printe
   assert.deepEqual(headColours({ colour: '#111111', colours: ['#111111', '#EEEEEE'] }, { colours: rgb }), ['#111111', '#EEEEEE']);
   assert.deepEqual(headColours({ colours: [] }, { colours: rgb }), rgb);                     // a spool without a colour says nothing
   assert.equal(headColours(null, undefined), null);
+});
+
+test('a gradient spool (filament_color_multi mode 1) blends; a linked Spoolman spool keeps its own colours', () => {
+  const head = { colours: ['#ff0000', '#0000ff'], gradient: true };
+  assert.equal(headGradient(null, head), true);
+  assert.equal(headGradient({ colour: '#00ff00' }, head), false, 'the linked spool draws instead');
+  assert.equal(headGradient(null, { ...head, gradient: false }), false);
+  assert.equal(headGradient(null, { colours: ['#ff0000'], gradient: true }), false, 'one colour: nothing to blend');
+  assert.equal(colourPaint(['#f00', '#00f'], true), 'linear-gradient(90deg, #f00, #00f)');
+  assert.equal(colourPaint(['#f00', '#00f']), 'linear-gradient(90deg, #f00 0% 50%, #00f 50% 100%)');
 });

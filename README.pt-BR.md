@@ -21,7 +21,9 @@
 
 ## ✨ O que faz
 
-O U1 Control é um plugin do OrcaSlicer 2.5 para a Snapmaker U1. Ele acrescenta uma aba da impressora com a câmera, as quatro cabeças, as etiquetas RFID, as bobinas do Spoolman, um gerenciador de arquivos e os ajustes do firmware. Quando você aperta **Imprimir**, ele relaciona cada filamento a uma cabeça e corrige o G-code da U1, como o Snapmaker Orca faz. Funciona com o firmware original da Snapmaker e com o [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware), fica só na sua rede local e não precisa de pacotes Python extras.
+O U1 Control é um plugin do OrcaSlicer 2.5 para a Snapmaker U1. Ele acrescenta uma aba da impressora com a câmera, as quatro cabeças, as etiquetas RFID, as bobinas do Spoolman, um gerenciador de arquivos e os ajustes do firmware. Quando você aperta **Imprimir**, ele relaciona cada filamento a uma cabeça e corrige o G-code da U1, como o Snapmaker Orca faz. Fica só na sua rede local e não precisa de pacotes Python extras.
+
+O U1 Control funciona no firmware original da Snapmaker e no [U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) do paxx12. Funciona melhor com o [ForgeU1](https://github.com/bloodf/ForgeU1) ([forgeu1.vercel.app](https://forgeu1.vercel.app)), que mantém a impressora e a aba em sincronia completa e acrescenta o agendador de impressão, o RFID Studio, a câmera USB, os dados de saúde e mais. O U1 Control descobre qual firmware a impressora usa e só usa o que esse firmware oferece.
 
 <p align="center">
   <picture>
@@ -46,7 +48,7 @@ A partir de um arquivo:
 |---|---|
 | OrcaSlicer | 2.5.0 ou mais novo |
 | Impressora | Snapmaker U1 na mesma rede do computador |
-| Firmware | Firmware original da Snapmaker ou U1 Extended Firmware |
+| Firmware | Firmware original da Snapmaker, U1 Extended Firmware do paxx12 ou [ForgeU1](https://github.com/bloodf/ForgeU1) (recomendado) |
 | Spoolman | Opcional |
 | Pacotes Python | Nenhum |
 
@@ -95,20 +97,34 @@ A partir de um arquivo:
 | Bicos e pressure advance | O preparo avisa quando um filamento foi fatiado para um bico Padrão e vai para um de Alto fluxo, ou o contrário (firmware 1.6.0+). Salve o pressure advance de uma cabeça na bobina do Spoolman e aplique no início da impressão quando quiser. |
 | multiACE | Com o [multiACE](https://github.com/decay71/multiACE), o U1 Control deixa o encaminhamento dos filamentos e o arquivo com ele, e um widget do Painel mostra as unidades ACE, os slots, a umidade e a secagem. |
 | Spooler | Com o [Spooler](https://github.com/bloodf/spooler) instalado, cada cabeça recebe o perfil de filamento do Spooler e a aba **Bobinas** lista o estoque do Spooler. |
+| Agendador de impressão (ForgeU1) | O início agendado no preparo da impressão fica guardado na própria impressora, com pré-aquecimento opcional da mesa, mesmo depois de reiniciar, e o arquivo não leva espera. O cartão do trabalho mostra o início armado, um início perdido e **Cancelar**. |
+| RFID Studio (ForgeU1) | Veja a etiqueta de uma cabeça em detalhe e grave um registro OpenSpool preenchido a partir da bobina do Spoolman vinculada, com progresso, cancelamento e nova leitura no fim. |
+| Câmera e controles ao vivo (ForgeU1) | Uma câmera USB ao lado da interna, controles da câmera e o SpoolLink, que vincula uma bobina do Spoolman a uma cabeça direto na impressora. |
+| Câmara aquecida, pausa na camada, modo noturno (ForgeU1) | Inicie ou cancele o aquecimento da câmara e ligue o modo noturno ou defina o horário dele no widget Controles. Pause a impressão em andamento numa camada escolhida pelo cartão do trabalho. |
+| Verificação de defeitos por IA (ForgeU1) | As verificações da câmera da impressora para espaguete, objetos estranhos na mesa e acúmulo no bico: estado do detector, cada verificação ligada ou desligada, sensibilidade e uma verificação na hora. |
+| Reimpressão rápida com verificação (ForgeU1) | **Reimpressão rápida** roda o último arquivo de novo depois da verificação da própria impressora. Se a impressora encontrar diferenças, o U1 Control as lista e pergunta antes de **Iniciar mesmo assim**. |
+| Saúde e calibração (ForgeU1) | Desgaste do armazenamento, memória, temperaturas da eletrônica, camada do firmware e trocas de ferramenta, com um alerta no Painel, e Smart Flow, gráficos do Input Shaper, Phase Stepping e varredura de Adaptive PA em Ajustes > Impressora. |
 
 Quase tudo funciona no firmware original:
 
-| Recurso | Firmware original | Extended Firmware |
-|---|:---:|:---:|
-| Preparo da impressão e escolha das cabeças | sim | sim |
-| Câmera | sim | sim |
-| Cabeças, carregar e descarregar | sim | sim |
-| RFID: etiquetas Snapmaker | sim | sim |
-| RFID: OpenRFID, OpenSpool, NTAG | não | sim |
-| Spoolman por cabeça | sim | sim |
-| Arquivos e timelapses | sim | sim |
-| Ajustes do firmware | não | sim |
-| Retomar após queda de energia | sim | sim |
+| Recurso | Firmware original | Extended Firmware do paxx12 | ForgeU1 |
+|---|:---:|:---:|:---:|
+| Preparo da impressão e escolha das cabeças | sim | sim | sim |
+| Câmera | sim | sim | sim |
+| Cabeças, carregar e descarregar | sim | sim | sim |
+| RFID: etiquetas Snapmaker | sim | sim | sim |
+| RFID: OpenRFID, OpenSpool, NTAG | não | sim | sim |
+| Spoolman por cabeça | sim | sim | sim |
+| Arquivos e timelapses | sim | sim | sim |
+| Ajustes do firmware e tela remota | não | sim | sim |
+| Retomar após queda de energia | sim | sim | sim |
+| Agendador de impressão na impressora | não | não | sim |
+| RFID Studio (gravar etiquetas OpenSpool) | não | não | sim |
+| Câmera USB, controles da câmera, SpoolLink | não | não | sim |
+| Câmara aquecida, pausa na camada, modo noturno | não | não | sim |
+| Verificação de defeitos por IA | não | não | sim |
+| Verificação antes da reimpressão rápida | não | não | sim |
+| Dados de saúde e gráficos de calibração | não | não | sim |
 
 **Snapmaker Cloud (experimental, desligado por padrão).** Mantenha o OrcaSlicer aberto. O Snapmaker Orca pode ficar fechado. Em Configurações > Snapmaker Cloud, entre com e-mail e senha ou com um código enviado por e-mail. Escolha sua U1. Se você já tinha escolhido a impressora numa versão anterior, confirme-a uma vez para associá-la à sua conta e região.
 
@@ -164,9 +180,9 @@ Confira o endereço completo no preset selecionado e no U1 Control, incluindo pr
 </details>
 
 <details>
-<summary>Preciso do Extended Firmware?</summary>
+<summary>Preciso do ForgeU1 ou do Extended Firmware?</summary>
 
-Não. O preparo da impressão, a câmera, as cabeças, as etiquetas RFID da Snapmaker, o Spoolman, os arquivos, os timelapses e a retomada após queda de energia funcionam no firmware original. O Extended Firmware acrescenta as etiquetas OpenRFID, OpenSpool e NTAG, os ajustes do firmware e a tela remota. O U1 Control descobre sozinho qual firmware a impressora usa.
+Não. O preparo da impressão, a câmera, as cabeças, as etiquetas RFID da Snapmaker, o Spoolman, os arquivos, os timelapses e a retomada após queda de energia funcionam no firmware original. O U1 Extended Firmware do paxx12 acrescenta as etiquetas OpenRFID, OpenSpool e NTAG, os ajustes do firmware e a tela remota. O [ForgeU1](https://github.com/bloodf/ForgeU1) é o firmware recomendado: tem tudo isso e acrescenta o agendador de impressão, o RFID Studio, a câmera USB e os controles da câmera, o aquecimento da câmara, a pausa na camada, o modo noturno, a verificação de defeitos por IA, a verificação antes da reimpressão rápida, os dados de saúde e os gráficos de calibração. O U1 Control descobre sozinho qual firmware a impressora usa e não pede nada novo a uma impressora com firmware original ou do paxx12.
 </details>
 
 <details>

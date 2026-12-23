@@ -30,7 +30,9 @@ import snapcloud
 import spoolman as sm
 import u1
 import usage
-from camera import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA, Camera, snapshot  # noqa: F401  (the paths: fleet, mcp_ops)
+import wave7
+from wave7_ops import Wave7Mixin
+from camera import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA, Camera, ext_snapshot, snapshot  # noqa: F401  (the paths: fleet, mcp_ops)
 from files import GCODE_ROOT, FilesMixin, _local_name, _new_file, _safe_path, download_folder  # noqa: F401  (_safe_path: used by tests and callers)
 from moonraker import REACH_REASONS, Moonraker, PrinterError
 from stockview import StockMixin
@@ -209,7 +211,7 @@ def connect(host, api_key=""):
     return Moonraker(host, api_key)
 
 
-class Service(FilesMixin, usage.UsageMixin, StockMixin):
+class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
     def __init__(self, publish, log=print, client_factory=connect, ledger_path=None, spool_cache_path=None):
         self.publish = publish
         self._cache_saved = None
@@ -228,6 +230,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self._camera_leases = {}    # page ("tab", "device") -> (until, wants the camera, can play H.264)
         self._camera_turns = 0      # bumps when the last page turns the camera off: the next start is a fresh one
         self.screen_on = False
+        self.screen_mode_due = True   # GET /screen/mode before the next remote screen frame
         # Prints u1control sent, until their filament use is booked; kept in ledger_path across restarts.
         self.ledger = usage.Ledger(usage.LedgerStore(ledger_path, log) if ledger_path else None)
         if self.ledger.restore_notice:
@@ -277,6 +280,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         self.job_estimate = (None, None)   # (file name, its slicer estimated_time): read once per file
         self.screen_at = 0.0
         self.screen_digest = None
+        # bloodf Extended Firmware (Wave 7), read at connect; the stock firmware and paxx12's keep these defaults
+        self.capabilities, self.spoollink, self.cameras = None, None, ["internal"]
+        self._w7, self._w7_at, self._w7_gone = {}, {}, {}   # Wave 7 reads in the status (wave7_ops)
+        self.camera_id, self.screen_view_only = "internal", False
 
     # ------------------------------------------------------------------ plumbing
 
@@ -331,6 +338,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if screen is not None:
                 if screen and not self.screen_on:
                     self.screen_digest = None   # send the first frame even when unchanged
+                    self.screen_mode_due = True   # view-only may have changed since: asked again with that frame
                 self.screen_on = bool(screen)
             if camera is not None:
                 before = self._watching(now)
@@ -367,7 +375,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if self.closed or not watching or self.client is None or getattr(self.client, "remote", False) is True:
                 return None   # Snapmaker Cloud: no camera
             extended = self.firmware["kind"] == "extended"
-            return (self.generation, self._camera_turns, extended), self.client, extended, all(watching.values())
+            cam = self.camera_id if extended else "internal"
+            return ((self.generation, self._camera_turns, extended, cam), self.client, extended, all(watching.values()),
+                    wave7.CAMERAS[cam])
 
     def ack_frame(self):
         self.camera.ack()
@@ -545,7 +555,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     not self.firmware_sure and time.monotonic() >= self.firmware_retry_at)
             if check:
                 self.cmd_connect()
-            status = client.query(u1.STATUS_OBJECTS)
+            status = client.query({**u1.STATUS_OBJECTS, **self._w7_objects()})   # {} on stock and paxx12
             if not self._current(gen):
                 return   # the target changed while we were asking: this answer is about the old printer
             view = u1.with_ace_labels(u1.summarize(status), client)
@@ -560,7 +570,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             for name, step in (("cloud links", lambda: self._move_cloud_links(view["heads"], gen)),
                                ("spool follow", lambda: self._spoolman_follow(view, gen)),
                                ("location mirror", lambda: self._mirror_locations(view.get("spool_ids"), gen)),
-                               ("usage ledger", lambda: self._observe_jobs(target, view))):
+                               ("usage ledger", lambda: self._observe_jobs(target, view)),
+                               ("wave7", lambda: self._w7_poll(client, gen, status))):
                 try:
                     step()
                 except Exception as e:
@@ -570,6 +581,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     return
                 view["bindings"] = {str(k): v for k, v in self.bindings.items()}
                 view["firmware"] = dict(self.firmware)
+                view.update(self._wave7_view())
                 view["features"] = u1.features(self.gcode_cmds)
                 view["job_id"] = self.print_runs.observe((target.host, target.api_key), view)
                 self.last_view, self.last_state = view, view["state"]
@@ -663,7 +675,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if time.monotonic() - at > SNAPSHOT_MAX_AGE:
             if not self.camera.streaming(client):
                 raise PrinterError(tr("no recent camera picture: start the camera first"))
-            data = snapshot(client, EXT_CAMERA)
+            with self.lock:
+                cam = self.camera_id
+            data = snapshot(client, ext_snapshot(wave7.CAMERAS[cam]))
         name = _local_name("%s %s.jpg" % (target.name.replace("/", "_"), time.strftime("%Y-%m-%d %H-%M-%S")))
         path, out = _new_file(download_folder(), name)
         with out:
@@ -678,6 +692,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         gen = (getattr(self._op, "ctx", None) or self._snapshot())[0]
         try:
             gen, client, _ = self._ctx()
+            if self.screen_mode_due:
+                self.screen_mode_due = False
+                self._screen_mode(client, gen)
             data, _ = client.raw("GET", EXT_SCREEN, headers=NO_CACHE, timeout=4)
             if data[:8] != b"\x89PNG\r\n\x1a\n":
                 raise PrinterError(tr("remote screen is off: turn on Remote Screen in Settings > Firmware"))
@@ -795,7 +812,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             target = self.target if gen == self.generation else None
             if target is None:
                 return
-            if not target.spoolman_mirror_location:
+            if not target.spoolman_mirror_location or (self.spoollink or {}).get("mirror_location"):
+                # off, or SpoolLink mirrors the location itself on this printer: the two must never both write it
                 self.mirrored = None
                 self.mirror_assign, self.mirror_clear, self.mirror_settled = {}, {}, {}
                 self.mirror_wait, self.mirror_retry_at = 0.0, 0.0
@@ -957,7 +975,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
             if any(s["id"] == previous and sm.on_other_printer(s.get("location"), target.others) for s in self.spools):
                 previous = None   # another printer took it meanwhile: its location is not ours to clear
         if extended:
-            self._client().gcode(sm.filament_command_for(head, spool, True, force))
+            if not self._spoollink_assign(head, spool["id"]):
+                self._client().gcode(sm.filament_command_for(head, spool, True, force))
             self._set_binding(gen, head, spool["id"])
             return   # spoolman_mirror_location: _mirror_locations copies it once the printer reports it
         wrote = False
@@ -1009,7 +1028,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         gen, client, target = self._ctx()
         info = client.info() or {}
         status, conclusive = ext.Extended(client).probe()
-        firmware = u1.detect_firmware(info, status)
+        caps = self._optional("capabilities", lambda: ext.Extended(client).capabilities()) if status is not None else None
+        firmware = u1.detect_firmware(info, status, caps)
+        # only a printer whose capabilities answered (ForgeU1) is asked for its own parts: paxx12 and stock get nothing new
+        extras = self._wave7_probe(client, caps) if firmware["kind"] == "extended" and isinstance(caps, dict) else {}
         if getattr(client, "read_only", False) is True and not firmware["version"]:   # Snapmaker Orca's: no version
             firmware = {"kind": "unknown", "version": ""}
         commands = self._commands(client)
@@ -1019,6 +1041,13 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 raise PrinterError(tr(STALE))
             if sure or self.firmware["kind"] != "extended":   # no answer never turns Extended back into stock
                 self.firmware = firmware
+                self.capabilities = caps
+                self._w7, self._w7_at, self._w7_gone = {}, {}, {}   # read again for what it lists now
+                self.spoollink = extras.get("spoollink")
+                self.cameras = extras.get("cameras") or ["internal"]
+                self.screen_view_only = extras.get("view_only") is True
+                if self.camera_id not in self.cameras:
+                    self.camera_id = "internal"
             self.firmware_sure = sure or self.firmware["kind"] == "extended"
             self.firmware_retry_at = time.monotonic() + FIRMWARE_RETRY
             self.gcode_cmds = commands
@@ -1027,7 +1056,73 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                 "klipper_state": info.get("state"), "printer": target.name, "generation": gen,
                 # Snapmaker Cloud: known before the first status, so nothing asks the U1's web server meanwhile
                 "lan_only": tr(cloudlink.LAN_ONLY) if getattr(client, "remote", False) is True else "",
-                "limits": {"hotend": HOTEND_MAX, "bed": BED_MAX}}
+                "limits": {"hotend": HOTEND_MAX, "bed": BED_MAX}, **self._wave7_view()}
+
+    # bloodf Extended Firmware (Wave 7) ------------------------------------------------------------------
+
+    def _optional(self, name, fn, default=None):
+        """A Wave 7 probe: whatever goes wrong, the printer works as before (logged, never raised)."""
+        try:
+            return fn()
+        except Exception as e:
+            self.log("u1control: %s not read: %s" % (name, e))
+            return default
+
+    def _wave7_probe(self, client, caps):
+        """SpoolLink, the cameras and the remote screen's mode: each None / its default where the firmware lacks it."""
+        webcams = None
+        if not isinstance((caps or {}).get("cameras"), list) and getattr(client, "remote", False) is not True:
+            webcams = self._optional("webcams", lambda: client.request("GET", "/server/webcams/list", timeout=4))
+        return {"spoollink": self._optional("spoollink", lambda: wave7.spoollink_status(client)),
+                "cameras": wave7.cameras(caps, webcams),
+                "view_only": self._optional("screen mode", lambda: wave7.screen_view_only(client, caps), False)}
+
+    def _wave7_view(self):
+        """What the page reads of Wave 7 (the connect answer and every status)."""
+        with self.lock:
+            caps = self.capabilities
+            return {"capabilities": caps, "spoollink": self.spoollink, "cameras": list(self.cameras),
+                    "camera": self.camera_id, "screen_view_only": self.screen_view_only,
+                    "camera_controls": wave7.has_feature(caps, "camera_controls"), **self._w7_view()}
+
+    def _screen_mode(self, client, gen):
+        if not isinstance(self.capabilities, dict):   # paxx12: no /screen/mode to ask
+            return
+        view_only = self._optional("screen mode", lambda: wave7.screen_view_only(client, self.capabilities), False)
+        with self.lock:
+            if gen == self.generation:
+                self.screen_view_only = view_only
+
+    def _spoollink_assign(self, head, spool_id):
+        """True once SpoolLink took the link (POST /server/spoollink/assign); False where the printer has no such
+        endpoint (paxx12, an older bloodf): the caller sends SET_SPOOL_ID."""
+        with self.lock:
+            supported = (self.spoollink or {}).get("assign_supported") is True
+        return supported and wave7.spoollink_assign(self._client(), head, spool_id)
+
+    def cmd_select_camera(self, camera):
+        """Show the internal camera or the USB one (Extended Firmware /webcam2/), where the printer serves both."""
+        with self.lock:
+            if camera not in self.cameras:
+                raise ValueError(tr("this camera is not on the printer"))
+            self.camera_id = camera   # part of the camera's key (_camera_want): its sources start again on that one
+        self.camera.wake()
+        return {"camera": camera}
+
+    def cmd_camera_controls(self, camera, values=None):
+        """The camera's picture controls (GET), or set them (values: see wave7.camera_controls)."""
+        with self.lock:
+            supported = wave7.has_feature(self.capabilities, "camera_controls")
+        if not supported or camera not in self.cameras:
+            raise PrinterError(tr("not supported by this firmware"))
+        return wave7.camera_controls(self._client(), camera, values)
+
+    def cmd_unlock_exhaust(self):
+        """Hand the exhaust fan back to the purifier's mode (SET_PURIFIER EXHAUST_LOCK=0, bloodf Extended)."""
+        purifier = u1.summarize(self._client().query(u1.STATUS_OBJECTS))["purifier"]   # safe mid-print: back to automatic
+        if not purifier["exhaust_override"]:
+            raise ValueError(tr("nothing to change"))
+        return self._gcode("SET_PURIFIER EXHAUST_LOCK=0")
 
     def _gcode(self, script):
         self._client().gcode(script, timeout=600)
@@ -1119,7 +1214,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if "SET_PURIFIER" not in self._commands(self._client()):
             raise ValueError(tr("not supported by this firmware"))
         view = self._require_idle()
-        return self._gcode(u1.cover_fan_command(fan, percent, (view.get("purifier") or {}).get("mode")))
+        purifier = view.get("purifier") or {}
+        return self._gcode(u1.cover_fan_command(fan, percent, purifier.get("mode"), purifier.get("exhaust_lock") is True))
 
     def cmd_fan(self, fan, percent):
         """Set the part cooling fan or the aux cooling fan now (Temperatures & fans), on an idle U1 only."""
@@ -1209,7 +1305,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         if not (0 <= x < 4096 and 0 <= y < 4096):
             raise ValueError(tr("touch outside the screen"))
         with self._touch_lock:
-            self._client().raw("POST", "%s?a=tap&x=%d&y=%d" % (EXT_TOUCH, x, y), b"", timeout=4)
+            self._touch(self._client(), "a=tap&x=%d&y=%d" % (x, y))
         with self.lock:
             self.screen_at = 0.0   # show the result of the tap right away
         return True
@@ -1231,7 +1327,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         client = self._client()
 
         def send(query):
-            client.raw("POST", "%s?%s" % (EXT_TOUCH, query), b"", timeout=4)
+            self._touch(client, query)
         with self._touch_lock:   # the firmware has one touch slot: one gesture at a time
             try:
                 send("a=down&x=%d&y=%d" % path[0])
@@ -1244,6 +1340,18 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
                     with self.lock:
                         self.screen_at = 0.0
         return True
+
+    def _touch(self, client, query):
+        """POST /screen/touch. A 403 from a remote screen turned view only (bloodf Extended) says so, and the page
+        stops sending touches; any other refusal is said as it is."""
+        try:
+            client.raw("POST", "%s?%s" % (EXT_TOUCH, query), b"", timeout=4)
+        except PrinterError as e:
+            if e.status != 403 or not isinstance(self.capabilities, dict) or not wave7.screen_view_only(client):
+                raise
+            with self.lock:
+                self.screen_view_only = True
+            raise PrinterError(tr("the printer's remote screen is set to view only; turn touches on in Settings > Firmware"))
 
     def cmd_print_file(self, path, extruder_map=None, revision=None):
         """Start a file already on the U1. A toolhead map other than the U1's own (map_left_over) starts only when
@@ -1434,7 +1542,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         with self.lock:
             sid, extended = self.bindings.get(head), self.firmware["kind"] == "extended"
         if extended:
-            self._client().gcode("SET_SPOOL_ID CHANNEL=%d SPOOL_ID=0" % head)
+            if not self._spoollink_assign(head, 0):
+                self._client().gcode("SET_SPOOL_ID CHANNEL=%d SPOOL_ID=0" % head)
         elif sid:
             smc = self._spoolman()
             if _on_head(smc, sid, head, target):
@@ -1455,22 +1564,54 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin):
         return ext.Extended(self._client())
 
     def cmd_ext_settings(self):
+        """status: [{id, title, items}] (extended.normalize_status), settings, actions: the release's own actions
+        (None: it lists none, the page offers ACTIONS), source_url: the firmware's project page."""
         e = self._extended()
-        return {"status": e.status(), "settings": e.settings()}
+        status = e.status()
+        with self.lock:
+            source = self.firmware.get("source_url") or ""
+        return {"status": ext.normalize_status(status), "settings": e.settings(), "source_url": source,
+                "actions": self._optional("firmware actions", e.actions)}
 
     def cmd_ext_set(self, setting_id, value, inputs=None):
         e = self._extended()
-        if setting_id not in ext.PRINT_SAFE:
-            self._refuse_while_printing(tr("the U1 is busy (%s); changing %s restarts Klipper or reboots the printer, "
-                                           "which would end the print. Try again once it has finished."), setting_id)
+        state = self._print_state()
+        # the setting's own block_while_printing (bloodf Wave 7), read again now; PRINT_SAFE where it says nothing
+        if state and not ext.print_safe(e.settings(), setting_id, value):
+            raise PrinterError(tr("the U1 is busy (%s); changing %s restarts Klipper or reboots the printer, "
+                                  "which would end the print. Try again once it has finished.") % (state, setting_id))
         return e.set(setting_id, value, inputs)
+
+    def _action(self, e, action_id):
+        """The action as the release lists it (None: it lists none, so only ACTIONS), refused when unknown."""
+        listed = self._optional("firmware actions", e.actions)
+        found = ext.find_action(listed, action_id) if listed is not None else None
+        if found is None and (listed is not None or action_id not in ext.ACTIONS):
+            raise PrinterError(tr("unsupported action %r") % action_id)
+        return found or {"id": action_id, "print_safe": action_id not in ext.PRINT_ENDING_ACTIONS, "download": False}
 
     def cmd_ext_action(self, action_id):
         e = self._extended()
-        if action_id in ext.PRINT_ENDING_ACTIONS:
+        if not self._action(e, action_id)["print_safe"]:
             self._refuse_while_printing(tr("the U1 is busy (%s); %s would end the print. Try again once it has "
                                            "finished."), action_id)
-        return e.action(action_id)
+        return e.action(action_id, (action_id,))   # checked against what the release lists (_action)
+
+    def cmd_ext_download(self, action_id):
+        """Save an action's file (logs, a config backup) to the download folder, never replacing one; its path."""
+        e = self._extended()
+        if not self._action(e, action_id)["download"]:
+            raise PrinterError(tr("unsupported action %r") % action_id)
+        data, name = e.download(action_id)
+        path, out = _new_file(download_folder(), _local_name(name))
+        with out:
+            out.write(data)
+        return path
+
+    def _print_state(self):
+        """The print's state while one runs (printing, paused), else ""."""
+        state = u1.summarize(self._client().query(u1.STATUS_OBJECTS))["state"]
+        return state if u1.is_busy(state) else ""
 
     def _refuse_while_printing(self, message, what):
         """Only a print blocks it: a stuck machine state is what a restart is for."""

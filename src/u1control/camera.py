@@ -366,8 +366,9 @@ class Source:
     signals them: it never waits on the network. emit(source, kind, value): "frame" (a JPEG), "video" ({codec, init} or
     {data, key}), "error" (text) or "unsupported" (text: use the next source; this one has ended)."""
 
-    def __init__(self, client, emit, extended=True, fps=5.0, log=print, clock=time.monotonic):
+    def __init__(self, client, emit, extended=True, fps=5.0, log=print, clock=time.monotonic, path="/webcam/"):
         self.client, self.extended, self.log, self.clock = client, extended, log, clock
+        self.path = path   # the camera's folder: /webcam/ (internal) or /webcam2/ (a USB camera, Extended Firmware)
         self._emit = emit
         self.fps = fps
         self.last_frame = None   # (JPEG, time.monotonic()) last shown, for Save picture
@@ -465,6 +466,9 @@ class HttpStream(Source):
                 return
             conn.request("GET", target, headers=headers)
             resp = conn.getresponse()
+            if resp.status in (401, 403):   # a login missing is not a stream missing: tried again, never given up
+                raise StreamError(tr("access denied (%s); set the API key in the printer connection settings")
+                                  % ("HTTP %d" % resp.status))
             if resp.status not in (200, 206):
                 raise Unsupported("HTTP %d" % resp.status)
             kind = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
@@ -513,7 +517,7 @@ class H264Relay(HttpStream):
     def _session(self):
         remux, batch = AnnexBRemuxer(), Batcher()
         self._init = None
-        with contextlib.closing(self._chunks(H264_STREAM, ("video/h264",))) as body:
+        with contextlib.closing(self._chunks(self.path + H264_STREAM[len("/webcam/"):], ("video/h264",))) as body:
             for chunk in body:
                 now = self.clock()
                 for event in remux.feed(chunk, now * 1000):
@@ -562,7 +566,7 @@ class MjpegStream(HttpStream):
 
     def _session(self):
         splitter = FrameSplitter()
-        with contextlib.closing(self._chunks(MJPEG_STREAM, ("multipart/x-mixed-replace", "image/jpeg"))) as body:
+        with contextlib.closing(self._chunks(self.path + MJPEG_STREAM[len("/webcam/"):], ("multipart/x-mixed-replace", "image/jpeg"))) as body:
             for chunk in body:
                 frames = splitter.feed(chunk)
                 if frames:
@@ -633,7 +637,7 @@ class SnapshotPoller(Source):
                 self.client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=4)
             except (PrinterError, OSError, ValueError) as e:
                 self.log("u1control: camera.start_monitor: %s" % e)
-        return snapshot(self.client, EXT_CAMERA if self.extended else STOCK_CAMERA)
+        return snapshot(self.client, ext_snapshot(self.path) if self.extended else STOCK_CAMERA)
 
     def _pause(self, began):
         with self._cond:
@@ -643,6 +647,11 @@ class SnapshotPoller(Source):
                 if left <= 0 and not self._held(now):
                     return
                 self._cond.wait(left if left > 0 else 0.05)
+
+
+def ext_snapshot(folder):
+    """The Extended Firmware's snapshot of the camera in folder (/webcam/ or /webcam2/)."""
+    return folder + EXT_CAMERA[len("/webcam/"):]
 
 
 def snapshot(client, path):
@@ -743,13 +752,13 @@ class Camera:
                 self._key = None
                 self._swap(None)
                 return
-            key, client, extended, mse = want
+            key, client, extended, mse, *more = want   # more: the camera's folder (default /webcam/)
             if key != self._key:
                 self._key, self._refused = key, {}
                 self._swap(None)
             kind = self._pick(extended, mse)
             if type(self.source) is not kind or not self.source.alive:
-                self._swap(kind(client, self._on, extended, self.fps, self.log, self.clock))
+                self._swap(kind(client, self._on, extended, self.fps, self.log, self.clock, *more[:1]))
 
     def _swap(self, source):   # caller holds self._lock
         old, self.source = self.source, source
