@@ -291,8 +291,8 @@ class Ops:
         multiace_preflight.refuse_staged_reprint(file)
         client = self._client(printer)
         v = self._idle(printer, client)
-        if u1.multiace(v) and u1.map_left_over(v):
-            raise Refused(u1.MAP_LEFT_OVER)
+        if u1.map_left_over(v):   # a map sent for a print that never started: never run a file on it unasked
+            raise Refused(u1.MAP_LEFT_OVER if u1.multiace(v) else u1.MAP_NOT_CONFIRMED % u1.map_text(v))
         client.print_start(file)
         return {"printer": printer["name"], "printing": file}
 

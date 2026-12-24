@@ -16,9 +16,11 @@ import fakes  # noqa: E402
 fakes.install_orca()
 import gcode  # noqa: E402
 import test_pa_nozzle_guard as guard  # noqa: E402
+import test_setup_nontarget as nt  # noqa: E402
 import wave7  # noqa: E402
 import wave7_ops  # noqa: E402
 from test_review_fixes import call, make_service  # noqa: E402
+from test_u1control import SAMPLE  # noqa: E402
 from test_wave7 import NESTED_STATUS  # noqa: E402
 
 FEATURES = ["rfid_api", "print_schedule", "calibration_api", "u1_health", "chamber_soak", "pause_at_layer", "quiet_mode",
@@ -256,6 +258,14 @@ class SchedulePlan(unittest.TestCase):
             wave7_ops.arm(client, "a.gcode", {"start_at": time.time() + 60})
         self.assertIn("no longer keeps a scheduled start", str(cm.exception))
 
+    def test_arm_past_start_says_so_and_asks_nothing(self):
+        client = mock.Mock()
+        with self.assertRaises(wave7_ops.PrinterError) as cm:
+            wave7_ops.arm(client, "a.gcode", {"start_at": time.time() - 60})
+        self.assertIn("scheduled start time has passed", str(cm.exception))
+        self.assertIn("nothing was started", str(cm.exception))
+        self.assertEqual(client.mock_calls, [])
+
     def test_schedules_itself_only_for_the_followed_listed_printer(self):
         svc = mock.Mock(lock=mock.MagicMock(), target=mock.Mock(host="10.0.0.2"), capabilities=CAPS, client=mock.Mock(remote=False))
         same = lambda a, b: a == b   # noqa: E731
@@ -305,6 +315,20 @@ class AgentRoute(guard.Base):
         self.assertEqual(printer.requests, [])
 
 
+class ResendScheduled(unittest.TestCase):
+    """A G-code armed on the printer (its schedule line, no G4 wait) is one-shot too: a second Print refuses it."""
+    setUp = nt.SetupTargetTests.setUp
+    run_setup = nt.SetupTargetTests.run_setup
+
+    def test_resend_of_a_printer_scheduled_gcode_is_refused(self):
+        planned = wave7_ops.plan(time.time() - 60, {}, "")
+        data = SAMPLE + "\n" + wave7_ops.schedule_line(planned) + "\n" + self.p.agent.SETUP_DONE + "\n"
+        result = self.run_setup(data)
+        self.assertEqual(result.status, "failure")
+        self.assertIn("already holds a scheduled start", result.message)
+        self.client.gcode.assert_not_called()
+
+
 class Helpers(unittest.TestCase):
     def test_artifact_and_filename(self):
         self.assertTrue(wave7.artifact_name("resonances_x_20250101.csv"))
@@ -317,6 +341,13 @@ class Helpers(unittest.TestCase):
     def test_features_none_for_cloud(self):
         self.assertEqual(wave7.features(CAPS, mock.Mock(remote=True)), [])
         self.assertEqual(wave7.klipper_objects(None), {})
+
+    def test_runtime_empty_object_is_none(self):
+        """A listed feature whose Klipper module is not loaded answers {}: no such object, None as documented."""
+        out = wave7.runtime({"u1_chamber_soak": {}, "u1_quiet_mode": {"enabled": True}}, CAPS)
+        self.assertIsNone(out["chamber_soak"])
+        self.assertIsNone(out["pause_at_layer"])
+        self.assertEqual(out["quiet_mode"], {"enabled": True})
 
 
 if __name__ == "__main__":

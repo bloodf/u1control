@@ -17,9 +17,10 @@ const st = computed(() => s.status);
 const state = computed(() => st.value?.state ?? '');
 const stateName = computed(() => tMaybe(`status.state.${state.value}`, state.value));
 const chip = computed<OuiState>(() => (({ printing: 'busy', paused: 'pending', cancelled: 'idle', error: 'error', shutdown: 'error' } as Record<string, OuiState>)[state.value] ?? 'ok'));
-// print_stats may still say printing: the plugin reports Klipper's shutdown in its place (u1.summarize).
-const shutdown = computed(() => state.value === 'shutdown');
-const ended = computed(() => !!st.value?.filename && ['complete', 'cancelled', 'error'].includes(state.value));
+// print_stats may still say printing: the plugin reports Klipper's shutdown in its place (u1.summarize). Klipper's
+// "error" state is halted too (halted: true), unlike a failed print, whose state is also "error".
+const shutdown = computed(() => Boolean(st.value?.halted ?? (st.value?.state === 'shutdown')));
+const ended = computed(() => !!st.value?.filename && ['complete', 'cancelled', 'error'].includes(state.value) && !shutdown.value);
 // A print that reports no fraction is shown as unknown, never as 0 %.
 const pct = computed(() => (typeof st.value?.progress === 'number' ? Math.max(0, Math.min(100, st.value.progress * 100)) : null));
 // Seconds left, worked out by the plugin (u1.time_left): the slicer's estimate when the file has one.

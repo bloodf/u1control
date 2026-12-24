@@ -8,7 +8,8 @@ export interface Tag { vendor?: string; manufacturer?: string; type?: string; su
 /** A stepper driver (u1.driver_states): temp and state are null while its motor is off. */
 export interface Driver { name: string; temp: number | null; state: 'ok' | 'otpw' | 'ot' | null }
 export interface Status {
-  state: string; message?: string; filename?: string; job_id?: string; progress?: number; layer?: number; total_layers?: number;
+  /** halted: Klipper stopped (webhooks shutdown or error, u1.summarize); only a firmware restart brings it back */
+  state: string; halted?: boolean; message?: string; filename?: string; job_id?: string; progress?: number; layer?: number; total_layers?: number;
   print_duration?: number; total_duration?: number; left?: number | null; extruders: Heater[]; bed: Heater; heads: Head[];
   rfid?: (Tag | null)[]; options?: Record<string, boolean>; features?: string[]; purifier?: { fitted?: boolean; mode?: string | number; recirculating?: boolean; exhaust?: number | null; inner?: number | null;
     /** bloodf Extended: a hand-set exhaust speed holds in every mode (lock), and one is held now (override) */ exhaust_lock?: boolean; exhaust_override?: boolean };

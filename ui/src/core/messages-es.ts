@@ -141,7 +141,7 @@ export const es: Record<MessageKey, string> = {
   'status.left': 'Restante (estimado)',
   'status.noStatus': 'Aún sin estado',
   'status.ready': 'Lista para imprimir',
-  'status.shutdownTitle': 'Parada de emergencia',
+  'status.shutdownTitle': 'Klipper detenido',
   'status.shutdownHint': 'Klipper está detenido. Reinicie el firmware para que la impresora vuelva a estar lista.',
   'status.chooseFile': 'Elegir un archivo',
   'status.took': 'Duró',

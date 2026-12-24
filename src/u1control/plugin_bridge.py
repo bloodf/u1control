@@ -554,7 +554,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
         # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
         if P.agent.setup_done(lines):   # this G-code went through print setup already: no second window
-            if P.gcode.has_schedule(lines):   # one-shot: an earlier wait is never sent again without asking
+            if P.gcode.has_schedule(lines) or wave7_ops.read_schedule_line(lines):   # one-shot: an earlier wait is never sent again without asking
                 raise P.PrinterError(P.tr(SCHEDULE_USED))
             # The U1 clears the toolhead map and print options when a print ends: a second Print of this file sends
             # again what the first one sent (setup_sent_line), never into a running print

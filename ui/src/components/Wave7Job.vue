@@ -37,7 +37,8 @@ async function setPause(enable: boolean) {
 }
 
 // The printer's own check of the last file against what is loaded, and its quick reprint (bed check first, if asked).
-const ended = computed(() => !!st.value?.filename && ['complete', 'cancelled', 'error'].includes(st.value?.state ?? ''));
+const ended = computed(() => !!st.value?.filename && ['complete', 'cancelled', 'error'].includes(st.value?.state ?? '')
+  && !(st.value?.halted ?? (st.value?.state === 'shutdown')));
 const canReprint = computed(() => ended.value && has7('quick_reprint'));
 const pre = ref<{ ok: boolean; mismatches: { message: string }[]; warnings: { message: string }[]; clean_bed: boolean } | null>(null);
 const bedFirst = ref(false);

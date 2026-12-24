@@ -187,7 +187,7 @@ def runtime(status, capabilities):
     out = {}
     for feat, obj in KLIPPER_OBJECTS.items():
         raw = status.get(obj) if isinstance(status, dict) and has_feature(capabilities, feat) else None
-        if not isinstance(raw, dict):
+        if not isinstance(raw, dict) or not raw:
             out[feat] = None
             continue
         out[feat] = {k: (v if isinstance(v, bool) else _num(v) if not isinstance(v, str) else v[:32])
