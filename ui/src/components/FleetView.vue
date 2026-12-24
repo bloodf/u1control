@@ -60,7 +60,7 @@ function chip(c: Card): { state: OuiState; label: string } {
   const label = tMaybe(`status.state.${c.state}`, c.state);
   if (c.state === 'printing') return { state: 'busy', label };
   if (c.state === 'paused') return { state: 'pending', label };
-  if (c.state === 'error') return { state: 'error', label };
+  if (c.state === 'error' || c.state === 'shutdown') return { state: 'error', label };
   if (c.state === 'complete' || c.state === 'cancelled') return { state: 'idle', label };   // as the Dashboard's chip
   return { state: 'ok', label };
 }

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.45.0] - 2026-12-24
+
+### Added
+- Restart firmware: after an emergency stop the Dashboard's job card offers **Restart firmware**. It asks first, then
+  brings Klipper back so the printer is ready again, without going to the printer's screen. It is refused while a
+  print runs.
+
+### Fixed
+- An emergency stop during a print no longer leaves the job shown as printing or paused. Klipper's shutdown (or error)
+  state now takes the place of the stale print state: the job card, the app bar and the Printers tab show
+  **Shut down** with Klipper's message, Pause, Resume, Cancel and Print again are no longer offered, power-loss
+  recovery is not offered while Klipper is shut down, and a Cancel that reaches a halted printer says to restart the
+  firmware instead of failing. The Spoolman usage of a print stopped this way is recorded as failed. Thanks to
+  @bugsybruno for the report.
+
 ## [0.44.1] - 2026-12-24
 
 ### Fixed

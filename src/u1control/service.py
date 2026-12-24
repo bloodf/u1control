@@ -43,7 +43,7 @@ LEASE_SECONDS = 6.0
 STATUS_EVERY = 2.0
 STATUS_RETRY = 3.0
 SNAPSHOT_MAX_AGE = 10.0     # s: Save picture keeps only a camera frame this fresh
-URGENT = ("emergency_stop", "pause", "cancel")   # never wait behind the command worker
+URGENT = ("emergency_stop", "pause", "cancel", "firmware_restart")   # never wait behind the command worker
 FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete")
 SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
@@ -69,6 +69,9 @@ FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware
 
 
 CANCEL_CHANGED = "The active print changed or could not be verified. Nothing was cancelled."
+SHUT_DOWN = ("The U1 is shut down (Klipper halted, for example after an emergency stop). Nothing was cancelled. "
+             "Use Restart firmware to bring it back to ready.")
+HALTED = ("shutdown", "error")   # webhooks.state: Klipper stopped; only a firmware restart brings it back
 _RUN_TIMES = ("total_duration", "print_duration")
 
 
@@ -151,10 +154,13 @@ def cancel_confirmed(client, job, latest):
             or job.get("filename") != before["filename"]):
         raise PrinterError(tr(CANCEL_CHANGED))
     try:
-        status = client.query({"print_stats": ["state", "filename", *_RUN_TIMES]})
+        status = client.query({"print_stats": ["state", "filename", *_RUN_TIMES], "webhooks": ["state", "state_message"]})
     finally:
         # Consume this confirmation once, even if the read failed. A new poll can authorize a new question.
         now = latest(consume=before["job_id"])
+    webhooks = status.get("webhooks") if isinstance(status, dict) else None
+    if isinstance(webhooks, dict) and str(webhooks.get("state") or "").strip().lower() in HALTED:
+        raise PrinterError(tr(SHUT_DOWN))   # print_stats still says printing; cancel would fail on a halted Klipper
     # Either page may have observed a higher counter while query was in flight.
     checked = observed_job(now, status.get("print_stats") if isinstance(status, dict) else None)
     if not checked or not now or checked["job_id"] != before["job_id"] or now["job_id"] != before["job_id"]:
@@ -1178,6 +1184,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
 
     def cmd_emergency_stop(self):
         return self._client().emergency_stop()
+
+    def cmd_firmware_restart(self):
+        # After an emergency stop the state is "shutdown" (not busy): only a running print is protected.
+        self._refuse_while_printing(tr("the U1 is busy (%s); %s would end the print. Try again once it has finished."),
+                                    tr("restarting the firmware"))
+        return self._client().firmware_restart()
 
     def cmd_light(self, on):
         return self._gcode("SET_LED LED=cavity_led WHITE=%d SYNC=0" % (1 if on else 0))

@@ -2,20 +2,23 @@
 import { computed } from 'vue';
 import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import { OuiEmpty, OuiIcon, OuiJob, OuiPanel, OuiReadout, OuiStatus, type OuiState } from '@orca-plugins/ui-foundation/src/components';
-import { calendar, clock, files, hourglass, layers, pause as pauseIcon, play, x } from '@orca-plugins/ui-foundation/src/icons';
+import { calendar, clock, files, hourglass, layers, pause as pauseIcon, play, refresh, x } from '@orca-plugins/ui-foundation/src/icons';
 import PrinterFigure from './PrinterFigure.vue';
 import Wave7Job from './Wave7Job.vue';
 import { s, run, tracker, controlsOff, guidedWhy, printing, printerName, stale, printFile, confirmCancel } from '../app/store';
 import { t, tMaybe, fmt } from '../core/i18n';
+import { ask } from '../core/dialog';
 
 // The Dashboard's status block, in three shapes. A print that runs or is paused: the file, the percentage, the times,
 // and Pause or Resume and Cancel. A print that ended (finished, cancelled, failed): how long it took and its layers in
 // place of the bar, the printer's message in full on a failure, and Print again. An idle printer: what it is doing, and
-// the way to the files. Last known values of a printer the page no longer hears from are drawn grey.
+// the way to the files. Klipper shut down (an emergency stop): its message and Restart firmware, nothing else. Last known values of a printer the page no longer hears from are drawn grey.
 const st = computed(() => s.status);
 const state = computed(() => st.value?.state ?? '');
 const stateName = computed(() => tMaybe(`status.state.${state.value}`, state.value));
-const chip = computed<OuiState>(() => (({ printing: 'busy', paused: 'pending', cancelled: 'idle', error: 'error' } as Record<string, OuiState>)[state.value] ?? 'ok'));
+const chip = computed<OuiState>(() => (({ printing: 'busy', paused: 'pending', cancelled: 'idle', error: 'error', shutdown: 'error' } as Record<string, OuiState>)[state.value] ?? 'ok'));
+// print_stats may still say printing: the plugin reports Klipper's shutdown in its place (u1.summarize).
+const shutdown = computed(() => state.value === 'shutdown');
 const ended = computed(() => !!st.value?.filename && ['complete', 'cancelled', 'error'].includes(state.value));
 // A print that reports no fraction is shown as unknown, never as 0 %.
 const pct = computed(() => (typeof st.value?.progress === 'number' ? Math.max(0, Math.min(100, st.value.progress * 100)) : null));
@@ -47,6 +50,12 @@ async function again() {
   if (!row.ok || typeof row.result !== 'string' || !row.result) return;
   if (s.epoch !== epoch || st.value?.filename !== name || !ended.value || againWhy.value) return;
   await printFile(t('act.printAgain'), name.split('/').pop() ?? name, path, row.result);
+}
+const restartWhy = computed(() => controlsOff.value || (tracker.isBusy('firmware_restart') ? t('reason.pending') : ''));
+async function firmwareRestart() {
+  if (restartWhy.value || !await ask({ title: t('confirm.firmwareRestart.title'),
+    text: t('confirm.firmwareRestart.text', { printer: printerName.value }), yes: t('confirm.firmwareRestart.yes'), no: t('common.goBack') })) return;
+  await run({ key: 'firmware_restart', label: t('act.firmwareRestart'), cmd: 'firmware_restart', okText: t('ok.firmwareRestart'), timeoutMs: 30000 });
 }
 async function cancel() {
   const job = await confirmCancel(printerName.value, () => controlsOff.value ? null : st.value);
@@ -88,7 +97,12 @@ async function cancel() {
           <OuiStatus v-if="stale" state="stale">{{ lastKnown }}</OuiStatus>
           <OuiStatus v-else :state="chip" data-test="state">{{ stateName }}</OuiStatus>
         </div>
-        <template v-if="ended">
+        <template v-if="shutdown">
+          <p class="oui-job-name" :title="st.filename || undefined" data-test="job-name">{{ st.filename || t('status.shutdownTitle') }}</p>
+          <p v-if="st.message" class="u1-job-error" data-test="job-error">{{ st.message }}</p>
+          <p class="oui-job-detail" data-test="shutdown-hint">{{ t('status.shutdownHint') }}</p>
+        </template>
+        <template v-else-if="ended">
           <p class="oui-job-name" :title="st.filename" data-test="job-name">{{ st.filename }}</p>
           <p v-if="state === 'error' && st.message" class="u1-job-error" data-test="job-error">{{ st.message }}</p>
           <p v-else-if="detail && stale" class="oui-job-detail oui-truncate">{{ detail }}</p>
@@ -103,7 +117,9 @@ async function cancel() {
         <OuiReadout :icon="layers" :label="t('status.layers')" :value="layersDone" size="sm" :stale="stale" :unknown-label="t('common.unknown')" />
       </div></div>
       <div class="oui-job-actions">
-        <Button v-if="ended" severity="secondary" :label="t('act.printAgain')" :disabled="!!againWhy" :aria-describedby="guidedWhy ? 'heads-why' : undefined" :loading="tracker.isBusy('print')" data-focus-key="print-again" data-test="print-again" @click="again">
+        <Button v-if="shutdown" severity="secondary" :label="t('act.firmwareRestart')" :disabled="!!restartWhy" :aria-describedby="why" :loading="tracker.isBusy('firmware_restart')" data-focus-key="firmware-restart" data-test="firmware-restart" @click="firmwareRestart">
+          <template #icon><OuiIcon :icon="refresh" :size="14" /></template></Button>
+        <Button v-else-if="ended" severity="secondary" :label="t('act.printAgain')" :disabled="!!againWhy" :aria-describedby="guidedWhy ? 'heads-why' : undefined" :loading="tracker.isBusy('print')" data-focus-key="print-again" data-test="print-again" @click="again">
           <template #icon><OuiIcon :icon="play" :size="14" /></template></Button>
         <Button v-else severity="secondary" :label="t('status.chooseFile')" data-focus-key="choose-file" data-test="choose-file" @click="s.tab = 'files'">
           <template #icon><OuiIcon :icon="files" :size="14" /></template></Button>

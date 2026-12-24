@@ -16,6 +16,15 @@ def _m(pt, es, de, zh):
 
 
 MESSAGES = {
+    "The U1 is shut down (Klipper halted, for example after an emergency stop). Nothing was cancelled. Use Restart firmware to bring it back to ready.": _m(
+        "A U1 está desligada (o Klipper parou, por exemplo após uma parada de emergência). Nada foi cancelado. "
+        "Use Reiniciar firmware para deixá-la pronta de novo.",
+        "La U1 está detenida (Klipper se detuvo, por ejemplo tras una parada de emergencia). No se canceló nada. "
+        "Use Reiniciar firmware para que vuelva a estar lista.",
+        "Der U1 ist heruntergefahren (Klipper angehalten, z. B. nach einem Not-Halt). Es wurde nichts abgebrochen. "
+        "Verwenden Sie Firmware neu starten, um ihn wieder betriebsbereit zu machen.",
+        "U1 已关闭（Klipper 已停止，例如在紧急停止之后）。未取消任何打印任务。请使用“重启固件”使其恢复就绪。"),
+    "restarting the firmware": _m("reiniciar o firmware", "reiniciar el firmware", "ein Firmware-Neustart", "重启固件"),
     "The active print changed or could not be verified. Nothing was cancelled.": _m(
         "A impressão em andamento mudou ou não pôde ser verificada. Nada foi cancelado.",
         "La impresión en curso cambió o no se pudo verificar. No se canceló nada.",

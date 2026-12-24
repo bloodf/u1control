@@ -30,7 +30,7 @@ const state = computed<{ state: OuiState; label: string }>(() => {
   if (statusAge.value > STALE_STATUS_S) return { state: 'stale', label: t('bar.lastKnown', { age: fmt.ago(s.statusAt / 1000, s.now / 1000) }) };
   const name = s.status.state;
   const label = tMaybe(`status.state.${name}`, name);
-  if (name === 'error') return { state: 'error', label };
+  if (name === 'error' || name === 'shutdown') return { state: 'error', label };
   if (name === 'printing') return { state: 'busy', label };
   if (name === 'paused') return { state: 'pending', label };
   return busy.value ? { state: 'busy', label: t('bar.busy') } : { state: 'ok', label };

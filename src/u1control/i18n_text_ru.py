@@ -3,6 +3,9 @@ page; the U1 is "принтер", so it takes masculine forms. Shared terms: п�
 таймлапс. Placeholders keep their order. Machine-assisted; a native speaker's review is welcome."""
 
 RU = {
+    'The U1 is shut down (Klipper halted, for example after an emergency stop). Nothing was cancelled. Use Restart firmware to bring it back to ready.':
+        'U1 остановлен (Klipper прекратил работу, например после аварийной остановки). Ничего не отменено. Нажмите «Перезапустить прошивку», чтобы вернуть его в состояние готовности.',
+    'restarting the firmware': 'перезапуск прошивки',
     "The active print changed or could not be verified. Nothing was cancelled.": "Текущая печать изменилась или её не удалось проверить. Ничего не отменено.",
     "T%d changed. Check the spool, nozzle and pressure advance before saving again.": "Данные T%d изменились. Проверьте катушку, сопло и опережение давления перед повторным сохранением.",
     "The file changed or is unavailable. Refresh Files and select it again.": "Файл изменён или недоступен. Обновите список файлов и выберите его снова.",

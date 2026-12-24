@@ -315,5 +315,5 @@ class Gateway:
 
     # every other Moonraker call: nothing is ever sent through this connection
     raw = download_to = request = gcode_commands = gcode = print_start = upload = pause = resume = cancel = \
-        emergency_stop = directory = metadata = thumbnail = roots = file_list = file_bytes = delete_file = \
+        emergency_stop = firmware_restart = directory = metadata = thumbnail = roots = file_list = file_bytes = delete_file = \
         create_directory = move = delete_directory = ws_call = _refuse
