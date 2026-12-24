@@ -3,6 +3,9 @@ the U1 is "tiskárna", so it takes feminine forms ("U1 je zaneprázdněná"). Pl
 Machine-assisted; a native speaker's review is welcome."""
 
 CS = {
+    'The U1 is shut down (Klipper halted, for example after an emergency stop). Nothing was cancelled. Use Restart firmware to bring it back to ready.':
+        'U1 je vypnutá (Klipper se zastavil, třeba po nouzovém zastavení). Nic nebylo zrušeno. Použij Restartovat firmware, aby byla znovu připravená.',
+    'restarting the firmware': 'restartování firmwaru',
     "The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” in the printer preset and send again.": "Tisková brána U1 potřebuje čistý G-code. Vypni v profilu tiskárny volbu „Použít 3MF místo G-code“ a pošli znovu.",
     "The active print changed or could not be verified. Nothing was cancelled.": "Probíhající tisk se změnil nebo ho nelze ověřit. Nic se nezrušilo.",
     "T%d changed. Check the spool, nozzle and pressure advance before saving again.": "Údaje T%d se změnily. Před dalším uložením zkontroluj cívku, trysku a předstih tlaku.",

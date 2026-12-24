@@ -426,9 +426,13 @@ def summarize(status):
         temps.append({"temp": e.get("temperature"), "target": e.get("target"), "active": name == active,
                       "picked": e.get("state") == "ACTIVATE", "pa": _pa_value(e.get("pressure_advance"))})
     purifier = _dict(status.get("purifier"))
+    webhooks = _dict(status.get("webhooks"))
+    wh_state = str(webhooks.get("state") or "").strip().lower()
+    halted = wh_state in ("shutdown", "error")   # Klipper stopped (emergency stop): print_stats keeps its stale state
     return {
-        "state": stats.get("state") or _dict(status.get("webhooks")).get("state", "unknown"),
-        "message": stats.get("message") or _dict(status.get("webhooks")).get("state_message", ""),
+        "state": wh_state if halted else stats.get("state") or wh_state or "unknown",
+        "message": (webhooks.get("state_message") or stats.get("message") or "") if halted
+        else stats.get("message") or webhooks.get("state_message", ""),
         "filename": stats.get("filename") or "",
         "progress": _dict(status.get("display_status")).get("progress", sd.get("progress")),
         "file_progress": sd.get("progress"),   # the file position: what the U1's screen counts time left by
@@ -463,7 +467,7 @@ def summarize(status):
         "feed": feed_states(status),
         "rfid": rfid_tags(status.get("filament_detect")),
         "machine_state": _main_state(_dict(status.get("machine_state_manager")).get("main_state")),
-        "power_loss": bool(sd.get("pl_env_valid")) and not is_busy(stats.get("state")),
+        "power_loss": bool(sd.get("pl_env_valid")) and not is_busy(stats.get("state")) and not halted,
         "reprint": task.get("reprint_info") if sd.get("pl_env_valid") else None,
         "exceptions": _dict(status.get("exception_manager")).get("exceptions") or [],
         "ace": ace_view(status.get("ace")),

@@ -5306,6 +5306,54 @@ test('status block: a print that ended says what it took and offers Print again;
   eq(q('[data-tab="files"]').getAttribute('aria-selected'), 'true', 'Choose a file opens the Files tab');
 `);
 
+test('status block: after an emergency stop Klipper is shut down; only Restart firmware is offered, after a question', `
+  await connect();
+  await post({type: 'status', data: VIEW({state: 'shutdown', filename: 'part.gcode', progress: 0.4, layer: 12, total_layers: 110, message: 'Shutdown due to webhooks request'})});
+  const card = byTest('job-card');
+  eq(text(byTest('state')), 'Shut down', 'the state, by name');
+  eq(byTest('state').dataset.state, 'error', 'as an error chip');
+  eq(byTest('conn-state').dataset.state, 'error', 'the app bar chip too');
+  eq(text(q('.oui-status-label', byTest('conn-state'))), 'Shut down', 'and its name');
+  for (const t of ['pause', 'resume', 'cancel', 'print-again']) eq(byTest(t), null, t + ' is not offered');
+  assert(!q('[role=progressbar]', card), 'no progress bar for a halted print');
+  eq(text(byTest('job-name')), 'part.gcode', 'the file it was printing');
+  eq(text(byTest('job-error')), 'Shutdown due to webhooks request', 'what Klipper said');
+  assert(text(byTest('shutdown-hint')).includes('Restart the firmware'), 'how to get back to ready: ' + text(byTest('shutdown-hint')));
+  const b = byTest('firmware-restart');
+  assert(b && !b.disabled && text(b) === 'Restart firmware', 'Restart firmware offered');
+  await click(b);
+  assert(dialogText().includes('Bench U1') && btn('Restart firmware', dialogEl()) && btn('Go back', dialogEl()), 'asks first: ' + dialogText());
+  await no();
+  eq(cmds('firmware_restart'), [], 'Go back sends nothing');
+  await click(byTest('firmware-restart'));
+  await yes();
+  eq(cmds('firmware_restart').length, 1, 'sent after yes');
+  await reply(last('cmd', 'firmware_restart'), 'ok');
+  await post({type: 'status', data: VIEW({state: 'shutdown', filename: '', message: ''})});
+  eq(text(byTest('job-name')), 'Emergency stop', 'no file: named by what happened');
+  assert(!byTest('job-error') && byTest('firmware-restart'), 'no message line, still Restart firmware');
+  await post({type: 'status', data: VIEW()});
+  assert(!byTest('firmware-restart') && byTest('choose-file'), 'ready again: back to the files');
+`);
+
+test('printers tab: a printer shut down by an emergency stop shows an error chip named Shut down', `
+  await connect();
+  await ${PRINTERS_CFG};
+  await until(() => q('[data-tab="fleet"]'), 'the Printers tab with two');
+  await tab('fleet');
+  await until(() => last('fleet'), 'the tab asks for every printer');
+  await reply(last('fleet'), {printers: [
+    {host: '192.0.2.10', name: 'Left', active: true, online: true, error: '', state: 'shutdown', filename: '', progress: null,
+     left: null, nozzle: null, bed: null, image: null},
+    {host: '192.0.2.20', name: 'Right', active: false, online: true, error: '', state: 'standby', filename: '', progress: null,
+     left: null, nozzle: null, bed: null, image: null}]});
+  await until(() => qa('[data-test="fleet"] > li').length === 2, 'one card per printer');
+  const a = qa('[data-test="fleet"] > li')[0];
+  eq(text(q('[data-test="fleet-state"]', a)), 'Shut down', 'its state, by name');
+  eq(q('[data-test="fleet-state"]', a).dataset.state, 'error', 'as an error');
+  assert(!q('[data-test="fleet-pause"]', a) && !q('[data-test="fleet-cancel"]', a), 'no print actions');
+`);
+
 test('controls: a light switch the printer refuses shows the light as it is again (U1-014)', `
   await connect('extended');
   await post({type: 'status', data: VIEW({light: false})});

@@ -45,7 +45,7 @@ MAX_JOBS = 200
 LEDGER_VERSION = 1
 BOOKABLE_ERRORS = ("restart", "unseen")   # unconfirmed with no Spoolman call made: the user may record them from the page
 ACTIVE = ("printing", "paused")
-FAILED = ("cancelled", "error")
+FAILED = ("cancelled", "error", "shutdown")
 
 
 def job_key(filename):
@@ -743,8 +743,8 @@ class UsageMixin:
                     if time.monotonic() - self.ledger.seen.get(host, 0.0) < JOB_POLL:
                         continue   # the page's own status already looked at it
                     try:
-                        stats = (self.client_factory(host, key).query({"print_stats": ["state", "filename"]})
-                                 .get("print_stats") or {})
+                        stats = u1.summarize(self.client_factory(host, key).query(
+                            {"print_stats": ["state", "filename"], "webhooks": ["state", "state_message"]}))
                     except Exception as e:   # OtherU1: another of the account's U1s is chosen, its jobs wait quietly
                         if not isinstance(e, snapcloud.OtherU1):
                             self.log("u1control: job check on %s failed: %s" % (host, e))

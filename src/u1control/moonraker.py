@@ -520,6 +520,16 @@ class Moonraker:
         except (PrinterError, OSError, ValueError):
             return self.gcode("M112", timeout=5)
 
+    def firmware_restart(self):
+        """Brings Klipper back from shutdown (after an emergency stop). Falls back to the websocket method
+        when this Moonraker doesn't serve the HTTP route."""
+        try:
+            return self._print_action("/printer/firmware_restart")
+        except PrinterError as e:
+            if e.status not in (404, 405) and e.reach != "wrong":   # "wrong": every port said 404
+                raise
+            return self.ws_call("printer.firmware_restart", timeout=15)
+
     # ---------------------------------------------------------------- files
 
     def directory(self, path="gcodes", extended=True):

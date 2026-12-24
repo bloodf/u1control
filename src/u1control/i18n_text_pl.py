@@ -2,6 +2,9 @@
 "drukarka", so it takes feminine forms ("U1 jest zajęta"). Placeholders keep their order."""
 
 PL = {
+    'The U1 is shut down (Klipper halted, for example after an emergency stop). Nothing was cancelled. Use Restart firmware to bring it back to ready.':
+        'U1 jest wyłączona (Klipper zatrzymał się, np. po zatrzymaniu awaryjnym). Niczego nie anulowano. Użyj Uruchom ponownie firmware, aby znów była gotowa.',
+    'restarting the firmware': "ponowne uruchomienie firmware'u",
     "The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” in the printer preset and send again.": "Mostek druku U1 wymaga zwykłego G-code. Wyłącz „Użyj 3MF zamiast G-code” w profilu drukarki i wyślij ponownie.",
     "The active print changed or could not be verified. Nothing was cancelled.": "Bieżący wydruk zmienił się lub nie udało się go zweryfikować. Niczego nie anulowano.",
     "T%d changed. Check the spool, nozzle and pressure advance before saving again.": "Dane T%d zmieniły się. Przed ponownym zapisem sprawdź szpulę, dyszę i wyprzedzenie ciśnienia.",

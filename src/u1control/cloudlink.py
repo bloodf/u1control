@@ -543,6 +543,9 @@ class Cloud:
     def emergency_stop(self):
         return self.ws_call("printer.emergency_stop", timeout=5)
 
+    def firmware_restart(self):
+        return self.ws_call("printer.firmware_restart")
+
     # ---------------------------------------------------------------- files
 
     def directory(self, path="gcodes", extended=True):
