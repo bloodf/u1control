@@ -196,6 +196,10 @@ class Ops:
                 return data
         except (PrinterError, OSError, ValueError):
             pass
+        try:
+            before, _ = client.raw("GET", STOCK_CAMERA, headers=NO_CACHE, timeout=4)
+        except (PrinterError, OSError, ValueError):
+            before = None
         client.ws_call("camera.start_monitor", {"domain": "lan", "interval": 0}, timeout=4)
         for _ in range(6):
             time.sleep(0.5)
@@ -203,7 +207,7 @@ class Ops:
                 data, _ = client.raw("GET", STOCK_CAMERA, headers=NO_CACHE, timeout=4)
             except (PrinterError, OSError, ValueError):
                 continue
-            if data[:2] == b"\xff\xd8":
+            if data[:2] == b"\xff\xd8" and data != before:
                 return data
         raise PrinterError("the camera returned no picture")
 
