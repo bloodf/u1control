@@ -28,6 +28,7 @@ class SummarizeTests(unittest.TestCase):
     def test_shutdown_overrides_a_stale_print_state(self):
         view = u1.summarize(SHUTDOWN)
         self.assertEqual(view["state"], "shutdown")
+        self.assertIs(view["halted"], True)
         self.assertEqual(view["message"], "Shutdown due to webhooks request")
         self.assertIs(view["power_loss"], False)
         self.assertFalse(u1.is_busy(view["state"]))
@@ -36,12 +37,15 @@ class SummarizeTests(unittest.TestCase):
         view = u1.summarize({"print_stats": {"state": "paused", "message": "old"},
                              "webhooks": {"state": " Error ", "state_message": "MCU 'mcu' shutdown"}})
         self.assertEqual((view["state"], view["message"]), ("error", "MCU 'mcu' shutdown"))
+        self.assertIs(view["halted"], True)   # the page treats it as shut down, not as an ended print
 
     def test_ready_keeps_the_print_state(self):
         view = u1.summarize({"print_stats": {"state": "printing", "message": ""},
                              "webhooks": {"state": "ready", "state_message": "Printer is ready"}})
         self.assertEqual((view["state"], view["message"]), ("printing", "Printer is ready"))
+        self.assertIs(view["halted"], False)
         self.assertEqual(u1.summarize({"webhooks": {"state": "startup"}})["state"], "startup")
+        self.assertIs(u1.summarize({"print_stats": {"state": "error", "message": "x"}})["halted"], False)   # a failed print
 
 
 class ServiceTests(unittest.TestCase):

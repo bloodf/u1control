@@ -140,7 +140,7 @@ export const ru: Record<RussianKey, string> = {
   'status.left': 'Осталось (оценка)',
   'status.noStatus': 'Статуса пока нет',
   'status.ready': 'Готов к печати',
-  'status.shutdownTitle': 'Аварийная остановка',
+  'status.shutdownTitle': 'Klipper остановлен',
   'status.shutdownHint': 'Klipper остановлен. Перезапустите прошивку, чтобы принтер снова был готов.',
   'status.chooseFile': 'Выберите файл',
   'status.took': 'Длительность',

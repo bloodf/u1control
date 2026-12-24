@@ -138,7 +138,7 @@ export const pl: Record<PolishKey, string> = {
   'status.left': 'Pozostało (szacunkowo)',
   'status.noStatus': 'Brak stanu',
   'status.ready': 'Gotowa do druku',
-  'status.shutdownTitle': 'Zatrzymanie awaryjne',
+  'status.shutdownTitle': 'Klipper zatrzymany',
   'status.shutdownHint': 'Klipper jest wyłączony. Uruchom ponownie firmware, aby drukarka znów była gotowa.',
   'status.chooseFile': 'Wybierz plik',
   'status.took': 'Trwało',

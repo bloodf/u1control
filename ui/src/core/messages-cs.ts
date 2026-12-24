@@ -138,7 +138,7 @@ export const cs: Record<CzechKey, string> = {
   'status.left': 'Zbývá (odhad)',
   'status.noStatus': 'Zatím bez stavu',
   'status.ready': 'Připraveno k tisku',
-  'status.shutdownTitle': 'Nouzové zastavení',
+  'status.shutdownTitle': 'Klipper se zastavil',
   'status.shutdownHint': 'Klipper je vypnutý. Restartuj firmware, aby byla tiskárna znovu připravená.',
   'status.chooseFile': 'Vybrat soubor',
   'status.took': 'Trvalo',

@@ -31,9 +31,9 @@ fi
 python=$(command -v python3.12 || uv python find 3.12)
 spooler_ref=$(sed -n "s/.*vars.SPOOLER_REF || '\([^']*\)'.*/\1/p" .github/workflows/ci.yml | head -1)
 work=$(mktemp -d)
-trap 'status=$?; [ $status -ne 0 ] && post failure "failed on $(hostname -s), see the local log"; rm -rf "$work"; exit $status' EXIT
+trap 'status=$?; [ $status -ne 0 ] && post failure "failed locally, see the log"; rm -rf "$work"; exit $status' EXIT
 
-post pending "running on $(hostname -s)"
+post pending "running locally"
 echo "== $sha, Spooler $spooler_ref, $("$python" --version)"
 git clone -q --depth 1 --branch "$spooler_ref" "https://github.com/bloodf/spooler" "$work/spooler"
 
@@ -51,5 +51,5 @@ echo "== tests"
 WORKERS="${WORKERS:-2}" SPOOLER_SRC="$work/spooler" "$python" -m unittest discover -s tests
 
 git diff --exit-code   # the checks must leave the tree as it was
-post success "passed on $(hostname -s)"
+post success "passed locally"
 echo "== local-validate passed for $sha"

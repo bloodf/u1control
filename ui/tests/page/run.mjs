@@ -5330,10 +5330,22 @@ test('status block: after an emergency stop Klipper is shut down; only Restart f
   eq(cmds('firmware_restart').length, 1, 'sent after yes');
   await reply(last('cmd', 'firmware_restart'), 'ok');
   await post({type: 'status', data: VIEW({state: 'shutdown', filename: '', message: ''})});
-  eq(text(byTest('job-name')), 'Emergency stop', 'no file: named by what happened');
+  eq(text(byTest('job-name')), 'Klipper stopped', 'no file: named by what happened, not by a guessed cause');
   assert(!byTest('job-error') && byTest('firmware-restart'), 'no message line, still Restart firmware');
   await post({type: 'status', data: VIEW()});
   assert(!byTest('firmware-restart') && byTest('choose-file'), 'ready again: back to the files');
+`);
+
+test('status block: Klipper in its error state (halted) is shut down too, not a failed print to start again', `
+  await connect();
+  await post({type: 'status', data: VIEW({state: 'error', halted: true, filename: 'part.gcode', progress: 0.4, message: "MCU 'mcu' shutdown: Timer too close"})});
+  eq(byTest('state').dataset.state, 'error', 'an error chip');
+  for (const t of ['pause', 'resume', 'cancel', 'print-again']) eq(byTest(t), null, t + ' is not offered');
+  eq(text(byTest('job-name')), 'part.gcode', 'the file it was printing');
+  eq(text(byTest('job-error')), "MCU 'mcu' shutdown: Timer too close", 'what Klipper said');
+  assert(byTest('shutdown-hint') && byTest('firmware-restart'), 'Restart firmware offered, with how to get back to ready');
+  await post({type: 'status', data: VIEW({state: 'error', halted: false, filename: 'part.gcode', message: 'Heater extruder not heating at expected rate'})});
+  assert(byTest('print-again') && !byTest('firmware-restart'), 'a failed print (not halted): Print again, no Restart firmware');
 `);
 
 test('printers tab: a printer shut down by an emergency stop shows an error chip named Shut down', `

@@ -255,6 +255,8 @@ class Wave7Mixin:
 SCHEDULE_LINE = "; u1control: printer schedule "   # in the G-code's tail (bridge): the start the printer is to keep
 SCHEDULE_GONE = ("this printer no longer keeps a scheduled start; the file is on the U1, nothing was started. "
                  "Slice again to schedule it")
+SCHEDULE_PAST = ("the scheduled start time has passed; the file is on the U1, nothing was started. "
+                 "Slice again to schedule it")
 
 
 def schedules_itself(svc, host, same):
@@ -294,7 +296,10 @@ def read_schedule_line(lines):
 def arm(client, filename, planned):
     """POST /server/print_schedule/set for an uploaded file; PrinterError where the printer no longer has it."""
     keys = ("extruder_map", "preferences", "preheat_lead_s", "preheat_bed_temp", "preheat_chamber_temp")
-    body = wave7.schedule_body(filename, planned.get("start_at"), time.time(), **{k: planned.get(k) for k in keys})
+    try:
+        body = wave7.schedule_body(filename, planned.get("start_at"), time.time(), **{k: planned.get(k) for k in keys})
+    except ValueError:   # the time picked in the print setup has gone by (or the plan no longer checks out)
+        raise PrinterError(tr(SCHEDULE_PAST)) from None
     result = wave7.optional(client, "POST", "/server/print_schedule/set", body, timeout=15)
     if result is None:
         raise PrinterError(tr(SCHEDULE_GONE))

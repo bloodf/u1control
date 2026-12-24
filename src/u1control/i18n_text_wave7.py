@@ -30,4 +30,12 @@ WAVE7 = {
         "pl": "ta drukarka nie przechowuje już zaplanowanego startu; plik jest na U1, nic nie uruchomiono. Pokrój ponownie, aby go zaplanować",
         "cs": "tahle tiskárna už plánovaný start neuchovává; soubor je na U1, nic se nespustilo. Znovu slicuj, abys ho naplánoval",
         "ru": "этот принтер больше не хранит запланированный запуск; файл на U1, ничего не запущено. Нарежьте заново, чтобы запланировать"},
+    "the scheduled start time has passed; the file is on the U1, nothing was started. Slice again to schedule it": {
+        "pt-BR": "o horário de início agendado já passou; o arquivo está na U1, nada foi iniciado. Fatie de novo para agendar",
+        "es": "la hora de inicio programada ya pasó; el archivo está en la U1, no se inició nada. Lamine de nuevo para programarlo",
+        "de": "die geplante Startzeit ist vorbei; die Datei ist auf dem U1, nichts wurde gestartet. Slicen Sie erneut, um ihn zu planen",
+        "zh-CN": "计划的开始时间已过；文件已在 U1 上，未开始任何打印。请重新切片来安排",
+        "pl": "zaplanowana godzina startu już minęła; plik jest na U1, nic nie uruchomiono. Pokrój ponownie, aby go zaplanować",
+        "cs": "naplánovaný čas startu už uplynul; soubor je na U1, nic se nespustilo. Znovu slicuj, abys ho naplánoval",
+        "ru": "запланированное время запуска уже прошло; файл на U1, ничего не запущено. Нарежьте заново, чтобы запланировать"},
 }

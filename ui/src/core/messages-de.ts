@@ -142,7 +142,7 @@ export const de: Record<MessageKey, string> = {
   'status.left': 'Verbleibend (geschätzt)',
   'status.noStatus': 'Noch kein Status',
   'status.ready': 'Bereit zum Drucken',
-  'status.shutdownTitle': 'Not-Aus',
+  'status.shutdownTitle': 'Klipper angehalten',
   'status.shutdownHint': 'Klipper ist heruntergefahren. Starten Sie die Firmware neu, damit der Drucker wieder bereit ist.',
   'status.chooseFile': 'Datei wählen',
   'status.took': 'Dauer',

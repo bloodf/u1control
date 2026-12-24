@@ -433,6 +433,7 @@ def summarize(status):
         "state": wh_state if halted else stats.get("state") or wh_state or "unknown",
         "message": (webhooks.get("state_message") or stats.get("message") or "") if halted
         else stats.get("message") or webhooks.get("state_message", ""),
+        "halted": halted,
         "filename": stats.get("filename") or "",
         "progress": _dict(status.get("display_status")).get("progress", sd.get("progress")),
         "file_progress": sd.get("progress"),   # the file position: what the U1's screen counts time left by

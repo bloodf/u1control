@@ -141,7 +141,7 @@ export const zhCN: Record<MessageKey, string> = {
   'status.left': '剩余（预估）',
   'status.noStatus': '尚无状态',
   'status.ready': '可以开始打印',
-  'status.shutdownTitle': '紧急停止',
+  'status.shutdownTitle': 'Klipper 已停止',
   'status.shutdownHint': 'Klipper 已关闭。请重启固件，使打印机恢复就绪。',
   'status.chooseFile': '选择文件',
   'status.took': '用时',

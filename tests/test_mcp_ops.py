@@ -157,7 +157,7 @@ class Ops(unittest.TestCase):
         self.run_op("print_start", {"file": "gcodes/sub/a.gcode"})
         self.assertEqual(self.fake.started, ["sub/a.gcode"])
 
-    def test_print_start_never_runs_a_multiace_job_on_a_left_over_toolhead_map(self):
+    def test_print_start_never_runs_on_a_left_over_toolhead_map(self):
         from test_multiace_nozzle import ace_status
         self.set_level("full")
         self.fake.extra["ace"] = ace_status(mode="head")
@@ -165,7 +165,11 @@ class Ops(unittest.TestCase):
         with self.assertRaisesRegex(mcp_ops.Refused, "toolhead map"):
             self.run_op("print_start", {"file": "a.gcode"})
         self.assertEqual(self.fake.started, [])
-        self.fake.extra.pop("ace")   # without multiACE the map is the one the slicer sent for this file
+        self.fake.extra.pop("ace")   # without multiACE: a map from a print that never started, not confirmed for this file
+        with self.assertRaisesRegex(mcp_ops.Refused, r"toolhead map T1→T2, T2→T1 from an earlier print setup"):
+            self.run_op("print_start", {"file": "a.gcode"})
+        self.assertEqual(self.fake.started, [])
+        self.fake.task["extruder_map_table"] = [0, 1, 2, 3] + [0] * 28   # the U1's own map: nothing left over
         self.run_op("print_start", {"file": "a.gcode"})
         self.assertEqual(self.fake.started, ["a.gcode"])
 
