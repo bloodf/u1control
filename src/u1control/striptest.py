@@ -14,7 +14,7 @@ import gcode
 import swapless
 import u1
 from towerless import BED, MARK, PRIME_FEED, START, SWAP_S, SWAPLESS_MARK, TOWER_TYPES, WARM, Machine, Refused, _fmt, _per_tool, \
-    _words, body_span, check_common, command, feature
+    _start_words, _words, body_span, check_common, command, feature
 
 LENGTH, LINES, PITCH, WIDTH = 50.0, 6, 0.45, 0.5     # one strip, mm
 X0, Y0, COLUMN, ROW, COLUMNS, ROWS = 12.0, 22.0, 62.0, 5.2, 4, 44
@@ -122,9 +122,11 @@ def ceilings(lines, cfg):
 def boundary(head, tail, highest, temp):
     """The start and end copied from the user's file hold only what the U1 profiles write, inside the bed and below each
     tool's own highest temperature, and feed filament only through a nozzle that was waited for at its printing
-    temperature (temp) since the last macro that may have cooled it."""
+    temperature (temp) since the last macro that may have cooled it. The purge macro feeds too: once a tool, where the
+    U1 profiles have it, for the tool that is mounted and loaded and before Z is homed on the bed."""
     x = y = z = 0.0
     relative, tool, nozzles = None, 0, Machine()
+    picked, homed, loaded, purged = False, False, set(), set()
     for line in head:
         text = command(line)
         name = text.split(" ", 1)[0]
@@ -135,10 +137,10 @@ def boundary(head, tail, highest, temp):
         if name in ("G90", "G91"):
             relative = name == "G91"
         elif gcode.TOOL_RE.match(text):
-            tool = int(name[1:])
+            tool, picked = int(name[1:]), True
             nozzles.step(text)
         elif name in ("G0", "G1"):
-            w = _words(text)
+            w = _start_words(line)
             if set(w) - set("XYZEF") or relative is None and set(w) & set("XYZ") or relative and set(w) & set("XYE"):
                 raise Refused("command", line.strip()[:40])
             if relative:
@@ -152,18 +154,37 @@ def boundary(head, tail, highest, temp):
             if w.get("E") and nozzles.hot.get(tool, 0.0) < temp[tool] - WARM:
                 raise Refused("structure", "temperature")
         elif name in ("M104", "M109", "M140", "M190"):
-            w = _words(text)
+            w = _start_words(line)
             most = u1.BED_MAX if name in ("M140", "M190") else highest.get(int(w.get("T", tool)), 0.0)
             if not 0 <= w.get("S", 0.0) <= most:
                 raise Refused("command", line.strip()[:40])
             if name in ("M104", "M109"):
                 nozzles.step(text)
-        elif "_" in name and not name.startswith(("SET_", "EXCLUDE_", "TIMELAPSE_", "DEFECT_", "SM_PRINT_PREEXTRUDE_")):
+        elif name == "SM_PRINT_PREEXTRUDE_FILAMENT":
+            if text != "%s INDEX=%d" % (name, tool) or not picked or homed or tool not in loaded or tool in purged:
+                raise Refused("structure", name)
+            if nozzles.hot.get(tool, 0.0) < temp[tool] - WARM:
+                raise Refused("structure", "temperature")
+            purged.add(tool)
+        elif name == "G28":
+            homed = homed or " " not in text or " Z" in text
+        elif "_" in name and not name.startswith(("SET_", "EXCLUDE_", "TIMELAPSE_", "DEFECT_")):
             nozzles.hot.clear()
+            homed = homed or name == "BED_MESH_CALIBRATE"
+            if m := re.fullmatch(r"SM_PRINT_AUTO_FEED EXTRUDER=(\d)", text):
+                loaded.add(int(m[1]))
     for line in tail:
         name = command(line).split(" ", 1)[0]
         if name and name not in END:
             raise Refused("command", name[:40])
+
+
+def _without_last_pick(head):
+    """The slicer repeats T<first tool> behind the start G-code. That tool is mounted, but a T may move the toolhead for
+    all a reader knows: left out, so the first travel begins where the start G-code's last move ended."""
+    last = max((i for i, l in enumerate(head) if command(l).startswith(("G0 ", "G1 "))), default=0)
+    mounted = next((t for l in reversed(head[:last]) if gcode.TOOL_RE.match(t := command(l))), "")
+    return [l for i, l in enumerate(head) if i < last or not mounted or command(l) != mounted]
 
 
 def template(lines, cfg):
@@ -229,7 +250,7 @@ def build(lines, cfg, mode="quick", version="0"):
     minutes = math.ceil(uses[-1]["end"] / 60) + 10
 
     skip = ("EXCLUDE_OBJECT_DEFINE", MARK, SWAPLESS_MARK)
-    out = [_one_layer(l, minutes) for l in _without_thumbnails(gcode.whole_bed_mesh(head)) if not l.startswith(skip)]
+    out = [_one_layer(l, minutes) for l in _without_thumbnails(gcode.whole_bed_mesh(_without_last_pick(head))) if not l.startswith(skip)]
     out.append("%s v%s strip test, mode %s: %d strips; supervise it, on an empty bed" % (MARK, version, mode, len(uses)))
     out += [_one_layer(l, minutes) for l in opening]
     put = out.append
@@ -347,10 +368,11 @@ def check(new, source, cfg, uses, z):
         kind = m.step(line)       # an unknown command, or a move off the bed, raises here
         if kind in "XEG":
             box = m.box()
-            if not there and {"X", "Y"} & set(m.word):
-                # The way in begins at the start G-code's own line, which is outside SAFE: a straight travel to a stated
-                # place, all of it over the bed, and its end is held to SAFE like every move after it.
-                if kind != "G" or m.lost or m.curve or min(box) < 0 or max(box) > BED:
+            if {"X", "Y"} & set(m.word) and (m.blind or not there):
+                # The way in begins at the start G-code's own line, which is outside SAFE: a straight travel from a known
+                # to a stated place, all of it over the bed, and its end is held to SAFE like every move after it. Behind
+                # a tool change the way begins at the dock, not where the last strip ended: only its end can be held.
+                if kind != "G" or m.lost or m.curve or not there and (m.blind or min(box) < 0 or max(box) > BED):
                     raise Refused("verify", "outside")
                 there, box = True, (m.x, m.y, m.x, m.y)
             if there and not (SAFE[0] <= box[0] and SAFE[1] <= box[1] and box[2] <= SAFE[2] and box[3] <= SAFE[3]):

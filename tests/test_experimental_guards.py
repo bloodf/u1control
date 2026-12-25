@@ -280,6 +280,27 @@ class BridgeTests(guard.Base):
         self.send(Printer(), text, start=False)                    # Send stores it, and that was its one upload
         self.refused(Printer(), text, "slice it again")
 
+    def test_a_refused_upload_uses_up_the_handoff(self):
+        """Whatever refuses it, the same file does not print later without a new print setup."""
+        route = self.P.bridge.route_line(self.HOST, self.P.bridge_key())
+
+        def refuse(name, text):
+            printer = Printer(ace=name == "multiACE")
+            if name == "running":
+                printer.state, printer.filename = "printing", "part.gcode"
+            with mock.patch.object(self.P, "external_setup", lambda cfg: name == "external"), \
+                    self.assertRaises(self.P.bridge.Refused):
+                self.send(printer, text)
+            self.assertNotIn("upload", printer.calls)
+        for name in ("multiACE", "running", "external"):
+            text = changed(tail=[agent.SETUP_DONE, *ops.hand_off(handoffs(self.P)), route])
+            with self.subTest(name=name):
+                refuse(name, text)
+                self.assertFalse([f for f in os.listdir(handoffs(self.P)) if f.startswith("handoff-")])
+                printer = Printer()
+                self.refused(printer, text, "slice it again")
+                self.assertNotIn("upload", printer.calls)
+
 
 class AgentTests(guard.Base):
     def run_job(self, printer, text, **options):
@@ -327,6 +348,22 @@ class AgentTests(guard.Base):
             agent.send_job(printer, self.job_file(changed(), printer), "b", 1, self.P.get_store(None).effective(), "0",
                            os.path.join(self.tmp, "work"))
         self.assertNotIn("upload", printer.calls)
+
+    def test_a_cancel_or_a_print_during_the_last_status_read_starts_nothing(self):
+        """Read 4 is the last one before the start; its answer can take seconds."""
+        text = lambda: changed(tail=[agent.SETUP_DONE, *ops.hand_off(os.path.join(self.tmp, "work"))])   # noqa: E731
+        options, stop = self.P.get_store(None).effective(), []
+        printer = Printer()
+        printer.at_read[4] = lambda: stop.append(True)
+        with self.assertRaises(moonraker.UploadCancelled):
+            agent.run_job(printer, self.job_file(text(), printer), "part", 1, "[0, 1]", options, lambda view: {}, {}, "0",
+                          os.path.join(self.tmp, "work"), cancelled=lambda: bool(stop))
+        self.assertEqual((stop, printer.calls.count("upload"), "print_start" in printer.calls), ([True], 1, False))
+        printer = Printer()
+        printer.at_read[4] = lambda: setattr(printer, "state", "printing")
+        with self.assertRaisesRegex(agent.JobError, "nothing was started"):
+            self.run_job(printer, text())
+        self.assertEqual((printer.calls.count("upload"), "print_start" in printer.calls), (1, False))
 
     def test_the_printer_picked_in_the_window_is_the_one_asked(self):
         lines = sliced(infill_first=True)

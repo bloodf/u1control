@@ -139,6 +139,19 @@ class MachineTests(unittest.TestCase):
         self.assertEqual((m.x, m.y, m.z, m.lost), (10, 20, 4.5, set()))
         self.assertEqual(towerless.Machine().start(["G1 X10", "G90", "M83"]).lost, {"X", "Y", "Z"})
 
+    def test_the_start_reads_its_words_as_written_and_stays_on_the_bed(self):
+        """command() takes glued words apart (X300E-1 became X300 E-1), so the line itself is read first."""
+        for reason, line in (("command", "G1 X30E-1"), ("command", "G1X5 Y5"), ("command", "G1 X5Y5"), ("command", "g1 x5 y1e1"),
+                             ("command", "M109 S2E2 T1"), ("command", "G92E0"), ("command", "G2 X110 Y100 R5"),
+                             ("outside", "G1 X300"), ("outside", "G0 X-0.1"), ("outside", "g01 y271"), ("outside", "G1 Z-1"),
+                             ("outside", "G1 Z271"), ("outside", "G3 X100 Y100 I-120 J0")):
+            with self.subTest(line=line):
+                self.assertEqual(refusal(self, self.machine, line).reason, reason)
+        self.assertEqual(refusal(self, self.machine, "G91", "G1 X171", "G90").reason, "outside")
+        self.assertEqual(refusal(self, towerless.Machine().start, ["G1 X300", "G90", "M83"]).reason, "outside")
+        m = self.machine("g01 x270 y0 z270 f600", "M104 S0 T1 A0", "G2 X250 Y20 I0 J20", "G91", "G1 Z-5", "G90")
+        self.assertEqual((m.x, m.y, m.z), (250, 20, 265))
+
     def test_the_body_takes_only_plain_commands(self):
         for line in ("G92", "G92 X0", "g1 X5", " G1 X5", "G01 X5", "G1X5", "M82", "G1 Xnan", "G1 X1 E1e999", "M104 S220 T7", "M109 S900",
                      "G2 X110 Y100 R5", "G2 X110 Y100", "G3 X110 Y100 I2 J0", "G3 I5 J0 P2"):

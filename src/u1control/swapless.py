@@ -439,8 +439,9 @@ class Writer:
                 self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(final), now))
             return
         low = [t for t in self.facts["standby"].get(now, ()) if t < hot - 20]
-        if low and self.starts[later] - self.starts[k] > 2 * self.lead:
-            self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(max(low) if min(low) else 0), now))    # off stays off
+        off = 0 in low                # off stays off, however short the rest; a standby is only worth it in a long one
+        if off or low and self.starts[later] - self.starts[k] > 2 * self.lead:
+            self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(0 if off else max(low)), now))
 
     def preheat(self, k, clock):
         """Warm the tools whose next chunk is less than the lead away."""
@@ -609,6 +610,8 @@ class Trace:
         self.max_dz = self.top = self.high = 0.0
         self.logs = {"M73": [], "M140": [], "SET_PRINT_STATS_INFO": [], "TIMELAPSE_TAKE_FRAME": [], "DEFECT_DETECTION_DETECT": []}
         self.temps = {}
+        self.off, self.on = {}, {}      # tool -> its rests between two uses with the heater switched off, and the others
+        rest = {}                # parked tool -> the lowest target of this rest
         self.fault = None
         self.radius = radius
         m = Machine().start(lines[:first])
@@ -663,6 +666,11 @@ class Trace:
                     self.top = max(self.top, m.z)
             elif kind == "T":
                 self.changes += m.tool != tool
+                if m.tool != tool:
+                    rest[tool] = m.temp.get(tool, 0.0)
+                    if m.tool in rest:
+                        rests = self.on if rest.pop(m.tool) else self.off
+                        rests[m.tool] = rests.get(m.tool, 0) + 1
                 if radius is not None and m.tool != tool and m.z < self.top + CHANGE_LIFT - EPS:
                     self.fail("lift", i)
             elif kind == "C":
@@ -672,6 +680,8 @@ class Trace:
                 elif name in ("M104", "M109"):
                     t = int(_words(line).get("T", m.tool))
                     self.temps.setdefault(t, set()).add(m.temp[t])
+                    if t in rest:
+                        rest[t] = min(rest[t], m.temp[t])
         self.moves = {t: (len(self.fed[t]), d.hexdigest()) for t, d in self.moves.items()}
         self.states = {t: d.hexdigest() for t, d in self.states.items()}
         self.end, self.final = dict(m.fed), dict(m.temp)
@@ -702,8 +712,11 @@ def verify(lines, new, opts, cfg):
         raise Refused("verify", "retraction")
     if a.final != b.final:            # what the slicer cooled for the end stays cooled, 0 included
         raise Refused("verify", "temperature")
-    if any(not values <= a.temps.get(t, set()) for t, values in b.temps.items()):
-        raise Refused("verify", "temperature")
+    for t in {*a.temps, *b.temps}:
+        if b.temps.get(t, set()) - a.temps.get(t, set()):       # one the slicer never asked of this tool
+            raise Refused("verify", "temperature")
+        if a.off.get(t) and b.on.get(t, 0) > a.on.get(t, 0):    # switched off by the slicer, left warm in one rest or more
+            raise Refused("verify", "temperature")
     if a.logs != b.logs or a.layers != b.layers:
         raise Refused("verify", "layers")
     if b.fault:

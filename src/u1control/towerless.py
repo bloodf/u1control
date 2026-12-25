@@ -274,6 +274,20 @@ def _words(line):
     return out
 
 
+def _start_words(line):
+    """_words() of a start G-code's line, in either case, as it is written: command() takes X300E-1 apart first."""
+    text = line.split(";", 1)[0].strip().upper()
+    if not re.fullmatch(r"[GMT]\d+", text.split(None, 1)[0]):       # G1X5: the word would be lost with the name
+        raise Refused("command", line.strip()[:40])
+    return _words(text)
+
+
+def _on_bed(box, x, y, z):
+    """What a move to (x, y, z) sweeps is over the U1's bed."""
+    if min(box) < -1e-6 or max(box) > BED + 1e-6 or z < 0:
+        raise Refused("outside", "X%s Y%s Z%s" % (_fmt(x, 1), _fmt(y, 1), _fmt(z, 1)))
+
+
 def _params(line):
     """KEY=value words of a Klipper command, in the order written."""
     return dict(p.split("=", 1) for p in line.split(";", 1)[0].split()[1:] if "=" in p)
@@ -299,11 +313,13 @@ class Machine:
         self.word = {}
         self.curve = None             # arc() of the last move, None for a straight one
         self.lost = set()             # axes no line has named since the last tool change
+        self.blind = set()            # those of X and Y that were lost where the last move began: `old` is not that place
         self.purge = False            # the change's own purge macro may still come: once, before the tool prints
 
     def start(self, lines):
         """The start G-code: only what it leaves behind matters, its macros are the printer's. It must end with stated
-        absolute positions (G90) and relative extrusion (M83); a macro no U1 profile has may have changed both."""
+        absolute positions (G90) and relative extrusion (M83); a macro no U1 profile has may have changed both. Its own
+        moves stay on the bed like all others."""
         extrusion, self.relative, self.lost = None, None, {"X", "Y", "Z"}
         for line in lines:
             text = command(line)
@@ -315,19 +331,34 @@ class Machine:
             elif name in ("M82", "M83"):
                 extrusion = name
             elif name == "G92":
-                if set(_words(text)) != {"E"}:
+                if set(_start_words(line)) != {"E"}:
                     raise Refused("command", line.strip()[:40])
             elif name in ("G0", "G1", "G2", "G3"):
-                w = _words(text)
+                w = _start_words(line)
                 self.feed = w.get("F", self.feed)
-                if self.relative is None:
-                    self.lost |= set("XYZ") & set(w)
-                elif self.relative:
-                    self.x, self.y, self.z = self.x + w.get("X", 0.0), self.y + w.get("Y", 0.0), self.z + w.get("Z", 0.0)
+                if self.relative:
+                    x, y, z = self.x + w.get("X", 0.0), self.y + w.get("Y", 0.0), self.z + w.get("Z", 0.0)
                 else:
-                    self.x, self.y, self.z = w.get("X", self.x), w.get("Y", self.y), w.get("Z", self.z)
+                    x, y, z = w.get("X", self.x), w.get("Y", self.y), w.get("Z", self.z)
+                box = (x, y, x, y)
+                if name in ("G2", "G3"):
+                    curve = None
+                    if self.relative is False and not self.lost & {"X", "Y"} and w.get("P", 1.0) == 1.0:
+                        curve = arc(self.x, self.y, x, y, w.get("I", 0.0), w.get("J", 0.0), name == "G2")
+                    if not curve:
+                        raise Refused("command", line.strip()[:40])
+                    box = arc_box(curve, x, y)
+                _on_bed((*box, z), x, y, z)       # its height is the bed's size too
+                if self.relative is None:         # Klipper starts absolute, but no line has said so
+                    self.lost |= set("XYZ") & set(w)
+                    continue
+                self.x, self.y, self.z = x, y, z
+                if not self.relative:
                     self.lost -= set(w)
-            elif name in ("M104", "M109", "M106", "M107", "SET_VELOCITY_LIMIT") or gcode.TOOL_RE.match(text):
+            elif name in ("M104", "M109", "M106", "M107"):
+                _start_words(line)
+                self.step(text)
+            elif name == "SET_VELOCITY_LIMIT" or gcode.TOOL_RE.match(text):
                 self.step(text)
             elif name not in START:
                 extrusion, self.relative, self.lost = None, None, {"X", "Y", "Z"}
@@ -435,10 +466,10 @@ class Machine:
                 raise Refused("command", line.strip()[:40])
             box = arc_box(self.curve, nx, ny)
             far = math.hypot(self.curve[2] * self.curve[4], nz - z)
+        self.blind = self.lost & {"X", "Y"}
         if self.lost and not self.relative:
             self.lost = self.lost - set(w)
-        if min(box) < -1e-6 or max(box) > BED + 1e-6 or nz < 0:
-            raise Refused("outside", "X%s Y%s Z%s" % (_fmt(nx, 1), _fmt(ny, 1), _fmt(nz, 1)))
+        _on_bed(box, nx, ny, nz)
         self.x, self.y, self.z = nx, ny, nz
         self.dt = max(far, abs(e)) * 60 / max(self.feed, 1.0)
         if e > 0 and (nx != x or ny != y or bent):

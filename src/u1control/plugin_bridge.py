@@ -216,6 +216,9 @@ def _is_zip(path):
 
 def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
+    changed = towerless_ops.rewritten_file(path)
+    # one upload, a Send or a refused one included: taken before anything below can refuse it
+    fresh = changed and towerless_ops.take_handoff(P._tail_lines(path), _handoffs())
     cfg = P.get_store(None).effective()
     if P.external_setup(cfg):
         raise P.bridge.Refused(409, P.tr(P.EXTERNAL_SETUP))
@@ -261,10 +264,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         options = P.get_store(None).effective()
         # Changed by an experimental feature: never where multiACE routes, its preflight on or off. multiACE switched on
         # during the upload is a changed toolhead map (_recheck_after_upload): nothing is started then either.
-        changed = towerless_ops.rewritten_file(path)
         if changed and P.u1.multiace(view):
             raise P.bridge.Refused(409, P.tr(towerless_ops.ACE_NOW))
-        fresh = changed and towerless_ops.take_handoff(P._tail_lines(path), _handoffs())      # a Send uses it up as well
         if changed and start and not fresh:      # printed again later
             raise P.bridge.Refused(409, P.tr(towerless_ops.ALREADY))
         # Send stores the file as sliced: the multiACE preparation is Print's

@@ -127,6 +127,30 @@ class BuildTests(unittest.TestCase):
                 found = refusal(self, build, lines)
                 self.assertEqual((found.reason, found.detail), ("structure", "temperature"))
 
+    def test_the_start_purges_as_the_factory_does(self):
+        """Once a tool, the mounted one, loaded, behind its own wait, and before Z is homed on the bed."""
+        good = sliced()
+        purge, wait, home = (good.index(l) for l in ("SM_PRINT_PREEXTRUDE_FILAMENT INDEX=0", "M109 T0 S220", "G28 Z"))
+        self.assertLess(wait, purge)
+        self.assertLess(purge, home)
+        for name, lines in (
+                ("another tool", good[:purge] + ["SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1"] + good[purge + 1:]),
+                ("no such tool", good[:purge] + ["SM_PRINT_PREEXTRUDE_FILAMENT INDEX=7"] + good[purge + 1:]),
+                ("no tool named", good[:purge] + ["SM_PRINT_PREEXTRUDE_FILAMENT"] + good[purge + 1:]),
+                ("more than the tool", good[:purge] + ["SM_PRINT_PREEXTRUDE_FILAMENT INDEX=0 LENGTH=500"] + good[purge + 1:]),
+                ("no wait", good[:wait] + good[wait + 1:]), ("only a target", good[:wait] + ["M104 T0 S220"] + good[wait + 1:]),
+                ("waited for less", good[:wait] + ["M109 T0 S160"] + good[wait + 1:]),
+                ("another tool's wait", good[:wait] + ["M109 T1 S220"] + good[wait + 1:]),
+                ("cooled again", good[:purge] + ["M104 T0 S0"] + good[purge:]),
+                ("a macro in between", good[:purge] + ["ROUGHLY_CLEAN_NOZZLE"] + good[purge:]),
+                ("twice", good[:purge] + [good[purge]] + good[purge:]),
+                ("behind the homing", good[:purge] + good[purge + 1:home + 1] + ["M109 T0 S220", good[purge]] + good[home + 1:]),
+                ("before the filament is loaded", [*(l for l in good[:purge + 1] if l != "SM_PRINT_AUTO_FEED EXTRUDER=0"),
+                                                   "SM_PRINT_AUTO_FEED EXTRUDER=0", *good[purge + 1:]])):
+            with self.subTest(name=name):
+                self.assertEqual(refusal(self, build, lines).reason, "structure")
+        build(good[:purge] + good[purge + 1:])
+
     def test_only_the_factory_tool_change_is_copied(self):
         good = sliced()
         at = next(i for i, l in enumerate(good) if l == "T2")
@@ -199,18 +223,27 @@ class CheckTests(unittest.TestCase):
 
     def test_the_whole_way_in_is_checked(self):
         """From the start G-code's own line at X185 Y1 to the first strip at X12 Y22."""
-        at = self.at("G1 X12 Y22 F")
-        new = self.new[:self.first] + self.new[self.first:]
-        parked = max(i for i in range(self.first) if self.new[i] == "T0")
-        known = new[:parked] + new[parked + 1:]            # without the T0 the place it starts from is known
-        striptest.check(known, *self.args)
-        at -= 1
+        at, known = self.at("G1 X12 Y22 F"), self.new
         for name, way in (("a curve that leaves the strips' area", "G2 X12 Y22 I-86.5 J10.5"), ("one axis only", "G1 X12 F30000"),
                           ("it ends outside", "G1 X12 Y2 F30000"), ("it feeds", "G1 X12 Y22 E0.1 F3000")):
             with self.subTest(name=name):
                 found = refusal(self, striptest.check, known[:at] + [way] + known[at:], *self.args)
                 self.assertIn((found.reason, found.detail if found.reason == "verify" else ""), (("verify", "outside"), ("outside", "")))
-        self.assertEqual(self.refused(at + 1, "G1 X12 F30000", "G1 Y22 F30000").detail, "outside")      # half of it unknown
+        self.assertEqual(self.refused(at, "G1 X12 F30000", "G1 Y22 F30000").detail, "outside")      # half of it unknown
+
+    def test_no_way_in_from_an_unknown_place(self):
+        """The slicer's own T0 behind the start G-code would leave the place open: build() leaves the repeated one out, and
+        check() refuses a file that has it, or whose first travel starts anywhere no line named."""
+        self.assertIn("T0", self.lines[self.lines.index("G1 X185 E15 F360"):swapless.body_span(self.lines)[0]])
+        m = towerless.Machine().start(self.new[:self.first])
+        self.assertEqual((m.x, m.y, m.lost & {"X", "Y"}), (185, 1, set()))
+        for line in ("T0", "MOVE_TO_XY_IDLE_POSITION_EXTRUDER", "G28 X Y"):
+            new = self.new[:self.first] + [line] + self.new[self.first:]
+            with self.subTest(line=line):
+                found = refusal(self, striptest.check, new, *self.args)
+                self.assertEqual((found.reason, found.detail), ("verify", "outside"))
+        out = next(i for i in range(self.at("T1"), self.end) if self.new[i].startswith("G1 X"))      # from the dock: straight, no plastic
+        self.assertEqual(self.refused(out, self.new[out] + " E0.1").detail, "outside")
 
     def test_damaged_files(self):
         plastic = self.at("G1 X62 Y", 3)

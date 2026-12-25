@@ -107,6 +107,31 @@ class RewriteTests(unittest.TestCase):
         self.assertTrue(any(l.startswith("M104 S0 T") for l in with_long_rest[len(lines) // 3:]))
         self.assertFalse([l for l in with_long_rest if l.startswith("M104 S70")])
 
+    def test_off_is_kept_in_a_short_rest_and_checked_for_every_rest(self):
+        """The slicer's M104 S0 is no standby to save: it is written however soon the tool is back, and one that is
+        missing is refused although the same tool is switched off elsewhere."""
+        lines = [re.sub(r"^M104 S70 (T\d ;.*cooldown)", r"M104 S0 \1", l) for l in sliced(layers=9)]
+        cfg = gcode.settings(lines)                          # preheat_time 30: every rest here is shorter than twice that
+        new, report = swapless.rewrite(lines, cfg, {"swapless_batch": 2})
+        self.assertGreater(report["windows"], 0)
+        first, end = swapless.body_span(new)
+        off, tool = set(), 0
+        for line in new[first:end]:
+            if m := re.match(r"M104 S0 T(\d)", line):
+                off.add(int(m[1]))
+            elif (m := re.match(r"T(\d)", line)) and int(m[1]) != tool:
+                self.assertIn(tool, off)
+                tool = int(m[1])
+                off.discard(tool)
+        opts = swapless.options({"swapless_batch": 2})
+        swapless.verify(lines, new, opts, cfg)
+        for t in range(4):
+            at = [i for i in range(first, end) if new[i].startswith("M104 S0 T%d" % t)]
+            self.assertGreater(len(at), 2)
+            with self.subTest(tool=t):
+                found = refusal(self, swapless.verify, lines, new[:at[1]] + new[at[1] + 1:], opts, cfg)
+                self.assertEqual((found.reason, found.detail), ("verify", "temperature"))
+
     def test_off_wins_over_a_warmer_standby(self):
         """A toolhead the slicer once cooled to 70 and once switched off is not kept at 70."""
         lines, seen = sliced(layers=17), {}
