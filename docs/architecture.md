@@ -27,6 +27,8 @@ plugin. The sources live in `src/u1control/`, and `scripts/build.py` packs them.
 | `discover.py` | Finds U1s on the network by mDNS | no |
 | `mcp_ops.py` | The operations U1 Control adds to OrcaSlicer's MCP server | no |
 | `multiace_preflight.py`, `copies.py`, `trays.py` | multiACE: the preflight check, staged file copies and tray data | no |
+| `towerless.py`, `swapless.py`, `striptest.py` | Experimental, off by default: the prime tower's cost, the in-part prime and tool change times; SwapLess and the simulator that must accept its result; the strip test and its own check | no |
+| `towerless_ops.py`, `i18n_text_towerless.py` | Their dry run and choice in print setup, their commands, and their texts | no |
 | `mesh.py` | The plugin mesh: talks to Spooler and Kobra Control when they run in the same OrcaSlicer | no |
 | `filmatch.py`, `projectsync.py` | Filament preset matching (`matches.json`) and the sync of toolhead filaments into the project | no |
 | `wizard.py`, `guide.py` | The setup guide | no |

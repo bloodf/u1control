@@ -139,3 +139,14 @@ export function withLink(bindings: Record<string, number>, head: number, spool: 
 export const FILAMENT_TYPES = ['PLA', 'PLA+', 'PLA-CF', 'PETG', 'PETG-CF', 'PCTG', 'ABS', 'ASA', 'TPU', 'PA', 'PA-CF', 'PC', 'PVA', 'HIPS'];
 export const typeOptions = (current?: string | null): string[] =>
   (current && !FILAMENT_TYPES.includes(current) ? [current, ...FILAMENT_TYPES] : FILAMENT_TYPES);
+
+/** What Print Setup says about switching the prime tower off (experimental): `try_off` when every filament of the print is
+ *  plain PLA, `keep` when one of them oozes, else nothing. The loaded spool decides; a sliced preset that oozes counts too. */
+export interface MaterialKinds { filaments: Record<string, string>; heads: string[] }
+export function towerAdvice(kinds: MaterialKinds, map: Record<string, number>): 'try_off' | 'keep' | '' {
+  const all = Object.entries(kinds.filaments).map(([f, sliced]) => {
+    const loaded = kinds.heads[map[f]] ?? 'unknown';
+    return sliced === 'stringy' ? sliced : loaded;
+  });
+  return all.includes('stringy') ? 'keep' : all.length && all.every(k => k === 'plain') ? 'try_off' : '';
+}

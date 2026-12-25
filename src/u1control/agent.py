@@ -28,6 +28,7 @@ import bridge
 import filmatch
 import gcode
 import multiace_preflight
+import towerless_ops
 import u1
 import wave7_ops
 from filmatch import GENERIC_IDS  # noqa: F401
@@ -671,6 +672,9 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
             raise JobError(str(e)) from None
         mapping, heads, choice = None, None, None
         done = setup_done(lines)
+        # changed before, by choices nobody made for this print; a finished print setup counts for its own upload only
+        if towerless_ops.rewritten(lines) and not (towerless_ops.take_handoff(lines, work_dir) and done) and view is not None:
+            raise JobError(tr(towerless_ops.ALREADY))
         ace = multiace or u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
         if view is not None:
             heads = view["heads"]
@@ -689,6 +693,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         if not done and not ace:
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
+            if choice:   # the experimental rewrites ticked for this print (none by default)
+                lines, choice["experimental_notes"] = towerless_ops.apply(lines, cfg, options, choice, mapping, version)
             # a start the printer keeps itself (bloodf print_schedule, run_job arms it) needs no wait in the file
             lines = gcode.apply_schedule(lines, 0 if (choice or {}).get("printer_schedule") else (choice or {}).get("delay_s", 0))
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)
@@ -780,6 +786,7 @@ def send_job(client, path, name, plate_index, options, version, work_dir, progre
     refuse_running_name(view, filename)
     tmp = prepare_gcode(path, plate_index, options, None, None, version, work_dir, multiace=u1.multiace(view))[0]
     try:
+        towerless_ops.refuse_multiace_now(towerless_ops.rewritten_file(tmp), client)
         client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         return filename
     finally:
@@ -825,6 +832,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr(message) % (f + 1, u1.head_change(view["heads"][f], seen["heads"][f])))
             raise JobError(tr(message) % (t + 1, nozzle_change(view["heads"][t], seen["heads"][t])))
     try:
+        changed = towerless_ops.rewritten_file(tmp)   # by an experimental feature: never where multiACE routes, preflight or not
+        towerless_ops.refuse_multiace(changed, view)
         if choice:
             prefs, view = choice["prefs"], {**view, "heads": choice.get("heads") or view["heads"]}
             client = (choice.get("printer") or {}).get("client") or client
@@ -834,6 +843,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             if u1.machine_busy(now):
                 raise JobError(_busy_reason(now))
             refuse_nozzle(now, CHANGED_BEFORE_SEND)   # nothing is uploaded yet
+            towerless_ops.refuse_multiace(changed, now)
         elif u1.machine_busy(view):   # switchable, but no print setup was shown
             raise JobError(_busy_reason(view))
         # Re-read the chosen endpoint, not the printer used before the setup opened.
@@ -844,6 +854,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise JobError(tr(multiace_preflight.CHANGED))
         if current is not view:   # the preflight's own read, before anything is uploaded
             refuse_nozzle(current, CHANGED_BEFORE_SEND)
+            towerless_ops.refuse_multiace(changed, current)
         if multiace_preflight.enabled(options, current):
             if u1.machine_busy(current):
                 raise JobError(_busy_reason(current))
@@ -859,6 +870,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             filename = prepared_name(filename)
         if stage:
             stage("upload")
+        towerless_ops.refuse_multiace_now(changed, client)      # the printer picked last, after all the work on the file
         uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         if receipt:
             multiace_preflight.uploaded_as(uploaded, filename)
@@ -867,6 +879,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         after = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the upload can take a while: check again
         if u1.machine_busy(after):
             raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(after))
+        if changed and u1.multiace(after):
+            raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(towerless_ops.ACE_NOW))
         if not mapping and not receipt and u1.map_left_over(after):   # multiACE routes: no map of ours replaces a stale one
             raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
         t = changed_head(view["heads"], after["heads"], sorted(set(mapping.values())))
@@ -892,6 +906,14 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
             if cancelled and cancelled():
                 raise Cancelled()
+        if changed:       # the script took its time too, and so may this read: cancelled or busy by now starts nothing
+            final = u1.summarize(client.query(u1.STATUS_OBJECTS))
+            if cancelled and cancelled():
+                raise Cancelled()
+            if u1.machine_busy(final):
+                raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(final))
+            if u1.multiace(final):
+                raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(towerless_ops.ACE_NOW))
         if choice and choice.get("printer_schedule") and choice.get("delay_s"):
             wave7_ops.arm(client, filename, wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat")))
         else:

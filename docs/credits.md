@@ -22,6 +22,12 @@ and Snapmaker's public web sign-in page; no code from them is included. The MQTT
 Kobra Control's (GPL-3.0, same author). The Amazon Root CA 1 certificate in `cloudlink.py` is Amazon Trust Services'
 public root.
 
+The experimental prime tower features (what the tower costs, SwapLess, the in-part prime and the strip test) follow the
+work of [otisz22/u1-towerless](https://github.com/otisz22/u1-towerless) (MIT, Copyright (c) 2026 otisz22): its way to
+read the tower from the G-code, its measured times on a U1 (13.8 s at the tower per tool change), its idle time curve
+and its strip test. Printing several layers of one colour before the next tool change (interlayer tool clustering) was
+described by Petsiuk et al., *Rapid Prototyping Journal* (2024). The licence text is in [NOTICE.md](../NOTICE.md).
+
 u1control is an independent project. It is not made or supported by Snapmaker.
 
 Printer photo: Snapmaker product image. The picture of the U1 on the Dashboard (`ui/src/assets/printer`) is cut out

@@ -121,6 +121,100 @@ It needs an OrcaSlicer that lets a plugin page show its own tab
 ([OrcaSlicer#18131](https://github.com/OrcaSlicer/OrcaSlicer/pull/18131)). On older versions the setting is not shown
 and nothing changes. It's under **Settings > Printing**.
 
+## Experimental
+
+**Settings > Printing > Experimental: less prime tower.** Everything here is off by default, in both modes, and Automagic
+never turns it on. With all of it off, print setup, the status reading and the G-code are exactly as without it.
+
+| Setting | Key | Default | Choices | What it does |
+|---|---|---|---|---|
+| Show what the prime tower costs | `tower_savings_hint` | off | on / off | Print setup shows the grams and time the tower of this print takes. |
+| SwapLess: fewer tool changes | `experimental_swapless` | off | on / off | Offers SwapLess in print setup, off for each print. |
+| Layers per colour at most | `swapless_batch` | 2 | 2 to 4 | How many layers of one colour are printed before the next tool change. |
+| Clear distance between colours | `swapless_clear_radius_mm` | 35 mm | 25 to 120 | Layers where two colours stand closer than this keep their order. |
+| Largest height difference | `swapless_max_dz_mm` | 1.2 mm | 0.1 to 2 | How much higher one colour may stand while another is printed. |
+| Lift above the parts | `swapless_z_hop_mm` | 1 mm | 0.5 to 3 | How far above everything printed the toolhead travels between colours. |
+| In-part prime | `experimental_inpart_prime` | off | on / off | Offers the in-part prime in print setup, off for each print. |
+| Most extra filament per change | `inpart_prime_max_mm` | 3 mm | 0 to 3 | The limit of one prime, whatever the rest time. |
+| Tower diagnostics | `towerless_diagnostics` | off | on / off | Times tool changes and offers the strip test. |
+
+A number outside its limits is not saved.
+
+### What the prime tower costs
+
+The tower's filament is read from the G-code (Snapmaker Orca 2.4 and OrcaSlicer 2.5 or later). Its time is the number of
+tool changes times a typical 13.8 s, or times the average measured on this printer once **Tower diagnostics** has timed
+10 changes with a tower visit. When every filament of the print is plain PLA, print setup says that a test with the tower
+off is worth a try. With Silk PLA, PETG, TPU or a similar filament it says to keep the tower. For anything it does not know
+it shows the numbers only. The G-code is not changed.
+
+### SwapLess
+
+SwapLess prints 2 to 4 layers of one colour before the next tool change, where the parts of different colours stand far
+enough apart for the toolhead to pass beside the taller one. Print setup shows a dry run of the file first: tool changes
+before and after, merged groups of layers, and layers kept as sliced because parts are too close or a colour is too quick
+there. It runs only when you turn it on for that print, and when you send it from the print setup window. Picking another
+toolhead or printer makes the dry run again and turns both switches off.
+
+**Layer time.** Printed colour by colour, a part's next layer starts as soon as its own toolhead is done with this one. The
+slicer slows a layer down until it takes at least the filament's **Layer time** (`slow_down_layer_time`; 5 s when the
+file does not say). So a group of layers is merged only when every colour in it takes at least that long on each of its
+layers by itself, from its first to its last line, without the tool changes. This holds with the slicer's own slowing down
+switched off as well. Small parts are often not merged at all for this reason.
+
+The print needs the print sequence **by layer**, relative extrusion and the prime tower off. It is refused with
+multiACE, with the smooth time-lapse, with pauses or custom G-code inside the print, when two filaments go to one
+toolhead, for a tool change that is not the one of the U1 profiles (the purge macro at most once, right after the
+change), for a filament setting it cannot read, and for any number or line break the printer could read differently. Any
+other command the plugin does not know is refused too. The new file is then read back and compared with the original:
+every printed line must be there once, unchanged, in the same order for its colour and in the same state (speed, fans,
+temperature, retraction). No move may pass closer than the clear distance to anything higher that is already printed,
+leave the 270 x 270 mm bed or go above the printer's height, lifts included. Nothing may be fed through a nozzle that
+was not waited for, and every heater and every toolhead's retraction ends as the slicer left it. A heater the slicer
+switches off in standby is switched off, not kept warm. If anything is wrong the file is sent as sliced and the U1
+Control tab says so; the in-part prime is left out too when both were on.
+
+A changed G-code is printed once, by the print setup that changed it and within 10 minutes. A second print setup or a later
+print of the same file is refused, also when the first upload failed: slice it again. The chosen U1 is asked again right
+before the upload and right before the start, and gets neither when multiACE routes its filaments by then.
+
+### In-part prime
+
+After a tool change the first line of a filament that rested can be thin. The in-part prime feeds a little extra
+filament at that spot, only when the first line is **sparse infill, internal solid infill or support**, never in front
+of a wall or a visible surface. How much depends on how long the toolhead rested: 0.5 mm after 30 s, 1.5 mm after 2
+minutes, 3 mm after 5 minutes, which is also the most the setting allows. The nozzle must stand still between the
+change's own de-retraction and that first line; a change with anything else there is left alone, and so is one where a
+macro leaves the nozzle's place unknown. Slice with **Print infill first** on, or few changes start inside the part.
+With SwapLess on too, it runs after SwapLess. Print setup shows the filament fed per toolhead before and after. It has
+the same needs as SwapLess.
+
+### Tower diagnostics
+
+While the tab is open, tool changes of multicolour prints are timed from the status it reads every 2 seconds anyway.
+Nothing extra is asked from the printer. The number of changes, median and average are kept for each printer and can be
+cleared, for every OrcaSlicer window at once. One value can be 2 seconds off either way; the average over many changes
+is what counts. A visit to the tower counts only behind a change that was timed; visits kept by an earlier test version,
+which did not record that, are left out.
+
+The **strip test** is one layer of short strips that shows how much of a line is missing after a tool change without a
+tower, for each toolhead and rest time. It copies the start, the end and the tool changes from a print on the U1 that
+uses all 4 toolheads with 0.4 mm nozzles and was sliced without a prime tower. The start, the end and the tool changes
+must be those of the U1 profiles: a print with other commands there is refused, and so is a start that feeds filament
+through a nozzle it did not wait for. No strip is printed hotter than that print's own setting for the same toolhead.
+The file is read from the U1 directly, so this is not available through Snapmaker Cloud.
+
+| Test | Strips compare | Time |
+|---|---|---|
+| Quick | the normal change and 2 mm extra filament | about 15 min |
+| Second round | the normal change, 5 mm retraction, a later preheat, and both | about 30 min |
+| Ooze | the normal change and toolheads parked 60, 30 and 0 °C below the printing temperature | about 50 min |
+
+The file is stored on the U1 under a new name after a warning you must confirm. **It is never started.** Start it yourself on
+an empty, clean bed and stay with the printer.
+
+**Supervise every print that uses one of these features.** They change G-code in a way that is still being tested.
+
 ## Snapmaker Cloud (experimental)
 
 Keep OrcaSlicer open. You can leave Snapmaker Orca closed or uninstalled. Turn on **Use Snapmaker Cloud**

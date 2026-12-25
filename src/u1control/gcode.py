@@ -35,10 +35,12 @@ SCHEDULE_END = MARK + " schedule end"
 
 
 def read(path):
+    """(lines, newline). A line ends where the printer ends it, at every LF, so mixed endings hide no command behind a
+    comment; write() gives the whole file one ending. A CR without LF stays in its line (towerless.body_span refuses it)."""
     with open(path, "r", encoding="utf-8", errors="surrogateescape", newline="") as f:
         text = f.read()
     newline = "\r\n" if "\r\n" in text[:65536] else "\n"
-    return text.split(newline), newline
+    return text.replace("\r\n", "\n").split("\n"), newline
 
 
 def write(path, lines, newline):

@@ -180,10 +180,12 @@ class ExternalSetup(PluginBase):
         _, ns, _ = self.activate()
         agent = ns["U1Agent"]()
         calls = []
+        job = self.path / "job.gcode"
+        job.write_text("G28\n")
         with mock.patch.object(agent, "_job_client", side_effect=AssertionError("no printer")) as client, \
                 mock.patch.object(sys.modules[ns["U1Control"].__module__], "bridge_key", side_effect=AssertionError("no bridge")):
             with self.assertRaises(ns["bridge"].Refused) as caught:
-                ns["_bridge_upload"]("unused", "job.gcode", 1, True)
+                ns["_bridge_upload"](str(job), "job.gcode", 1, True)
             self.assertIn("external", str(caught.exception).lower())
             for action in (agent.start_send_gcode_to_sdcard, agent.start_local_print_with_record):
                 self.assertNotEqual(action(types.SimpleNamespace(project_name="part"), lambda *a: calls.append(a), None, None), ns["OK"])

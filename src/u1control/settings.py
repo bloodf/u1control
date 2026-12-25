@@ -14,6 +14,8 @@ import threading
 
 import locks
 import snapcloud
+import swapless
+import towerless
 from i18n import tr
 
 AUTOMAGIC, EXPERT = "automagic", "expert"
@@ -59,6 +61,11 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "show_preset_match": True,   # the toolhead cards show the preset each head gets (off: hidden, still used)
          "external_print_setup": False,   # give another plugin both shared names on the next launch (#266)
          "show_tab_after_print": False,   # a print U1 Control started brings its tab forward (OrcaSlicer with show_page)
+         # experimental prime tower work (towerless.py): off, never turned on by Automagic, offered again for each print
+         "tower_savings_hint": False, "towerless_diagnostics": False,
+         "experimental_swapless": False, "swapless_batch": 2, "swapless_clear_radius_mm": 35.0,
+         "swapless_max_dz_mm": 1.2, "swapless_z_hop_mm": 1.0,
+         "experimental_inpart_prime": False, "inpart_prime_max_mm": 3.0,
          "bridge_used": False,   # a printer preset was pointed at the print bridge: it runs from then on
          "multiace_preflight": False,   # opt-in return-only remote head preflight; never enabled by Automagic
          # how the preflight picks spools: Settings > Printing beside multiace_preflight, kept in both modes (#259)
@@ -76,12 +83,21 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "active_printer": "",   # host of the printer in use (saved printers only): the tab and the print setup start on it
          "ai_control": {},   # printer_key -> "pause" | "full": what an AI assistant may do through OrcaSlicer's MCP
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
+EXTRA_RANGES = {**swapless.LIMITS, "inpart_prime_max_mm": (0.0, towerless.PRIME_CAP, 3.0)}   # (lowest, highest, default)
 EXTRA_CHOICES = {"multiace_select": MULTIACE_SELECT_CHOICES, "multiace_tolerance": MULTIACE_TOLERANCE_CHOICES}
 UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru")   # "auto": OrcaSlicer's language, then the system's
 UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then the system's light/dark mode
 UI_CLOCKS = ("auto", "24", "12")   # times of day: "auto" = the page language's usual clock
 CAMERA_FPS = (2, 5, 10, 15, 30)   # live camera: most pictures a second U1 Control asks the printer for
 REFRESH_RANGE = (10, 300)      # spoolman_refresh_s: 0 (off) or seconds in this range
+
+
+def in_range(key, value, default=None):
+    """An EXTRA_RANGES number in its setting's own type, else default: out of range is refused, never moved inside."""
+    low, high, usual = EXTRA_RANGES[key]
+    if type(value) not in (int, float) or not low <= value <= high or (type(usual) is int and value != int(value)):
+        return default
+    return type(usual)(value)
 
 
 def valid_refresh(value):
@@ -505,6 +521,8 @@ class Store:
                     out[key] = stored if mode == EXPERT and _valid(kind, stored) else default
             if mode == EXPERT and d.get("print_dialog") == "never":   # the choice before it became on/off
                 out["print_dialog"] = False
+            for key in EXTRA_RANGES:
+                out[key] = in_range(key, d.get(key), EXTRA[key])
             for key, choices in EXTRA_CHOICES.items():
                 if out[key] not in choices:
                     out[key] = EXTRA[key]
@@ -597,6 +615,9 @@ class Store:
                 elif key in EXTRA_CHOICES:
                     if value in EXTRA_CHOICES[key]:
                         data[key] = value
+                elif key in EXTRA_RANGES:
+                    if in_range(key, value) is not None:
+                        data[key] = in_range(key, value)
                 elif key == "ui_language":
                     if value in UI_LANGUAGES:
                         data[key] = value

@@ -5701,7 +5701,13 @@ test('setup: the top view placeholder shimmers at the normal window width (NEON 
   const cs = getComputedStyle(w);
   eq(cs.animationName, 'tv-wait', 'it animates at ' + innerWidth + ' px');
   assert(cs.backgroundImage.includes('gradient'), 'and has its shimmer: ' + cs.backgroundImage);
-`, { mode: 'setup', size: [900, 900], data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
+`, { mode: 'setup', size: [900, 900], motion: 'no-preference', data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
+
+test('setup: the top view placeholder stands still with Reduce Motion on', `
+  const w = byTest('preview-wait');
+  assert(w && matchMedia('(prefers-reduced-motion: reduce)').matches, 'placeholder shown, motion reduced');
+  eq(getComputedStyle(w).animationName, 'none', 'no shimmer');
+`, { mode: 'setup', size: [900, 900], motion: 'reduce', data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
 
 test('toolheads: a linked spool missing from the list is not named " · " (NEON L15d)', `
   await connect();
@@ -6108,6 +6114,190 @@ test('Wave 7: health alert on the dashboard; health, calibration and camera chec
   await until(() => toasts().includes('busy'), 'a 409 says busy: ' + toasts());
 `);
 
+// ------------------------------------------------------------------ experimental prime tower features (#288, #289, #290)
+const TW_OFF = { tower_savings_hint: false, towerless_diagnostics: false, experimental_swapless: false, swapless_batch: 2, swapless_clear_radius_mm: 35,
+  swapless_max_dz_mm: 1.2, swapless_z_hop_mm: 1, experimental_inpart_prime: false, inpart_prime_max_mm: 3 };
+const TW_JS = `const twConfig = extra => post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [], settings: {mode: 'automagic', ...${JSON.stringify(TW_OFF)}, ...extra}});
+const isOn = id => { const el = q('#' + id); return el.checked === true || el.getAttribute('aria-checked') === 'true'; };
+`;
+test('experimental: every switch in Settings is off, asks for supervision when turned on and is saved', TW_JS + `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await twConfig({});
+  await tab('settings');
+  await until(() => byTest('experimental'), 'the group');
+  assert(text(byTest('experimental')).includes('Experimental: less prime tower'), 'labelled experimental');
+  for (const id of ['tw-hint', 'tw-diag', 'tw-swapless', 'tw-inpart']) assert(!isOn(id), id + ' is off');
+  assert(!byTest('tw-warn') && !q('#swapless_clear_radius_mm') && !q('#inpart_prime_max_mm') && !byTest('strip-make') && !byTest('tw-stats'), 'nothing more while all is off');
+  await click(q('#tw-swapless'));
+  await until(() => byTest('tw-warn'), 'the supervision banner');
+  assert(text(byTest('tw-warn')).includes('supervise') && text(byTest('tw-warn')).includes('Stay with the printer'), text(byTest('tw-warn')));
+  eq(['swapless_clear_radius_mm', 'swapless_max_dz_mm', 'swapless_z_hop_mm'].map(k => q('#' + k).value), ['35', '1.2', '1'], 'its numbers, at their defaults');
+  await click(q('#tw-inpart'));
+  eq(q('#inpart_prime_max_mm').value, '3', 'the prime limit');
+  await type(q('#swapless_clear_radius_mm'), '10');
+  q('#swapless_clear_radius_mm').blur(); await settle();
+  eq(q('#swapless_clear_radius_mm').value, '25', 'never below 25 mm');
+  await click(q('#tw-diag'));
+  assert(!byTest('strip-make'), 'the tools come once it is saved');
+  await click(btn('Save'));
+  await until(() => last('save_settings'), 'saved');
+  const saved = last('save_settings').settings;
+  eq([saved.experimental_swapless, saved.experimental_inpart_prime, saved.towerless_diagnostics, saved.swapless_clear_radius_mm, !!saved.tower_savings_hint], [true, true, true, 25, false], 'what is saved');
+`);
+
+test('experimental: swap times and their reset; the strip test only after its warning, never started', TW_JS + `
+  await connect();
+  await post({type: 'status', data: VIEW({swap_times: {count: 12, median: 5.6, mean: 6, tower_count: 11, tower_median: 13, tower_mean: 13.8, updated: 1, needed: 10}})});
+  await twConfig({towerless_diagnostics: true});
+  await tab('settings');
+  await until(() => byTest('tw-stats'), 'the times');
+  assert(text(byTest('tw-stats')).includes('12 timed') && text(byTest('tw-stats')).includes('11 visits') && text(byTest('tw-stats')).includes('13.8 s'), text(byTest('tw-stats')));
+  await click(byTest('tw-reset'));
+  await until(() => last('cmd', 'swap_times_reset'), 'reset sent');
+  await reply(last('cmd', 'swap_times_reset'), {reset: true});
+  assert(byTest('strip-make').disabled, 'no file chosen yet');
+  const select = byTest('strip-file');
+  await reveal(select);
+  const asked = cmds('files').length;
+  select.click();
+  await until(() => cmds('files').length > asked, 'the files are read');
+  await reply(last('cmd', 'files'), {path: 'gcodes', dirs: [], files: [{name: 'four colours.gcode', revision: 'r1'}, {name: 'notes.txt'}], free: 1});
+  const option = () => qa('.oui-select-overlay [role=option]').find(o => text(o) === 'four colours.gcode');
+  await until(option, 'the G-code files, read when the list opens');
+  eq(qa('.oui-select-overlay [role=option]').length, 1, 'only G-code');
+  await mouse(option());
+  await until(() => !q('.oui-select-overlay'), 'chosen');
+  await click(byTest('strip-make'));
+  assert(dialogOpen() && ['experimental', 'Bench U1', 'empty', 'stay with the printer'].every(x => dialogText().includes(x)), dialogText());
+  await no();
+  eq(cmds('strip_test').length, 0, 'going back sends nothing');
+  await click(byTest('strip-make'));
+  await yes();
+  await until(() => last('cmd', 'strip_test'), 'sent once confirmed');
+  eq(last('cmd', 'strip_test').args, {path: 'gcodes/four colours.gcode', mode: 'quick', confirmed: true, revision: 'r1'}, 'what is asked for');
+  const strip = (n, tool, measured) => ({n, tool, treat: 'part2', measured, column: 0, row: n - 1, x: 12, y: 22 + 5 * n, idle: measured ? 125 : null});
+  await reply(last('cmd', 'strip_test'), {mode: 'quick', minutes: 13, bed: 270, length: 50, height: 2.75, temps: [220, 220, 220, 220], filename: 'U1 strip test quick 0a1b2c3d.gcode', strips: [strip(1, 0, false), strip(2, 1, true)]});
+  await until(() => byTest('strip-map'), 'the strip map');
+  assert(text(byTest('strip-stored')).includes('not started') && text(byTest('strip-stored')).includes('U1 strip test quick 0a1b2c3d.gcode'), text(byTest('strip-stored')));
+  eq(qa('.tw-strip', byTest('strip-map')).length, 2, 'one bar per strip');
+  assert(byTest('strip-map').textContent.includes('T2, 2 mm extra, rested 125 s') && byTest('strip-map').textContent.includes('T1, not measured'), text(byTest('strip-map')));
+  eq(cmds('print_file').length, 0, 'nothing is printed');
+  await post({type: 'selection_changed'});
+  await post({type: 'status', data: VIEW()});
+  await connect();
+  await until(() => !byTest('strip-map') && byTest('strip-make').disabled, 'another printer: its test and its file are gone');
+`);
+
+test('experimental: the strip test is off through Snapmaker Cloud and says why; the prime stops at 3 mm', TW_JS + `
+  await connect();
+  await post({type: 'status', data: VIEW({lan_only: 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.'})});
+  await twConfig({towerless_diagnostics: true, experimental_inpart_prime: true});
+  await tab('settings');
+  await until(() => byTest('strip-remote'), 'the reason');
+  assert(text(byTest('strip-remote')).includes('on your network') && byTest('strip-make').disabled, text(byTest('strip-remote')));
+  await type(q('#inpart_prime_max_mm'), '8');
+  q('#inpart_prime_max_mm').blur(); await settle();
+  eq(q('#inpart_prime_max_mm').value, '3', 'never above what a prime can be');
+`);
+
+const TW_KINDS = { filaments: { 0: 'plain', 1: 'plain', 2: 'plain', 3: 'plain' }, heads: ['plain', 'plain', 'plain', 'plain'] };
+const TW_SETUP = { ...SETUP_FULL, experimental: { kinds: TW_KINDS } };
+const TRIAL = { tower_box: [1, 1, 9, 9],
+  savings: { toolchanges: 522, tower_grams_total: 11.4, tower_pct: 43.2, tower_grams_per_tool: { 0: 3, 1: 2.8, 2: 2.8, 3: 2.8 }, total_grams: 26.4, slicer_time_s: 7954, estimated_time_s: 7204, swap_s: 13.8, swap_s_source: 'default' },
+  swapless: { swaps_before: 522, swaps_after: 264, windows: 87, blocked: 4, layers: 175, saved_s: 1548 },
+  inpart: { primed: 400, skipped: { visible: 119, first: 3, unknown: 0, short: 0 }, added_mm: { 0: 120.5, 1: 99 }, e_before: { 0: 900, 1: 800 }, e_after: { 0: 1020.5, 1: 899 }, infill_first: true },
+  inpart_after: { primed: 200, skipped: { visible: 61, first: 3, unknown: 0, short: 0 }, added_mm: { 0: 60, 1: 50 }, e_before: { 0: 900, 1: 800 }, e_after: { 0: 960, 1: 850 }, infill_first: false } };
+test('setup: with everything experimental off there is no such section and nothing about it is sent', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!byTest('experimental'), 'no section');
+  await click(byTest('send'));
+  assert(!('experimental' in __t.submits[0]), 'the answer is as before');
+`, { mode: 'setup', data: SETUP_FULL });
+
+test('setup: the tower cost, the dry run and both switches, off for every print', TW_JS + `
+  await until(() => byTest('exp-wait'), 'the file is being read');
+  assert(!byTest('send').disabled, 'Send does not wait for it');
+  await post({experimental: ${JSON.stringify(TRIAL)}});
+  await until(() => byTest('tower-cost'), 'the cost');
+  const cost = text(byTest('tower-cost'));
+  assert(['11.4 g', '43.2 %', '120 min', '522 tool changes at a typical 13.8 s', 'T3 2.8 g'].every(x => cost.includes(x)), cost);
+  eq(byTest('tower-advice').dataset.advice, 'try_off', 'all plain PLA: worth a test');
+  assert(text(byTest('swapless-dry')).includes('522 → 264') && text(byTest('swapless-dry')).includes('26 min'), text(byTest('swapless-dry')));
+  assert(text(byTest('exp-swapless')).includes('merged: 87') && text(byTest('exp-swapless')).includes('too close: 4'), text(byTest('exp-swapless')));
+  assert(text(byTest('inpart-dry')).includes('400 of 522') && !byTest('infill-first'), text(byTest('exp-inpart')));
+  assert(text(byTest('inpart-balance')).includes('T1 900.0 → 1020.5 mm'), text(byTest('inpart-balance')));
+  assert(!byTest('exp-warn') && !isOn('su-exp-sl') && !isOn('su-exp-ip'), 'both off, no banner');
+  await click(q('#su-exp-sl'));
+  assert(text(byTest('exp-warn')).includes('supervise this print'), 'the banner: ' + text(byTest('exp-warn')));
+  assert(text(byTest('inpart-dry')).includes('200 of 264'), 'the prime follows SwapLess: ' + text(byTest('inpart-dry')));
+  assert(byTest('infill-first'), 'infill first is recommended');
+  await click(byTest('send'));
+  eq(__t.submits[0].experimental, {swapless: true, inpart: false}, 'what is asked for this print');
+`, { mode: 'setup', data: TW_SETUP });
+
+test('setup: a filament that oozes keeps the tower; unknown ones get the numbers only', `
+  await post({experimental: {savings: ${JSON.stringify(TRIAL.savings)}}});
+  await until(() => byTest('tower-advice'), 'advice');
+  eq(byTest('tower-advice').dataset.advice, 'keep', 'Silk on T3');
+  assert(!byTest('exp-swapless') && !byTest('exp-inpart'), 'only what is on in Settings');
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}, kinds: ${JSON.stringify({ ...TW_KINDS, heads: ['plain', 'plain', 'unknown', 'plain'] })}});
+  await until(() => !byTest('tower-advice'), 'another spool, not known: no advice');
+  assert(byTest('tower-cost'), 'the cost stays');
+  await click(byTest('send'));
+  eq(__t.submits[0].experimental, {swapless: false, inpart: false}, 'nothing asked for');
+`, { mode: 'setup', data: { ...TW_SETUP, experimental: { kinds: { ...TW_KINDS, heads: ['plain', 'plain', 'stringy', 'plain'] } } } });
+
+test('setup: no card without a tower or with one filament when only its cost is asked for; short times in seconds', `
+  await post({experimental: {tower_box: null, savings: null}});
+  assert(!byTest('experimental'), 'nothing to say: no card');
+  await post({experimental: {savings: ${JSON.stringify({ ...TRIAL.savings, estimated_time_s: 41 })}, swapless: ${JSON.stringify({ ...TRIAL.swapless, saved_s: 12, short: 7 })}}});
+  await until(() => byTest('tower-cost'), 'the cost');
+  assert(text(byTest('tower-cost')).includes('about 41 s') && !text(byTest('tower-cost')).includes('min'), text(byTest('tower-cost')));
+  assert(text(byTest('swapless-dry')).includes('about 12 s less'), text(byTest('swapless-dry')));
+  assert(text(byTest('swapless-short')).endsWith('cool: 7.'), text(byTest('swapless-short')));
+`, { mode: 'setup', data: TW_SETUP });
+test('setup: one filament: the experimental card never shows while the file is read', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!byTest('experimental'), 'no card');
+`, { mode: 'setup', data: { ...TW_SETUP, filaments: TW_SETUP.filaments.slice(0, 1), map: { 0: 0 } } });
+test('setup: one filament: the finished dry run stays silent too, whatever it answers', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  const no = {why: 'it prints with one toolhead only'};
+  for (const answer of [{savings: null, tower_box: null, swapless: no, inpart: no}, {swapless: no}, {inpart: no}, null]) {
+    await post({experimental: answer});
+    assert(!byTest('experimental') && !byTest('swapless-why') && !byTest('inpart-why'), 'no card: ' + JSON.stringify(answer));
+  }
+  await click(byTest('send'));
+  eq(__t.submits[0].experimental, {swapless: false, inpart: false}, 'nothing asked for');
+`, { mode: 'setup', data: { ...TW_SETUP, filaments: TW_SETUP.filaments.slice(0, 1), map: { 0: 0 } } });
+
+test('setup: another toolhead or printer asks for a new dry run and switches both features off', `
+  await post({experimental: ${JSON.stringify(TRIAL)}});
+  await until(() => byTest('use-swapless'), 'the first dry run');
+  await click(q('#su-exp-sl'));
+  await post({heads: HEADS_NOW, busy: false, map: {0: 1, 1: 0}});
+  await until(() => byTest('exp-wait'), 'the numbers are gone');
+  const first = sent().filter(m => 'trial' in m).at(-1);
+  eq([first.map['0'], first.map['1']], [1, 0], 'asked for the toolheads shown now');
+  await post({experimental: ${JSON.stringify(TRIAL)}, trial: first.trial - 1});
+  assert(byTest('exp-wait'), 'a late answer to the last question is not shown');
+  await post({experimental: ${JSON.stringify(TRIAL)}, trial: first.trial});
+  await until(() => byTest('use-swapless'), 'the new one');
+  assert(!q('#su-exp-sl').checked && q('#su-exp-sl').getAttribute('aria-checked') !== 'true', 'off again');
+`.replace('HEADS_NOW', JSON.stringify(SETUP_FULL.heads)), { mode: 'setup', data: TW_SETUP });
+
+test('setup: what does not fit this print says why and cannot be switched on', `
+  await post({experimental: {savings: null, swapless: {why: 'it has a prime tower; slice it again with the prime tower off'},
+    inpart: ${JSON.stringify({ ...TRIAL.inpart, primed: 0, added_mm: {}, infill_first: false })}}});
+  await until(() => byTest('swapless-why'), 'the reason');
+  assert(text(byTest('swapless-why')).includes('prime tower off') && text(byTest('tower-cost')).includes('no prime tower'), text(byTest('experimental')));
+  assert(q('#su-exp-sl').disabled && q('#su-exp-ip').disabled && byTest('inpart-none'), 'both switches stay off');
+  await post({experimental: null});
+  assert(!byTest('experimental'), 'a file that could not be read: no section');
+  assert(!byTest('send').disabled, 'the print can be sent');
+`, { mode: 'setup', data: TW_SETUP });
+
 // ------------------------------------------------------------------ runner
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];
@@ -6124,6 +6314,8 @@ async function prepare(sc) {
     p = await browser.newPage();
     const started = Date.now();
     await p.size(...(sc.size ?? [1280, 900]));
+    // The system's own Reduce Motion setting reaches headless Chrome: a scenario about motion says which one it means.
+    if (sc.motion) await p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: sc.motion }] });
     // seed: the settings page remembered from an earlier visit (OuiSettings' own key: page path and its page ids)
     const seed = sc.lastPage ? `localStorage.setItem('oui-settings:' + location.pathname + ':' + ${JSON.stringify(PAGES.join(','))}, ${JSON.stringify(sc.lastPage)});` : '';
     await p.init(MOCK_HOST + `try { localStorage.clear(); ${seed} } catch {}` + (sc.init ?? ''));

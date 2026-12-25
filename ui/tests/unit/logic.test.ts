@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { coverMode, exceptionParts, reprintParts } from '../../src/core/logic.ts';
-import { parseTarget, parseSpeed, heaterPhase, setupWarnings, warningKey, moveTargets, folderTree, fileKind, rootOf, boundHeads, withLink, family, overEnglish, colourFar } from '../../src/core/logic.ts';
+import { parseTarget, parseSpeed, heaterPhase, setupWarnings, warningKey, moveTargets, folderTree, fileKind, rootOf, boundHeads, withLink, family, overEnglish, colourFar, towerAdvice } from '../../src/core/logic.ts';
 import { normalizeLocale, resolveLocale, interpolate } from '../../src/core/i18n-core.ts';
 
 test('a blank target is never 0; 0 typed is Off; out of range refused (U02/B-09)', () => {
@@ -137,4 +137,15 @@ test('the top cover mode as the printer reports it; cooling does not say how har
   assert.equal(coverMode(0), 'idle'); assert.equal(coverMode(1), 'cooling');
   assert.equal(coverMode(2), 'keep-warm'); assert.equal(coverMode(3), 'keep-warm'); assert.equal(coverMode('keep-warm'), 'keep-warm');
   assert.equal(coverMode(undefined), ''); assert.equal(coverMode(true), ''); assert.equal(coverMode(9), '');
+});
+
+test('tower advice: plain PLA everywhere is worth a test, one filament that oozes keeps the tower, unknown says nothing (#288)', () => {
+  const heads = ['plain', 'stringy', 'unknown', 'plain'];
+  const plain = { 0: 'plain', 1: 'plain' };
+  assert.equal(towerAdvice({ filaments: plain, heads }, { 0: 0, 1: 3 }), 'try_off');
+  assert.equal(towerAdvice({ filaments: plain, heads }, { 0: 0, 1: 1 }), 'keep');          // the loaded spool is Silk
+  assert.equal(towerAdvice({ filaments: { 0: 'plain', 1: 'stringy' }, heads }, { 0: 0, 1: 3 }), 'keep');   // sliced as PETG
+  assert.equal(towerAdvice({ filaments: plain, heads }, { 0: 0, 1: 2 }), '');
+  assert.equal(towerAdvice({ filaments: plain, heads }, { 0: 0 }), '');                    // not mapped
+  assert.equal(towerAdvice({ filaments: {}, heads }, {}), '');
 });

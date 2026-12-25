@@ -8,6 +8,7 @@ import os
 import queue
 import threading
 
+import towerless_ops
 from plugin_globals import current as P   # the plugin's globals: set by plugin.py right before it imports this
 
 
@@ -1006,6 +1007,7 @@ class U1Agent(P.pa.PrinterAgentBase):
             return self._fail(update_fn, P.ERR_LP_UPLOAD if stage[0] == "upload" else P.ERR_LP_PUBLISH, e)
         finally:
             self._remember_cloud(client)
+        P.tell_experiments((job.get("choice") or {}).get("experimental_notes"))
         picked = (job.get("choice") or {}).get("printer")
         if picked:
             host, key = picked["host"], picked["api_key"]
@@ -1031,6 +1033,7 @@ class U1Agent(P.pa.PrinterAgentBase):
                 "printer_name": P.job_label(tracked, printer_name, options, known), "others": others,
                 "spoolman_url": P.clean(options.get("spoolman_url")),
                 "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
+            towerless_ops.remember_tower(P.service(), options, job.get("choice"), P.usage.printer_ident(tracked), job["filename"])
         except Exception as e:   # the print runs; only the filament booking is lost
             P.log("agent: filament use not recorded: %r" % e)
         self._wake.set()

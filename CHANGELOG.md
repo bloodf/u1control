@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Experimental, all off by default and never turned on by Automagic (Settings > Printing > Experimental). Supervise every
+  print that uses them:
+  - Print setup shows the filament and time the prime tower of a print takes, and whether a test without it is worth a
+    try for the loaded filaments. (#288)
+  - Tower diagnostics time the tool changes of your prints from the status the tab already reads, and create a strip
+    test that shows what is missing after a tool change without a tower. The test is stored on the U1, never started.
+    (#289)
+  - SwapLess prints 2 to 4 layers of one colour before the next tool change where the parts stand far enough apart,
+    and the in-part prime feeds a little extra filament after a tool change where infill or support hides it. Each is
+    chosen per print after a dry run, and a file that does not pass the safety check is sent as sliced. (#290)
+
+  The checks behind them are strict: every move of a changed file stays on the 270 x 270 mm bed and under the U1's height,
+  arcs along their whole curve; what is printed stays an obstacle to the end of the print; nothing is fed through a nozzle
+  that was not waited for; and only the tool changes of the U1's own profiles are copied. SwapLess leaves layers alone where
+  a colour takes less time than its filament needs to cool. A changed G-code is printed once, by the print setup that
+  changed it; the chosen U1 is asked again right before the upload and the start, and gets neither when multiACE routes its
+  filaments by then.
+
+  Based on [otisz22/u1-towerless](https://github.com/otisz22/u1-towerless) (MIT).
+
 ## [0.45.0] - 2026-12-24
 
 ### Added
