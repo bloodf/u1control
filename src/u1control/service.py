@@ -31,6 +31,7 @@ import spoolman as sm
 import u1
 import usage
 import wave7
+from towerless_ops import TowerlessMixin
 from wave7_ops import Wave7Mixin
 from camera import CAMERA_KEEPALIVE, EXT_CAMERA, NO_CACHE, STOCK_CAMERA, Camera, ext_snapshot, snapshot  # noqa: F401  (the paths: fleet, mcp_ops)
 from files import GCODE_ROOT, FilesMixin, _local_name, _new_file, _safe_path, download_folder  # noqa: F401  (_safe_path: used by tests and callers)
@@ -44,10 +45,10 @@ STATUS_EVERY = 2.0
 STATUS_RETRY = 3.0
 SNAPSHOT_MAX_AGE = 10.0     # s: Save picture keeps only a camera frame this fresh
 URGENT = ("emergency_stop", "pause", "cancel", "firmware_restart")   # never wait behind the command worker
-FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete")
+FILE_CHANGES = ("delete", "move", "rename", "mkdir", "print_file", "timelapse_delete", "strip_test")
 SWIPE_MAX_POINTS = 24   # a drag is thinned to this many points
 SWIPE_MAX_IN = 5000     # longest path accepted at all
-DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "usage_book", "snapshot", "bed_mesh")  # own short-lived thread
+DEDICATED = URGENT + ("connect", "download", "screen_touch", "screen_swipe", "stock", "usage", "usage_ack", "usage_book", "snapshot", "bed_mesh", "strip_test")  # own short-lived thread
 # ("stock" only reads files; "usage"/"usage_ack" only read or write the local ledger, never Spoolman; "usage_book"
 # talks to Spoolman directly, never the printer, for one entry the user confirmed;
 # "snapshot" only writes a camera picture to a local file)
@@ -217,12 +218,14 @@ def connect(host, api_key=""):
     return Moonraker(host, api_key)
 
 
-class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
-    def __init__(self, publish, log=print, client_factory=connect, ledger_path=None, spool_cache_path=None):
+class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMixin):
+    def __init__(self, publish, log=print, client_factory=connect, ledger_path=None, spool_cache_path=None,
+                 swaps_path=None):
         self.publish = publish
         self._cache_saved = None
         self.spool_cache_path = spool_cache_path   # the last Spoolman list, so a fresh tab or restart shows it at once
         self.log = log
+        self._tl_setup(swaps_path)   # tool change times (towerless_ops), nothing unless its setting is on
         self.client_factory = client_factory
         self.lock = threading.RLock()
         self._touch_lock = threading.Lock()   # one touchscreen gesture at a time
@@ -577,7 +580,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin):
                                ("spool follow", lambda: self._spoolman_follow(view, gen)),
                                ("location mirror", lambda: self._mirror_locations(view.get("spool_ids"), gen)),
                                ("usage ledger", lambda: self._observe_jobs(target, view)),
-                               ("wave7", lambda: self._w7_poll(client, gen, status))):
+                               ("wave7", lambda: self._w7_poll(client, gen, status)),
+                               ("swap times", lambda: self._tl_observe(target, status, view, time.monotonic()))):
                 try:
                     step()
                 except Exception as e:

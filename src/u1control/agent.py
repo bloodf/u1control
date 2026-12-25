@@ -28,6 +28,7 @@ import bridge
 import filmatch
 import gcode
 import multiace_preflight
+import towerless_ops
 import u1
 import wave7_ops
 from filmatch import GENERIC_IDS  # noqa: F401
@@ -689,6 +690,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         if not done and not ace:
             lines, _ = gcode.process(lines, cfg, options, mapping, heads, version)
             lines = gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
+            if choice:   # the experimental rewrites ticked for this print (none by default)
+                lines, choice["experimental_notes"] = towerless_ops.apply(lines, cfg, options, choice, mapping, version)
             # a start the printer keeps itself (bloodf print_schedule, run_job arms it) needs no wait in the file
             lines = gcode.apply_schedule(lines, 0 if (choice or {}).get("printer_schedule") else (choice or {}).get("delay_s", 0))
             gcode.write(tmp, lines + ([SETUP_DONE] if choice else []), newline)

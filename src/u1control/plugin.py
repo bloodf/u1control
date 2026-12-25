@@ -60,6 +60,7 @@ _mcp = None   # mcp_ops.Ops once OrcaSlicer 2.6+ took U1 Control's operations fo
 _link = None             # peers.SpoolerLink while the plugin is loaded (U1ControlPage.on_load .. on_unload)
 LEDGER_FILE = "usage_ledger.json"
 SPOOL_CACHE_FILE = "spool_cache.json"
+SWAPS_FILE = "swap_times.json"
 MAX_ORIGINS = 16   # printers and Spoolman addresses remembered for the load-time network permission
 _store = None
 _mem_store = None   # settings kept in memory while nothing can save them yet (get_store)
@@ -423,7 +424,9 @@ def service(publish=None):
             folder = _storage()
             _service = Service(publish or (lambda m: None), log,
                                ledger_path=os.path.join(folder, LEDGER_FILE) if folder else None,
-                               spool_cache_path=os.path.join(folder, SPOOL_CACHE_FILE) if folder else None)
+                               spool_cache_path=os.path.join(folder, SPOOL_CACHE_FILE) if folder else None,
+                               swaps_path=os.path.join(folder, SWAPS_FILE) if folder else None)
+            _service.experimental = lambda: get_store(None).effective()
             if not folder:
                 log("the print ledger stays in memory: pending prints won't survive a restart")
             _service.on_moved = _cloud_links_moved
@@ -1798,7 +1801,7 @@ from plugin_bridge import (  # noqa: E402,F401  (moved out to keep plugin.py und
     cloud_route, _cloud_stored, _recheck_after_upload, _bridge_upload, sync_bridge, _sync_bridge,
     bridge_problem, stop_bridge, pipeline_state, _pipeline_state, _cover_text, U1PrintSetup,
     SentElsewhere, remember_printer, cover_fans, known_commands, printer_commands, setup_pa,
-    setup_job, rfid_flags, setup_spools, doing, remember_choice, open_setup,
+    setup_job, rfid_flags, setup_spools, doing, tell_experiments, remember_choice, open_setup,
     _run_setup_command, show_settings_tab, show_tab_after_print, _clean_answer, ask_setup, _post_top_view,
     _still_valid, setup_sent, setup_sent_line, _tail_lines, _route_hosts)
 # ====================================================================== printer agent

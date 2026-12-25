@@ -23,9 +23,16 @@ export interface Status {
   capabilities?: { features?: string[] } | null; wave7?: Wave7 | null;
   /** filament -> toolhead the next print follows (extruder_map_table); [0, 1, 2, 3, …] is the U1's own. */
   extruder_map?: number[] | null;
+  /** Tool change times of this printer (Settings > Printing > Experimental > Tower diagnostics); absent while that is off. */
+  swap_times?: SwapTimes;
   read_only?: string;   // why commands are off: Snapmaker Cloud through Snapmaker Orca (else "")
   lan_only?: string;    // why the camera and touchscreen are off: Snapmaker Cloud (they need the U1's own web server)
 }
+export interface SwapTimes { count: number; median: number | null; mean: number | null; tower_count: number; tower_median: number | null;
+  tower_mean: number | null; updated: number | null; needed: number }
+/** The strip test the plugin stored on the U1 (striptest.build). */
+export interface StripTest { filename: string; mode: string; minutes: number; bed: number; length: number; height: number;
+  strips: { n: number; tool: number; treat: string; measured: boolean; x: number; y: number; idle: number | null }[] }
 /** multiACE (u1.ace_view): null without it. heads: which unit and slot feeds each toolhead. */
 export interface Ace { mode: string; swapping: boolean; heads: Record<string, [number, number] | null>;
   units: { index: number; name: string; connected: boolean; temp: number | null; humidity: number | null; dryer: boolean;

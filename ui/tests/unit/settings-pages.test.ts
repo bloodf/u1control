@@ -23,7 +23,7 @@ test('each settings page is listed once and drawn by one section', () => {
 });
 
 test('every older page id is a group that still exists, inside a page that exists', () => {
-  for (const id of ['mode', 'print-setup', 'options', 'calibration', 'connection', 'firmware', 'requirements', 'language', 'about']) {
+  for (const id of ['mode', 'print-setup', 'options', 'experimental', 'calibration', 'connection', 'firmware', 'requirements', 'language', 'about']) {
     const page = home[id] ?? id;
     assert.ok(pages.some(p => p.id === page), id + ' maps to ' + page + ', which is not a page');
     assert.ok(sectionIds.has(id), 'a group with id ' + id);

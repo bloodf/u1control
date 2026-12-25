@@ -3,12 +3,14 @@
 Moved out of plugin.py so every module stays well under Orca Cloud's 150 kB review limit. Every plugin name
 is read through P, the plugin module itself, so it behaves exactly as when it lived there (tests patch plugin names)."""
 
+import contextlib
 import errno
 import json
 import os
 import re
 import threading
 
+import towerless_ops
 import wave7_ops
 from plugin_globals import current as P   # the plugin's globals: set by plugin.py right before it imports this
 
@@ -617,6 +619,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             lines, mode = P.gcode.process(lines, cfg, {**options, **P.cover_fans(prefs), "purifier": purifier}, mapping,
                                         heads, P.VERSION)
             lines = P.gcode.stored_pressure_advance(lines, (choice or {}).get("pa"), mapping, cfg)
+            lines, notes = towerless_ops.apply(lines, cfg, options, choice, mapping, P.VERSION, P.log)
+            tell_experiments(notes)
         now = P._still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)
@@ -670,6 +674,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             "others": P.settings.other_labels(known, tracked),
             "spoolman_url": P.clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
+        towerless_ops.remember_tower(P.service(), options, choice, filename)
         if elsewhere and busy:
             raise P.SentElsewhere(P.agent.busy_stored(name or client.address, now))
         if elsewhere:
@@ -837,6 +842,18 @@ def doing(view):
     return [view.get("machine_state") or "", view.get("state") or ""]
 
 
+def tell_experiments(notes):
+    """An experimental rewrite ticked in the print setup that was left out: said in the log and on the U1 Control tab."""
+    for note in notes or ():
+        P.log("print setup: " + note)
+        try:
+            page = P._page_ref()
+            if page is not None:
+                page.post_message({"type": "notice", "text": note})
+        except Exception as e:
+            P.log("notice not shown: %r" % e)
+
+
 def remember_choice(store, options, choice):
     """"Remember these options" ticked: the next print setup starts from these options."""
     if choice.get("remember"):
@@ -861,6 +878,9 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     seen = _pa_seen(spools)   # the matrices this read gives setup_pa, as they are now
     pa_later = None if multiace else P.Later(lambda: P.setup_pa(view["heads"], seen, client))
     top = P.Later(lambda: P.preview.top_view(lines), name="u1control-preview")
+    # Settings > Printing > Experimental: read beside the top view, only when one of its features is on
+    trial = P.Later(lambda: towerless_ops.preview(lines, cfg, options, P._service, host, P.settings.same_printer, multiace,
+                                                  P.log), name="u1control-towerless") if towerless_ops.wanted(options) else None
     job = P.setup_job(lines, cfg, name, client, top_view=False)
     commands = known if known is not None else P.printer_commands(client, asking)
     saved = options["prefs"] if options["remember_print_options"] else {}
@@ -870,7 +890,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
               "spools": spools, "remember": bool(options["remember_print_options"]),
               "features": P.u1.features(commands), "tags": P.rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "ace_mode": (view.get("ace") or {}).get("mode"), "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
-              "ui_theme": options["ui_theme"], "top_view": top, "commands": commands,
+              "ui_theme": options["ui_theme"], "top_view": top, "trial": trial, "options": options, "commands": commands,
               "printers": list(printers), "printer_index": printer_index,
               "printer_schedule": wave7_ops.schedules_itself(P._service, host, P.settings.same_printer)}
     basic = {p[0] for p in P.u1.PREFERENCES if p[4]}
@@ -900,6 +920,9 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     if choice.get("delay_s") and wave7_ops.schedules_itself(P._service, picked, P.settings.same_printer):
         # bloodf print_schedule: the printer keeps the start (it survives a restart); no wait in the G-code
         choice = {**choice, "printer_schedule": True, "start_at": round(P.time.time() + choice["delay_s"], 1)}
+    if trial is not None:
+        with contextlib.suppress(Exception):   # a file still being read when the user sent it: its tower stays unknown
+            choice["tower_box"] = trial.result(timeout=0.1).get("tower_box")
     return {"commands": commands, **choice}   # remembered by the caller once the print was accepted
 
 
@@ -1042,6 +1065,9 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         "printers": [{"name": p["name"], "address": p["host"]} for p in printers], "printer_index": extras.get("printer_index", 0),
         "printer_schedule": bool(extras.get("printer_schedule")),
     }
+    trial = extras.get("trial")
+    if trial is not None:
+        data["experimental"] = {"kinds": towerless_ops.material_kinds(filaments, heads, data["spools"])}
     html = P.page_html("setup", data, language=language, theme=extras.get("ui_theme", "auto"))
     if len(html.encode("utf-8")) > P.SETUP_PAGE_LIMIT and (data["job"] or {}).get("preview"):
         # A page this big stays blank in OrcaSlicer's WebView2 on Windows (never "ready": the window times out).
@@ -1092,6 +1118,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                                     "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")),
                                     "map": {str(k): v for k, v in P.u1.auto_map(filaments, fresh).items()},
                                     "multiace": own["multiace"],   # switched on or off on the U1 meanwhile too
+                                    **({"kinds": towerless_ops.material_kinds(filaments, fresh, spools_now)} if trial is not None else {}),
                                     "pa": {str(t): v for t, v in own["pa"].items()},   # always: a missing key leaves the page's old list
                                     **({"prefs": own["prefs"]} if printers else {})})
             except Exception as e:
@@ -1152,6 +1179,9 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     if extras.get("top_view") is not None:
         threading.Thread(target=P._post_top_view, args=(window, extras["top_view"], page_ready, stop),
                          name="u1control-preview-post", daemon=True).start()
+    if trial is not None:
+        threading.Thread(target=P._post_top_view, args=(window, trial, page_ready, stop, "experimental"),
+                         name="u1control-towerless-post", daemon=True).start()
     started = P.time.monotonic()
     try:
         while not done.wait(0.25):  # never wait forever on a window the UI thread never shows
@@ -1186,17 +1216,18 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     # once more against the tab's cache now (no network): the spools may have changed since the last refresh
     own["pa"] = _pa_still(own["pa"], own.get("pa_basis"), shown[-1], P.setup_spools(cur["host"]))
     stored = {int(t): v for t, v in own["pa"].items()} if use_pa else {}
-    return {**answer, "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored},
+    return {**answer, "experimental": towerless_ops.chosen(reply, extras.get("options") or {}), "stored_pa": use_pa, "pa": {t: stored[t] for t in set(answer["map"].values()) if t in stored},
             "multiace": own["multiace"], "ace_mode": own.get("ace_mode"), **({"commands": own["commands"]} if moved else {})}
 
 
-def _post_top_view(window, later, page_ready, stop):
-    """The top view, computed while the window opened, into the page once it listens ({"preview": view | None})."""
-    started = P.time.monotonic()
+def _post_top_view(window, later, page_ready, stop, key="preview"):
+    """The top view, computed while the window opened, into the page once it listens ({"preview": view | None});
+    key "experimental": the dry run of Settings > Printing > Experimental, the same way."""
+    started, what = P.time.monotonic(), "top view" if key == "preview" else "experimental features"
     try:
         view = later.result(timeout=120)
     except Exception as e:
-        P.log("print setup: top view not drawn (%r)" % e)
+        P.log("print setup: %s not drawn (%r)" % (what, e))
         view = None
     while not page_ready.wait(0.25):
         if stop.is_set():
@@ -1204,10 +1235,10 @@ def _post_top_view(window, later, page_ready, stop):
     if stop.is_set():
         return
     try:
-        window.post({"preview": view})
-        P.log("print setup: top view shown %.2f s after the window was asked for" % (P.time.monotonic() - started))
+        window.post({key: view})
+        P.log("print setup: %s shown %.2f s after the window was asked for" % (what, P.time.monotonic() - started))
     except Exception as e:   # the window closed meanwhile
-        P.log("print setup: top view not shown: %r" % e)
+        P.log("print setup: %s not shown: %r" % (what, e))
 
 
 def _still_valid(ctx, host, client, heads, mapping):

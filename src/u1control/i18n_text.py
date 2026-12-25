@@ -1459,3 +1459,7 @@ MESSAGES.update({   # recording an unconfirmed use by hand (usage_book)
 from i18n_text_wave7 import WAVE7  # noqa: E402  (bloodf Extended Firmware texts, every language)
 
 MESSAGES.update(WAVE7)
+
+from i18n_text_towerless import TOWERLESS  # noqa: E402  (experimental prime tower features, every language)
+
+MESSAGES.update(TOWERLESS)

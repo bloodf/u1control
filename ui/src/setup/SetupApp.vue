@@ -19,8 +19,9 @@ import { boot } from '../core/boot';
 import { t, tn, tMaybe } from '../core/i18n';
 import { headColours, headFraction, present } from '../core/spool-level';
 import { defaultStartAt, localStamp, scheduleDelay, type StartMode } from '../core/schedule';
-import { colourFar, family, setupWarnings, warningKey, type SetupFilament, type SetupHead } from '../core/logic';
+import { colourFar, family, setupWarnings, warningKey, type MaterialKinds, type SetupFilament, type SetupHead } from '../core/logic';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
+import ExperimentalCard, { type Trial } from './ExperimentalCard.vue';
 import HeadPicture from './HeadPicture.vue';
 import HeadsSettings from './HeadsSettings.vue';
 import TopView from './TopView.vue';
@@ -38,7 +39,8 @@ interface Data { job: { name?: string; time?: string; weight?: number | string; 
   /** multiACE routes the filaments: no toolhead choice here. */ multiace?: boolean; ace_advice?: AceAdvice[];
   /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean;
   /** Saved printers to send to (Settings > Connection), the one shown first; none: no picker. Name '' = the preset's. */
-  printers?: { name: string; address: string }[]; printer_index?: number }
+  printers?: { name: string; address: string }[]; printer_index?: number;
+  /** Only while Settings > Printing > Experimental has something on; its dry run follows in a message. */ experimental?: { kinds: MaterialKinds } }
 const D = boot.data as Data;
 const heads = ref<SetupHead[]>(D.heads);
 const spools = ref<Record<string, Spool | string>>(D.spools ?? {});
@@ -56,6 +58,10 @@ const busyWhat = computed(() => tMaybe(`status.machine.${doing.value[0]}`, '') |
 const topView = ref<TopViewData | null>(D.job.preview || null);
 const topPending = ref(!D.job.preview && !!D.job.preview_pending);
 const remember = ref(D.remember !== false);
+// Experimental prime tower features: off for every print, never remembered.
+const kinds = ref<MaterialKinds | undefined>(D.experimental?.kinds);
+const trial = ref<Trial | null>(null), trialPending = ref(!!D.experimental);
+const swapless = ref(false), inpart = ref(false);
 // A printer picked here brings its own multiACE mode, options and stored pressure advance with its toolheads.
 const multiace = ref(!!D.multiace);
 const aceAdvice = ref<AceAdvice[]>(D.ace_advice ?? []);
@@ -204,7 +210,8 @@ function send() {
   const out: Record<string, Pref> = { ...prefs };
   if (recirculating.value) delete out.exhaust_fan;   // the plugin drops it too (u1.exhaust_blocked)
   bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value,
-    stored_pa: !!paText.value && storedPa.value, ...(delay ? { schedule: { mode: startWhen.value, delay_s: delay, ...(ownSchedule.value && preheatOn.value ? { preheat: { bed: +preheatBed.value, lead_min: +preheatLead.value } } : {}) } } : {}), ...(printers.length ? { printer: printerIndex.value } : {}) });
+    stored_pa: !!paText.value && storedPa.value, ...(delay ? { schedule: { mode: startWhen.value, delay_s: delay, ...(ownSchedule.value && preheatOn.value ? { preheat: { bed: +preheatBed.value, lead_min: +preheatLead.value } } : {}) } } : {}), ...(printers.length ? { printer: printerIndex.value } : {}),
+    ...(D.experimental ? { experimental: { swapless: !multiace.value && swapless.value, inpart: !multiace.value && inpart.value } } : {}) });
 }
 const cancel = () => { if (!sent.value) bridge.submit({ cancelled: true }); };
 const openSettings = () => bridge.post({ open_settings: true });
@@ -224,6 +231,7 @@ onMounted(() => {
   bridge.attach();
   bridge.onMessage(m => {   // live toolheads: a spool changed on the touchscreen or in Heads settings shows up here
     if (m && 'preview' in m) { topView.value = m.preview && typeof m.preview === 'object' ? m.preview : null; topPending.value = false; }
+    if (m && 'experimental' in m) { trial.value = m.experimental && typeof m.experimental === 'object' ? m.experimental : null; trialPending.value = false; }
     if (m && typeof m.printer_index === 'number') { printerIndex.value = m.printer_index; switching.value = false; autoNext = false; }
     if (m && m.printer_offline === printerIndex.value) offline.value = true;
     if (!m || !Array.isArray(m.heads) || (typeof m.printer === 'number' && m.printer !== printerIndex.value)) return;
@@ -234,6 +242,7 @@ onMounted(() => {
     if (Array.isArray(m.doing)) doing.value = m.doing;
     if (m.spools && typeof m.spools === 'object') spools.value = m.spools;
     if (Array.isArray(m.tags)) tags.value = m.tags;
+    if (m.kinds && typeof m.kinds === 'object') kinds.value = m.kinds as MaterialKinds;
     if (typeof m.multiace === 'boolean') multiace.value = m.multiace;
     if (m.pa && typeof m.pa === 'object') pa.value = m.pa;
     if (m.prefs && typeof m.prefs === 'object') {   // keep the choices made for options both printers offer
@@ -349,6 +358,9 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
     </section>
     <!-- GitHub #244: these run on the U1 when a print starts; the top cover and stored PA go into the file, so they stay on -->
     <p v-if="busy && !sent && !multiace" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
+
+    <ExperimentalCard v-if="kinds && !multiace && (trialPending || trial)" v-model:swapless="swapless" v-model:inpart="inpart" :trial="trial" :pending="trialPending"
+                      :kinds="kinds" :map="map" :disabled="sent" />
 
     <div v-if="!multiace" class="su-start" data-test="start">
       <div class="su-start-row">

@@ -16,6 +16,7 @@ import AiDetectCard from './AiDetectCard.vue';
 import FoundPrinters from './FoundPrinters.vue';
 import AiControl from './AiControl.vue';
 import CloudSettings from './CloudSettings.vue';
+import ExperimentalSettings from './ExperimentalSettings.vue';
 import { message } from '../core/tracker';
 import { s, run, tracker, controlsOff, busy, printerName, targetKnown, loadRequirements, checkRequirements } from '../app/store';
 import { useSnapBack } from '../core/snapback';
@@ -181,7 +182,7 @@ const sections = computed<OuiSettingsSection[]>(() => [
 ]);
 // The pages before they were grouped: links (openSettings) and #<id> addresses naming one open the page holding it,
 // at that group.
-const HOME: Record<string, string> = { mode: 'general', language: 'general', 'print-setup': 'printing', options: 'printing', calibration: 'printer', firmware: 'printer', 'w7-health': 'printer', requirements: 'about' };
+const HOME: Record<string, string> = { mode: 'general', language: 'general', 'print-setup': 'printing', options: 'printing', experimental: 'printing', calibration: 'printer', firmware: 'printer', 'w7-health': 'printer', requirements: 'about' };
 // The pages with fields that wait for Save; the others apply each change at once. With a change waiting, the bar
 // shows on every page, so it is never left behind unseen.
 const SAVES = ['general', 'connection'];
@@ -289,6 +290,8 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
         </OuiFormRow>
         <p v-if="!prefs.length" class="oui-muted u1-pad">{{ t('prefs.none') }}</p>
       </OuiFormSection>
+
+      <ExperimentalSettings />
     </div>
 
     <OuiFormSection id="connection" :icon="plug" :title="t('conn.title')" :aria-label="t('conn.title')">

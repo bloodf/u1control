@@ -68,6 +68,13 @@ map from an earlier print setup, that **Print** shows the map and asks first). W
 (below). **Settings > Printing > Print setup** in the U1
 Control tab says whether your process preset runs it.
 
+### Experimental: less prime tower
+
+Off by default, under **Settings > Printing > Experimental**. Print setup can show what the prime tower of a print costs in
+filament and time, print several layers of one colour before the next tool change (SwapLess), and feed a little extra
+filament inside the part after a tool change (in-part prime). SwapLess and the in-part prime are switched on for each print,
+show a dry run first and need you to stay with the printer. See [settings.md](settings.md#experimental).
+
 ## Printer agent
 
 Optional. Print, Send, several U1s, the project filament sync and Spoolman usage all work without it, through
