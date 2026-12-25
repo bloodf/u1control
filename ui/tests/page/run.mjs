@@ -5701,7 +5701,13 @@ test('setup: the top view placeholder shimmers at the normal window width (NEON 
   const cs = getComputedStyle(w);
   eq(cs.animationName, 'tv-wait', 'it animates at ' + innerWidth + ' px');
   assert(cs.backgroundImage.includes('gradient'), 'and has its shimmer: ' + cs.backgroundImage);
-`, { mode: 'setup', size: [900, 900], data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
+`, { mode: 'setup', size: [900, 900], motion: 'no-preference', data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
+
+test('setup: the top view placeholder stands still with Reduce Motion on', `
+  const w = byTest('preview-wait');
+  assert(w && matchMedia('(prefers-reduced-motion: reduce)').matches, 'placeholder shown, motion reduced');
+  eq(getComputedStyle(w).animationName, 'none', 'no shimmer');
+`, { mode: 'setup', size: [900, 900], motion: 'reduce', data: { ...SETUP_FULL, job: { ...SETUP_FULL.job, preview: null, preview_pending: true } } });
 
 test('toolheads: a linked spool missing from the list is not named " · " (NEON L15d)', `
   await connect();
@@ -6156,7 +6162,7 @@ test('experimental: swap times and their reset; the strip test only after its wa
   const asked = cmds('files').length;
   select.click();
   await until(() => cmds('files').length > asked, 'the files are read');
-  await reply(last('cmd', 'files'), {path: 'gcodes', dirs: [], files: [{name: 'four colours.gcode'}, {name: 'notes.txt'}], free: 1});
+  await reply(last('cmd', 'files'), {path: 'gcodes', dirs: [], files: [{name: 'four colours.gcode', revision: 'r1'}, {name: 'notes.txt'}], free: 1});
   const option = () => qa('.oui-select-overlay [role=option]').find(o => text(o) === 'four colours.gcode');
   await until(option, 'the G-code files, read when the list opens');
   eq(qa('.oui-select-overlay [role=option]').length, 1, 'only G-code');
@@ -6169,14 +6175,30 @@ test('experimental: swap times and their reset; the strip test only after its wa
   await click(byTest('strip-make'));
   await yes();
   await until(() => last('cmd', 'strip_test'), 'sent once confirmed');
-  eq(last('cmd', 'strip_test').args, {path: 'gcodes/four colours.gcode', mode: 'quick', confirmed: true}, 'what is asked for');
+  eq(last('cmd', 'strip_test').args, {path: 'gcodes/four colours.gcode', mode: 'quick', confirmed: true, revision: 'r1'}, 'what is asked for');
   const strip = (n, tool, measured) => ({n, tool, treat: 'part2', measured, column: 0, row: n - 1, x: 12, y: 22 + 5 * n, idle: measured ? 125 : null});
-  await reply(last('cmd', 'strip_test'), {mode: 'quick', minutes: 13, bed: 270, length: 50, height: 2.75, temps: [220, 220, 220, 220], filename: 'U1 strip test quick.gcode', strips: [strip(1, 0, false), strip(2, 1, true)]});
+  await reply(last('cmd', 'strip_test'), {mode: 'quick', minutes: 13, bed: 270, length: 50, height: 2.75, temps: [220, 220, 220, 220], filename: 'U1 strip test quick 0a1b2c3d.gcode', strips: [strip(1, 0, false), strip(2, 1, true)]});
   await until(() => byTest('strip-map'), 'the strip map');
-  assert(text(byTest('strip-stored')).includes('not started') && text(byTest('strip-stored')).includes('U1 strip test quick.gcode'), text(byTest('strip-stored')));
+  assert(text(byTest('strip-stored')).includes('not started') && text(byTest('strip-stored')).includes('U1 strip test quick 0a1b2c3d.gcode'), text(byTest('strip-stored')));
   eq(qa('.tw-strip', byTest('strip-map')).length, 2, 'one bar per strip');
   assert(byTest('strip-map').textContent.includes('T2, 2 mm extra, rested 125 s') && byTest('strip-map').textContent.includes('T1, not measured'), text(byTest('strip-map')));
   eq(cmds('print_file').length, 0, 'nothing is printed');
+  await post({type: 'selection_changed'});
+  await post({type: 'status', data: VIEW()});
+  await connect();
+  await until(() => !byTest('strip-map') && byTest('strip-make').disabled, 'another printer: its test and its file are gone');
+`);
+
+test('experimental: the strip test is off through Snapmaker Cloud and says why; the prime stops at 3 mm', TW_JS + `
+  await connect();
+  await post({type: 'status', data: VIEW({lan_only: 'Not available through Snapmaker Cloud: connect to the U1 on your network for this.'})});
+  await twConfig({towerless_diagnostics: true, experimental_inpart_prime: true});
+  await tab('settings');
+  await until(() => byTest('strip-remote'), 'the reason');
+  assert(text(byTest('strip-remote')).includes('on your network') && byTest('strip-make').disabled, text(byTest('strip-remote')));
+  await type(q('#inpart_prime_max_mm'), '8');
+  q('#inpart_prime_max_mm').blur(); await settle();
+  eq(q('#inpart_prime_max_mm').value, '3', 'never above what a prime can be');
 `);
 
 const TW_KINDS = { filaments: { 0: 'plain', 1: 'plain', 2: 'plain', 3: 'plain' }, heads: ['plain', 'plain', 'plain', 'plain'] };
@@ -6226,6 +6248,35 @@ test('setup: a filament that oozes keeps the tower; unknown ones get the numbers
   eq(__t.submits[0].experimental, {swapless: false, inpart: false}, 'nothing asked for');
 `, { mode: 'setup', data: { ...TW_SETUP, experimental: { kinds: { ...TW_KINDS, heads: ['plain', 'plain', 'stringy', 'plain'] } } } });
 
+test('setup: no card without a tower or with one filament when only its cost is asked for; short times in seconds', `
+  await post({experimental: {tower_box: null, savings: null}});
+  assert(!byTest('experimental'), 'nothing to say: no card');
+  await post({experimental: {savings: ${JSON.stringify({ ...TRIAL.savings, estimated_time_s: 41 })}, swapless: ${JSON.stringify({ ...TRIAL.swapless, saved_s: 12, short: 7 })}}});
+  await until(() => byTest('tower-cost'), 'the cost');
+  assert(text(byTest('tower-cost')).includes('about 41 s') && !text(byTest('tower-cost')).includes('min'), text(byTest('tower-cost')));
+  assert(text(byTest('swapless-dry')).includes('about 12 s less'), text(byTest('swapless-dry')));
+  assert(text(byTest('swapless-short')).endsWith('cool: 7.'), text(byTest('swapless-short')));
+`, { mode: 'setup', data: TW_SETUP });
+test('setup: one filament: the experimental card never shows while the file is read', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!byTest('experimental'), 'no card');
+`, { mode: 'setup', data: { ...TW_SETUP, filaments: TW_SETUP.filaments.slice(0, 1), map: { 0: 0 } } });
+
+test('setup: another toolhead or printer asks for a new dry run and switches both features off', `
+  await post({experimental: ${JSON.stringify(TRIAL)}});
+  await until(() => byTest('use-swapless'), 'the first dry run');
+  await click(q('#su-exp-sl'));
+  await post({heads: HEADS_NOW, busy: false, map: {0: 1, 1: 0}});
+  await until(() => byTest('exp-wait'), 'the numbers are gone');
+  const first = sent().filter(m => 'trial' in m).at(-1);
+  eq([first.map['0'], first.map['1']], [1, 0], 'asked for the toolheads shown now');
+  await post({experimental: ${JSON.stringify(TRIAL)}, trial: first.trial - 1});
+  assert(byTest('exp-wait'), 'a late answer to the last question is not shown');
+  await post({experimental: ${JSON.stringify(TRIAL)}, trial: first.trial});
+  await until(() => byTest('use-swapless'), 'the new one');
+  assert(!q('#su-exp-sl').checked && q('#su-exp-sl').getAttribute('aria-checked') !== 'true', 'off again');
+`.replace('HEADS_NOW', JSON.stringify(SETUP_FULL.heads)), { mode: 'setup', data: TW_SETUP });
+
 test('setup: what does not fit this print says why and cannot be switched on', `
   await post({experimental: {savings: null, swapless: {why: 'it has a prime tower; slice it again with the prime tower off'},
     inpart: ${JSON.stringify({ ...TRIAL.inpart, primed: 0, added_mm: {}, infill_first: false })}}});
@@ -6253,6 +6304,8 @@ async function prepare(sc) {
     p = await browser.newPage();
     const started = Date.now();
     await p.size(...(sc.size ?? [1280, 900]));
+    // The system's own Reduce Motion setting reaches headless Chrome: a scenario about motion says which one it means.
+    if (sc.motion) await p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: sc.motion }] });
     // seed: the settings page remembered from an earlier visit (OuiSettings' own key: page path and its page ids)
     const seed = sc.lastPage ? `localStorage.setItem('oui-settings:' + location.pathname + ':' + ${JSON.stringify(PAGES.join(','))}, ${JSON.stringify(sc.lastPage)});` : '';
     await p.init(MOCK_HOST + `try { localStorage.clear(); ${seed} } catch {}` + (sc.init ?? ''));

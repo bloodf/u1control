@@ -82,6 +82,19 @@ function pickPrinter(i: number) {
   bridge.post({ printer: i });
 }
 
+// The dry run was made for one printer and one choice of toolheads: with another, it is asked for again and both switches
+// go off. An answer to an earlier question (its number) is dropped; the one the plugin sends on its own is number 0.
+let trialId = 0;
+if (D.experimental) watch(() => JSON.stringify([printerIndex.value, switching.value, multiace.value, map]), () => {
+  swapless.value = inpart.value = false;
+  trial.value = null; trialPending.value = true;
+  trialId += 1;
+  if (!switching.value) bridge.post({ trial: trialId, map: { ...map } });
+});
+// Nothing to say (one filament, or no tower and neither rewrite on): no card at all.
+const showTrial = computed(() => !!kinds.value && !multiace.value
+  && (trialPending.value ? D.filaments.length > 1 : !!(trial.value?.savings || trial.value?.swapless || trial.value?.inpart)));
+
 // ---------------------------------------------------------------- toolheads and spools
 const spoolOf = (h: number): Spool | null => { const v = spools.value[String(h)]; return !v ? null : typeof v === 'string' ? { name: v } : v; };
 /** The colour a head prints in: its Spoolman spool's colour first, the printer's own reading otherwise. */
@@ -231,7 +244,7 @@ onMounted(() => {
   bridge.attach();
   bridge.onMessage(m => {   // live toolheads: a spool changed on the touchscreen or in Heads settings shows up here
     if (m && 'preview' in m) { topView.value = m.preview && typeof m.preview === 'object' ? m.preview : null; topPending.value = false; }
-    if (m && 'experimental' in m) { trial.value = m.experimental && typeof m.experimental === 'object' ? m.experimental : null; trialPending.value = false; }
+    if (m && 'experimental' in m && (m.trial ?? 0) === trialId) { trial.value = m.experimental && typeof m.experimental === 'object' ? m.experimental : null; trialPending.value = false; }
     if (m && typeof m.printer_index === 'number') { printerIndex.value = m.printer_index; switching.value = false; autoNext = false; }
     if (m && m.printer_offline === printerIndex.value) offline.value = true;
     if (!m || !Array.isArray(m.heads) || (typeof m.printer === 'number' && m.printer !== printerIndex.value)) return;
@@ -359,7 +372,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
     <!-- GitHub #244: these run on the U1 when a print starts; the top cover and stored PA go into the file, so they stay on -->
     <p v-if="busy && !sent && !multiace" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
 
-    <ExperimentalCard v-if="kinds && !multiace && (trialPending || trial)" v-model:swapless="swapless" v-model:inpart="inpart" :trial="trial" :pending="trialPending"
+    <ExperimentalCard v-if="showTrial && kinds" v-model:swapless="swapless" v-model:inpart="inpart" :trial="trial" :pending="trialPending"
                       :kinds="kinds" :map="map" :disabled="sent" />
 
     <div v-if="!multiace" class="su-start" data-test="start">

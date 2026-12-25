@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests")]
@@ -16,7 +17,7 @@ import swapless  # noqa: E402
 import towerless  # noqa: E402
 from towerless_gcode import TOWER, Sliced, sliced  # noqa: E402
 
-FLAVOURS = ("snapmaker", "orca")
+FLAVOURS = ("snapmaker", "orca", "orca26")
 
 
 def refusal(case, work, *args, **kw):
@@ -81,6 +82,14 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(found["tower_grams_per_tool"], {0: round(towerless.grams({}, 0, 2), 2), 1: round(towerless.grams({}, 1, 2), 2)})
         self.assertIsNone(found["slicer_time_s"])
 
+    def test_the_box_holds_the_whole_arc(self):
+        lines = ["M83", ";LAYER_CHANGE", "T0", "G1 X100 Y100", "; FEATURE: Prime tower", "G3 X110 Y110 I10 J0 E1", "T1", "G1 X105 E1"]
+        self.assertEqual(towerless.analyze_prime_tower(lines, {})["tower_box"], [100, 90, 120, 110])
+
+    def test_a_zero_is_a_number(self):
+        self.assertEqual(towerless._per_tool({"a": "5,0"}, "a", 1, 9), 0)
+        self.assertEqual([towerless._per_tool({"a": v}, "a", 1, 9) for v in ("5", "5,x", "", "x")], [5, 5, 9, 9])
+
     def test_the_lines_are_not_touched(self):
         lines = sliced(tower=True)
         copy = list(lines)
@@ -99,6 +108,80 @@ class MaterialTests(unittest.TestCase):
                 self.assertEqual(towerless.material_kind(kind, *names), want)
 
 
+class MachineTests(unittest.TestCase):
+    """What the start G-code leaves behind, the arcs and the bed."""
+    HEAD = ["G28", "G90", "M83", "G1 X100 Y100 Z5"]
+
+    def machine(self, *lines):
+        return towerless.Machine().start([*self.HEAD, *lines])
+
+    def test_the_start_must_state_both_modes(self):
+        for lines in (["G90", "M83"], ["g90 ; absolute", "  m83"], ["G91", "G1 Z5", "G090", "M82", "M083"], ["G92 E0", "M83", "G90"]):
+            m = towerless.Machine().start(lines)
+            self.assertIs(m.relative, False)
+        for reason, lines in (("structure", []), ("structure", ["M83"]), ("structure", ["G90", "M83", "G91"]),
+                              ("absolute_e", ["G90"]), ("absolute_e", ["G90", "M83", "m82"]),
+                              ("structure", ["G90", "M83", "MY_OWN_MACRO"]),          # may have changed them
+                              ("command", ["G90", "M83", "G92"]), ("command", ["G90", "M83", "G92 E0 X0"]),
+                              ("command", ["G90", "M83", "g92"])):
+            with self.subTest(lines=lines):
+                self.assertEqual(refusal(self, towerless.Machine().start, lines).reason, reason)
+
+    def test_positions_in_the_start(self):
+        m = towerless.Machine().start(["G90", "M83", "G01 x10 Y20 z3", "G91", "G1 Z1.5", "G90"])
+        self.assertEqual((m.x, m.y, m.z, m.lost), (10, 20, 4.5, set()))
+        self.assertEqual(towerless.Machine().start(["G1 X10", "G90", "M83"]).lost, {"X", "Y", "Z"})
+
+    def test_the_body_takes_only_plain_commands(self):
+        for line in ("G92", "G92 X0", "g1 X5", " G1 X5", "G01 X5", "G1X5", "M82", "G1 Xnan", "G1 X1 E1e999", "M104 S220 T7", "M109 S900",
+                     "G2 X110 Y100 R5", "G2 X110 Y100", "G3 X110 Y100 I2 J0", "G3 I5 J0 P2"):
+            with self.subTest(line=line):
+                self.assertRaises(towerless.Refused, self.machine().step, line)
+        m = self.machine("T1")                                            # where the macro left the toolhead is not known
+        for line in ("G3 I5 J0", "G2 X110 Y100 I5 J0"):
+            self.assertEqual(refusal(self, m.step, line).reason, "command")
+        m.step("G91")
+        self.assertEqual(refusal(self, m.step, "G1 Z1.5").reason, "command")
+
+    def test_every_move_stays_on_the_bed(self):
+        for line in ("G1 X270.1", "G1 X-0.1 Z250", "G1 Y271 E1", "G0 Y-5", "G1 Z-0.1",
+                     "G3 X100 Y100 I-120 J0", "G3 X10 Y190 I0 J90 E1"):    # an arc between two good points can leave it
+            with self.subTest(line=line):
+                self.assertEqual(refusal(self, self.machine().step, line).reason, "outside")
+        m = self.machine()
+        self.assertEqual([m.step(l) for l in ("G1 X0 Y270", "G91", "G1 X270 Y-270")], ["G", "C", "G"])
+        self.assertEqual(refusal(self, m.step, "G1 X1").reason, "outside")
+
+    def test_what_an_arc_sweeps(self):
+        for line, box, long in (
+                ("G3 X110 Y110 I0 J10", (100, 100, 110, 110), math.pi * 5), ("G2 X110 Y110 I0 J10", (90, 100, 110, 120), math.pi * 15),
+                ("G3 I10 J0 P1", (100, 90, 120, 110), math.pi * 20), ("G2 X100 Y100 I0 J10 E1", (90, 100, 110, 120), math.pi * 20)):
+            m = self.machine()
+            m.step(line)
+            with self.subTest(line=line):
+                for a, b in zip(m.box(), box, strict=True):
+                    self.assertAlmostEqual(a, b, places=6)
+                self.assertAlmostEqual(m.length(), long, places=6)
+                self.assertAlmostEqual(sum(math.dist(p[:2], p[2:]) for p in m.path()), long, delta=long * 0.03)
+                self.assertEqual(m.path()[-1][2:], (m.x, m.y))
+
+    def test_a_nozzle_is_warm_only_after_a_wait(self):
+        m = self.machine("M104 S220 T1")
+        self.assertFalse(m.warm(1))
+        for line, warm in (("M109 S220 T1", True), ("M104 S210 T1", True), ("M104 S0 T1", False), ("M104 S220 T1", False),
+                           ("M109 S220 T1", True), ("M104 S240 T1", False), ("M109 S100 T1", False)):
+            m.step(line)
+            self.assertIs(m.warm(1), warm, line)
+
+    def test_both_families_of_tags(self):
+        m = self.machine()
+        for line in ("; FEATURE: Inner wall", "; LINE_WIDTH: 0.5", "; LAYER_HEIGHT: 0.2"):
+            m.step(line)
+        self.assertEqual((m.kind, m.width, m.height), ("Inner wall", "0.5", "0.2"))
+        for line in ("; FEATURE: Custom", ";TYPE:Custom", "; PAUSE_PRINTING", ";PAUSE_PRINT", "; COLOR_CHANGE,T1", "; CUSTOM_GCODE"):
+            self.assertEqual(refusal(self, self.machine().step, line).reason, "custom")
+
+
 class PrimeTests(unittest.TestCase):
     def prime(self, lines, **kw):
         return towerless.inpart_prime(lines, gcode.settings(lines), **kw)
@@ -109,8 +192,8 @@ class PrimeTests(unittest.TestCase):
         out = []
         for i, line in enumerate(lines):
             if line.endswith(towerless.PRIME_TAG) and " E" in line:
-                kind = next(l for l in lines[i:] if l.startswith(";TYPE:"))
-                out.append((towerless.words(line)["E"], kind[6:]))
+                kind = next(filter(None, map(towerless.feature, lines[i:])))
+                out.append((towerless.words(line)["E"], kind))
         return out
 
     def test_only_in_front_of_hidden_features(self):
@@ -155,6 +238,7 @@ class PrimeTests(unittest.TestCase):
         self.assertEqual(towerless.prime_length(1e6, 1.2), 1.2)
         self.assertEqual(towerless.prime_length(1e6, -4), 0)
         self.assertEqual(towerless.prime_length(1e6, 99, ((0, 0), (10, 50))), towerless.PRIME_CAP)
+        self.assertEqual(towerless.PRIME_CAP, towerless.PRIME_CURVE[-1][1])      # no part of the setting that does nothing
         lines = sliced(infill_first=True)
         new, report = self.prime(lines, max_mm=0.02)
         self.assertEqual({e for e, _ in self.primes(new)}, {0.02})
@@ -172,6 +256,42 @@ class PrimeTests(unittest.TestCase):
             self.assertGreaterEqual(report["skipped"]["unknown"], 1, new)
             self.assertLess(report["primed"], 15, new)
 
+    def test_the_dose_does_not_depend_on_the_height(self):
+        """The change's lift is relative (G91 / G1 Z1.5 / G90): read as Z 1.5 it was a move of 200 mm in a tall print."""
+        low, high = (self.prime(sliced(infill_first=True, base=z)) for z in (0.85, 199.85))
+        self.assertEqual(self.primes(low[0]), self.primes(high[0]))
+        self.assertEqual(low[1]["added_mm"], high[1]["added_mm"])
+        self.assertEqual(low[1]["primed"], 15)
+
+    def test_only_at_the_place_of_the_deretraction(self):
+        """Between the de-retraction and the first line nothing may move, and the feature is named after the change."""
+        lines = sliced(infill_first=True)
+        at = [i for i, l in enumerate(lines) if l == "G1 E10 F1800"][3]
+        kind = next(i for i in range(at, len(lines)) if lines[i] == ";TYPE:Sparse infill")
+        x, y = towerless.words(next(l for l in reversed(lines[:at]) if l.startswith("G1 X"))).values()
+        z = towerless.words(lines[at - 1])["Z"]
+        near = "G1 X%s Y%s" % (x + 1, y)
+        for name, changed in (
+                ("xy", lines[:at + 1] + [near, "G1 X%s Y%s" % (x, y)] + lines[at + 1:]),
+                ("z", lines[:at + 1] + ["G1 Z%s" % (z + 1), "G1 Z%s" % z] + lines[at + 1:]),
+                ("relative z", lines[:at + 1] + ["G91", "G1 Z1", "G1 Z-1", "G90"] + lines[at + 1:]),
+                ("arc", lines[:at + 1] + ["G2 I1 J0"] + lines[at + 1:]),
+                ("a feature from before the change", lines[:kind] + lines[kind + 1:]),
+                ("cold", [l for i, l in enumerate(lines) if not (at - 40 < i < at and l.startswith("M109"))])):
+            with self.subTest(name=name):
+                _, report = self.prime(changed)
+                self.assertEqual((report["primed"], report["skipped"]["unknown"]), (14, 1))
+
+    def test_the_result_is_read_back(self):
+        lines = sliced(infill_first=True)
+        new, _ = self.prime(lines)
+        towerless.check_primes(new, 3.0)
+        at = next(i for i, l in enumerate(new) if l.endswith(towerless.PRIME_TAG))
+        for detail, bad in (("limit", new[:at] + ["G1 E4 F360" + towerless.PRIME_TAG] + new[at + 1:]),
+                            ("prime", new[:at + 1] + ["G1 X50 Y50"] + new[at + 1:]),
+                            ("prime", new[:at + 1] + [";TYPE:Outer wall"] + [l for i, l in enumerate(new[at + 1:]) if i > 6 or "TYPE" not in l])):
+            self.assertEqual(refusal(self, towerless.check_primes, bad, 3.0).detail, detail)
+
     def test_preconditions(self):
         good = sliced(infill_first=True)
         for reason, lines in (
@@ -179,7 +299,9 @@ class PrimeTests(unittest.TestCase):
                 ("by_object", sliced(print_sequence="by object")), ("tower_on", sliced(tower=True)),
                 ("absolute_e", sliced(absolute=True)), ("absolute_e", good[:60] + ["M82"] + good[60:]),
                 ("single_tool", sliced(tools=1)), ("tools", good[:-60] + ["T5"] + good[-60:]),
-                ("processed", self.prime(good)[0]),
+                ("processed", self.prime(good)[0]), ("multiace", ["; multiACE processed: 1"] + good),
+                ("command", good[:-60] + ["M600"] + good[-60:]), ("command", good[:-60] + ["G92 Z0"] + good[-60:]),
+                ("custom", good[:-60] + [";PAUSE_PRINT"] + good[-60:]),
                 ("structure", [l for l in good if l != ";LAYER_CHANGE"])):
             with self.subTest(reason=reason):
                 self.assertEqual(refusal(self, self.prime, lines).reason, reason)
@@ -223,7 +345,7 @@ class SwapStatsTests(unittest.TestCase):
         self.feed(new, 60, 60, 1.0)
 
     def test_a_change_and_the_tower_visit_are_told_apart(self):
-        self.stats.remember_box("a.gcode", self.BOX)
+        self.stats.remember_box("p", "a.gcode", self.BOX)
         self.swap(0, 1, tower=True)
         s = self.stats.summary("p")
         self.assertEqual((s["count"], s["mean"], s["median"]), (1, 6.0, 6.0))
@@ -255,7 +377,7 @@ class SwapStatsTests(unittest.TestCase):
         self.assertEqual(self.stats.summary("p")["count"], 0)
 
     def test_measured_only_from_ten_on(self):
-        self.stats.remember_box("a.gcode", self.BOX)
+        self.stats.remember_box("p", "a.gcode", self.BOX)
         for i in range(towerless.MIN_SWAPS - 1):
             self.swap(i % 2, 1 - i % 2, tower=True)
         self.assertEqual(self.stats.tower_seconds("p"), (towerless.TOWER_S, False))
@@ -266,7 +388,7 @@ class SwapStatsTests(unittest.TestCase):
         self.assertEqual(self.stats.tower_seconds("other"), (towerless.TOWER_S, False))   # each printer on its own
 
     def test_kept_on_disk_bounded_and_reset(self):
-        self.stats.remember_box("a.gcode", self.BOX)
+        self.stats.remember_box("p", "a.gcode", self.BOX)
         self.swap(0, 1, tower=True)
         self.assertEqual(os.listdir(os.path.dirname(self.path)).count("swap_times.json"), 1)
         self.assertFalse([n for n in os.listdir(os.path.dirname(self.path)) if n.endswith(".tmp")])
@@ -276,9 +398,9 @@ class SwapStatsTests(unittest.TestCase):
             self.stats._add("p", "swaps", 5)
         self.assertEqual(self.stats.summary("p")["count"], towerless.SwapStats.KEEP)
         for i in range(60):
-            self.stats.remember_box("%d.gcode" % i, self.BOX)
+            self.stats.remember_box("p", "%d.gcode" % i, self.BOX)
             self.stats._add("printer %d" % i, "swaps", 5)
-        self.assertEqual(len(self.stats._data["boxes"]), towerless.SwapStats.BOXES)
+        self.assertEqual(len(self.stats._data["boxes"]["p"]), towerless.SwapStats.BOXES)
         self.assertEqual(len(self.stats._data["printers"]), towerless.SwapStats.PRINTERS)
         self.stats.reset("printer 59")
         self.assertEqual(self.stats.summary("printer 59")["count"], 0)
@@ -292,10 +414,84 @@ class SwapStatsTests(unittest.TestCase):
             self.assertEqual(towerless.SwapStats(self.path, self.logged.append).summary("p")["count"], 0)
         self.assertEqual(len(self.logged), 4)
         with open(self.path, "w", encoding="utf-8") as f:
-            json.dump({"printers": {"p": {"swaps": [5, "x", None, True, -1, 7], "updated": 1}}, "boxes": {"a": [1], "b": self.BOX}}, f)
+            json.dump({"printers": {"p": {"swaps": [5, "x", None, True, -1, 7], "updated": 1}}, "boxes": {"a": [1], "p": {"a": [1], "b": self.BOX}}}, f)
         stats = towerless.SwapStats(self.path)
         self.assertEqual(stats.summary("p")["count"], 2)
-        self.assertEqual(stats._data["boxes"], {"b": self.BOX})
+        self.assertEqual(stats._data["boxes"], {"p": {"b": self.BOX}})
+
+    def test_nothing_is_read_before_the_first_use(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("{")
+        stats = towerless.SwapStats(self.path, self.logged.append)
+        self.assertEqual(self.logged, [])
+        stats.summary("p")
+        self.assertEqual(len(self.logged), 1)
+
+    def test_two_windows_add_to_the_same_file(self):
+        other = towerless.SwapStats(self.path)
+        other.summary("p")
+        self.stats._add("p", "swaps", 5)
+        other._add("p", "swaps", 7)
+        self.stats._add("q", "swaps", 9)
+        for stats in (self.stats, other, towerless.SwapStats(self.path)):
+            self.assertEqual((stats.summary("p")["count"], stats.summary("p")["mean"], stats.summary("q")["count"]), (2, 6.0, 1))
+
+    def test_a_reset_holds_in_every_window(self):
+        other = towerless.SwapStats(self.path)
+        for stats in (self.stats, other):
+            stats._add("p", "swaps", 5)
+        self.stats.remember_box("p", "a.gcode", self.BOX)
+        with towerless.locks.exclusive(self.path + ".lock"):         # a sample from before the Reset that could not be saved yet
+            other._add("p", "swaps", 8)
+        self.assertEqual(other.summary("p")["count"], 3)
+        self.assertTrue(self.stats.reset("p"))
+        other._add("p", "tower", 9)
+        for stats in (self.stats, other, towerless.SwapStats(self.path)):
+            self.assertEqual((stats.summary("p")["count"], stats.summary("p")["tower_count"]), (0, 1))
+            self.assertEqual(stats._data["boxes"], {})
+
+    def test_a_reset_another_window_blocks_is_not_done(self):
+        self.stats._add("p", "swaps", 5)
+        with mock.patch.object(towerless.locks, "WAIT", 0.05), towerless.locks.exclusive(self.path + ".lock"):
+            self.assertFalse(self.stats.reset("p"))
+        self.assertEqual(self.stats.summary("p")["count"], 1)
+        with mock.patch.object(towerless.locks, "replace", side_effect=OSError("full")):
+            self.assertFalse(self.stats.reset("p"))
+        self.assertEqual(towerless.SwapStats(self.path).summary("p")["count"], 1)
+        self.assertTrue(self.stats.reset("p"))
+
+    def test_a_sample_the_lock_kept_out_is_saved_with_the_next(self):
+        with towerless.locks.exclusive(self.path + ".lock"):
+            self.stats._add("p", "swaps", 5)
+        self.assertEqual((self.stats.summary("p")["count"], towerless.SwapStats(self.path).summary("p")["count"]), (1, 0))
+        self.stats._add("p", "swaps", 7)
+        self.assertEqual(towerless.SwapStats(self.path).summary("p")["count"], 2)
+
+    def test_a_file_that_cannot_be_read_is_never_overwritten(self):
+        self.stats._add("p", "swaps", 5)
+        with mock.patch.object(towerless.SwapStats, "_read", side_effect=PermissionError("locked")):
+            self.stats._add("p", "swaps", 7)
+        self.assertEqual(towerless.SwapStats(self.path).summary("p")["count"], 1)
+        self.stats._add("p", "swaps", 9)
+        self.assertEqual(towerless.SwapStats(self.path).summary("p")["count"], 3)
+
+    def test_the_tower_belongs_to_one_printer_and_job(self):
+        self.stats.remember_box("other", "a.gcode", self.BOX)
+        self.stats.remember_box("p", "b.gcode", self.BOX)
+        self.swap(0, 1, tower=True)
+        self.assertEqual(self.stats.summary("p")["tower_count"], 0)
+
+    def test_only_a_visit_behind_a_timed_change_counts(self):
+        self.stats.remember_box("p", "a.gcode", self.BOX)
+        for i in range(12):                                          # too quick to be sampled lifted: no change is timed
+            self.feed(i % 2, 50, 50, 1.0)
+            self.feed(1 - i % 2, 135, 135, 1.0)
+            self.feed(1 - i % 2, 60, 60, 1.0)
+        s = self.stats.summary("p")
+        self.assertEqual((s["count"], s["tower_count"]), (0, 0))
+        for _ in range(towerless.MIN_SWAPS):
+            self.stats._add("p", "swaps", 5)
+        self.assertEqual(self.stats.tower_seconds("p"), (towerless.TOWER_S, False))
 
     def test_without_a_folder_it_stays_in_memory(self):
         self.stats = towerless.SwapStats(None)

@@ -4,6 +4,8 @@ own), the strip test command and Print Setup. FakePrinter is a local HTTP server
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -55,7 +57,7 @@ class SettingsTests(unittest.TestCase):
         for key, good, bad in (("swapless_batch", (2, 3, 4), (1, 5, 2.5, "3", True, None)),
                                ("swapless_clear_radius_mm", (25, 40.5), (24.9, 121, float("nan"))),
                                ("swapless_max_dz_mm", (0.1, 2.0), (2.01, 0, float("inf"))),
-                               ("swapless_z_hop_mm", (0.5, 3), (0.4, 3.1)), ("inpart_prime_max_mm", (0, 8), (-1, 8.01))):
+                               ("swapless_z_hop_mm", (0.5, 3), (0.4, 3.1)), ("inpart_prime_max_mm", (0, 3), (-1, 3.01, 8))):
             for value in good:
                 store.update({key: value})
                 self.assertEqual(store.effective()[key], value)
@@ -107,6 +109,7 @@ class ApplyTests(unittest.TestCase):
         self.assertIs(new, self.lines)
         self.assertEqual(len(notes), 2)
         self.assertIn("SwapLess", notes[0])
+        self.assertIn("In-part prime", notes[1])
         self.assertIn("two filaments go to the same toolhead", notes[0])
         with mock.patch.object(swapless, "verify", side_effect=towerless.Refused("verify", "plastic")):
             new, notes = self.apply(ON, inpart=False)
@@ -117,6 +120,55 @@ class ApplyTests(unittest.TestCase):
         self.assertIs(new, self.lines)
         self.assertEqual(len(notes), 1)
         self.assertEqual(self.apply(ON, multiace=True), (self.lines, []))
+
+    def test_one_refusal_leaves_a_combined_request_as_sliced(self):
+        """The in-part prime alone would work here: without the SwapLess it was shown with, it does not run."""
+        for damage in (towerless.Refused("verify", "plastic"), ZeroDivisionError()):
+            with mock.patch.object(swapless, "verify", side_effect=damage):
+                new, notes = self.apply(ON)
+            self.assertIs(new, self.lines)
+            self.assertEqual(len(notes), 2)
+        self.assertEqual(self.apply(ON, swapless=False)[1], [])
+
+    def test_what_is_sent_is_what_was_shown(self):
+        """The printer's own change time decides how much is primed: 30 s a change must not be sent as 6 s."""
+        doses = {}
+        for swap_s in (6.0, 30.0):
+            shown = ops.preview(self.lines, self.cfg, ON, ((13.8, False), (swap_s, True)), SAME)
+            for both, key in ((True, "inpart_after"), (False, "inpart")):
+                new, notes = self.apply(ON, swapless=both, swap_s=swap_s)
+                sent = [towerless.words(l)["E"] for l in new if l.endswith(towerless.PRIME_TAG) and " E" in l]
+                self.assertEqual((len(sent), notes), (shown[key]["primed"], []))
+                self.assertAlmostEqual(sum(sent), sum(shown[key]["added_mm"].values()), places=2)
+            self.assertEqual(shown["swapless"]["saved_s"], 9 * swap_s)
+            doses[swap_s] = sum(sent)
+        self.assertGreater(doses[30.0], 2 * doses[6.0])
+
+    def test_two_filaments_on_one_toolhead_are_refused_in_the_dry_run_too(self):
+        shown = ops.preview(self.lines, self.cfg, ON, mapping={0: 1, 1: 1, 2: 2, 3: 3})
+        for key in ("swapless", "inpart"):
+            self.assertIn("two filaments go to the same toolhead", shown[key]["why"])
+        self.assertNotIn("inpart_after", shown)
+
+    def test_dry_runs_ask_once_for_a_printers_times(self):
+        times = {"a": [((13.8, False), (6.0, False)), ((20.0, True), (9.0, True))], "b": [((13.8, False), (8.0, True))]}
+        dry = ops.DryRuns(self.lines, self.cfg, ON, lambda host: times[host].pop(0), self.logged.append)
+        first = dry.preview("a", SAME, False)
+        self.assertIs(dry.preview("a", {0: 3, 1: 2, 2: 1, 3: 0}, False), first)
+        self.assertEqual(dry.preview("b", SAME, False)["swapless"]["saved_s"], 72)
+        self.assertIn("same toolhead", dry.preview("a", {0: 1, 1: 1}, False)["swapless"]["why"])
+        self.assertIn("multiACE", dry.preview("a", SAME, True)["swapless"]["why"])
+        self.assertEqual((dry.seconds("a")[1][0], len(times["a"])), (6.0, 1))        # measured meanwhile: not for this window
+
+    def test_a_file_changed_before_is_known_by_its_marks(self):
+        new, _ = self.apply(ON, inpart=False)
+        primed, _ = self.apply(ON, swapless=False)
+        path = os.path.join(tempfile.mkdtemp(), "x.gcode")
+        for lines, want in ((self.lines, False), (new, True), (primed, True), ([*self.lines, "; SWAPLESS v1"], False)):
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write("\r\n".join(lines))
+            self.assertIs(ops.rewritten_file(path), want)
+        self.assertTrue(ops.rewritten(new) and ops.rewritten(primed) and not ops.rewritten(self.lines))
 
     def test_the_dry_run_says_why_not(self):
         tower = sliced(tower=True)
@@ -217,23 +269,40 @@ class ServiceTests(unittest.TestCase):
             self.svc.swaps._add(ident, "tower", 21.0)
         lines = sliced(tower=True)
         options = {**DEFAULTS, ops.HINT: True}
-        found = ops.preview(lines, gcode.settings(lines), options, self.svc, self.fake.host)["savings"]
+        dry = ops.DryRuns(lines, gcode.settings(lines), options, lambda at: ops.seconds(self.svc, at, lambda a, b: a == b))
+        found = dry.preview(self.fake.host, SAME, False)["savings"]
         self.assertEqual((found["swap_s"], found["swap_s_source"]), (21.0, "measured"))
-        found = ops.preview(lines, gcode.settings(lines), options, self.svc, "192.0.2.9")["savings"]   # another printer's
+        found = dry.preview("192.0.2.9", SAME, False)["savings"]   # another printer's
         self.assertEqual((found["swap_s"], found["swap_s_source"]), (13.8, "default"))
 
     def test_the_tower_is_remembered_only_with_diagnostics_on(self):
-        for on, want in ((False, {}), (True, {"a.gcode": [1.0, 2.0, 3.0, 4.0]})):
-            ops.remember_tower(self.svc, {ops.DIAGNOSTICS: on}, {"tower_box": [1, 2, 3, 4]}, "a.gcode")
-            self.assertEqual(self.svc.swaps._data["boxes"], want)
+        for on, want in ((False, {}), (True, {"p": {"a.gcode": [1.0, 2.0, 3.0, 4.0]}})):
+            ops.remember_tower(self.svc, {ops.DIAGNOSTICS: on}, {"tower_box": [1, 2, 3, 4]}, "p", "a.gcode")
+            self.assertEqual(self.svc.swaps._now()["boxes"], want)
+
+    def test_a_reset_that_could_not_be_saved_is_an_error(self):
+        self.svc.swaps._add(self.svc.target.job_ident, "swaps", 5.0)
+        with mock.patch.object(towerless.locks, "WAIT", 0.05), towerless.locks.exclusive(self.svc.swaps.path + ".lock"):
+            with self.assertRaisesRegex(RuntimeError, "another OrcaSlicer window"):
+                self.call("swap_times_reset")
+        self.assertEqual(self.svc.swaps.summary(self.svc.target.job_ident)["count"], 1)
 
     def template(self, lines):
-        self.fake.files["gcodes/t.gcode"] = "\n".join(lines).encode()
+        text = "\n".join(lines).encode()
+        self.fake.files["gcodes/t.gcode"] = text
+        self.fake.listing = {"dirs": [], "files": [{"filename": "t.gcode", "size": len(text), "modified": 5}]}
+
+    def strip(self, **args):
+        """The command as the page sends it: with the revision the Files list has for the template now."""
+        path = args.pop("path", "gcodes/t.gcode")
+        if "revision" not in args:
+            args["revision"] = self.call("file_revision", path=path)
+        return self.call("strip_test", path=path, **{"confirmed": True, **args})
 
     def test_strip_test_is_stored_and_never_started(self):
         self.template(sliced())
-        made = self.call("strip_test", path="gcodes/t.gcode", mode="quick", confirmed=True)
-        self.assertEqual(made["filename"], "U1 strip test quick.gcode")
+        made = self.strip(mode="quick")
+        self.assertRegex(made["filename"], r"^U1 strip test quick [0-9a-f]{8}\.gcode$")
         self.assertEqual(len(made["strips"]), 56)
         text = self.fake.uploads[made["filename"]].decode()
         self.assertIn("strip test, mode quick", text)
@@ -243,18 +312,74 @@ class ServiceTests(unittest.TestCase):
 
     def test_strip_test_takes_no_existing_name(self):
         self.template(sliced())
-        with mock.patch.object(self.svc, "_names", return_value=({"U1 strip test quick.gcode"}, {"U1 strip test quick (2).gcode"})):
-            made = self.svc.cmd_strip_test("gcodes/t.gcode", confirmed=True)
-        self.assertEqual(made["filename"], "U1 strip test quick (3).gcode")
+        revision = self.call("file_revision", path="gcodes/t.gcode")
+        ids = [bytes([n]) * 4 for n in (1, 2, 3)]
+        with mock.patch("towerless_ops.os.urandom", side_effect=[b"work", *ids, b"body"]), \
+                mock.patch.object(self.svc, "_names", return_value=({"U1 strip test quick 01010101.gcode"}, {"U1 strip test quick 02020202.gcode"})):
+            made = self.svc.cmd_strip_test("gcodes/t.gcode", confirmed=True, revision=revision)
+        self.assertEqual(made["filename"], "U1 strip test quick 03030303.gcode")
+
+    def test_two_strip_tests_at_once_get_two_names_one_after_the_other(self):
+        self.template(sliced())
+        revision, inside, most, real = self.call("file_revision", path="gcodes/t.gcode"), [], [], self.svc._client().upload
+
+        def upload(*args, **kw):
+            inside.append(1)
+            most.append(len(inside))
+            time.sleep(0.1)
+            try:
+                return real(*args, **kw)
+            finally:
+                inside.pop()
+        made = []
+        with mock.patch.object(type(self.svc._client()), "upload", side_effect=upload):
+            work = [threading.Thread(target=lambda: made.append(self.svc.cmd_strip_test("gcodes/t.gcode", confirmed=True, revision=revision)))
+                    for _ in range(3)]
+            [t.start() for t in work]
+            [t.join(30) for t in work]
+        self.assertEqual((len({m["filename"] for m in made}), max(most)), (3, 1))
+
+    def test_strip_test_needs_a_real_list_of_names(self):
+        self.template(sliced())
+        revision = self.call("file_revision", path="gcodes/t.gcode")
+        real = self.svc._file_listing
+        for broken in ({}, {"files": []}, {"dirs": []}):
+            def listing(path, broken=broken, **options):
+                return (real(path)[0], broken) if options else real(path)
+            with mock.patch.object(self.svc, "_file_listing", side_effect=listing), self.assertRaisesRegex(Exception, "Refresh Files"):
+                self.svc.cmd_strip_test("gcodes/t.gcode", confirmed=True, revision=revision)
+        self.assertEqual(self.fake.uploads, {})
+
+    def test_strip_test_is_made_of_the_file_that_was_picked(self):
+        self.template(sliced())
+        revision = self.call("file_revision", path="gcodes/t.gcode")
+        for bad in (None, "", 5, "other"):
+            with self.assertRaisesRegex(RuntimeError, "Refresh Files"):
+                self.strip(revision=bad)
+        real, calls = self.svc._check_file, []
+
+        def check(path, wanted):              # saved over while it was being read
+            calls.append(path)
+            return real(path, wanted if len(calls) == 1 else "older")
+        with mock.patch.object(self.svc, "_check_file", side_effect=check), self.assertRaisesRegex(RuntimeError, "Refresh Files"):
+            self.strip(revision=revision)
+        self.assertEqual((len(calls), self.fake.uploads), (2, {}))
+
+    def test_strip_test_reads_nothing_through_snapmaker_cloud(self):
+        self.template(sliced())
+        client = mock.Mock(remote=True)
+        with mock.patch.object(self.svc, "_client", return_value=client), self.assertRaisesRegex(Exception, "on your network"):
+            self.svc.cmd_strip_test("gcodes/t.gcode", confirmed=True, revision="r")
+        self.assertEqual(client.method_calls, [])
 
     def test_strip_test_needs_the_setting_and_the_warning_confirmed(self):
         self.template(sliced())
         for confirmed in (False, "true", 1, None):
             with self.assertRaisesRegex(RuntimeError, "confirm"):
-                self.call("strip_test", path="gcodes/t.gcode", confirmed=confirmed)
+                self.strip(confirmed=confirmed)
         self.on = {}
         with self.assertRaisesRegex(RuntimeError, "turn on tower diagnostics"):
-            self.call("strip_test", path="gcodes/t.gcode", confirmed=True)
+            self.strip()
         self.assertEqual(self.fake.uploads, {})
 
     def test_strip_test_refusals_write_nothing(self):
@@ -262,12 +387,15 @@ class ServiceTests(unittest.TestCase):
                            (sliced(tools=2), "all 4")):
             self.template(lines)
             with self.assertRaisesRegex(RuntimeError, why):
-                self.call("strip_test", path="gcodes/t.gcode", confirmed=True)
+                self.strip()
         for path in ("gcodes/../x.gcode", "config/printer.cfg", ""):
             with self.assertRaises(RuntimeError):
-                self.call("strip_test", path=path, confirmed=True)
-        with self.assertRaises(RuntimeError):
-            self.call("strip_test", path="gcodes/t.gcode", mode="dock", confirmed=True)
+                self.strip(path=path, revision="r")
+        self.fake.requests.clear()
+        for mode in ("dock", "", None, ["quick"]):                 # known before anything is read from the U1
+            with self.assertRaisesRegex(RuntimeError, "unknown command"):
+                self.strip(mode=mode, revision="r")
+        self.assertFalse([r for r in self.fake.requests if "t.gcode" in str(r)])
         self.assertEqual(self.fake.uploads, {})
         self.assertFalse([n for n in os.listdir(self.folder) if n.startswith("strip-test-")])
 

@@ -37,7 +37,7 @@ class BuildTests(unittest.TestCase):
                         rest = {s["treat"] for s in strips if s["tool"] == t and (s["idle"] or 0) >= striptest.MODES[mode][1]}
                         self.assertEqual(rest, treatments)
                     self.assertEqual(sum(l == ";TYPE:Outer wall" for l in new), len(strips))
-                    self.assertEqual(sum(l == ";LAYER_CHANGE" for l in new), 1)
+                    self.assertEqual(sum(bool(gcode.LAYER_RE.match(l)) for l in new), 1)
                     self.assertIn("SET_PRINT_STATS_INFO TOTAL_LAYER=1 CURRENT_LAYER=1", new)
 
     def test_the_slicers_own_start_change_and_end(self):
@@ -81,14 +81,62 @@ class BuildTests(unittest.TestCase):
                 ("absolute_e", sliced(absolute=True)), ("by_object", sliced(print_sequence="by object")),
                 ("single_tool", sliced(tools=1)), ("tools", sliced(tools=2)), ("tools", sliced(tools=3)),
                 ("tools", [l for l in good if l != "SM_PRINT_AUTO_FEED EXTRUDER=2"]),
-                ("nozzle", sliced(nozzle_diameter="0.4,0.4,0.6,0.4")),
+                ("nozzle", sliced(nozzle_diameter="0.4,0.4,0.6,0.4")), ("nozzle", sliced(nozzle_diameter="0.4")),
+                ("nozzle", sliced(nozzle_diameter="0.4,0.4,0.4")),
+                ("processed", ["; SWAPLESS v0"] + good), ("processed", ["; TOWERLESS v0"] + good),
                 ("multiace", ["; multiACE processed: 1"] + good),
                 ("structure", [l for l in good if l != "PRINT_START"]), ("structure", [l for l in good if l != "PRINT_END"]),
                 ("structure", [l for l in good if l != ";LAYER_CHANGE"]),
-                ("structure", sliced(nozzle_temperature_initial_layer="60,60,60,60"))):
+                ("structure", sliced(nozzle_temperature_initial_layer="60,60,60,60")),
+                ("structure", sliced(nozzle_temperature_initial_layer="220,220,230,220")),     # more than the file ever heats T2 to
+                ("structure", sliced(filament_diameter="1.75,1.75,2.85,1.75")), ("structure", sliced(filament_diameter="0")),
+                ("structure", sliced(filament_flow_ratio="0.98,3,0.98,0.98")), ("structure", sliced(retraction_length="0")),
+                ("structure", [l for l in good if "filament_flow_ratio" not in l])):
             with self.subTest(reason=reason):
                 self.assertEqual(refusal(self, build, lines).reason, reason)
         self.assertEqual(refusal(self, striptest.build, [], {}).reason, "not_u1")
+
+    def test_the_start_and_the_end_hold_only_what_the_profiles_write(self):
+        good = sliced()
+        start, end = good.index("BED_MESH_CALIBRATE PROBE_COUNT=11,11") + 1, good.index("PRINT_END") + 1
+        for reason, at, line in (
+                ("command", start, "SAVE_CONFIG"), ("command", start, "MY_PURGE"), ("command", start, "M42 P1"),
+                ("command", start, "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=300"), ("command", start, "M104 S221 T1"),
+                ("command", start, "m109 t2 s260"), ("command", start, "M190 S111"), ("command", start, "G1 E40 F300"),
+                ("outside", start, "G1 X100 Y280"), ("outside", start, "g01 x-4"), ("outside", start, "G1 Z60"),
+                ("command", start, "G2 X100 Y100 I5 J5"),
+                ("command", end, "G1 X0 Y0"), ("command", end, "M84"), ("command", end, "G28"), ("command", end, "RUN_SHELL_COMMAND CMD=x")):
+            with self.subTest(line=line):
+                self.assertEqual(refusal(self, build, good[:at] + [line] + good[at:]).reason, reason)
+
+    def test_only_the_factory_tool_change_is_copied(self):
+        good = sliced()
+        at = next(i for i, l in enumerate(good) if l == "T2")
+        for name, lines in (
+                ("a move", good[:at] + ["G1 X10 Y200 F9000"] + good[at:]), ("a macro", good[:at] + ["MY_WIPE"] + good[at:]),
+                ("a lift of 40 mm", good[:at - 6] + [l.replace("Z1.5", "Z40") for l in good[at - 6:at]] + good[at:]),
+                ("a lift down", good[:at - 6] + [l.replace("Z1.5", "Z-1.5") for l in good[at - 6:at]] + good[at:]),
+                ("another tool's purge", good[:at + 1] + ["SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1"] + good[at + 2:])):
+            with self.subTest(name=name):
+                self.assertIn(refusal(self, build, lines).reason, ("structure", "command", "outside"))
+
+    def test_each_tool_has_its_own_ceiling(self):
+        """T3 prints at 250 and T1 at 220: 250 on T1 is refused although the file has it."""
+        lines, tool = [], 0
+        for l in sliced(nozzle_temperature_initial_layer="220,220,220,250"):
+            tool = int(l[1]) if re.match(r"T\d", l) else tool
+            m = re.match(r"(M10[49]) (.*)S220(.*)", l)
+            named = re.search(r"T(\d)", l) if m else None
+            lines.append("%s %sS%d%s" % (m[1], m[2], 250 if (int(named[1]) if named else tool) == 3 else 220, m[3]) if m else l)
+        self.assertEqual(striptest.ceilings(lines, gcode.settings(lines)), {0: 220, 1: 220, 2: 220, 3: 250})
+        new, legend = build(lines)
+        self.assertEqual(legend["temps"], [220, 220, 220, 250])
+        cfg, z = gcode.settings(lines), 0.25
+        at = next(i for i, l in enumerate(new) if l.startswith("M109 S220 T1"))
+        uses = striptest.plan([0, 1, 2, 3], "quick")
+        striptest.check(new, lines, cfg, uses, z)
+        bad = new[:at] + ["M109 S250 T1", "M109 S220 T1"] + new[at + 1:]
+        self.assertEqual(refusal(self, striptest.check, bad, lines, cfg, uses, z).detail, "temperature")
 
 
 class CheckTests(unittest.TestCase):
@@ -115,6 +163,16 @@ class CheckTests(unittest.TestCase):
         new = self.new[:i] + list(instead) + self.new[i + 1:]
         return refusal(self, striptest.check, new, *self.args)
 
+    def tool(self, i):
+        return next(int(l[1]) for l in reversed(self.new[:i]) if re.match(r"T\d", l))
+
+    def test_amounts_are_worked_out_apart_from_the_generator(self):
+        """Every line 15 % too thick or 25 % too thin, all alike: build()'s own numbers would agree with themselves."""
+        for by in (1.15, 0.75):
+            new = [re.sub(r"E([\d.]+)$", lambda m: "E%.5f" % (float(m[1]) * by), l) if re.match(r"G1 X\S+ Y\S+ E[\d.]+$", l) else l
+                   for l in self.new]
+            self.assertEqual(refusal(self, striptest.check, new, *self.args).detail, "E")
+
     def test_the_good_one_passes(self):
         striptest.check(self.new, *self.args)
 
@@ -133,7 +191,12 @@ class CheckTests(unittest.TestCase):
                 ("command", (over, "M140 S110", self.new[over])), ("command", (over, "M190 S110", self.new[over]))):
             with self.subTest(detail=detail, args=args[1:]):
                 found = self.refused(*args)
-                self.assertEqual((found.reason, found.detail), ("verify", detail))
+                if found.reason != "outside":              # the simulator itself refuses to leave the bed
+                    self.assertEqual((found.reason, found.detail), ("verify", detail))
+        arc = ("G1 X16 Y28 F3000", "G3 X66 Y28 I25 J0")      # both ends are inside, the curve goes down to Y3
+        self.assertEqual(self.refused(over, *arc, self.new[over]).detail, "outside")
+        prime = self.at("G1 E2 F360")                          # a cold nozzle feeds nothing, not even without a move
+        self.assertEqual(self.refused(prime, "M104 S100 T%d" % self.tool(prime), self.new[prime]).detail, "temperature")
         self.assertEqual(self.refused(over, "SDCARD_PRINT_FILE FILENAME=x").reason, "verify")
         self.assertEqual(self.refused(over, "SAVE_CONFIG").reason, "command")
         self.assertEqual(self.refused(self.end + 2, "PRINT_END", "M84").detail, "start_end")

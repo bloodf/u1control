@@ -259,6 +259,10 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         except P.agent.JobError as e:
             raise P.bridge.Refused(409, str(e)) from None
         options = P.get_store(None).effective()
+        # Changed by an experimental feature: never where multiACE routes, its preflight on or off. multiACE switched on
+        # during the upload is a changed toolhead map (_recheck_after_upload): nothing is started then either.
+        if P.u1.multiace(view) and towerless_ops.rewritten_file(path):
+            raise P.bridge.Refused(409, P.tr(towerless_ops.ACE_NOW))
         # Send stores the file as sliced: the multiACE preparation is Print's
         head_preflight = start and P.multiace_preflight.enabled(options, view)
         if start and P.bridge.has_preflight(path) and not head_preflight:
@@ -560,12 +564,15 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                 raise P.PrinterError(P.tr(SCHEDULE_USED))
             # The U1 clears the toolhead map and print options when a print ends: a second Print of this file sends
             # again what the first one sent (setup_sent_line), never into a running print
+            towerless_ops.refuse_multiace(towerless_ops.rewritten(lines), view)
             sent = P.setup_sent(lines)
             script = P.u1.preprint_script(*sent) if sent and not P.u1.machine_busy(view) else ""
             if not script:
                 return P.tr("U1 print setup already done for this G-code; nothing sent again")
             P.run_off_thread(lambda: client.gcode(script))
             return P.tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
+        if towerless_ops.rewritten(lines):   # changed for a send that never got its toolhead map: the window can't undo it
+            raise P.PrinterError(P.tr(towerless_ops.ALREADY))
         filaments = P.gcode.filaments(lines, cfg)
         heads = view["heads"]
         ace = P.u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
@@ -622,6 +629,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             lines, notes = towerless_ops.apply(lines, cfg, options, choice, mapping, P.VERSION, P.log)
             tell_experiments(notes)
         now = P._still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
+        towerless_ops.refuse_multiace(towerless_ops.rewritten(lines), now)
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)
         filename = P.clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
@@ -674,7 +682,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             "others": P.settings.other_labels(known, tracked),
             "spoolman_url": P.clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
-        towerless_ops.remember_tower(P.service(), options, choice, filename)
+        towerless_ops.remember_tower(P.service(), options, choice, P.usage.printer_ident(tracked), filename)
         if elsewhere and busy:
             raise P.SentElsewhere(P.agent.busy_stored(name or client.address, now))
         if elsewhere:
@@ -879,8 +887,9 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     pa_later = None if multiace else P.Later(lambda: P.setup_pa(view["heads"], seen, client))
     top = P.Later(lambda: P.preview.top_view(lines), name="u1control-preview")
     # Settings > Printing > Experimental: read beside the top view, only when one of its features is on
-    trial = P.Later(lambda: towerless_ops.preview(lines, cfg, options, P._service, host, P.settings.same_printer, multiace,
-                                                  P.log), name="u1control-towerless") if towerless_ops.wanted(options) else None
+    dry = towerless_ops.DryRuns(lines, cfg, options, lambda at: towerless_ops.seconds(P._service, at, P.settings.same_printer),
+                                P.log) if towerless_ops.wanted(options) else None
+    trial = P.Later(lambda: dry.preview(host, mapping, multiace), name="u1control-towerless") if dry is not None else None
     job = P.setup_job(lines, cfg, name, client, top_view=False)
     commands = known if known is not None else P.printer_commands(client, asking)
     saved = options["prefs"] if options["remember_print_options"] else {}
@@ -890,7 +899,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
               "spools": spools, "remember": bool(options["remember_print_options"]),
               "features": P.u1.features(commands), "tags": P.rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "ace_mode": (view.get("ace") or {}).get("mode"), "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
-              "ui_theme": options["ui_theme"], "top_view": top, "trial": trial, "options": options, "commands": commands,
+              "ui_theme": options["ui_theme"], "top_view": top, "trial": trial, "dry": dry, "options": options, "commands": commands,
               "printers": list(printers), "printer_index": printer_index,
               "printer_schedule": wave7_ops.schedules_itself(P._service, host, P.settings.same_printer)}
     basic = {p[0] for p in P.u1.PREFERENCES if p[4]}
@@ -921,6 +930,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
         # bloodf print_schedule: the printer keeps the start (it survives a restart); no wait in the G-code
         choice = {**choice, "printer_schedule": True, "start_at": round(P.time.time() + choice["delay_s"], 1)}
     if trial is not None:
+        choice["swap_s"] = dry.seconds(picked)[1][0]      # the send works with the times the window showed
         with contextlib.suppress(Exception):   # a file still being read when the user sent it: its tower stays unknown
             choice["tower_box"] = trial.result(timeout=0.1).get("tower_box")
     return {"commands": commands, **choice}   # remembered by the caller once the print was accepted
@@ -1126,6 +1136,31 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 if printers:   # a picked printer that doesn't answer: the window says so, Send stays off
                     window_box[0].post({"printer_offline": asked["i"]})
 
+    again, retry = {}, threading.Event()   # the dry run the page asked for last: another printer or toolhead picked
+
+    def trier():
+        while not stop.is_set():
+            if not retry.wait(0.5):
+                continue
+            retry.clear()
+            asked = dict(again)
+            own = info.get(asked["i"]) or data
+            try:
+                view = extras["dry"].preview(asked["host"], asked["map"], own["multiace"])
+            except Exception as e:
+                P.log("print setup: experimental features not read (%r)" % e)
+                view = {}
+            if not retry.is_set() and not stop.is_set():
+                with contextlib.suppress(Exception):      # the window closed meanwhile
+                    window_box[0].post({"experimental": view, "trial": asked["id"]})
+
+    def ask_trial(msg):
+        """{"trial": id, "map": {filament: toolhead}}: the page's preview no longer fits what it shows."""
+        chosen = msg.get("map") if isinstance(msg.get("map"), dict) else {}
+        picks = {int(f): t for f, t in chosen.items() if str(f).isascii() and str(f).isdigit() and type(t) is int and int(f) in mapping}
+        again.update(id=msg["trial"], i=cur["i"], host=cur["host"], map={**mapping, **picks})
+        retry.set()
+
     def on_message(msg):
         if not isinstance(msg, dict):
             return
@@ -1150,6 +1185,8 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 P.log("print setup: printer %s not picked (%s)" % (p["host"], e))
                 window_box[0].post({"printer_index": cur["i"]})
             wanted.set()
+        if type(msg.get("trial")) is int and window_box and extras.get("dry") is not None:
+            ask_trial(msg)
         if msg.get("refresh") and window_box:
             wanted.set()
         if msg.get("type") == "cmd" and window_box:
@@ -1182,6 +1219,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     if trial is not None:
         threading.Thread(target=P._post_top_view, args=(window, trial, page_ready, stop, "experimental"),
                          name="u1control-towerless-post", daemon=True).start()
+        threading.Thread(target=trier, name="u1control-towerless-again", daemon=True).start()
     started = P.time.monotonic()
     try:
         while not done.wait(0.25):  # never wait forever on a window the UI thread never shows

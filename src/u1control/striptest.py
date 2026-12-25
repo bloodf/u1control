@@ -12,13 +12,22 @@ import re
 
 import gcode
 import swapless
-from towerless import MARK, PRIME_FEED, SWAP_S, SWAPLESS_MARK, TOWER_TYPES, Refused, _fmt, _per_tool, check_common
+import u1
+from towerless import BED, MARK, PRIME_FEED, START, SWAP_S, SWAPLESS_MARK, TOWER_TYPES, Machine, Refused, _fmt, _per_tool, _words, \
+    body_span, check_common, command, feature
 
 LENGTH, LINES, PITCH, WIDTH = 50.0, 6, 0.45, 0.5     # one strip, mm
 X0, Y0, COLUMN, ROW, COLUMNS, ROWS = 12.0, 22.0, 62.0, 5.2, 4, 44
 SAFE = (5.0, 5.0, 265.0, 265.0)                      # where the strips' part of the file may move, on a 270 x 270 bed
 FEED, SLOW_FEED = 3000, 1500                         # mm/min
 PREHEAT_S = 30.0
+HEAD_MM = 25.0                                       # filament one line of the start G-code may feed (its own line: 15 mm)
+HEAD_Z = 50.0
+END = ("PRINT_END", "TIMELAPSE_STOP", "M73")         # what the U1 profiles write behind the last layer
+PHYSICAL = {   # settings a wrong number of which would feed or heat wrongly: (lowest, highest)
+    "filament_diameter": (1.65, 1.85), "filament_flow_ratio": (0.7, 1.3), "retraction_length": (0.1, 5.0),
+    "retract_length_toolchange": (0.5, 20.0),
+}
 TREATMENTS = {   # what is different about the tool change before a strip
     "first": {},                          # a tool's first use: not measured
     "none": {},                           # as the slicer does it
@@ -78,22 +87,97 @@ def _seconds(feed):
     return LINES * LENGTH / (feed / 60.0) + 1.5
 
 
+def physical(cfg, key, tool):
+    """A tool's number of PHYSICAL; a missing or impossible one is refused, never guessed."""
+    value = _per_tool(cfg, key, tool, None)
+    if value is None or not PHYSICAL[key][0] <= value <= PHYSICAL[key][1]:
+        raise Refused("structure", key)
+    return value
+
+
+def printing_temperature(cfg, tool):
+    """The first layer's temperature of a filament, its general one when the profile leaves that at 0."""
+    value = _per_tool(cfg, "nozzle_temperature_initial_layer", tool, None) or _per_tool(cfg, "nozzle_temperature", tool, None)
+    if value is None or not 150 <= value <= u1.HOTEND_MAX:
+        raise Refused("structure", "temperature")
+    return round(value)
+
+
+def ceilings(lines, cfg):
+    """{tool: the highest temperature its own filament's settings name and the file really asks of that tool}: neither
+    the start nor a strip goes above its own, whatever another tool prints at."""
+    out, tool = {}, 0
+    for line in lines:
+        text = command(line) if line.lstrip()[:1] in "TMtm" else ""
+        if m := gcode.TOOL_RE.match(text):
+            tool = int(m.group(1))
+        elif text.startswith(("M104 ", "M109 ")):
+            w = _words(text)
+            t = int(w.get("T", tool))
+            out[t] = max(out.get(t, 0.0), w.get("S", 0.0))
+    named = {t: max(printing_temperature(cfg, t), _per_tool(cfg, "nozzle_temperature", t, 0.0)) for t in out}
+    return {t: min(v, named[t], u1.HOTEND_MAX) for t, v in out.items()}
+
+
+def boundary(head, tail, highest):
+    """The start and end copied from the user's file hold only what the U1 profiles write, inside the bed and below each
+    tool's own highest temperature."""
+    x = y = z = 0.0
+    relative, tool = None, 0
+    for line in head:
+        text = command(line)
+        name = text.split(" ", 1)[0]
+        if not name:
+            continue
+        if name not in START:
+            raise Refused("command", name[:40])
+        if name in ("G90", "G91"):
+            relative = name == "G91"
+        elif gcode.TOOL_RE.match(text):
+            tool = int(name[1:])
+        elif name in ("G0", "G1"):
+            w = _words(text)
+            if set(w) - set("XYZEF") or relative is None and set(w) & set("XYZ") or relative and set(w) & set("XYE"):
+                raise Refused("command", line.strip()[:40])
+            if relative:
+                z += w.get("Z", 0.0)
+            else:
+                x, y, z = w.get("X", x), w.get("Y", y), w.get("Z", z)
+            if not (0 <= x <= BED and 0 <= y <= BED and 0 <= z <= HEAD_Z):
+                raise Refused("outside", line.strip()[:40])
+            if abs(w.get("E", 0.0)) > HEAD_MM:
+                raise Refused("command", line.strip()[:40])
+        elif name in ("M104", "M109", "M140", "M190"):
+            w = _words(text)
+            most = u1.BED_MAX if name in ("M140", "M190") else highest.get(int(w.get("T", tool)), 0.0)
+            if not 0 <= w.get("S", 0.0) <= most:
+                raise Refused("command", line.strip()[:40])
+    for line in tail:
+        name = command(line).split(" ", 1)[0]
+        if name and name not in END:
+            raise Refused("command", name[:40])
+
+
 def template(lines, cfg):
     """What a real file gives the test: (start, first layer's opening lines, end, facts); raises Refused."""
     check_common(lines, cfg)
+    if any(l.startswith((MARK, SWAPLESS_MARK)) for l in lines if l[:1] == ";"):
+        raise Refused("processed")
     if any(l.startswith("; multiACE processed:") for l in lines if l[:1] == ";"):
         raise Refused("multiace")
-    if any((m := re.match(r";\s*TYPE:\s*(.+?)\s*$", l)) and m.group(1) in TOWER_TYPES for l in lines if l[:1] == ";"):
+    if any(feature(l) in TOWER_TYPES for l in lines if l[:1] == ";"):
         raise Refused("tower_on")
-    first, end = swapless.body_span(lines)
+    first, end = body_span(lines)
     head = gcode.apply_schedule(lines[:first], 0)
     if not any(l.startswith("PRINT_START") for l in head):
         raise Refused("structure", "PRINT_START")
     fed = {int(n) for l in head for n in re.findall(r"^SM_PRINT_AUTO_FEED EXTRUDER=(\d+)", l)}
     if fed != {0, 1, 2, 3} or set(gcode.used_tools(lines)) != fed:
         raise Refused("tools")
-    if set(gcode.split_list(cfg.get("nozzle_diameter"), numeric=True)) != {"0.4"}:
+    if gcode.split_list(cfg.get("nozzle_diameter"), numeric=True) != ["0.4"] * u1.TOOLHEADS:     # each one named
         raise Refused("nozzle")
+    highest = ceilings(lines, cfg)
+    boundary(head, lines[end:], highest)
     chunks, facts = swapless.read(lines, first, end)
     blocks = {}
     for k, c in enumerate(chunks):
@@ -105,7 +189,7 @@ def template(lines, cfg):
     z = chunks[0].z
     if not 0.1 <= z <= 0.4:
         raise Refused("structure", "Z")
-    return head, opening, lines[end:], {"tool": facts["first_tool"], "blocks": blocks, "z": z}
+    return head, opening, lines[end:], {"tool": facts["first_tool"], "blocks": blocks, "z": z, "highest": highest}
 
 
 def build(lines, cfg, mode="quick", version="0"):
@@ -117,21 +201,17 @@ def build(lines, cfg, mode="quick", version="0"):
     tools = [initial] + [t for t in range(4) if t != initial]
     uses, z = plan(tools, mode), facts["z"]
 
-    def number(key, tool, default):
-        return _per_tool(cfg, key, tool, default)
-
-    temp = {t: round(number("nozzle_temperature_initial_layer", t, None) or number("nozzle_temperature", t, None) or 0)
-            for t in tools}
-    if any(not 150 <= v <= 320 for v in temp.values()):
+    temp = {t: printing_temperature(cfg, t) for t in tools}
+    if any(temp[t] > facts["highest"].get(t, 0.0) for t in tools):
         raise Refused("structure", "temperature")
-    away = {t: min(number("retract_length_toolchange", t, 10.0), 12.0) for t in tools}
-    normal = {t: min(number("retraction_length", t, 1.5), 5.0) for t in tools}
+    away = {t: min(physical(cfg, "retract_length_toolchange", t), 12.0) for t in tools}
+    normal = {t: physical(cfg, "retraction_length", t) for t in tools}
     delta = gcode.split_list(cfg.get("standby_temperature_delta"), numeric=True)
-    cool = float(delta[0]) if delta and re.fullmatch(r"-?\d+(\.\d+)?", delta[0]) else -150.0
+    cool = min(float(delta[0]), 0.0) if delta and re.fullmatch(r"-?\d+(\.\d+)?", delta[0]) else -150.0
     if gcode.split_list(cfg.get("ooze_prevention"), numeric=True)[:1] == ["0"]:
         cool = 0.0
     area = (WIDTH - z) * z + math.pi * z * z / 4
-    per_mm = {t: area / (math.pi * number("filament_diameter", t, 1.75) ** 2 / 4) * number("filament_flow_ratio", t, 0.98)
+    per_mm = {t: area / (math.pi * physical(cfg, "filament_diameter", t) ** 2 / 4) * physical(cfg, "filament_flow_ratio", t)
               for t in tools}
     later = {}
     for u in reversed(uses):       # how a tool is parked depends on its next strip
@@ -195,7 +275,7 @@ def build(lines, cfg, mode="quick", version="0"):
     legend = {"mode": mode, "minutes": minutes - 10, "bed": 270, "length": LENGTH, "height": round((LINES - 1) * PITCH + WIDTH, 2),
               "temps": [temp[t] for t in range(4)],
               "strips": [{k: u[k] for k in ("n", "tool", "treat", "measured", "column", "row", "x", "y", "idle")} for u in uses]}
-    check(out, lines, cfg, uses, facts, temp, per_mm)
+    check(out, lines, cfg, uses, z)
     return out, legend
 
 
@@ -234,46 +314,63 @@ def _without_thumbnails(lines):
     return out
 
 
-def check(new, source, cfg, uses, facts, temp, per_mm):
-    """Read the test back from its text and refuse it when anything is out of place."""
-    first, end = swapless.body_span(new)
+def check(new, source, cfg, uses, z):
+    """Read the test back from its text and refuse it when anything is out of place. Temperatures and amounts are worked
+    out again from the settings and from the moves themselves, not taken from build()."""
+    first, end = body_span(new)
     if any(l.startswith(("M140", "M190", "SDCARD", "M24")) for l in new[first:end]):
         raise Refused("verify", "command")
     if [l for l in new[end:] if l.strip() and l[:1] != ";"] != \
-            [l for l in source[swapless.body_span(source)[1]:] if l.strip() and l[:1] != ";"]:
+            [l for l in source[body_span(source)[1]:] if l.strip() and l[:1] != ";"]:
         raise Refused("verify", "start_end")
-    limit = max(swapless._words(l).get("S", 0.0) for l in source if l.startswith(("M104", "M109")))
-    m, fresh = swapless.Machine().start(new[:first]), True
-    top, plastic, strips = facts["z"] + 8, {}, 0
-    extra = dict.fromkeys(temp, 0.0)
+    highest = ceilings(source, cfg)
+    boundary(new[:first], new[end:], highest)
+    tools = range(u1.TOOLHEADS)
+    temp = {t: printing_temperature(cfg, t) for t in tools}
+    # mm of filament for 1 mm of a line that fills its whole width and height; a real one, rounded, needs 80 to 100 % of it
+    full = {t: WIDTH * z * physical(cfg, "filament_flow_ratio", t) / (math.pi * physical(cfg, "filament_diameter", t) ** 2 / 4)
+            for t in tools}
+    m, fresh = Machine().start(new[:first]), True
+    top, strips, there = z + 8, 0, False
+    drawn, fed = [0.0] * len(uses), [0.0] * len(uses)
+    extra = dict.fromkeys(tools, 0.0)
     for line in new[first:end]:
         tool = m.tool
-        kind = m.step(line)       # an unknown command raises here
+        kind = m.step(line)       # an unknown command, or a move off the bed, raises here
         if kind in "XEG":
-            if {"X", "Y"} & set(m.word) and not (SAFE[0] <= m.x <= SAFE[2] and SAFE[1] <= m.y <= SAFE[3]):
+            box = m.box()
+            if not there and kind == "G" and not m.lost and {"X", "Y"} & set(m.word):      # from the start G-code's own line
+                there, box = True, (m.x, m.y, m.x, m.y)
+            if there and not (SAFE[0] <= box[0] and SAFE[1] <= box[1] and box[2] <= SAFE[2] and box[3] <= SAFE[3]):
                 raise Refused("verify", "outside")
-            if not 0 < m.z <= top or kind == "X" and abs(m.z - facts["z"]) > 1e-6:
+            if not 0 < m.z <= top or kind == "X" and abs(m.z - z) > 1e-6:
                 raise Refused("verify", "height")
             if not -12.5 <= m.fed.get(m.tool, 0.0) - extra[m.tool] <= 2.05:
                 raise Refused("verify", "retraction")
-        if kind == "X":
-            if m.lost or not m.ready.get(m.tool, True) or abs(m.temp.get(m.tool, 0.0) - temp[m.tool]) > 0.5:
+            if m.word.get("E", 0.0) > 0 and (not m.warm(m.tool) or abs(m.temp.get(m.tool, 0.0) - temp[m.tool]) > 0.5):
                 raise Refused("verify", "temperature")
+        if kind == "X":
+            if not there or m.lost:
+                raise Refused("verify", "outside")
             if fresh:                 # every strip starts with the filament just where its treatment says
                 extra[m.tool] += TREATMENTS[uses[strips]["treat"]].get("extra", 0.0)
                 fresh = False
             if m.tool != uses[strips]["tool"] or abs(m.fed.get(m.tool, 0.0) - extra[m.tool]) > 0.01:
                 raise Refused("verify", "retraction")
-            plastic[m.tool] = plastic.get(m.tool, 0.0) + m.word["E"]
+            long, e = m.length(), m.word["E"]
+            if long > LENGTH + 0.01 or not 0.8 * full[m.tool] * long - 1e-4 <= e <= full[m.tool] * long + 1e-4:
+                raise Refused("verify", "E")
+            drawn[strips] += long
+            fed[strips] += e
         elif kind == "T" and m.tool != tool:
             strips, fresh = strips + 1, True
             if strips >= len(uses):
                 raise Refused("verify", "strips")
-        elif kind == "C" and any(v > limit for v in m.temp.values()):
+        elif kind == "C" and any(v > highest.get(t, 0.0) for t, v in m.temp.items()):      # each tool against its own
             raise Refused("verify", "temperature")
-    if strips != len(uses) - 1 or set(plastic) != set(temp):
+    if strips != len(uses) - 1:
         raise Refused("verify", "strips")
-    for t in plastic:
-        mine = sum(u["tool"] == t for u in uses)
-        if abs(plastic[t] - mine * (LINES * LENGTH + (LINES - 1) * PITCH) * per_mm[t]) > 0.05 * mine:
-            raise Refused("verify", "E")
+    if any(abs(v - LINES * LENGTH - (LINES - 1) * PITCH) > 0.1 for v in drawn):
+        raise Refused("verify", "strips")
+    if any(max(mine) - min(mine) > 0.05 for t in tools if (mine := [e for e, u in zip(fed, uses, strict=True) if u["tool"] == t])):
+        raise Refused("verify", "E")

@@ -7,6 +7,31 @@ def _t(pt, es, de, zh, pl, cs, ru):
 
 
 TOWERLESS = {
+    "Swap times not reset: another OrcaSlicer window is saving them. Try again.": _t(
+        "Tempos de troca não zerados: outra janela do OrcaSlicer está salvando. Tente de novo.",
+        "Tiempos de cambio no restablecidos: otra ventana de OrcaSlicer los está guardando. Inténtelo de nuevo.",
+        "Wechselzeiten nicht zurückgesetzt: Ein anderes OrcaSlicer-Fenster speichert sie gerade. Versuchen Sie es erneut.",
+        "换头时间未重置：另一个 OrcaSlicer 窗口正在保存。请重试。",
+        "Nie wyzerowano czasów zmian: zapisuje je inne okno OrcaSlicer. Spróbuj ponownie.",
+        "Časy výměn se nevynulovaly: právě je ukládá jiné okno OrcaSliceru. Zkus to znovu.",
+        "Время смен не сброшено: его сохраняет другое окно OrcaSlicer. Попробуйте ещё раз."),
+    "this G-code was already changed by an experimental feature; slice it again. Nothing was sent": _t(
+        "este G-code já foi alterado por um recurso experimental; fatie de novo. Nada foi enviado",
+        "este G-code ya fue modificado por una función experimental; lamínelo de nuevo. No se envió nada",
+        "dieser G-Code wurde schon von einer experimentellen Funktion geändert; slicen Sie erneut. Nichts wurde gesendet",
+        "此 G-code 已被实验功能修改过；请重新切片。未发送任何内容",
+        "ten G-code został już zmieniony przez funkcję eksperymentalną; potnij go ponownie. Nic nie wysłano",
+        "tenhle G-code už změnila experimentální funkce; slicuj ho znovu. Nic se neposlalo",
+        "этот G-code уже изменён экспериментальной функцией; нарежьте заново. Ничего не отправлено"),
+    "multiACE routes the filaments now, and an experimental feature changed this G-code for a U1 without it; slice it again": _t(
+        "o multiACE agora direciona os filamentos, e um recurso experimental alterou este G-code para uma U1 sem ele; fatie de novo",
+        "multiACE dirige ahora los filamentos, y una función experimental modificó este G-code para una U1 sin él; lamínelo de nuevo",
+        "multiACE verteilt jetzt die Filamente, und eine experimentelle Funktion hat diesen G-Code für einen U1 ohne multiACE geändert; "
+        "slicen Sie erneut",
+        "现在由 multiACE 分配耗材，而实验功能是按没有 multiACE 的 U1 修改此 G-code 的；请重新切片",
+        "multiACE kieruje teraz filamentami, a funkcja eksperymentalna zmieniła ten G-code dla U1 bez niego; potnij go ponownie",
+        "filamenty teď řídí multiACE a experimentální funkce upravila tenhle G-code pro U1 bez něj; slicuj ho znovu",
+        "теперь филамент распределяет multiACE, а экспериментальная функция изменила этот G-code для U1 без него; нарежьте заново"),
     "confirm the strip test's warning first; nothing was written": _t(
         "confirme primeiro o aviso do teste de tiras; nada foi gravado",
         "confirme primero el aviso de la prueba de tiras; no se escribió nada",

@@ -1033,7 +1033,7 @@ class U1Agent(P.pa.PrinterAgentBase):
                 "printer_name": P.job_label(tracked, printer_name, options, known), "others": others,
                 "spoolman_url": P.clean(options.get("spoolman_url")),
                 "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
-            towerless_ops.remember_tower(P.service(), options, job.get("choice"), job["filename"])
+            towerless_ops.remember_tower(P.service(), options, job.get("choice"), P.usage.printer_ident(tracked), job["filename"])
         except Exception as e:   # the print runs; only the filament booking is lost
             P.log("agent: filament use not recorded: %r" % e)
         self._wake.set()

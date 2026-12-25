@@ -5,13 +5,15 @@ and striptest.py. With every setting off nothing here runs.
 
 import contextlib
 import os
+import threading
 
+import cloudlink
 import gcode
 import striptest
 import swapless
 import towerless
 import u1
-from files import _safe_path
+from files import FILE_CHANGED, _safe_path
 from i18n import tr
 from moonraker import PrinterError
 
@@ -22,6 +24,9 @@ NOT_CONFIRMED = "confirm the strip test's warning first; nothing was written"
 DIAGNOSTICS_OFF = "turn on tower diagnostics in Settings first"
 NO_FOLDER = "no storage folder"
 STRIP_REFUSED = "strip test not created: %s"
+NOT_RESET = "Swap times not reset: another OrcaSlicer window is saving them. Try again."
+ALREADY = "this G-code was already changed by an experimental feature; slice it again. Nothing was sent"
+ACE_NOW = "multiACE routes the filaments now, and an experimental feature changed this G-code for a U1 without it; slice it again"
 
 REASONS = {   # towerless.Refused.reason -> what the page and the notices say
     "not_u1": "the G-code was not sliced for a Snapmaker U1",
@@ -67,7 +72,7 @@ def material_kinds(filaments, heads, spools=None):
                       if h.get("loaded") else "unknown" for t, h in enumerate(heads)]}
 
 
-def _seconds(svc, host, same_printer):
+def seconds(svc, host, same_printer):
     """((tower seconds, measured), (swap seconds, measured)) for this printer."""
     target = getattr(svc, "target", None)
     if target is None or not same_printer(target.host, host):
@@ -75,21 +80,41 @@ def _seconds(svc, host, same_printer):
     return svc.swaps.tower_seconds(target.job_ident), svc.swaps.swap_seconds(target.job_ident)
 
 
-def _attempt(work, log, what):
-    """One dry run: its report, or why the file does not qualify. A bug here never costs the user the print."""
-    try:
-        return work()
-    except towerless.Refused as e:
-        log("%s not offered: %s" % (what, e))
-        return {"why": reason(e)}
-    except Exception as e:
-        log("%s failed: %r" % (what, e))
-        return {"why": tr(REASONS["structure"])}
+def transform(lines, cfg, options, picked, mapping, swap_s=towerless.SWAP_S, version="0", multiace=False, log=_print):
+    """The one way a file is changed, for the dry run Print Setup shows and for the print it sends: SwapLess first, the
+    in-part prime on its result. Returns (lines, {feature: its report, or {"why": text}}) for the features picked.
+
+    When SwapLess was picked and fails, the in-part prime does not run either: the lines come back as sliced, not as a
+    mix nobody saw in the dry run. A bug in here never costs the user the print."""
+    out, reports = lines, {}
+    steps = (("swapless", SWAPLESS, lambda: swapless.rewrite(out, cfg, options, version, swap_s)),
+             ("inpart", INPART, lambda: towerless.inpart_prime(out, cfg, options["inpart_prime_max_mm"], version, swap_s)))
+    for key, setting, work in steps:
+        if picked.get(key) is not True or options.get(setting) is not True:
+            continue
+        if "why" in reports.get("swapless", {}):
+            reports[key] = reports["swapless"]
+            continue
+        try:
+            if multiace:
+                raise towerless.Refused("multiace")
+            if len(set(mapping.values())) < len(mapping):
+                raise towerless.Refused("mapping")
+            out, reports[key] = work()
+        except towerless.Refused as e:
+            log("%s refused: %s" % (key, e))
+            reports[key] = {"why": reason(e)}
+        except Exception as e:
+            log("%s failed: %r" % (key, e))
+            reports[key] = {"why": tr(REASONS["structure"])}
+    return out, reports
 
 
-def preview(lines, cfg, options, svc=None, host="", same_printer=lambda a, b: a == b, multiace=False, log=_print):
-    """What Print Setup shows for this job; reads only. Keys exist for the features turned on in Settings."""
-    (tower_s, tower_measured), (swap_s, _) = _seconds(svc, host, same_printer)
+def preview(lines, cfg, options, times=((towerless.TOWER_S, False), (towerless.SWAP_S, False)), mapping=None, multiace=False,
+            log=_print):
+    """What Print Setup shows for this job; reads only. Keys exist for the features turned on in Settings. times: the
+    printer's seconds(); mapping: the toolheads picked now."""
+    (tower_s, tower_measured), (swap_s, _) = times
     out = {}
     if options.get(HINT) is True or options.get(DIAGNOSTICS) is True:
         try:
@@ -100,24 +125,38 @@ def preview(lines, cfg, options, svc=None, host="", same_printer=lambda a, b: a 
         out["tower_box"] = found and found["tower_box"]
         if options.get(HINT) is True:
             out["savings"] = found
-    if multiace:
-        blocked = {"why": tr(REASONS["multiace"])}
-        out.update({k: blocked for k, key in (("swapless", SWAPLESS), ("inpart", INPART)) if options.get(key) is True})
-        return out
-    merged = lines
-    if options.get(SWAPLESS) is True:
-        def dry_run():
-            nonlocal merged
-            merged, report = swapless.rewrite(lines, cfg, options, swap_s=swap_s)
-            return report
-        out["swapless"] = _attempt(dry_run, log, "SwapLess")
-    if options.get(INPART) is True:
-        def prime(source):
-            return lambda: towerless.inpart_prime(source, cfg, options["inpart_prime_max_mm"], swap_s=swap_s)[1]
-        out["inpart"] = _attempt(prime(lines), log, "in-part prime")
-        if merged is not lines:
-            out["inpart_after"] = _attempt(prime(merged), log, "in-part prime")
+
+    def dry_run(source, key):
+        return transform(source, cfg, options, {key: True}, mapping or {}, swap_s, multiace=multiace, log=log)
+    merged, reports = dry_run(lines, "swapless")
+    out.update(reports)
+    out.update(dry_run(lines, "inpart")[1])
+    if merged is not lines and "inpart" in out:      # both on: what transform() does next with SwapLess's result
+        out["inpart_after"] = dry_run(merged, "inpart")[1]["inpart"]
     return out
+
+
+class DryRuns:
+    """The previews of one print setup window. A printer's times are read once, so what is shown is what is sent, and a
+    question already answered (another toolhead, the same printer) is not worked out again."""
+
+    def __init__(self, lines, cfg, options, times, log=_print):
+        self._job, self._times, self._log = (lines, cfg, options), times, log
+        self._lock, self._seen, self._done = threading.Lock(), {}, {}
+
+    def seconds(self, host):
+        with self._lock:
+            if host not in self._seen:
+                self._seen[host] = self._times(host)
+            return self._seen[host]
+
+    def preview(self, host, mapping, multiace):
+        times = self.seconds(host)
+        key = (times, bool(multiace), len(set(mapping.values())) < len(mapping))
+        with self._lock:         # a second question waits for the first one's answer, which is often its own
+            if key not in self._done:
+                self._done[key] = preview(*self._job, times, mapping, multiace, self._log)
+            return self._done[key]
 
 
 def chosen(answer, options):
@@ -128,38 +167,49 @@ def chosen(answer, options):
 
 
 def apply(lines, cfg, options, choice, mapping, version="0", log=_print):
-    """(lines to send, [what the user must know]). SwapLess first, the in-part prime on its result. Whatever does not
-    pass its own check is left out and said; the lines stay as they were."""
-    picked = (choice or {}).get("experimental") or {}
-    notes = []
-    if not any(picked.values()) or (choice or {}).get("multiace"):
-        return lines, notes
-
-    def step(what, work):
-        nonlocal lines
-        try:
-            if len(set(mapping.values())) < len(mapping):
-                raise towerless.Refused("mapping")
-            lines, report = work()
-            log("%s: %s" % (what, report))
-        except towerless.Refused as e:
-            log("%s refused: %s" % (what, e))
-            notes.append(tr("%s was left out: %s") % (what, reason(e)))
-        except Exception as e:
-            log("%s failed: %r" % (what, e))
-            notes.append(tr("%s was left out: %s") % (what, tr(REASONS["structure"])))
-
-    if picked.get("swapless") and options.get(SWAPLESS) is True:
-        step("SwapLess", lambda: swapless.rewrite(lines, cfg, options, version))
-    if picked.get("inpart") and options.get(INPART) is True:
-        step(tr("In-part prime"), lambda: towerless.inpart_prime(lines, cfg, options["inpart_prime_max_mm"], version))
-    return lines, notes
+    """(lines to send, [what the user must know]): transform() with this print's choice and the times its window showed.
+    Whatever does not pass its own check is left out and said; the lines stay as they were."""
+    choice = choice or {}
+    if choice.get("multiace"):
+        return lines, []
+    lines, reports = transform(lines, cfg, options, choice.get("experimental") or {}, mapping,
+                               choice.get("swap_s") or towerless.SWAP_S, version, log=log)
+    names = {"swapless": "SwapLess", "inpart": tr("In-part prime")}
+    for key, report in reports.items():
+        log("%s: %s" % (names[key], report))
+    return lines, [tr("%s was left out: %s") % (names[key], r["why"]) for key, r in reports.items() if "why" in r]
 
 
-def remember_tower(svc, options, choice, filename):
-    """The sent file's tower, so the status samples of its print can tell a tower visit from the change itself."""
+def rewritten(lines):
+    """The G-code was already changed by one of these features."""
+    return any(l.startswith((towerless.MARK, towerless.SWAPLESS_MARK)) for l in lines if l[:1] == ";")
+
+
+def rewritten_file(path):
+    """rewritten() for a file on disk: the marks stand right before its first layer, so nothing behind that is read."""
+    with open(path, "rb") as f:
+        for raw in f:
+            if raw[:1] == b";":
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if rewritten([line]):
+                    return True
+                if gcode.LAYER_RE.match(line):
+                    return False
+    return False
+
+
+def refuse_multiace(changed, view):
+    """A changed file is for a U1 whose toolheads hold one filament each: raises PrinterError when multiACE routes them
+    now, whatever its preflight setting says."""
+    if changed and u1.multiace(view):
+        raise PrinterError(tr(ACE_NOW))
+
+
+def remember_tower(svc, options, choice, printer, filename):
+    """The sent file's tower, so the status samples of its print can tell a tower visit from the change itself.
+    printer: usage.printer_ident of the U1 it went to."""
     if options.get(DIAGNOSTICS) is True and choice and "tower_box" in choice:
-        svc.swaps.remember_box(filename, choice["tower_box"])
+        svc.swaps.remember_box(printer, filename, choice["tower_box"])
 
 
 # ----------------------------------------------------------------------------------------------- the service
@@ -169,6 +219,7 @@ class TowerlessMixin:
 
     def _tl_setup(self, path):
         self.swaps = towerless.SwapStats(path, self.log)
+        self._strip_locks = {}     # printer -> one strip test at a time: its free name is taken before the next one looks
         self.experimental = dict   # plugin: experimental() -> the effective settings
 
     def _tl_on(self):
@@ -186,27 +237,36 @@ class TowerlessMixin:
 
     def cmd_swap_times_reset(self):
         _, _, target = self._snapshot()
-        if target is not None:
-            self.swaps.reset(target.job_ident)
+        if target is not None and not self.swaps.reset(target.job_ident):
+            raise PrinterError(tr(NOT_RESET))
         return {"reset": True}
 
-    def cmd_strip_test(self, path, mode="quick", confirmed=False):
+    def cmd_strip_test(self, path, mode="quick", confirmed=False, revision=None):
         """Build the strip test from a print that is on the U1 and store it there under a new name. It is never
-        started: the user does that, on an empty bed, after the warning this needs confirmed."""
+        started: the user does that, on an empty bed, after the warning this needs confirmed. revision: the file as the
+        Files list had it when it was picked."""
         if not self._tl_on():
             raise ValueError(tr(DIAGNOSTICS_OFF))
         if confirmed is not True:
             raise ValueError(tr(NOT_CONFIRMED))
+        if mode not in tuple(striptest.MODES):
+            raise ValueError(tr("unknown command"))
         path = _safe_path(path, ("gcodes",))
         client = self._client()
+        if getattr(client, "remote", False) is True:       # the template is read from the U1's own web server
+            raise PrinterError(tr(cloudlink.LAN_ONLY))
+        if not isinstance(revision, str) or not revision:
+            raise PrinterError(tr(FILE_CHANGED))
         with self.lock:
-            view = self.last_view or {}
+            view, target = self.last_view or {}, self.target
+            turn = self._strip_locks.setdefault(target.job_ident, threading.Lock())
         if u1.multiace(view):
             raise PrinterError(tr(STRIP_REFUSED) % tr(REASONS["multiace"]))
         folder = os.path.dirname(self.swaps.path or "")
         if not folder:
             raise PrinterError(tr(NO_FOLDER))
         work = os.path.join(folder, "strip-test-%s.gcode" % os.urandom(6).hex())
+        self._check_file(path, revision)
         try:
             client.download_to(path, lambda: open(work, "wb"), limit=TEMPLATE_LIMIT)
             lines, newline = gcode.read(work)
@@ -216,12 +276,16 @@ class TowerlessMixin:
                 self.log("strip test refused: %s" % e)
                 raise PrinterError(tr(STRIP_REFUSED) % reason(e)) from None
             gcode.write(work, new, newline)
-            files, dirs = self._names("gcodes")
-            n, name = 1, ""
-            while not name or name in files or name in dirs:
-                name = "U1 strip test %s%s.gcode" % (mode, " (%d)" % n if n > 1 else "")
-                n += 1
-            client.upload(work, name)
+            self._check_file(path, revision)        # still the file that was picked, not one saved over it meanwhile
+            with turn:
+                _, listing = self._file_listing("gcodes", extended=False)
+                if any(not isinstance(listing.get(k), list) for k in ("files", "dirs")):
+                    raise PrinterError(tr(FILE_CHANGED))       # no list, so no name is known to be free
+                files, dirs = self._names("gcodes", listing)
+                name = ""
+                while not name or name in files or name in dirs:       # another window's name is random too
+                    name = "U1 strip test %s %s.gcode" % (mode, os.urandom(4).hex())
+                client.upload(work, name)
         finally:
             with contextlib.suppress(OSError):
                 os.remove(work)

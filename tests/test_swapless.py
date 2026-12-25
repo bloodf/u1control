@@ -23,7 +23,7 @@ def plastic(lines):
     """Every printed line as the brief of the check has it: (tool, z, x0, y0, x1, y1, E), read apart from swapless.py."""
     out, tool, x, y, z, body, up = [], None, 0.0, 0.0, 0.0, False, False
     for line in lines:
-        body = body or line == ";LAYER_CHANGE"
+        body = body or line in (";LAYER_CHANGE", "; CHANGE_LAYER")
         if line.startswith("PRINT_END"):
             break
         if re.match(r"T\d", line):
@@ -71,6 +71,57 @@ class RewriteTests(unittest.TestCase):
         new, _ = rewrite(lines)
         self.assertEqual(sum(l.startswith("G3 ") for l in new), sum(l.startswith("G3 ") for l in lines))
         self.assertTrue(any(l.startswith("G3 ") for l in lines))
+
+    def test_the_files_own_tags_are_written_back(self):
+        lines = sliced("orca26", layers=5)
+        new, _ = rewrite(lines)
+        self.assertFalse([l for l in new if re.match(r";(TYPE|WIDTH|HEIGHT|Z):", l)])
+        self.assertEqual(sum(l.startswith("; CHANGE_LAYER") for l in new), 5)
+        self.assertEqual(sum(l.startswith("; Z_HEIGHT") for l in new), 5)
+        cfg = gcode.settings(lines)
+        self.assertEqual(refusal(self, swapless.rewrite, [l.replace("Sparse infill", "Prime tower") for l in lines], cfg, {}).reason, "tower_on")
+        for stop in ("; PAUSE_PRINTING", "; FEATURE: Custom", "; CUSTOM_GCODE"):
+            at = lines.index("; CHANGE_LAYER") + 40
+            self.assertEqual(refusal(self, swapless.rewrite, lines[:at] + [stop] + lines[at:], cfg, {}).reason, "custom")
+
+    def test_a_layer_a_colour_finishes_faster_than_it_may_cool_is_not_merged(self):
+        """Every part here takes a tool 1.4 to 2.4 s a layer. The limit is its own filament's; without one, OrcaSlicer's 5 s."""
+        for limit, merged in (("0,0,0,0", True), ("1,1,1,1", True), ("4,4,4,4", False), ("1,1,8,1", False)):
+            lines = sliced(layers=7, slow_down_layer_time=limit)
+            new, report = rewrite(lines)
+            with self.subTest(limit=limit):
+                self.assertEqual((report["windows"] > 0, report["short"]), (merged, 0 if merged else 6))
+                self.assertEqual(new is lines, not merged)
+        lines = [l for l in sliced(layers=7) if "slow_down_layer_time" not in l]
+        self.assertEqual(rewrite(lines)[1]["windows"], 0)
+        lines = sliced(layers=8, tops=[8, 8, 3, 8], slow_down_layer_time="1,1,8,1")   # T2 is slow to cool, but gone after 3 layers
+        report = rewrite(lines)[1]
+        self.assertGreater(report["windows"], 0)
+        self.assertEqual(report["short"], 2)
+
+    def test_a_heater_switched_off_in_standby_stays_off(self):
+        lines = [re.sub(r"^M104 S70 (T\d ;.*cooldown)", r"M104 S0 \1", l) for l in sliced(layers=9, at=CORNERS)]
+        cfg = {**gcode.settings(lines), "preheat_time": "0.1"}
+        with_long_rest, _ = swapless.rewrite(lines, cfg, {"swapless_batch": 4})
+        self.assertTrue(any(l.startswith("M104 S0 T") for l in with_long_rest[len(lines) // 3:]))
+        self.assertFalse([l for l in with_long_rest if l.startswith("M104 S70")])
+
+    def test_what_the_slicer_cooled_at_the_end_is_cooled(self):
+        """The new last tool is another one than the slicer's: all heaters still end as the slicer left them."""
+        lines = sliced(layers=6)
+        at = lines.index("M106 S0", len(lines) - 90)
+        last = next(int(l[1]) for l in reversed(lines) if re.match(r"T\d", l))
+        lines[at:at] = ["M104 S0 T%d" % t for t in range(4) if t != last]
+        new, report = rewrite(lines, batch=3)
+        self.assertLess(report["swaps_after"], report["swaps_before"])
+
+        def final(some):
+            m = swapless.Machine().start(some[:swapless.body_span(some)[0]])
+            for line in some[slice(*swapless.body_span(some))]:
+                m.step(line)
+            return m.tool, m.temp
+        self.assertEqual(final(new)[1], final(lines)[1])
+        self.assertEqual(sorted(final(new)[1].values()), [0, 0, 0, 220])
 
     def test_parts_too_close_are_blocked(self):
         lines = sliced(at=CLOSE)
@@ -122,6 +173,11 @@ class RewriteTests(unittest.TestCase):
                 ("custom", with_line(";PAUSE_PRINT")), ("custom", with_line(";TYPE:Custom")),
                 ("command", with_line("M600")), ("command", with_line("G28")), ("command", with_line("G92 X0")),
                 ("command", with_line("G1 X1 Q2")), ("command", with_line("SAVE_VARIABLE VARIABLE=a VALUE=1")),
+                ("command", with_line("G92")), ("command", with_line("g1 X5")), ("absolute_e", with_line(" m82 ; x")),
+                ("absolute_e", [l for l in good if l != "M83"]), ("structure", [l for l in good if l != "G90"]),
+                ("structure", [l if l != "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1" else "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=2" for l in good]),
+                ("structure", [l.replace("G1 Z1.5 F600", "G1 Z9 F600") for l in good]),
+                ("outside", with_line("G1 X280 Z100")),
                 ("tools", with_line("T4")), ("structure", [l for l in good if l != "PRINT_END"]),
                 ("structure", [l for l in good if l != ";LAYER_CHANGE"]),
                 ("structure", [l for l in good if l != "G91"]),
@@ -226,6 +282,27 @@ class VerifyTests(unittest.TestCase):
         if other[1] == y:
             self.assertEqual(self.refused(self.edit(i, near, home, self.new[i])), "travel")
 
+    def test_an_obstacle_stays_one_for_the_whole_print(self):
+        """A part 20 mm high, then the print goes on above it: far up there a way down beside it is still refused."""
+        head = self.lines[:swapless.body_span(self.lines)[0]]
+        pillar = [";LAYER_CHANGE", "G1 X150 Y20 Z20 F18000", ";TYPE:Outer wall", "G1 X160 Y20 E0.4", "G1 Z60",
+                  "G1 X220 Y200", "G1 X230 Y200 E0.4", "G1 Z61"]
+        for x, y, z, fault in ((150, 45, 1, "travel"), (150, 45, 19, "travel"), (150, 45, 25, None), (150, 120, 1, None)):
+            body = [*pillar, "G1 X%d Y%d" % (x, y), "G1 Z%d" % z]
+            trace = swapless.Trace(head + body, len(head), len(head) + len(body), 35.0)
+            with self.subTest(x=x, y=y, z=z):
+                self.assertEqual(trace.fault and trace.fault[0], fault)
+
+    def test_every_extrusion_needs_a_nozzle_that_was_waited_for(self):
+        i = next(k for k in range(self.at("T", 2), self.end) if self.new[k].startswith("G1 E10 F"))
+        tool = next(int(l[1]) for l in reversed(self.new[:i]) if re.match(r"T\d", l))
+        for lines in (["M104 S70 T%d" % tool, self.new[i], "M109 S220 T%d" % tool],                 # cold only while it de-retracts
+                      ["M104 S70 T%d" % tool, "M104 S220 T%d" % tool, self.new[i]]):
+            self.assertEqual(self.refused(self.edit(i, *lines)), "temperature")
+
+    def test_the_end_state_of_every_heater(self):
+        self.assertEqual(self.refused(self.edit(self.end, "M104 S0 T1", self.new[self.end])), "temperature")
+
     def test_height_between_colours(self):
         self.assertEqual(self.refused(self.new, {**self.opts, "swapless_max_dz_mm": 0.2}), "height")
 
@@ -275,6 +352,18 @@ class VerifyTests(unittest.TestCase):
     def test_the_printers_height(self):
         self.assertEqual(refusal(self, swapless.verify, self.lines, self.new, self.opts,
                                  {**self.cfg, "printable_height": "1"}).detail, "top")
+
+    def test_a_missing_height_is_the_u1s_own(self):
+        """0 or no printable_height is no licence: 270 mm holds, the lifts of a change and the hops included."""
+        low, high = (sliced(layers=5, base=z) for z in (250.0, 268.3))      # the last change lifts to 269.1 + 1.5
+        for value in ("0", "", None, "nan", "-1", "9999", "270.05"):
+            cfg = gcode.settings(low)
+            cfg.pop("printable_height")
+            if value is not None:
+                cfg["printable_height"] = value
+            with self.subTest(value=value):
+                self.assertGreater(swapless.rewrite(low, cfg, {})[1]["windows"], 0)
+                self.assertEqual(refusal(self, swapless.rewrite, high, cfg, {}).detail, "top")
 
 
 if __name__ == "__main__":

@@ -12,12 +12,14 @@ guess.
 
 import hashlib
 import math
+import re
 from array import array
+from bisect import insort
 
 import gcode
 import u1
+from towerless import BED, SWAP_S, SWAPLESS_MARK, TOWER_TYPES, Machine, Refused, _fmt, _per_tool, _words, body_span, check_common, command
 from towerless import MARK as TOWERLESS_MARK
-from towerless import SWAP_S, SWAPLESS_MARK, TOWER_TYPES, Refused, _fmt, _per_tool, check_common
 
 LIMITS = {   # setting: (lowest, highest, default); the settings store clamps with these too
     "swapless_batch": (2, 4, 2),
@@ -29,11 +31,15 @@ EPS = 1e-4
 CELL, WIDE, SHIFT = 2.5, 256, 60       # the bed as a grid of bits: cells of 2.5 mm, 256 to a row, 150 mm of margin
 SLACK = 1.0                            # mm added to the radius for what sampling a line can miss
 CHANGE_LIFT = 1.0                      # mm a tool change must be above everything printed
-IGNORED = ("SET_PRINT_STATS_INFO", "TIMELAPSE_TAKE_FRAME", "DEFECT_DETECTION_DETECT", "M400", "M73", "G17", "M140",
-           "SM_PRINT_PREEXTRUDE_FILAMENT")          # commands that move nothing and that the order does not change
+LAYER_TIME = 5.0                       # seconds: OrcaSlicer's own slow_down_layer_time, for a file that names none
 LAYER_KEEP = ("SET_PRINT_STATS_INFO", "TIMELAPSE_TAKE_FRAME", "DEFECT_DETECTION_DETECT", "M140", "G92")
-STOP = (";TYPE:Custom", "; CUSTOM_GCODE", ";CUSTOM_GCODE", "; MANUAL_TOOL_CHANGE", ";MANUAL_TOOL_CHANGE", ";PAUSE_PRINT",
-        "; PAUSE_PRINT", ";COLOR_CHANGE", "; COLOR_CHANGE")
+LAYER_TAG_RE = re.compile(r"^;\s*(?:Z:|Z_HEIGHT:|BEFORE_LAYER|AFTER_LAYER)")
+WIPE_RE = re.compile(r"^;\s*WIPE_(?:START|END)\b")
+NUM = r"-?\d*\.?\d+"
+CHANGE_RE = re.compile(   # a tool change as the U1 profiles of Snapmaker Orca and OrcaSlicer write it, its comments left out
+    rf"G91\nG1 Z({NUM}) F\d+\nG90\n(?:G1 F\d+\n)?(?:M10[49] (?:S{NUM} T\d|T\d S{NUM})\n)*M400\nT(\d)\n"
+    rf"(?:SET_VELOCITY_LIMIT ACCEL=\d+\n)?(?:SM_PRINT_PREEXTRUDE_FILAMENT INDEX=\d\n|G90\n|M106 (?:P\d )?S{NUM}\n"
+    rf"|M10[49] S{NUM} T\d\n|SET_PRESSURE_ADVANCE ADVANCE={NUM}(?:e-?\d+)?\n)*")
 
 
 def options(settings):
@@ -69,7 +75,7 @@ class Mask:
 
 def cell(x, y):
     i, j = int(x / CELL + SHIFT), int(y / CELL + SHIFT)
-    if not (SHIFT - 10 <= i < WIDE - SHIFT and SHIFT - 10 <= j < WIDE - SHIFT):
+    if not (SHIFT <= i < WIDE - SHIFT and SHIFT <= j < WIDE - SHIFT):
         raise Refused("outside", "X%s Y%s" % (_fmt(x, 1), _fmt(y, 1)))
     return j * WIDE + i
 
@@ -99,198 +105,31 @@ def grow(value, radius):
     return out
 
 
-# --------------------------------------------------------------------------------------- one printer, line by line
-
-def _words(line):
-    out = {}
-    try:
-        for word in (line.split(";", 1)[0] if ";" in line else line).split()[1:]:
-            out[word[0]] = float(word[1:])
-    except ValueError:
-        raise Refused("command", line.strip()[:40]) from None
-    return out
-
-
-def _params(line):
-    """KEY=value words of a Klipper command, in the order written."""
-    return dict(p.split("=", 1) for p in line.split(";", 1)[0].split()[1:] if "=" in p)
-
-
-class Machine:
-    """What the U1 would be doing after each line. step() returns the kind of line: 'X' plastic laid down, 'E' the
-    filament alone (retraction, its way back, a wipe), 'G' a travel, 'T' a tool change, ';' a comment, 'L' a new
-    layer, 'C' anything else. A command it does not know raises Refused."""
-
-    def __init__(self, tool=0):
-        self.x = self.y = self.z = 0.0
-        self.feed, self.tool = 1800.0, tool
-        self.relative = False
-        self.fans, self.accel, self.pa, self.temp, self.ready = {}, {}, {}, {}, {}
-        self.fed = {}                 # tool -> net filament that is not in a printed line: below 0 is retracted
-        self.kind = self.width = self.height = self.obj = ""
-        self.layer = -1
-        self.old = (0.0, 0.0, 0.0)
-        self.dt = 0.0
-        self.word = {}
-        self.lost = set()             # axes no line has named since the last tool change
-
-    def start(self, lines):
-        """The start G-code: only what it leaves behind matters, its macros are the printer's."""
-        for line in lines:
-            if line[:3] in ("G0 ", "G1 "):
-                w = _words(line)
-                self.x, self.y, self.z = w.get("X", self.x), w.get("Y", self.y), w.get("Z", self.z)
-                self.feed = w.get("F", self.feed)
-            elif line[:4] in ("M104", "M109", "M106", "M107") or line.startswith("SET_VELOCITY_LIMIT") \
-                    or line[:1] == "T" and gcode.TOOL_RE.match(line):
-                self.step(line)
-        return self
-
-    def step(self, line):
-        c = line[:1]
-        if c == "G":
-            return self._move(line)
-        if c == ";" or not line.strip():
-            if line.startswith(";TYPE:"):
-                self.kind = line[6:].strip()
-            elif line.startswith(";WIDTH:"):
-                self.width = line[7:].strip()
-            elif line.startswith(";HEIGHT:"):
-                self.height = line[8:].strip()
-            elif gcode.LAYER_RE.match(line):
-                self.layer += 1
-                return "L"
-            if line.startswith(STOP):
-                raise Refused("custom", line.strip()[:40])
-            return ";"
-        name = line.split(None, 1)[0]
-        if c == "T" and line[1:2].isdigit():
-            m = gcode.TOOL_RE.match(line)
-            if not m or int(m.group(1)) >= u1.TOOLHEADS:
-                raise Refused("tools", name[:40])
-            self.tool = int(m.group(1))
-            self.lost = {"X", "Y", "Z"}
-            return "T"
-        if name in ("M104", "M109"):
-            w = _words(line)
-            if "S" not in w:
-                raise Refused("command", line.strip()[:40])
-            t = int(w.get("T", self.tool))
-            if name == "M109":
-                self.ready[t] = True
-            elif w["S"] > self.temp.get(t, 0.0):
-                self.ready[t] = False
-            self.temp[t] = w["S"]
-        elif name in ("M106", "M107"):
-            w = _words(line)
-            self.fans[int(w.get("P", 0))] = 0.0 if name == "M107" else w.get("S", 255.0)
-        elif name == "SET_VELOCITY_LIMIT":
-            self.accel = {**self.accel, **_params(line)}
-        elif name == "SET_PRESSURE_ADVANCE":
-            p = _params(line)
-            if "EXTRUDER" in p:
-                raise Refused("command", line.strip()[:40])
-            self.pa[self.tool] = tuple(sorted(p.items()))
-        elif name == "EXCLUDE_OBJECT_START":
-            self.obj = _params(line).get("NAME", "")
-        elif name == "EXCLUDE_OBJECT_END":
-            self.obj = ""
-        elif name not in IGNORED:
-            raise Refused("command", name[:40])
-        return "C"
-
-    def _move(self, line):
-        name = line.split(None, 1)[0]
-        if name in ("G90", "G91"):
-            self.relative = name == "G91"
-            return "C"
-        if name == "G17":
-            return "C"
-        w = self.word = _words(line)
-        if name == "G92":
-            if set(w) - {"E"}:
-                raise Refused("command", line.strip()[:40])
-            return "C"
-        arc = name in ("G2", "G3")
-        if name not in ("G0", "G1") and not arc or set(w) - set("XYZEFIJP" if arc else "XYZEF"):
-            raise Refused("command", line.strip()[:40])
-        self.feed = w.get("F", self.feed)
-        e = w.get("E", 0.0)
-        x, y, z = self.old = (self.x, self.y, self.z)
-        if self.relative:
-            if e or arc:
-                raise Refused("command", line.strip()[:40])
-            nx, ny, nz = x + w.get("X", 0.0), y + w.get("Y", 0.0), z + w.get("Z", 0.0)
-        else:
-            nx, ny, nz = w.get("X", x), w.get("Y", y), w.get("Z", z)
-            if self.lost:
-                self.lost = self.lost - set(w)
-        self.x, self.y, self.z = nx, ny, nz
-        self.dt = max(math.dist(self.old, (nx, ny, nz)), abs(e)) * 60 / max(self.feed, 1.0)
-        if e > 0 and (nx != x or ny != y or arc):
-            if nz != z:
-                raise Refused("z_move")
-            return "X"
-        if e:
-            self.fed[self.tool] = self.fed.get(self.tool, 0.0) + e
-            return "E"
-        return "G" if nx != x or ny != y or nz != z or arc else "C"
-
-    def path(self):
-        """The last move as straight pieces [(x0, y0, x1, y1)], an arc along its own curve."""
-        (x0, y0, _), w = self.old, self.word
-        if "I" not in w and "J" not in w:
-            return [(x0, y0, self.x, self.y)]
-        cx, cy = x0 + w.get("I", 0.0), y0 + w.get("J", 0.0)
-        r = math.hypot(x0 - cx, y0 - cy)
-        n = max(8, int(2 * math.pi * r / CELL) + 1)     # the whole circle: never less than the arc
-        ring = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n)) for i in range(n + 1)]
-        return [(*ring[i], *ring[i + 1]) for i in range(n)] + [(x0, y0, x0, y0), (self.x, self.y, self.x, self.y)]
-
-    def state(self):
-        """What a printed line must not lose by being moved elsewhere in the file."""
-        return (self.feed, tuple(sorted(self.accel.items())), tuple(sorted(self.fans.items())), self.temp.get(self.tool),
-                self.pa.get(self.tool), self.kind, self.obj)
-
-
 # ------------------------------------------------------------------------------------------------ reading the file
 
 class Chunk:
     """What one tool prints without a break on one layer: the lines from its first to its last line of plastic."""
 
-    __slots__ = ("layer", "tool", "z", "first", "last", "at", "want", "fed", "mask", "wide", "time", "accel", "fans",
-                 "width", "height")
+    __slots__ = ("layer", "tool", "z", "first", "last", "at", "want", "fed", "mask", "wide", "time", "own", "accel", "fans",
+                 "tags")
 
     def __init__(self, m, first):
         self.layer, self.tool, self.z, self.first, self.last = m.layer, m.tool, m.z, first, first
-        self.at, self.mask, self.wide, self.time = m.old[:2], Mask(), 0, 0.0
-        self.accel, self.fans, self.width, self.height = dict(m.accel), dict(m.fans), m.width, m.height
+        self.at, self.mask, self.wide = m.old[:2], Mask(), 0
+        self.time = self.own = 0.0    # seconds until the next chunk, and only from the first to the last line of plastic
+        self.accel, self.fans, self.tags = dict(m.accel), dict(m.fans), dict(m.tags)
         self.want, self.fed = m.state(), m.fed.get(m.tool, 0.0)
-
-
-def body_span(lines):
-    """(first line of the first layer, the end G-code's first line); raises Refused."""
-    first = next((i for i, l in enumerate(lines) if l[:1] == ";" and gcode.LAYER_RE.match(l)), None)
-    end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("PRINT_END")), None)
-    if first is None or end is None or end < first:
-        raise Refused("structure", "LAYER_CHANGE" if first is None else "PRINT_END")
-    while end > first and not lines[end].startswith(";TYPE:Custom"):
-        if lines[end][:3] in ("G0 ", "G1 ") and "E" in lines[end]:
-            raise Refused("structure", "PRINT_END")
-        end -= 1
-    if end <= first:
-        raise Refused("structure", "PRINT_END")
-    return first, end
 
 
 def read(lines, first, end):
     """(chunks in printing order, what else the new order needs to know)."""
     m = Machine().start(lines[:first])
     chunks, chunk, swapped = [], None, False
-    facts = {"away": {}, "normal": {}, "back": {}, "pull": {}, "travel": 0.0, "temps": {}, "m73": [], "first_tool": m.tool}
+    facts = {"away": {}, "normal": {}, "back": {}, "pull": {}, "travel": 0.0, "standby": {}, "m73": [], "first_tool": m.tool}
+    parked = {}                       # tool -> what it was cooled to since it last printed
     for i in range(first, end):
         line = lines[i]
-        tool, fed = m.tool, m.fed.get(m.tool, 0.0)
+        tool, fed, hot = m.tool, m.fed.get(m.tool, 0.0), dict(m.temp) if line.startswith("M104") else {}
         kind = m.step(line)
         if kind == "X":
             if m.kind in TOWER_TYPES:
@@ -300,10 +139,13 @@ def read(lines, first, end):
                 chunks.append(chunk)
             elif chunk.z != m.z:
                 raise Refused("z_move")
+            if m.tool in parked:          # it was needed again, so this is a standby and not the end of its work
+                facts["standby"].setdefault(m.tool, set()).add(parked.pop(m.tool))
             chunk.last, swapped = i, False
             for piece in m.path():
                 chunk.mask.line(*piece)
             chunk.time += m.dt
+            chunk.own = chunk.time
         elif kind == "E":
             if m.word["E"] < 0:
                 if not {"X", "Y"} & set(m.word):      # a wipe has its own speed
@@ -324,8 +166,10 @@ def read(lines, first, end):
                 facts["away"][tool] = -fed
         if line.startswith("M73"):
             facts["m73"].append(line)
-        elif line.startswith(("M104", "M109")):
-            facts["temps"].setdefault(int(_words(line).get("T", m.tool)), set()).add(m.temp[int(_words(line).get("T", m.tool))])
+        elif line.startswith("M104"):
+            t = int(_words(line).get("T", m.tool))
+            if m.temp[t] < hot.get(t, 0.0) - 20:
+                parked[t] = m.temp[t]
     if m.relative:
         raise Refused("structure", "G91")
     facts["final"] = dict(m.temp)
@@ -340,14 +184,15 @@ def layer_lines(gap):
         if line[:1] == ";" and gcode.LAYER_RE.match(line):
             now = [line]
             out.append(now)
-        elif now is not None and (line.startswith(LAYER_KEEP) or line.startswith((";Z:", ";BEFORE_LAYER", ";AFTER_LAYER"))):
+        elif now is not None and (line.startswith(LAYER_KEEP) or line[:1] == ";" and LAYER_TAG_RE.match(line)):
             now.append(line)
     return out
 
 
 def change_block(gap):
     """The slicer's own tool change of a gap: from its G91 lift to the last command that belongs to the new tool; None
-    without one. Comments go, they name tools and layers that no longer hold."""
+    without one. Comments go, they name tools and layers that no longer hold. Anything but the commands of the U1
+    profiles, for one and the same tool, is refused: this block is written again in other places."""
     new = next((l.strip()[1:2] for l in gap if l[:1] == "T" and l[1:2].isdigit()), "")
     # progress and another tool's preheat land anywhere, even inside a lift
     gap = [l for l in gap if l.strip() and not l.startswith("M73")
@@ -356,16 +201,22 @@ def change_block(gap):
     if not at:
         return None
     lift = next((i for i in range(at[0] - 1, -1, -1) if gap[i].strip() == "G91"), None)
-    if len(at) != 1 or lift is None or gap[lift + 1:lift + 3][-1:] != ["G90"]:
+    if len(at) != 1 or lift is None:
         raise Refused("structure", "T")
     out = [l for l in gap[lift:at[0] + 1] if l[:1] != ";"]
     if not any(l.startswith("M109") for l in out):
         raise Refused("structure", "M109")
     for line in gap[at[0] + 1:]:
-        if line.startswith(("M106", "M104", "M109", "SM_PRINT_PREEXTRUDE_FILAMENT", "SET_PRESSURE_ADVANCE", "G90")):
+        if line.startswith(("M106", "M104", "M109", "SM_PRINT_PREEXTRUDE_FILAMENT", "SET_PRESSURE_ADVANCE", "G90")) \
+                or line.startswith("SET_VELOCITY_LIMIT") and out[-1][:1] == "T":
             out.append(line)
         elif line[:1] != ";" or line.startswith("; printing object"):
             break
+    plain = [command(l) for l in out]
+    m = CHANGE_RE.fullmatch("".join(l + "\n" for l in plain))
+    tools = {t for l in plain for t in re.findall(r"(?:^T|^M10[49].* T|INDEX=)(\d)", l)}
+    if not m or not 0 < float(m.group(1)) <= 5 or tools != {new}:
+        raise Refused("structure", "T")
     return out
 
 
@@ -378,7 +229,7 @@ def pulled(gap):
             if w.get("E", 0.0) >= 0 and set(w) != {"F"}:
                 break
             out.append(line)
-        elif line.startswith((";WIPE_START", ";WIPE_END")):
+        elif line[:1] == ";" and WIPE_RE.match(line):
             out.append(line)
         elif line.strip() and line[:1] != ";" and not line.startswith("M73"):
             break
@@ -397,15 +248,22 @@ def count_changes(tools, start):
 
 class Plan:
     """The order with the fewest tool changes: every layer is printed as sliced or, together with one to three
-    neighbours, colour by colour. The first layer always keeps its order: it is what holds the print down."""
+    neighbours, colour by colour. The first layer always keeps its order: it is what holds the print down.
 
-    def __init__(self, chunks, facts, opts):
+    Printed colour by colour, a part's next layer starts as soon as its own tool is done with this one. The slicer gave
+    each layer at least slow_down_layer_time to cool, so layers where a tool takes less than that on its own (from its
+    first to its last line, tool changes left out) are never put together. That holds with the slicer's own slowing down
+    switched off too."""
+
+    def __init__(self, chunks, facts, opts, cfg):
         self.opts = opts
+        least = {t: _per_tool(cfg, "slow_down_layer_time", t, LAYER_TIME) for t in {c.tool for c in chunks}}
         self.layers = {}
         for c in chunks:
             self.layers.setdefault(c.layer, []).append(c)
         names, start = sorted(self.layers), facts["first_tool"]
-        free, close = set(), set()          # layers some neighbour can join; layers whose parts stand too close
+        quick = {c.layer for c in chunks if c.own < least[c.tool]}
+        free, close, short = set(), set(), set()   # layers some neighbour can join; whose parts stand too close; too quick
         best = {(0, start): (0, 0, None)}   # (layers printed, tool) -> (changes, windows, how: from, size, tool order)
         for i in range(len(names)):
             here = [(t, best[i, t]) for t in range(u1.TOOLHEADS) if (i, t) in best]
@@ -416,6 +274,9 @@ class Plan:
                 tools = list(dict.fromkeys(c.tool for c in part))
                 if size > 1:
                     if max(c.z for c in part) - min(c.z for c in part) > opts["swapless_max_dz_mm"] + EPS:
+                        break
+                    if len(tools) > 1 and quick & set(names[i:i + size]):
+                        short.update(range(i, i + size))
                         break
                     if not self.apart(part, tools):
                         close.update(range(i, i + size))
@@ -447,7 +308,7 @@ class Plan:
             else:
                 self.windows.append((names[i], names[i + size - 1]))
                 self.order += [c for t in way for c in part if c.tool == t]
-        self.blocked = close - free
+        self.blocked, self.short = close - free, short - free - close
 
     @staticmethod
     def tools_from(tool, tools, last):
@@ -567,7 +428,6 @@ class Writer:
         c = self.order[k]
         if now is None or now == c.tool:
             return
-        temps = self.facts["temps"].get(now, set())
         later = next((j for j in range(k, len(self.order)) if self.order[j].tool == now), None)
         hot = self.m.temp.get(now, 0.0)
         if later is None:
@@ -575,7 +435,7 @@ class Writer:
             if final < hot:
                 self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(final), now))
             return
-        low = [t for t in temps if 0 < t < hot - 20]
+        low = [t for t in self.facts["standby"].get(now, ()) if t < hot - 20]      # 0 (heater off) is one too
         if low and self.starts[later] - self.starts[k] > 2 * self.lead:
             self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(max(low)), now))
 
@@ -619,6 +479,8 @@ class Writer:
             self.put("SET_VELOCITY_LIMIT " + " ".join("%s=%s" % p for p in c.accel.items()))
         if c.want[3] is not None and m.temp.get(c.tool) != c.want[3]:
             self.put("M104 S%s T%d ; set nozzle temperature" % (_fmt(c.want[3]), c.tool))
+        if not m.warm(c.tool):        # never on a nozzle that was not waited for
+            self.put("M109 S%s T%d ; set nozzle temperature and wait for it to be reached" % (_fmt(m.temp.get(c.tool, 0.0)), c.tool))
         if c.want[4] is not None and m.pa.get(c.tool) != c.want[4]:
             self.put("SET_PRESSURE_ADVANCE " + " ".join("%s=%s" % p for p in c.want[4]))
         for line in self.gaps[id(c)]:
@@ -631,12 +493,10 @@ class Writer:
         self.move(X=c.at[0], Y=c.at[1])
         self.move(Z=c.z)
         back = c.fed - m.fed.get(c.tool, 0.0)
-        if back > 1e-5:
+        if abs(back) > 1e-5:
             self.put("G1 E%s F%s" % (_fmt(back), speed))
-        self.put(";TYPE:" + c.want[5])
-        for name, value in (("WIDTH", c.width), ("HEIGHT", c.height)):
-            if value:
-                self.put(";%s:%s" % (name, value))
+        for line in c.tags.values() if "kind" in c.tags else (";TYPE:", *c.tags.values()):
+            self.put(line)
         self.put("G1 F%s" % _fmt(c.want[0]))
         self.clock = self.starts[k]
         self.at = k
@@ -729,6 +589,9 @@ class Writer:
         for line in tail:
             if line.startswith(("M106", "M107", "M140", "M73")):
                 self.put(line)
+        for t, final in sorted(self.facts["final"].items()):      # every heater as the slicer left it for the end G-code
+            if self.m.temp.get(t) != final:
+                self.put("M104 S%s T%d ; set nozzle temperature" % (_fmt(final), t))
 
 
 # ------------------------------------------------------------------------------------------------- the simulator
@@ -739,16 +602,16 @@ class Trace:
 
     def __init__(self, lines, first, end, radius=None):
         self.moves, self.states, self.fed = {}, {}, {}
-        self.cold = self.changes = 0
+        self.changes = 0
         self.max_dz = self.top = self.high = 0.0
         self.logs = {"M73": [], "M140": [], "SET_PRINT_STATS_INFO": [], "TIMELAPSE_TAKE_FRAME": [], "DEFECT_DETECTION_DETECT": []}
         self.temps = {}
         self.fault = None
         self.radius = radius
         m = Machine().start(lines[:first])
-        done = {}            # (z, tool) -> Mask: what is on the bed
-        tops = {}            # tool -> its highest printed z
-        wide, seen = {}, None
+        done, heights = {}, []   # z -> Mask: everything on the bed, to the end of the print; its heights in order
+        tops = {}                # tool -> its highest printed z
+        wide, seen = 0, None     # what stands higher than `seen`, grown by the radius
         for i in range(first, end):
             line = lines[i]
             tool = m.tool
@@ -766,16 +629,17 @@ class Trace:
                     self.fed[t].append(m.fed.get(t, 0.0))
                     if m.lost:
                         self.fail("position", i)
-                    self.cold += not m.ready.get(t, True)
+                if kind != "G" and m.word["E"] > 0 and not m.warm(m.tool):
+                    self.fail("temperature", i)
                 if radius is not None:
                     low = min(m.old[2], m.z)
                     if low < self.top - EPS:
-                        if seen != (m.tool, low):       # what is higher does not change while one tool prints on
-                            seen = (m.tool, low)
-                            wide = 0
-                            for (z, t), mask in done.items():
-                                if t != m.tool and z > low + EPS:
-                                    wide |= mask.value()
+                        if seen != low:
+                            seen, wide = low, 0
+                            for z in reversed(heights):
+                                if z <= low + EPS:
+                                    break
+                                wide |= done[z].value()
                             wide = grow(wide, radius)
                         if wide and any(wide >> n & 1 for piece in m.path() for n in cells(*piece)):
                             self.fail("print" if kind == "X" else "travel", i)
@@ -784,13 +648,13 @@ class Trace:
                             self.fail("order", i)
                         others = max((z for t, z in tops.items() if t != m.tool), default=0.0)
                         self.max_dz = max(self.max_dz, others - m.z)
-                        mask = done.get((m.z, m.tool))
-                        if mask is None:
-                            mask = done[m.z, m.tool] = Mask()
-                            for key in [k for k in done if k[0] < self.top - 4]:
-                                del done[key]
+                        if m.z not in done:
+                            done[m.z] = Mask()
+                            insort(heights, m.z)
                         for piece in m.path():
-                            mask.line(*piece)
+                            done[m.z].line(*piece)
+                        if seen is not None and m.z > seen + EPS:
+                            seen = None
                 if kind == "X":
                     tops[m.tool] = max(tops.get(m.tool, 0.0), m.z)
                     self.top = max(self.top, m.z)
@@ -798,7 +662,6 @@ class Trace:
                 self.changes += m.tool != tool
                 if radius is not None and m.tool != tool and m.z < self.top + CHANGE_LIFT - EPS:
                     self.fail("lift", i)
-                seen = None
             elif kind == "C":
                 name = line.split(None, 1)[0]
                 if name in self.logs:
@@ -808,7 +671,7 @@ class Trace:
                     self.temps.setdefault(t, set()).add(m.temp[t])
         self.moves = {t: (len(self.fed[t]), d.hexdigest()) for t, d in self.moves.items()}
         self.states = {t: d.hexdigest() for t, d in self.states.items()}
-        self.end = dict(m.fed)
+        self.end, self.final = dict(m.fed), dict(m.temp)
         self.layers = m.layer
 
     def fail(self, what, line):
@@ -830,12 +693,12 @@ def verify(lines, new, opts, cfg):
     if a.states != b.states:
         raise Refused("verify", "state")
     for t, fed in a.fed.items():
-        if any(abs(y) > abs(x) + 1e-3 for x, y in zip(fed, b.fed[t], strict=True)):
+        if any(abs(y - x) > 1e-3 for x, y in zip(fed, b.fed[t], strict=True)):      # neither short nor a blob
             raise Refused("verify", "retraction")
-    deepest = min(a.end.values(), default=0.0) - 1e-2
-    if any(not deepest <= fed <= max(a.end.get(t, 0.0), 0.0) + 1e-2 for t, fed in b.end.items()):
+    low, high = min(a.end.values(), default=0.0) - 1e-2, max(a.end.values(), default=0.0) + 1e-2
+    if any(not low <= fed <= high for fed in b.end.values()):
         raise Refused("verify", "retraction")
-    if b.cold > a.cold:
+    if a.final != b.final:            # what the slicer cooled for the end stays cooled, 0 included
         raise Refused("verify", "temperature")
     if any(not values <= a.temps.get(t, set()) for t, values in b.temps.items()):
         raise Refused("verify", "temperature")
@@ -845,8 +708,7 @@ def verify(lines, new, opts, cfg):
         raise Refused("verify", b.fault[0])
     if b.max_dz > opts["swapless_max_dz_mm"] + EPS:
         raise Refused("verify", "height")
-    limit = gcode._num(cfg.get("printable_height"))
-    if limit and b.high > limit + EPS:
+    if b.high > min(gcode._num(cfg.get("printable_height")) or BED, BED) + EPS:
         raise Refused("verify", "top")
     return a, b
 
@@ -865,10 +727,10 @@ def rewrite(lines, cfg, settings, version="0", swap_s=SWAP_S):
     chunks, facts = read(lines, first, end)
     if not chunks:
         raise Refused("structure", "E")
-    plan = Plan(chunks, facts, opts)
+    plan = Plan(chunks, facts, opts, cfg)
     before = count_changes([c.tool for c in chunks], facts["first_tool"])
     report = {"swaps_before": before, "swaps_after": before, "windows": len(plan.windows), "blocked": len(plan.blocked),
-              "layers": len(plan.layers), "saved_s": 0}
+              "short": len(plan.short), "layers": len(plan.layers), "saved_s": 0}
     if not plan.windows:
         return lines, report
     body = Writer(lines, first, end, chunks, facts, plan, cfg).write(first)

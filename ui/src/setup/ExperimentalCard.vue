@@ -11,7 +11,7 @@ import { towerAdvice, type MaterialKinds } from '../core/logic';
 export interface Savings { toolchanges: number; tower_grams_total: number; tower_pct: number; tower_grams_per_tool: Record<string, number>;
   estimated_time_s: number; swap_s: number; swap_s_source: 'default' | 'measured' }
 interface No { why: string }
-export interface Swaps { swaps_before: number; swaps_after: number; windows: number; blocked: number; saved_s: number }
+export interface Swaps { swaps_before: number; swaps_after: number; windows: number; blocked: number; short?: number; saved_s: number }
 export interface Primes { primed: number; skipped: Record<string, number>; added_mm: Record<string, number>; e_before: Record<string, number>;
   e_after: Record<string, number>; infill_first: boolean }
 export interface Trial { savings?: Savings | null; swapless?: Swaps | No; inpart?: Primes | No; inpart_after?: Primes | No }
@@ -19,7 +19,8 @@ export interface Trial { savings?: Savings | null; swapless?: Swaps | No; inpart
 const props = defineProps<{ trial: Trial | null; pending: boolean; kinds: MaterialKinds; map: Record<string, number>; disabled: boolean }>();
 const swapless = defineModel<boolean>('swapless', { required: true });
 const inpart = defineModel<boolean>('inpart', { required: true });
-const min = (s: number) => Math.max(1, Math.round(s / 60));
+/** "about 40 s" under a minute, else whole minutes. */
+const span = (s: number) => (Math.round(s) < 60 ? t('dur.s', { s: Math.max(0, Math.round(s)) }) : t('dur.m', { m: Math.round(s / 60) }));
 /** A filament of the file by the toolhead it is mapped to. */
 const head = (f: string) => `T${(props.map[f] ?? +f) + 1}`;
 const list = (o: Record<string, number>, unit: string) => Object.entries(o).map(([f, v]) => `${head(f)} ${v} ${unit}`).join(' · ');
@@ -45,7 +46,7 @@ watch(() => !!primes.value?.primed, on => { if (!on) inpart.value = false; });
     <template v-else-if="trial">
       <div v-if="'savings' in trial" class="su-exp-item" data-test="tower-cost">
         <template v-if="savings">
-          <p class="oui-strong oui-num">{{ t('tw.cost', { g: savings.tower_grams_total, pct: savings.tower_pct, min: min(savings.estimated_time_s) }) }}</p>
+          <p class="oui-strong oui-num">{{ t('tw.cost', { g: savings.tower_grams_total, pct: savings.tower_pct, time: span(savings.estimated_time_s) }) }}</p>
           <p class="oui-meta oui-num">{{ t(`tw.source.${savings.swap_s_source}`, { n: savings.toolchanges, s: savings.swap_s }) }}</p>
           <p class="oui-meta oui-num">{{ t('tw.perTool', { list: list(savings.tower_grams_per_tool, 'g') }) }}</p>
           <p v-if="advice" class="u1-note" :data-tone="advice === 'keep' ? 'warn' : undefined" :data-advice="advice" data-test="tower-advice">{{ t(`tw.advice.${advice}`) }}</p>
@@ -57,10 +58,11 @@ watch(() => !!primes.value?.primed, on => { if (!on) inpart.value = false; });
         <div id="su-exp-sl-d">
           <p v-if="why(trial.swapless)" class="oui-meta" data-test="swapless-why">{{ t('tw.cant', { why: why(trial.swapless) }) }}</p>
           <template v-else-if="swaps && merges">
-            <p class="oui-num" data-test="swapless-dry">{{ t('tw.swaps', { a: swaps.swaps_before, b: swaps.swaps_after, min: min(swaps.saved_s) }) }}</p>
+            <p class="oui-num" data-test="swapless-dry">{{ t('tw.swaps', { a: swaps.swaps_before, b: swaps.swaps_after, time: span(swaps.saved_s) }) }}</p>
             <p class="oui-meta oui-num">{{ t('tw.windows', { n: swaps.windows, m: swaps.blocked }) }}</p>
           </template>
           <p v-else-if="swaps" class="oui-meta oui-num" data-test="swapless-none">{{ t('tw.noSwaps', { m: swaps.blocked }) }}</p>
+          <p v-if="swaps?.short" class="oui-meta oui-num" data-test="swapless-short">{{ t('tw.short', { m: swaps.short }) }}</p>
         </div>
       </div>
       <div v-if="inpartNow" class="su-exp-item" data-test="exp-inpart">

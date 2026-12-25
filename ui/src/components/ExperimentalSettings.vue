@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Settings > Printing > Experimental: the prime tower features (docs/settings.md#experimental). Everything is off until
 // switched on here; SwapLess and the in-part prime are then only offered in print setup, off for each print.
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import Button from '@orca-plugins/ui-foundation/src/ui/Button.vue';
 import InputNumber from '@orca-plugins/ui-foundation/src/ui/InputNumber.vue';
 import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
@@ -13,7 +13,7 @@ import { ask } from '../core/dialog';
 import { t } from '../core/i18n';
 import { message } from '../core/tracker';
 import { config, form, valueOf } from '../app/settings';
-import { controlsOff, printerName, run, s, tracker } from '../app/store';
+import { controlsOff, printerName, remoteWhy, run, s, tracker } from '../app/store';
 import type { StripTest } from '../app/types';
 
 const on = (k: string) => valueOf(k) === true;
@@ -22,7 +22,7 @@ const setDraft = (k: string, v: unknown) => { form.draft = { ...form.draft, [k]:
 const NUMBERS = {
   experimental_swapless: [{ key: 'swapless_clear_radius_mm', label: 'tw.radius', hint: 'tw.radiusHelp', min: 25, max: 120, step: 1 },
     { key: 'swapless_max_dz_mm', label: 'tw.dz', min: 0.1, max: 2, step: 0.1 }, { key: 'swapless_z_hop_mm', label: 'tw.hop', min: 0.5, max: 3, step: 0.1 }],
-  experimental_inpart_prime: [{ key: 'inpart_prime_max_mm', label: 'tw.max', min: 0, max: 8, step: 0.5 }],
+  experimental_inpart_prime: [{ key: 'inpart_prime_max_mm', label: 'tw.max', min: 0, max: 3, step: 0.5 }],
 } as const;
 const batches = [2, 3, 4].map(value => ({ value, label: String(value) }));
 
@@ -32,22 +32,31 @@ const times = computed(() => s.status?.swap_times);
 const reset = () => run({ key: 'swaptimes', label: t('tw.reset'), cmd: 'swap_times_reset', okText: t('tw.resetOk') });
 
 // ---------------------------------------------------------------- strip test
-const files = ref<{ value: string; label: string }[]>([]);
+const files = ref<{ value: string; label: string; revision?: string }[]>([]);
 const file = ref<string | null>(null);
 const mode = ref<'quick' | 'round2' | 'ooze'>('quick');
 const modes = computed(() => (['quick', 'round2', 'ooze'] as const).map(value => ({ value, label: t(`tw.mode.${value}`) })));
 const test = ref<StripTest | null>(null);
+// The template is read from the U1's own web server: not through Snapmaker Cloud.
+const stripOff = computed(() => !!controlsOff.value || !!remoteWhy.value);
+// Another printer: its files are others, so nothing picked or made for the last one stays.
+watch(() => s.epoch, () => { files.value = []; file.value = null; test.value = null; });
 async function loadFiles() {
+  const epoch = s.epoch;
   try {
     const r = await bridge.command('files', { path: 'gcodes' }, s.info?.generation);
-    files.value = (r.files as { name: string }[]).filter(f => /\.gcode$/i.test(f.name)).map(f => ({ value: f.name, label: f.name }));
-  } catch (e) { tracker.notify('error', message(e)); }
+    if (epoch !== s.epoch) return;
+    files.value = (r.files as { name: string; revision?: string }[]).filter(f => /\.gcode$/i.test(f.name)).map(f => ({ value: f.name, label: f.name, revision: f.revision }));
+    if (!files.value.some(f => f.value === file.value)) file.value = null;
+  } catch (e) { if (epoch === s.epoch) tracker.notify('error', message(e)); }
 }
 async function make() {
-  if (!file.value || !await ask({ title: t('tw.stripWarn'), text: t('tw.stripWarnText', { printer: printerName.value }), yes: t('tw.stripYes'), no: t('common.goBack'), danger: true })) return;
+  const epoch = s.epoch, picked = files.value.find(f => f.value === file.value);   // the very file that was in the list
+  if (!picked || !await ask({ title: t('tw.stripWarn'), text: t('tw.stripWarnText', { printer: printerName.value }), yes: t('tw.stripYes'), no: t('common.goBack'), danger: true })) return;
+  if (epoch !== s.epoch) return;
   test.value = null;
-  const r = await run({ key: 'striptest', label: t('tw.stripAct'), cmd: 'strip_test', args: { path: `gcodes/${file.value}`, mode: mode.value, confirmed: true }, timeoutMs: 600000 });
-  if (r.ok) test.value = r.result as StripTest;
+  const r = await run({ key: 'striptest', label: t('tw.stripAct'), cmd: 'strip_test', args: { path: `gcodes/${picked.value}`, mode: mode.value, confirmed: true, revision: picked.revision }, timeoutMs: 600000 });
+  if (r.ok && epoch === s.epoch) test.value = r.result as StripTest;
 }
 const treat = (k: string) => t(`tw.treat.${k}` as any);
 const row = (x: StripTest['strips'][number]) => (x.measured ? t('tw.stripRow', { tool: `T${x.tool + 1}`, treat: treat(x.treat), idle: x.idle ?? 0 })
@@ -101,9 +110,10 @@ const row = (x: StripTest['strips'][number]) => (x.measured ? t('tw.stripRow', {
       <OuiFormRow :label="t('tw.strip')" :hint="t('tw.stripHelp')">
         <div class="oui-stack">
           <Select v-model="file" :options="files" option-label="label" option-value="value" :aria-label="t('tw.stripFile')" :placeholder="t('tw.stripPick')"
-                  :disabled="!!controlsOff" data-test="strip-file" @show="loadFiles" />
+                  :disabled="stripOff" data-test="strip-file" @show="loadFiles" />
           <Select v-model="mode" :options="modes" option-label="label" option-value="value" :aria-label="t('tw.stripMode')" data-test="strip-mode" />
-          <Button size="small" severity="secondary" :label="t('tw.stripMake')" :disabled="!!controlsOff || !file" :loading="tracker.isBusy('striptest')" data-test="strip-make" @click="make" />
+          <Button size="small" severity="secondary" :label="t('tw.stripMake')" :disabled="stripOff || !file" :loading="tracker.isBusy('striptest')" data-test="strip-make" @click="make" />
+          <p v-if="remoteWhy" class="u1-note" data-test="strip-remote">{{ remoteWhy }}</p>
         </div>
       </OuiFormRow>
       <figure v-if="test" class="tw-map u1-pad" data-test="strip-map">
