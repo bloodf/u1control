@@ -5,7 +5,9 @@ and striptest.py. With every setting off nothing here runs.
 
 import contextlib
 import os
+import re
 import threading
+import time
 
 import cloudlink
 import gcode
@@ -185,6 +187,44 @@ def rewritten(lines):
     return any(l.startswith((towerless.MARK, towerless.SWAPLESS_MARK)) for l in lines if l[:1] == ";")
 
 
+HANDOFF = gcode.MARK + " handoff "     # in a changed file, for the one upload that follows the print setup that made it
+HANDOFF_S = 600                        # seconds until an upload that never came is no longer expected
+
+
+def hand_off(folder):
+    """[the line that lets a changed file be printed once] by the bridge or the printer agent, in any OrcaSlicer window:
+    its number names a file in `folder` (the plugin's own), which take_handoff() removes. [] when it can't be written."""
+    name = "handoff-" + os.urandom(16).hex()
+    try:
+        os.makedirs(folder, exist_ok=True)
+        for old in os.listdir(folder):
+            if old.startswith("handoff-") and time.time() - os.path.getmtime(os.path.join(folder, old)) > HANDOFF_S:
+                with contextlib.suppress(OSError):      # another window was first
+                    os.remove(os.path.join(folder, old))
+        with open(os.path.join(folder, name), "w", encoding="ascii"):
+            pass
+    except OSError as e:
+        _print("changed G-code not announced to the upload: %s" % e)
+        return []
+    return [HANDOFF + name]
+
+
+def take_handoff(lines, folder):
+    """This changed G-code comes straight from its print setup. True once: the same file sent again is refused, whatever
+    it says about a finished print setup."""
+    line = next((l for l in reversed(lines[-50:]) if l.startswith(HANDOFF)), "")
+    m = re.fullmatch(r"handoff-[0-9a-f]{32}", line[len(HANDOFF):].strip())
+    if not m:
+        return False
+    path = os.path.join(folder, m[0])
+    try:
+        fresh = time.time() - os.path.getmtime(path) <= HANDOFF_S
+        os.remove(path)             # only one window's remove succeeds
+    except OSError:
+        return False
+    return fresh
+
+
 def rewritten_file(path):
     """rewritten() for a file on disk: the marks stand right before its first layer, so nothing behind that is read."""
     with open(path, "rb") as f:
@@ -196,6 +236,12 @@ def rewritten_file(path):
                 if gcode.LAYER_RE.match(line):
                     return False
     return False
+
+
+def refuse_multiace_now(changed, client):
+    """refuse_multiace() on what the printer the file goes to says at this moment; an unchanged file asks nothing."""
+    if changed:
+        refuse_multiace(True, u1.summarize(client.query(u1.STATUS_OBJECTS)))
 
 
 def refuse_multiace(changed, view):
@@ -215,7 +261,7 @@ def remember_tower(svc, options, choice, printer, filename):
 # ----------------------------------------------------------------------------------------------- the service
 
 class TowerlessMixin:
-    """Needs the Service's lock, target, last_view, _client(), _snapshot() and _names()."""
+    """Needs the Service's lock, target, _client(), _snapshot() and _names()."""
 
     def _tl_setup(self, path):
         self.swaps = towerless.SwapStats(path, self.log)
@@ -258,10 +304,13 @@ class TowerlessMixin:
         if not isinstance(revision, str) or not revision:
             raise PrinterError(tr(FILE_CHANGED))
         with self.lock:
-            view, target = self.last_view or {}, self.target
-            turn = self._strip_locks.setdefault(target.job_ident, threading.Lock())
-        if u1.multiace(view):
-            raise PrinterError(tr(STRIP_REFUSED) % tr(REASONS["multiace"]))
+            turn = self._strip_locks.setdefault(self.target.job_ident, threading.Lock())
+
+        def refuse_routed():
+            """Asked now, of the printer selected now (_client() refuses another one): never what the tab saw last."""
+            if u1.multiace(u1.summarize(self._client().query(u1.STATUS_OBJECTS))):
+                raise PrinterError(tr(STRIP_REFUSED) % tr(REASONS["multiace"]))
+        refuse_routed()
         folder = os.path.dirname(self.swaps.path or "")
         if not folder:
             raise PrinterError(tr(NO_FOLDER))
@@ -285,6 +334,7 @@ class TowerlessMixin:
                 name = ""
                 while not name or name in files or name in dirs:       # another window's name is random too
                     name = "U1 strip test %s %s.gcode" % (mode, os.urandom(4).hex())
+                refuse_routed()
                 client.upload(work, name)
         finally:
             with contextlib.suppress(OSError):

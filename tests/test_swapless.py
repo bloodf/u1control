@@ -11,6 +11,7 @@ sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "test
 
 import gcode  # noqa: E402
 import swapless  # noqa: E402
+import towerless  # noqa: E402
 from test_towerless import FLAVOURS, refusal  # noqa: E402
 from towerless_gcode import CLOSE, CORNERS, sliced  # noqa: E402
 
@@ -106,6 +107,41 @@ class RewriteTests(unittest.TestCase):
         self.assertTrue(any(l.startswith("M104 S0 T") for l in with_long_rest[len(lines) // 3:]))
         self.assertFalse([l for l in with_long_rest if l.startswith("M104 S70")])
 
+    def test_off_wins_over_a_warmer_standby(self):
+        """A toolhead the slicer once cooled to 70 and once switched off is not kept at 70."""
+        lines, seen = sliced(layers=17), {}
+        for i, l in enumerate(lines):
+            if m := re.match(r"M104 S70 (T\d)", l):
+                seen[m[1]] = seen.get(m[1], 0) + 1
+                lines[i] = l.replace("S70", "S0") if seen[m[1]] == 2 else l
+        cfg = {**gcode.settings(lines), "preheat_time": "0.1"}
+        first, end = swapless.body_span(lines)
+        self.assertEqual(swapless.read(lines, first, end)[1]["standby"][1], {0.0, 70.0})
+        new, report = swapless.rewrite(lines, cfg, {"swapless_batch": 4})
+        self.assertGreater(report["windows"], 0)
+        start = next(i for i, (a, b) in enumerate(zip([l for l in new if not l.startswith(swapless.SWAPLESS_MARK)], lines)) if a != b)
+        standby = []
+        for t in range(4):         # a tool's last one is the slicer's own end
+            standby += [l.split()[1] for l in new[start:] if re.match(r"M104 S\d+ T%d .*cooldown" % t, l)][:-1]
+        self.assertGreater(len(standby), 3)
+        self.assertEqual(set(standby), {"S0"})
+
+    def test_off_after_a_low_standby_is_seen(self):
+        lines = sliced(layers=6)
+        at = [i for i, l in enumerate(lines) if l.startswith("M104 S70 T1")][0]
+        lines[at:at + 1] = [lines[at].replace("S70", "S15"), lines[at].replace("S70", "S0")]
+        self.assertIn(0.0, swapless.read(lines, *swapless.body_span(lines))[1]["standby"][1])
+
+    def test_every_tool_ends_retracted_as_the_slicer_left_it(self):
+        lines = sliced(layers=6)
+        for batch in (2, 3, 4):
+            new, _ = rewrite(lines, batch=batch)
+            before, after = (swapless.Trace(some, *swapless.body_span(some)) for some in (lines, new))
+            self.assertEqual(set(before.end), set(after.end))
+            for t, fed in before.end.items():
+                self.assertAlmostEqual(after.end[t], fed, places=3)
+        self.assertEqual(len({round(v, 1) for v in before.end.values()}), 2)      # the last tool and the parked ones differ
+
     def test_what_the_slicer_cooled_at_the_end_is_cooled(self):
         """The new last tool is another one than the slicer's: all heaters still end as the slicer left them."""
         lines = sliced(layers=6)
@@ -176,6 +212,10 @@ class RewriteTests(unittest.TestCase):
                 ("command", with_line("G92")), ("command", with_line("g1 X5")), ("absolute_e", with_line(" m82 ; x")),
                 ("absolute_e", [l for l in good if l != "M83"]), ("structure", [l for l in good if l != "G90"]),
                 ("structure", [l if l != "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1" else "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=2" for l in good]),
+                ("structure", [k for l in good for k in ([l, l] if l == "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1" else [l])]),
+                ("structure", [k for l in good for k in ([l, "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1"] if l == "M106 P2 S178" else [l])]),
+                ("structure", with_line("SM_PRINT_PREEXTRUDE_FILAMENT INDEX=0")),
+                ("structure", sliced(slow_down_layer_time="1,x,1,1")), ("structure", sliced(slow_down_layer_time="1,1")),
                 ("structure", [l.replace("G1 Z1.5 F600", "G1 Z9 F600") for l in good]),
                 ("outside", with_line("G1 X280 Z100")),
                 ("tools", with_line("T4")), ("structure", [l for l in good if l != "PRINT_END"]),
@@ -264,6 +304,19 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(self.refused(self.edit(i, "G1 E-20 F1800")), "retraction")
         tail = max(k for k in range(self.first, self.end) if self.new[k].startswith("G1 E-"))
         self.assertEqual(self.refused(self.edit(tail, "G1 E-15 F1800")), "retraction")  # what the end G-code starts from
+
+    def test_the_retraction_every_tool_ends_with(self):
+        """Between the extremes of all tools is not enough: a parked tool left at 5 mm where the slicer had 10."""
+        ends = swapless.Trace(self.new, self.first, self.end).end
+        last = next(int(l[1]) for l in reversed(self.new[:self.end]) if re.match(r"T\d", l))
+        parked = next(t for t in ends if t != last)
+        tool, at = 0, None
+        for i in range(self.first, self.end):
+            tool = int(self.new[i][1]) if re.match(r"T\d", self.new[i]) else tool
+            at = i if tool == parked and re.match(r"G1 E-[\d.]+ F", self.new[i]) else at
+        for by in (-1.0, 1.0):
+            e = towerless.words(self.new[at])["E"] + by
+            self.assertEqual(self.refused(self.edit(at, "G1 E%s F1800" % swapless._fmt(e))), "retraction")
 
     def test_close_travel_below_another_colour(self):
         i, tool = self.low()

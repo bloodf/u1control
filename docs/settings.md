@@ -162,39 +162,47 @@ file does not say). So a group of layers is merged only when every colour in it 
 layers by itself, from its first to its last line, without the tool changes. This holds with the slicer's own slowing down
 switched off as well. Small parts are often not merged at all for this reason.
 
-The print needs the print sequence **by layer**, relative extrusion and the prime tower off. It is refused with multiACE,
-with the smooth time-lapse, with pauses or custom G-code inside the print, when two filaments go to one toolhead, for a
-tool change that is not the one of the U1 profiles, and for any command the plugin does not know. The new file is then read back and compared with the original: every printed line
-must be there once, unchanged, in the same order for its colour and in the same state (speed, fans, temperature,
-retraction). No move may pass closer than the clear distance to anything higher that is already printed, leave the
-270 x 270 mm bed or go above the printer's height, lifts included. Nothing may be fed through a nozzle that was not waited
-for, and every heater ends as the slicer left it. If anything is wrong the file is sent as sliced and the U1 Control tab
-says so; the in-part prime is left out too when both were on.
+The print needs the print sequence **by layer**, relative extrusion and the prime tower off. It is refused with
+multiACE, with the smooth time-lapse, with pauses or custom G-code inside the print, when two filaments go to one
+toolhead, for a tool change that is not the one of the U1 profiles (the purge macro at most once, right after the
+change), for a filament setting it cannot read, and for any number or line break the printer could read differently. Any
+other command the plugin does not know is refused too. The new file is then read back and compared with the original:
+every printed line must be there once, unchanged, in the same order for its colour and in the same state (speed, fans,
+temperature, retraction). No move may pass closer than the clear distance to anything higher that is already printed,
+leave the 270 x 270 mm bed or go above the printer's height, lifts included. Nothing may be fed through a nozzle that
+was not waited for, and every heater and every toolhead's retraction ends as the slicer left it. A heater the slicer
+switches off in standby is switched off, not kept warm. If anything is wrong the file is sent as sliced and the U1
+Control tab says so; the in-part prime is left out too when both were on.
 
-A G-code that was changed is not taken by a second print setup (say, after it went to a busy printer): slice it again.
-It is not sent to, or started on, a U1 whose filaments multiACE routes by then.
+A changed G-code is printed once, by the print setup that changed it and within 10 minutes. A second print setup or a later
+print of the same file is refused, also when the first upload failed: slice it again. The chosen U1 is asked again right
+before the upload and right before the start, and gets neither when multiACE routes its filaments by then.
 
 ### In-part prime
 
-After a tool change the first line of a filament that rested can be thin. The in-part prime feeds a little extra filament
-at that spot, only when the first line is **sparse infill, internal solid infill or support**, never in front of a wall or a
-visible surface. How much depends on how long the toolhead rested: 0.5 mm after 30 s, 1.5 mm after 2 minutes, 3 mm after 5
-minutes, which is also the most the setting allows. The nozzle must stand still between the change's own de-retraction
-and that first line; a change with anything else there is left alone. Slice with **Print infill first** on, or few changes start inside the part. With SwapLess on too, it runs after
-SwapLess. Print setup shows the filament fed per toolhead before and after. It has the same needs as SwapLess.
+After a tool change the first line of a filament that rested can be thin. The in-part prime feeds a little extra
+filament at that spot, only when the first line is **sparse infill, internal solid infill or support**, never in front
+of a wall or a visible surface. How much depends on how long the toolhead rested: 0.5 mm after 30 s, 1.5 mm after 2
+minutes, 3 mm after 5 minutes, which is also the most the setting allows. The nozzle must stand still between the
+change's own de-retraction and that first line; a change with anything else there is left alone, and so is one where a
+macro leaves the nozzle's place unknown. Slice with **Print infill first** on, or few changes start inside the part.
+With SwapLess on too, it runs after SwapLess. Print setup shows the filament fed per toolhead before and after. It has
+the same needs as SwapLess.
 
 ### Tower diagnostics
 
 While the tab is open, tool changes of multicolour prints are timed from the status it reads every 2 seconds anyway.
 Nothing extra is asked from the printer. The number of changes, median and average are kept for each printer and can be
-cleared, for every OrcaSlicer window at once. One value can be 2 seconds off either way; the average over many changes is
-what counts. A visit to the tower counts only behind a change that was timed.
+cleared, for every OrcaSlicer window at once. One value can be 2 seconds off either way; the average over many changes
+is what counts. A visit to the tower counts only behind a change that was timed; visits kept by an earlier test version,
+which did not record that, are left out.
 
 The **strip test** is one layer of short strips that shows how much of a line is missing after a tool change without a
-tower, for each toolhead and rest time. It copies the start, the end and the tool changes from a print on the U1 that uses all
-4 toolheads with 0.4 mm nozzles and was sliced without a prime tower. The start, the end and the tool changes must be those
-of the U1 profiles: a print with other commands there is refused. No strip is printed hotter than that print's own setting
-for the same toolhead. The file is read from the U1 directly, so this is not available through Snapmaker Cloud.
+tower, for each toolhead and rest time. It copies the start, the end and the tool changes from a print on the U1 that
+uses all 4 toolheads with 0.4 mm nozzles and was sliced without a prime tower. The start, the end and the tool changes
+must be those of the U1 profiles: a print with other commands there is refused, and so is a start that feeds filament
+through a nozzle it did not wait for. No strip is printed hotter than that print's own setting for the same toolhead.
+The file is read from the U1 directly, so this is not available through Snapmaker Cloud.
 
 | Test | Strips compare | Time |
 |---|---|---|

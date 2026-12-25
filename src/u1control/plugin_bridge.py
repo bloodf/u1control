@@ -261,8 +261,12 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         options = P.get_store(None).effective()
         # Changed by an experimental feature: never where multiACE routes, its preflight on or off. multiACE switched on
         # during the upload is a changed toolhead map (_recheck_after_upload): nothing is started then either.
-        if P.u1.multiace(view) and towerless_ops.rewritten_file(path):
+        changed = towerless_ops.rewritten_file(path)
+        if changed and P.u1.multiace(view):
             raise P.bridge.Refused(409, P.tr(towerless_ops.ACE_NOW))
+        fresh = changed and towerless_ops.take_handoff(P._tail_lines(path), _handoffs())      # a Send uses it up as well
+        if changed and start and not fresh:      # printed again later
+            raise P.bridge.Refused(409, P.tr(towerless_ops.ALREADY))
         # Send stores the file as sliced: the multiACE preparation is Print's
         head_preflight = start and P.multiace_preflight.enabled(options, view)
         if start and P.bridge.has_preflight(path) and not head_preflight:
@@ -370,6 +374,11 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 P.log("network permission: Snapmaker Cloud hosts not remembered (%s)" % e)
     P.log("print bridge: %s %s on %s" % (name, "printing" if start else "uploaded", client.address))
     return {"name": name}
+
+
+def _handoffs():
+    """Where a changed G-code's one upload is noted: the folder of the printer agent's work files, for every window."""
+    return P._storage() and os.path.join(P._storage(), P.JOBS_DIR)
 
 
 def _tail_lines(path, tail=8192):
@@ -559,20 +568,21 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         P.log("print setup: G-code read and U1 status in %.2f s" % (P.time.monotonic() - started))
         # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
         # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
+        if towerless_ops.rewritten(lines):   # an earlier print setup's choices, finished or not: this one can't undo them
+            towerless_ops.take_handoff(lines, _handoffs())       # nor may its upload still come
+            towerless_ops.refuse_multiace(True, view)
+            raise P.PrinterError(P.tr(towerless_ops.ALREADY))
         if P.agent.setup_done(lines):   # this G-code went through print setup already: no second window
             if P.gcode.has_schedule(lines) or wave7_ops.read_schedule_line(lines):   # one-shot: an earlier wait is never sent again without asking
                 raise P.PrinterError(P.tr(SCHEDULE_USED))
             # The U1 clears the toolhead map and print options when a print ends: a second Print of this file sends
             # again what the first one sent (setup_sent_line), never into a running print
-            towerless_ops.refuse_multiace(towerless_ops.rewritten(lines), view)
             sent = P.setup_sent(lines)
             script = P.u1.preprint_script(*sent) if sent and not P.u1.machine_busy(view) else ""
             if not script:
                 return P.tr("U1 print setup already done for this G-code; nothing sent again")
             P.run_off_thread(lambda: client.gcode(script))
             return P.tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
-        if towerless_ops.rewritten(lines):   # changed for a send that never got its toolhead map: the window can't undo it
-            raise P.PrinterError(P.tr(towerless_ops.ALREADY))
         filaments = P.gcode.filaments(lines, cfg)
         heads = view["heads"]
         ace = P.u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
@@ -629,7 +639,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             lines, notes = towerless_ops.apply(lines, cfg, options, choice, mapping, P.VERSION, P.log)
             tell_experiments(notes)
         now = P._still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
-        towerless_ops.refuse_multiace(towerless_ops.rewritten(lines), now)
+        changed = towerless_ops.rewritten(lines)
+        towerless_ops.refuse_multiace(changed, now)
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)
         filename = P.clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
@@ -659,12 +670,14 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         if not ace or bridged:
             P.gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else
                                                    [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)])
+                        + (towerless_ops.hand_off(_handoffs()) if changed and not elsewhere else [])
                         + ([wave7_ops.schedule_line(planned)] if planned else [])
                         + ([P.bridge.route_line(host, P.bridge_key()) if cloud is None else
                             P.bridge.route_line(P.cloud_route(cloud), P.bridge_key(), P.CLOUD_ROUTE)]
                            if bridged else []), newline)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself.
             # Stored, never started: this step isn't told whether Print or Send was pressed (the bridge is).
+            P.run_off_thread(lambda: towerless_ops.refuse_multiace_now(changed, client))      # writing the file took a while
             P.run_off_thread(lambda: client.upload(ctx.gcode_path, filename), timeout=P.UPLOAD_TIMEOUT)
         try:   # the print is set up (the script ran, or it was sent): settings another window holds never fail it
             if choice:
@@ -1097,7 +1110,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     shown_on = [cur["i"]]   # the printer each of them came from
     # Per printer: its command list, multiACE mode, offered options and stored PA; a picked one's are read with its heads.
     first = data["printer_index"]
-    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "ace_mode": extras.get("ace_mode"), "prefs": prefs, "pa": extras.get("pa") or {},
+    info = {first: {"commands": extras.get("commands"), "multiace": data["multiace"], "ace_mode": extras.get("ace_mode"), "prefs": prefs, "pa": extras.get("pa") or {}, "map": mapping,
                   "pa_basis": extras.get("pa_basis")}}
 
     def refresher():   # one long-lived thread; refresh requests that arrive while it is busy coalesce
@@ -1119,6 +1132,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                     continue
                 fresh, own = view["heads"], info[asked["i"]]
                 own.update(multiace=P.u1.multiace(view), ace_mode=(view.get("ace") or {}).get("mode"))
+                own["map"] = {} if own["multiace"] else P.u1.auto_map(filaments, fresh)
                 spools_now = P.setup_spools(asked["host"])   # the cards and the stored PA come from this one read of the tab
                 own["pa"] = _pa_still(own["pa"], own.get("pa_basis"), fresh, spools_now)   # only what still holds
                 shown.append(fresh)
@@ -1126,7 +1140,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 window_box[0].post({"printer": asked["i"], "heads": fresh, "busy": P.u1.machine_busy(view), "doing": P.doing(view), "spools": spools_now,
                                     "tags": P.rfid_flags(view),
                                     "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")),
-                                    "map": {str(k): v for k, v in P.u1.auto_map(filaments, fresh).items()},
+                                    "map": {str(k): v for k, v in (own["map"] or P.u1.auto_map(filaments, fresh)).items()},
                                     "multiace": own["multiace"],   # switched on or off on the U1 meanwhile too
                                     **({"kinds": towerless_ops.material_kinds(filaments, fresh, spools_now)} if trial is not None else {}),
                                     "pa": {str(t): v for t, v in own["pa"].items()},   # always: a missing key leaves the page's old list
@@ -1144,9 +1158,13 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
                 continue
             retry.clear()
             asked = dict(again)
-            own = info.get(asked["i"]) or data
+            own = info.get(asked["i"])
+            if own is None:      # its toolheads were never read; the page asks again once they are
+                continue
             try:
-                view = extras["dry"].preview(asked["host"], asked["map"], own["multiace"])
+                # the filaments of this file on the toolheads of the printer shown, the first one's map left out of it
+                view = extras["dry"].preview(asked["host"], {} if own["multiace"] else {**(own.get("map") or {}), **asked["map"]},
+                                             own["multiace"])
             except Exception as e:
                 P.log("print setup: experimental features not read (%r)" % e)
                 view = {}
@@ -1157,8 +1175,10 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
     def ask_trial(msg):
         """{"trial": id, "map": {filament: toolhead}}: the page's preview no longer fits what it shows."""
         chosen = msg.get("map") if isinstance(msg.get("map"), dict) else {}
-        picks = {int(f): t for f, t in chosen.items() if str(f).isascii() and str(f).isdigit() and type(t) is int and int(f) in mapping}
-        again.update(id=msg["trial"], i=cur["i"], host=cur["host"], map={**mapping, **picks})
+        used = {f["index"] for f in filaments}
+        picks = {int(f): t for f, t in chosen.items() if str(f).isascii() and str(f).isdigit() and int(f) in used
+                 and type(t) is int and 0 <= t < P.u1.TOOLHEADS}
+        again.update(id=msg["trial"], i=cur["i"], host=cur["host"], map=picks)
         retry.set()
 
     def on_message(msg):

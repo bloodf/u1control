@@ -91,9 +91,9 @@ if (D.experimental) watch(() => JSON.stringify([printerIndex.value, switching.va
   trialId += 1;
   if (!switching.value) bridge.post({ trial: trialId, map: { ...map } });
 });
-// Nothing to say (one filament, or no tower and neither rewrite on): no card at all.
-const showTrial = computed(() => !!kinds.value && !multiace.value
-  && (trialPending.value ? D.filaments.length > 1 : !!(trial.value?.savings || trial.value?.swapless || trial.value?.inpart)));
+// Nothing to say (one filament, also once the dry run said so, or no tower and neither rewrite on): no card at all.
+const showTrial = computed(() => !!kinds.value && !multiace.value && D.filaments.length > 1
+  && (trialPending.value || !!(trial.value?.savings || trial.value?.swapless || trial.value?.inpart)));
 
 // ---------------------------------------------------------------- toolheads and spools
 const spoolOf = (h: number): Spool | null => { const v = spools.value[String(h)]; return !v ? null : typeof v === 'string' ? { name: v } : v; };

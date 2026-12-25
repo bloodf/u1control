@@ -6261,6 +6261,16 @@ test('setup: one filament: the experimental card never shows while the file is r
   await until(() => sent().some(m => m.ready), 'ready posted');
   assert(!byTest('experimental'), 'no card');
 `, { mode: 'setup', data: { ...TW_SETUP, filaments: TW_SETUP.filaments.slice(0, 1), map: { 0: 0 } } });
+test('setup: one filament: the finished dry run stays silent too, whatever it answers', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  const no = {why: 'it prints with one toolhead only'};
+  for (const answer of [{savings: null, tower_box: null, swapless: no, inpart: no}, {swapless: no}, {inpart: no}, null]) {
+    await post({experimental: answer});
+    assert(!byTest('experimental') && !byTest('swapless-why') && !byTest('inpart-why'), 'no card: ' + JSON.stringify(answer));
+  }
+  await click(byTest('send'));
+  eq(__t.submits[0].experimental, {swapless: false, inpart: false}, 'nothing asked for');
+`, { mode: 'setup', data: { ...TW_SETUP, filaments: TW_SETUP.filaments.slice(0, 1), map: { 0: 0 } } });
 
 test('setup: another toolhead or printer asks for a new dry run and switches both features off', `
   await post({experimental: ${JSON.stringify(TRIAL)}});

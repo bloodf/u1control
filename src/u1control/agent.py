@@ -672,7 +672,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
             raise JobError(str(e)) from None
         mapping, heads, choice = None, None, None
         done = setup_done(lines)
-        if view is not None and not done and towerless_ops.rewritten(lines):   # changed before, by choices nobody made for this print
+        # changed before, by choices nobody made for this print; a finished print setup counts for its own upload only
+        if towerless_ops.rewritten(lines) and not (towerless_ops.take_handoff(lines, work_dir) and done) and view is not None:
             raise JobError(tr(towerless_ops.ALREADY))
         ace = multiace or u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
         if view is not None:
@@ -785,7 +786,7 @@ def send_job(client, path, name, plate_index, options, version, work_dir, progre
     refuse_running_name(view, filename)
     tmp = prepare_gcode(path, plate_index, options, None, None, version, work_dir, multiace=u1.multiace(view))[0]
     try:
-        towerless_ops.refuse_multiace(towerless_ops.rewritten_file(tmp), view)
+        towerless_ops.refuse_multiace_now(towerless_ops.rewritten_file(tmp), client)
         client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         return filename
     finally:
@@ -869,6 +870,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             filename = prepared_name(filename)
         if stage:
             stage("upload")
+        towerless_ops.refuse_multiace_now(changed, client)      # the printer picked last, after all the work on the file
         uploaded = client.upload(tmp, filename, progress=progress, cancelled=cancelled)
         if receipt:
             multiace_preflight.uploaded_as(uploaded, filename)
@@ -904,6 +906,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
             if cancelled and cancelled():
                 raise Cancelled()
+        if changed and u1.multiace(u1.summarize(client.query(u1.STATUS_OBJECTS))):       # the script took its time too
+            raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(towerless_ops.ACE_NOW))
         if choice and choice.get("printer_schedule") and choice.get("delay_s"):
             wave7_ops.arm(client, filename, wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat")))
         else:

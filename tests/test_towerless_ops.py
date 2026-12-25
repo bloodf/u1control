@@ -365,6 +365,28 @@ class ServiceTests(unittest.TestCase):
             self.strip(revision=revision)
         self.assertEqual((len(calls), self.fake.uploads), (2, {}))
 
+    def test_strip_test_asks_for_multiace_right_before_the_upload(self):
+        """Neither the status the tab saw last nor the one from before the file was built decides."""
+        self.template(sliced())
+        self.svc._push_status()
+        ace = {"ace": {"api_version": ops.u1.ACE_API, "mode": "multi", "aces": []}}
+        with mock.patch.object(self.fake, "extra", ace):             # the tab's view still says there is none
+            self.assertFalse(ops.u1.multiace(self.svc.last_view))
+            with self.assertRaisesRegex(RuntimeError, "multiACE"):
+                self.strip()
+        real = ops.striptest.build
+
+        def build(*args):
+            self.fake.extra = ace                                    # switched on while the file was built
+            return real(*args)
+        with mock.patch.object(ops.striptest, "build", side_effect=build), self.assertRaisesRegex(RuntimeError, "multiACE"):
+            self.strip()
+        self.assertEqual(self.fake.uploads, {})
+        self.fake.extra = {}
+        self.svc.last_view = {**(self.svc.last_view or {}), **ace}   # and an old one that says so is no reason to refuse
+        self.strip()
+        self.assertEqual(len(self.fake.uploads), 1)
+
     def test_strip_test_reads_nothing_through_snapmaker_cloud(self):
         self.template(sliced())
         client = mock.Mock(remote=True)

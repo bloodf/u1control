@@ -91,7 +91,9 @@ class BuildTests(unittest.TestCase):
                 ("structure", sliced(nozzle_temperature_initial_layer="220,220,230,220")),     # more than the file ever heats T2 to
                 ("structure", sliced(filament_diameter="1.75,1.75,2.85,1.75")), ("structure", sliced(filament_diameter="0")),
                 ("structure", sliced(filament_flow_ratio="0.98,3,0.98,0.98")), ("structure", sliced(retraction_length="0")),
-                ("structure", [l for l in good if "filament_flow_ratio" not in l])):
+                ("structure", [l for l in good if "filament_flow_ratio" not in l]),
+                ("structure", sliced(filament_diameter="1.75,x,1.75,1.75")), ("structure", sliced(filament_flow_ratio="0.98,0.98,,0.98")),
+                ("structure", sliced(retraction_length="1.5,1.5")), ("structure", sliced(nozzle_temperature_initial_layer="220,220,nil,220"))):
             with self.subTest(reason=reason):
                 self.assertEqual(refusal(self, build, lines).reason, reason)
         self.assertEqual(refusal(self, striptest.build, [], {}).reason, "not_u1")
@@ -109,6 +111,22 @@ class BuildTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(refusal(self, build, good[:at] + [line] + good[at:]).reason, reason)
 
+    def test_the_start_feeds_only_through_a_nozzle_it_waited_for(self):
+        good = sliced()
+        wait, line = good.index("M109 S220"), good.index("G1 X185 E15 F360")
+        self.assertLess(wait, line)
+        purge = good.index("SM_PRINT_PREEXTRUDE_FILAMENT INDEX=0") + 1
+        build(good[:purge] + ["G1 E-2 F1200", "M104 T0 S160"] + good[purge:])            # the U1 profile's own lines
+        for name, lines in (
+                ("no wait since the macros", good[:wait] + good[wait + 1:]), ("only a target", good[:wait] + ["M104 S220"] + good[wait + 1:]),
+                ("waited for less", good[:wait] + ["M109 S160"] + good[wait + 1:]), ("cooled again", good[:line] + ["M104 S0"] + good[line:]),
+                ("another tool", good[:wait] + ["M109 S220 T1"] + good[wait + 1:]),
+                ("a macro in between", good[:line] + ["ROUGHLY_CLEAN_NOZZLE"] + good[line:]),
+                ("before any wait", good[:good.index("PRINT_START") + 1] + ["G1 E5 F300"] + good[good.index("PRINT_START") + 1:])):
+            with self.subTest(name=name):
+                found = refusal(self, build, lines)
+                self.assertEqual((found.reason, found.detail), ("structure", "temperature"))
+
     def test_only_the_factory_tool_change_is_copied(self):
         good = sliced()
         at = next(i for i, l in enumerate(good) if l == "T2")
@@ -116,6 +134,9 @@ class BuildTests(unittest.TestCase):
                 ("a move", good[:at] + ["G1 X10 Y200 F9000"] + good[at:]), ("a macro", good[:at] + ["MY_WIPE"] + good[at:]),
                 ("a lift of 40 mm", good[:at - 6] + [l.replace("Z1.5", "Z40") for l in good[at - 6:at]] + good[at:]),
                 ("a lift down", good[:at - 6] + [l.replace("Z1.5", "Z-1.5") for l in good[at - 6:at]] + good[at:]),
+                ("the purge twice", good[:at + 1] + [good[at + 1]] + good[at + 1:]),
+                ("a purge further on", good[:at + 3] + [good[at + 1]] + good[at + 3:]),
+                ("the purge out of its place", good[:at + 1] + [good[at + 2], good[at + 1]] + good[at + 3:]),
                 ("another tool's purge", good[:at + 1] + ["SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1"] + good[at + 2:])):
             with self.subTest(name=name):
                 self.assertIn(refusal(self, build, lines).reason, ("structure", "command", "outside"))
@@ -175,6 +196,21 @@ class CheckTests(unittest.TestCase):
 
     def test_the_good_one_passes(self):
         striptest.check(self.new, *self.args)
+
+    def test_the_whole_way_in_is_checked(self):
+        """From the start G-code's own line at X185 Y1 to the first strip at X12 Y22."""
+        at = self.at("G1 X12 Y22 F")
+        new = self.new[:self.first] + self.new[self.first:]
+        parked = max(i for i in range(self.first) if self.new[i] == "T0")
+        known = new[:parked] + new[parked + 1:]            # without the T0 the place it starts from is known
+        striptest.check(known, *self.args)
+        at -= 1
+        for name, way in (("a curve that leaves the strips' area", "G2 X12 Y22 I-86.5 J10.5"), ("one axis only", "G1 X12 F30000"),
+                          ("it ends outside", "G1 X12 Y2 F30000"), ("it feeds", "G1 X12 Y22 E0.1 F3000")):
+            with self.subTest(name=name):
+                found = refusal(self, striptest.check, known[:at] + [way] + known[at:], *self.args)
+                self.assertIn((found.reason, found.detail if found.reason == "verify" else ""), (("verify", "outside"), ("outside", "")))
+        self.assertEqual(self.refused(at + 1, "G1 X12 F30000", "G1 Y22 F30000").detail, "outside")      # half of it unknown
 
     def test_damaged_files(self):
         plastic = self.at("G1 X62 Y", 3)

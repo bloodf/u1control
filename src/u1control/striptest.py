@@ -13,8 +13,8 @@ import re
 import gcode
 import swapless
 import u1
-from towerless import BED, MARK, PRIME_FEED, START, SWAP_S, SWAPLESS_MARK, TOWER_TYPES, Machine, Refused, _fmt, _per_tool, _words, \
-    body_span, check_common, command, feature
+from towerless import BED, MARK, PRIME_FEED, START, SWAP_S, SWAPLESS_MARK, TOWER_TYPES, WARM, Machine, Refused, _fmt, _per_tool, \
+    _words, body_span, check_common, command, feature
 
 LENGTH, LINES, PITCH, WIDTH = 50.0, 6, 0.45, 0.5     # one strip, mm
 X0, Y0, COLUMN, ROW, COLUMNS, ROWS = 12.0, 22.0, 62.0, 5.2, 4, 44
@@ -119,11 +119,12 @@ def ceilings(lines, cfg):
     return {t: min(v, named[t], u1.HOTEND_MAX) for t, v in out.items()}
 
 
-def boundary(head, tail, highest):
+def boundary(head, tail, highest, temp):
     """The start and end copied from the user's file hold only what the U1 profiles write, inside the bed and below each
-    tool's own highest temperature."""
+    tool's own highest temperature, and feed filament only through a nozzle that was waited for at its printing
+    temperature (temp) since the last macro that may have cooled it."""
     x = y = z = 0.0
-    relative, tool = None, 0
+    relative, tool, nozzles = None, 0, Machine()
     for line in head:
         text = command(line)
         name = text.split(" ", 1)[0]
@@ -135,6 +136,7 @@ def boundary(head, tail, highest):
             relative = name == "G91"
         elif gcode.TOOL_RE.match(text):
             tool = int(name[1:])
+            nozzles.step(text)
         elif name in ("G0", "G1"):
             w = _words(text)
             if set(w) - set("XYZEF") or relative is None and set(w) & set("XYZ") or relative and set(w) & set("XYE"):
@@ -147,11 +149,17 @@ def boundary(head, tail, highest):
                 raise Refused("outside", line.strip()[:40])
             if abs(w.get("E", 0.0)) > HEAD_MM:
                 raise Refused("command", line.strip()[:40])
+            if w.get("E") and nozzles.hot.get(tool, 0.0) < temp[tool] - WARM:
+                raise Refused("structure", "temperature")
         elif name in ("M104", "M109", "M140", "M190"):
             w = _words(text)
             most = u1.BED_MAX if name in ("M140", "M190") else highest.get(int(w.get("T", tool)), 0.0)
             if not 0 <= w.get("S", 0.0) <= most:
                 raise Refused("command", line.strip()[:40])
+            if name in ("M104", "M109"):
+                nozzles.step(text)
+        elif "_" in name and not name.startswith(("SET_", "EXCLUDE_", "TIMELAPSE_", "DEFECT_", "SM_PRINT_PREEXTRUDE_")):
+            nozzles.hot.clear()
     for line in tail:
         name = command(line).split(" ", 1)[0]
         if name and name not in END:
@@ -177,7 +185,7 @@ def template(lines, cfg):
     if gcode.split_list(cfg.get("nozzle_diameter"), numeric=True) != ["0.4"] * u1.TOOLHEADS:     # each one named
         raise Refused("nozzle")
     highest = ceilings(lines, cfg)
-    boundary(head, lines[end:], highest)
+    boundary(head, lines[end:], highest, {t: printing_temperature(cfg, t) for t in fed})
     chunks, facts = swapless.read(lines, first, end)
     blocks = {}
     for k, c in enumerate(chunks):
@@ -324,9 +332,9 @@ def check(new, source, cfg, uses, z):
             [l for l in source[body_span(source)[1]:] if l.strip() and l[:1] != ";"]:
         raise Refused("verify", "start_end")
     highest = ceilings(source, cfg)
-    boundary(new[:first], new[end:], highest)
     tools = range(u1.TOOLHEADS)
     temp = {t: printing_temperature(cfg, t) for t in tools}
+    boundary(new[:first], new[end:], highest, temp)
     # mm of filament for 1 mm of a line that fills its whole width and height; a real one, rounded, needs 80 to 100 % of it
     full = {t: WIDTH * z * physical(cfg, "filament_flow_ratio", t) / (math.pi * physical(cfg, "filament_diameter", t) ** 2 / 4)
             for t in tools}
@@ -339,7 +347,11 @@ def check(new, source, cfg, uses, z):
         kind = m.step(line)       # an unknown command, or a move off the bed, raises here
         if kind in "XEG":
             box = m.box()
-            if not there and kind == "G" and not m.lost and {"X", "Y"} & set(m.word):      # from the start G-code's own line
+            if not there and {"X", "Y"} & set(m.word):
+                # The way in begins at the start G-code's own line, which is outside SAFE: a straight travel to a stated
+                # place, all of it over the bed, and its end is held to SAFE like every move after it.
+                if kind != "G" or m.lost or m.curve or min(box) < 0 or max(box) > BED:
+                    raise Refused("verify", "outside")
                 there, box = True, (m.x, m.y, m.x, m.y)
             if there and not (SAFE[0] <= box[0] and SAFE[1] <= box[1] and box[2] <= SAFE[2] and box[3] <= SAFE[3]):
                 raise Refused("verify", "outside")

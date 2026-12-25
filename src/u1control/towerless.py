@@ -30,7 +30,7 @@ PRIME_CURVE = ((0.0, 0.0), (30.0, 0.5), (120.0, 1.5), (300.0, 3.0))   # (idle se
 PRIME_CAP = PRIME_CURVE[-1][1]   # mm: never more in one place, whatever the setting says
 HIDDEN = ("Sparse infill", "Internal solid infill", "Support")   # features no wall or skin shows
 TOWER_TYPES = ("Prime tower", "Wipe tower")
-WORD_RE = re.compile(r"([A-Z])([-+]?(?:\d+\.?\d*|\.\d+))")
+WORD_RE = re.compile(r"([A-Z])([-+]?(?:\d+\.?\d*|\.\d+))", re.ASCII)
 # Both families of tags the slicers write: ";TYPE:", ";WIDTH:" ... and "; FEATURE: ", "; LINE_WIDTH: " ... (OrcaSlicer 2.6)
 TAG_RE = re.compile(r"^;\s*(TYPE|FEATURE|WIDTH|LINE_WIDTH|HEIGHT|LAYER_HEIGHT):\s*(.*?)\s*$")
 TAGS = {"TYPE": "kind", "FEATURE": "kind", "WIDTH": "width", "LINE_WIDTH": "width", "HEIGHT": "height", "LAYER_HEIGHT": "height"}
@@ -92,13 +92,15 @@ def command(line):
 
 
 def _per_tool(cfg, key, tool, default):
-    """A tool's number of a setting (0 is one), the first one of a list that is too short, or the default."""
+    """A tool's number of a setting (0 is one), the only one when there is one for all, or the default when the setting is
+    not there. A list without this tool, or no number at its place, is refused: another tool's is never taken for it."""
     values = gcode.split_list(cfg.get(key), numeric=True)
-    for text in (u1._at(values, tool), values[0] if values else None):
-        value = gcode._num(text)
-        if value is not None:
-            return value
-    return default
+    if not values:
+        return default
+    value = gcode._num(u1._at(values, tool if len(values) > 1 else 0))
+    if value is None:
+        raise Refused("structure", key)
+    return value
 
 
 def grams(cfg, tool, mm):
@@ -259,12 +261,14 @@ def check_common(lines, cfg):
 
 
 def _words(line):
+    """{letter: number} of a command; anything else in it is refused. Klipper has no exponents: X300E-1 is X300 and E-1
+    to it, 30 to float()."""
     out = {}
-    try:
-        for word in (line.split(";", 1)[0] if ";" in line else line).split()[1:]:
-            out[word[0]] = float(word[1:])
-    except ValueError:
-        raise Refused("command", line.strip()[:40]) from None
+    for word in (line.split(";", 1)[0] if ";" in line else line).split()[1:]:
+        m = WORD_RE.fullmatch(word)
+        if not m:
+            raise Refused("command", line.strip()[:40])
+        out[m[1]] = float(m[2])
     if not math.isfinite(sum(out.values())):
         raise Refused("command", line.strip()[:40])
     return out
@@ -295,6 +299,7 @@ class Machine:
         self.word = {}
         self.curve = None             # arc() of the last move, None for a straight one
         self.lost = set()             # axes no line has named since the last tool change
+        self.purge = False            # the change's own purge macro may still come: once, before the tool prints
 
     def start(self, lines):
         """The start G-code: only what it leaves behind matters, its macros are the printer's. It must end with stated
@@ -360,7 +365,9 @@ class Machine:
             if not m or int(m.group(1)) >= u1.TOOLHEADS:
                 raise Refused("tools", name[:40])
             self.tool = int(m.group(1))
-            self.lost = {"X", "Y", "Z"}
+            self.lost, self.purge = {"X", "Y", "Z"}, True
+            self.kind = self.width = self.height = ""      # what the last tool drew says nothing about this one
+            self.tags = {}
             return "T"
         if name in ("M104", "M109"):
             w = _words(line)
@@ -385,7 +392,9 @@ class Machine:
         elif name == "EXCLUDE_OBJECT_END":
             self.obj = ""
         elif name == "SM_PRINT_PREEXTRUDE_FILAMENT":
-            self.lost = {"X", "Y", "Z"}
+            if not self.purge:
+                raise Refused("structure", name)
+            self.lost, self.purge = {"X", "Y", "Z"}, False
         elif name == "M82":
             raise Refused("absolute_e")
         elif name not in IGNORED and name != "M83":
@@ -435,6 +444,7 @@ class Machine:
         if e > 0 and (nx != x or ny != y or bent):
             if nz != z:
                 raise Refused("z_move")
+            self.purge = False
             return "X"
         if e:
             self.fed[self.tool] = self.fed.get(self.tool, 0.0) + e
@@ -469,7 +479,10 @@ class Machine:
 
 
 def body_span(lines):
-    """(first line of the first layer, the end G-code's first line); raises Refused."""
+    """(first line of the first layer, the end G-code's first line); raises Refused, also for a line break inside a line:
+    what is behind it would be read as part of a comment or of another command."""
+    if any("\r" in l or "\n" in l for l in lines):
+        raise Refused("structure", "CR")
     first = next((i for i, l in enumerate(lines) if l[:1] == ";" and gcode.LAYER_RE.match(l)), None)
     end = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("PRINT_END")), None)
     if first is None or end is None or end < first:
@@ -531,7 +544,7 @@ def inpart_prime(lines, cfg, max_mm=3.0, version="0", swap_s=SWAP_S):
     first, end = body_span(lines)
     m = Machine().start(lines[:first])
     out, clock = list(lines[:first]), 0.0
-    last_use, kind = {}, ""       # kind: the feature named since the last tool change, "" before one is
+    last_use = {}
     pending = None        # after a change: {"at": index in out behind the de-retraction, "ok": it matched}
     added, primed = {}, 0
     skipped = {"visible": 0, "first": 0, "unknown": 0, "short": 0}
@@ -540,18 +553,18 @@ def inpart_prime(lines, cfg, max_mm=3.0, version="0", swap_s=SWAP_S):
         tool, before = m.tool, m.fed.get(m.tool, 0.0)
         what = m.step(line)
         clock += m.dt
-        if what == ";":
-            kind = feature(line) or kind
-        elif what == "T" and m.tool != tool:
+        if pending and pending["at"] is not None and m.lost:        # a macro behind the de-retraction moved the toolhead
+            pending["ok"] = False
+        if what == "T" and m.tool != tool:
             clock += swap_s
-            pending, kind = {"at": None, "ok": False}, ""
+            pending = {"at": None, "ok": False}
         elif what == "X":
             if pending:
                 primed_mm = 0.0
                 if m.tool not in last_use:
                     skipped["first"] += 1
-                elif kind not in HIDDEN:
-                    skipped["visible" if kind else "unknown"] += 1
+                elif m.kind not in HIDDEN:       # "": no comment since the change names a feature
+                    skipped["visible" if m.kind else "unknown"] += 1
                 elif not pending["ok"]:
                     skipped["unknown"] += 1
                 else:
@@ -591,21 +604,19 @@ def inpart_prime(lines, cfg, max_mm=3.0, version="0", swap_s=SWAP_S):
 
 def check_primes(lines, limit):
     """Read every prime back from the text: within the limit, a hot nozzle, and the very next move draws a hidden line
-    that a comment since the tool change names."""
+    that a comment since the tool change names, with the toolhead known to be there all the time."""
     first, end = body_span(lines)
-    m, kind, fed = Machine().start(lines[:first]), "", False
+    m, fed = Machine().start(lines[:first]), False
     for line in lines[first:end]:
         what = m.step(line)
-        if what == ";":
-            kind = feature(line) or kind
-        elif what == "T":
-            kind = ""
+        if m.lost and (fed or what == "E" and line.endswith(PRIME_TAG)):
+            raise Refused("verify", "prime")
         if what == "E" and line.endswith(PRIME_TAG):
             if fed or not 0 < m.word["E"] <= limit + 1e-6 or m.old != (m.x, m.y, m.z) or not m.warm(m.tool):
                 raise Refused("verify", "limit")
             fed = True
         elif fed and what in ("X", "E", "G", "T"):
-            if what != "X" or kind not in HIDDEN:
+            if what != "X" or m.kind not in HIDDEN:
                 raise Refused("verify", "prime")
             fed = False
 
@@ -647,7 +658,9 @@ class SwapStats:
                 raw = json.load(f)
             for key, p in list(raw["printers"].items())[-self.PRINTERS:]:
                 out["printers"][str(key)] = {
-                    "swaps": self._numbers(p.get("swaps")), "tower": self._numbers(p.get("tower")),
+                    **_entry(), "swaps": self._numbers(p.get("swaps")),
+                    # without the mark the visits were kept without a timed change before each: they count for nothing
+                    "tower": self._numbers(p.get("tower")) if p.get("paired") is True else [],
                     "updated": float(p.get("updated") or 0), "reset": float(p.get("reset") or 0)}
             for key, boxes in list(raw["boxes"].items())[-self.PRINTERS:]:
                 if isinstance(boxes, dict):
@@ -812,7 +825,7 @@ class SwapStats:
 
 
 def _entry():
-    return {"swaps": [], "tower": [], "updated": 0, "reset": 0}
+    return {"swaps": [], "tower": [], "paired": True, "updated": 0, "reset": 0}
 
 
 def _trim(kept, most):

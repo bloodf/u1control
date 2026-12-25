@@ -38,7 +38,7 @@ WIPE_RE = re.compile(r"^;\s*WIPE_(?:START|END)\b")
 NUM = r"-?\d*\.?\d+"
 CHANGE_RE = re.compile(   # a tool change as the U1 profiles of Snapmaker Orca and OrcaSlicer write it, its comments left out
     rf"G91\nG1 Z({NUM}) F\d+\nG90\n(?:G1 F\d+\n)?(?:M10[49] (?:S{NUM} T\d|T\d S{NUM})\n)*M400\nT(\d)\n"
-    rf"(?:SET_VELOCITY_LIMIT ACCEL=\d+\n)?(?:SM_PRINT_PREEXTRUDE_FILAMENT INDEX=\d\n|G90\n|M106 (?:P\d )?S{NUM}\n"
+    rf"(?:SET_VELOCITY_LIMIT ACCEL=\d+\n)?(?:SM_PRINT_PREEXTRUDE_FILAMENT INDEX=\d\n)?(?:G90\n|M106 (?:P\d )?S{NUM}\n"
     rf"|M10[49] S{NUM} T\d\n|SET_PRESSURE_ADVANCE ADVANCE={NUM}(?:e-?\d+)?\n)*")
 
 
@@ -168,11 +168,11 @@ def read(lines, first, end):
             facts["m73"].append(line)
         elif line.startswith("M104"):
             t = int(_words(line).get("T", m.tool))
-            if m.temp[t] < hot.get(t, 0.0) - 20:
+            if m.temp[t] < hot.get(t, 0.0) - (20 if m.temp[t] else 0):      # switched off is always meant
                 parked[t] = m.temp[t]
     if m.relative:
         raise Refused("structure", "G91")
-    facts["final"] = dict(m.temp)
+    facts["final"], facts["end"] = dict(m.temp), dict(m.fed)
     return chunks, facts
 
 
@@ -215,7 +215,8 @@ def change_block(gap):
     plain = [command(l) for l in out]
     m = CHANGE_RE.fullmatch("".join(l + "\n" for l in plain))
     tools = {t for l in plain for t in re.findall(r"(?:^T|^M10[49].* T|INDEX=)(\d)", l)}
-    if not m or not 0 < float(m.group(1)) <= 5 or tools != {new}:
+    purges = [sum(l.startswith("SM_PRINT_PREEXTRUDE_FILAMENT") for l in some) for some in (gap, out)]
+    if not m or not 0 < float(m.group(1)) <= 5 or tools != {new} or purges[0] != purges[1]:      # none left out of the block
         raise Refused("structure", "T")
     return out
 
@@ -337,6 +338,7 @@ class Writer:
         self.lines, self.end, self.chunks, self.facts, self.cfg = lines, end, chunks, facts, cfg
         self.hop, self.radius = plan.opts["swapless_z_hop_mm"], plan.opts["swapless_clear_radius_mm"]
         self.order = plan.order
+        self.last = {c.tool: c for c in self.order}      # each tool's last chunk: it ends as the slicer left that tool
         self.m = Machine().start(lines[:first])
         self.out = []
         self.clock, self.top = 0.0, 0.0
@@ -402,8 +404,9 @@ class Writer:
         return seen
 
     def pull(self, c, change):
-        """End a chunk: its own wipe, with the retraction brought to what comes next."""
-        need = self.amount(c.tool, change) + self.m.fed.get(c.tool, 0.0)
+        """End a chunk: its own wipe, with the retraction brought to what comes next, or for good to the slicer's own."""
+        goal = -self.facts["end"].get(c.tool, 0.0) if self.last[c.tool] is c else self.amount(c.tool, change)
+        need = goal + self.m.fed.get(c.tool, 0.0)
         own = pulled(self.behind[id(c)])
         wipe = -sum(_words(l).get("E", 0.0) for l in own if set(_words(l)) & {"X", "Y"})
         plain = [l for l in own if "E" in _words(l) and not set(_words(l)) & {"X", "Y"}]
@@ -435,9 +438,9 @@ class Writer:
             if final < hot:
                 self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(final), now))
             return
-        low = [t for t in self.facts["standby"].get(now, ()) if t < hot - 20]      # 0 (heater off) is one too
+        low = [t for t in self.facts["standby"].get(now, ()) if t < hot - 20]
         if low and self.starts[later] - self.starts[k] > 2 * self.lead:
-            self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(max(low)), now))
+            self.put("M104 S%s T%d ; set nozzle temperature ;cooldown" % (_fmt(max(low) if min(low) else 0), now))    # off stays off
 
     def preheat(self, k, clock):
         """Warm the tools whose next chunk is less than the lead away."""
@@ -695,8 +698,7 @@ def verify(lines, new, opts, cfg):
     for t, fed in a.fed.items():
         if any(abs(y - x) > 1e-3 for x, y in zip(fed, b.fed[t], strict=True)):      # neither short nor a blob
             raise Refused("verify", "retraction")
-    low, high = min(a.end.values(), default=0.0) - 1e-2, max(a.end.values(), default=0.0) + 1e-2
-    if any(not low <= fed <= high for fed in b.end.values()):
+    if any(abs(b.end.get(t, 0.0) - a.end.get(t, 0.0)) > 1e-2 for t in {*a.end, *b.end}):      # each tool as the slicer left it
         raise Refused("verify", "retraction")
     if a.final != b.final:            # what the slicer cooled for the end stays cooled, 0 included
         raise Refused("verify", "temperature")

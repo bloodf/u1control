@@ -4,6 +4,7 @@ status samples. Synthetic files in both slicers' layouts (towerless_gcode); noth
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -88,7 +89,13 @@ class AnalyzeTests(unittest.TestCase):
 
     def test_a_zero_is_a_number(self):
         self.assertEqual(towerless._per_tool({"a": "5,0"}, "a", 1, 9), 0)
-        self.assertEqual([towerless._per_tool({"a": v}, "a", 1, 9) for v in ("5", "5,x", "", "x")], [5, 5, 9, 9])
+        self.assertEqual([towerless._per_tool(cfg, "a", 1, 9) for cfg in ({"a": "5"}, {"a": "5,6"}, {"a": ""}, {})], [5, 6, 9, 9])
+
+    def test_a_malformed_number_is_never_another_tools(self):
+        for value in ("5,x", "5,", "5,-1,5", "5,nan", "x", "5,5e999"):
+            with self.subTest(value=value):
+                self.assertEqual(refusal(self, towerless._per_tool, {"a": value}, "a", 1, 9).detail, "a")
+        self.assertEqual(refusal(self, towerless._per_tool, {"a": "5,6"}, "a", 3, 9).detail, "a")      # two for four tools
 
     def test_the_lines_are_not_touched(self):
         lines = sliced(tower=True)
@@ -142,6 +149,68 @@ class MachineTests(unittest.TestCase):
             self.assertEqual(refusal(self, m.step, line).reason, "command")
         m.step("G91")
         self.assertEqual(refusal(self, m.step, "G1 Z1.5").reason, "command")
+
+    def test_numbers_as_klipper_reads_them(self):
+        """X300E-1 is X300 and E-1 to the printer, and 30 to float()."""
+        for line in ("G1 X300E-1", "G1 X30E1", "G1 X1e1", "G1 X5Y5", "G1 X", "G1 X5 7", "G1 X5 (note)", "G1 X1_0", "G1 X+-5", "G1 X5.5.5",
+                     "G1 Xinf", "G1 X\u0665", "M104 S2E2 T1", "M106 S1e2", "M106 s255", "G92 E0e0"):
+            with self.subTest(line=line):
+                self.assertEqual(refusal(self, self.machine().step, line).reason, "command")
+        m = self.machine()
+        m.step("G1 X+5. Y.5 F1800 ; X300E-1")
+        self.assertEqual((m.x, m.y), (5, 0.5))
+        self.assertEqual(refusal(self, towerless.Machine().start, ["G90", "M83", "G1 X300E-1 Y1.2.3"]).reason, "command")
+        good = sliced(infill_first=True)
+        at = next(i for i, l in enumerate(good) if l.startswith("G1 X54 Y64 E"))
+        for work in (swapless.rewrite, towerless.inpart_prime):
+            args = ({},) if work is swapless.rewrite else ()
+            bad = good[:at] + ["G1 X300E-1"] + good[at:]
+            self.assertEqual(refusal(self, work, bad, gcode.settings(good), *args).reason, "command")
+
+    def test_a_line_break_hides_no_command(self):
+        """"; note<LF>G1 X500" in a CRLF file was one comment to the check and a move to the printer."""
+        good = sliced(infill_first=True)
+        cfg, at = gcode.settings(good), good.index("SET_PRINT_STATS_INFO TOTAL_LAYER=6 CURRENT_LAYER=3")
+        path = os.path.join(tempfile.mkdtemp(), "x.gcode")
+
+        def read(text):
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            return gcode.read(path)
+        for main, other in (("\r\n", "\n"), ("\n", "\r\n")):
+            text = main.join(good[:at]) + main + "; note" + other + "G1 X500" + main + main.join(good[at:])
+            lines, newline = read(text)
+            self.assertEqual((lines, newline), ([*good[:at], "; note", "G1 X500", *good[at:]], "\r\n"))
+            self.assertEqual(refusal(self, swapless.rewrite, lines, cfg, {}).reason, "outside")
+            self.assertEqual(refusal(self, towerless.inpart_prime, lines, cfg).reason, "outside")
+        self.assertEqual(read("a\r\n" * 20000 + "b\nc")[0][-2:], ["b", "c"])
+        self.assertEqual(read("a\n" * 40000 + "b\r\nc")[0][-2:], ["b", "c"])
+        for hidden in ("; note\rG1 X500", "M400\rG1 X500", "; note\nG1 X500"):
+            lines = good[:at] + [hidden] + good[at:]
+            for found in (refusal(self, swapless.rewrite, lines, cfg, {}), refusal(self, towerless.inpart_prime, lines, cfg)):
+                self.assertEqual((found.reason, found.detail), ("structure", "CR"))
+        lines, newline = read("; note\rG1 X500\r\nG1 X1\r\n")
+        gcode.write(path, lines, newline)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"; note\rG1 X500\r\nG1 X1\r\n")      # an ordinary print keeps its bytes
+
+    def test_a_change_forgets_the_feature_before_it(self):
+        m = self.machine()
+        for line in ("; FEATURE: Sparse infill", ";WIDTH:0.42", "T1"):
+            m.step(line)
+        self.assertEqual((m.kind, m.width, m.tags), ("", "", {}))
+
+    def test_one_purge_macro_a_change(self):
+        purge = "SM_PRINT_PREEXTRUDE_FILAMENT INDEX=1"
+        m = self.machine()
+        self.assertEqual(refusal(self, m.step, purge).reason, "structure")
+        for line in ("T1", "G90", purge):
+            m.step(line)
+        self.assertEqual(refusal(self, m.step, purge).reason, "structure")
+        m = self.machine("T1", "M109 S220 T1")
+        for line in ("G1 X10 Y10 Z1", "G1 X20 E1"):
+            m.step(line)
+        self.assertEqual(refusal(self, m.step, purge).reason, "structure")
 
     def test_every_move_stays_on_the_bed(self):
         for line in ("G1 X270.1", "G1 X-0.1 Z250", "G1 Y271 E1", "G0 Y-5", "G1 Z-0.1",
@@ -281,6 +350,48 @@ class PrimeTests(unittest.TestCase):
             with self.subTest(name=name):
                 _, report = self.prime(changed)
                 self.assertEqual((report["primed"], report["skipped"]["unknown"]), (14, 1))
+
+    def test_a_macro_behind_the_deretraction_makes_the_place_unknown(self):
+        """The macro moved the toolhead: a prime there would land wherever it is now."""
+        lines = sliced(infill_first=True)
+        at = [i for i, l in enumerate(lines) if l == "G1 E10 F1800"][3]
+        own = max(i for i in range(at) if lines[i].startswith("SM_PRINT_PREEXTRUDE_FILAMENT"))
+        macro, tool = lines[own], next(l for l in reversed(lines[:at]) if l[:1] == "T")
+        without = lines[:own] + lines[own + 1:at + 1]
+        self.assertEqual(self.prime(without + lines[at + 1:])[1]["primed"], 15)
+        for name, moved in (("purge", [macro]), ("same tool", [tool]), ("both", [tool, macro])):
+            with self.subTest(name=name):
+                new, report = self.prime(without + moved + lines[at + 1:])
+                self.assertEqual((report["primed"], report["skipped"]["unknown"]), (14, 1))
+                towerless.check_primes(new, 3.0)
+        new, _ = self.prime(without + lines[at + 1:])
+        one = next(i for i, l in enumerate(new) if i > own and l.endswith(towerless.PRIME_TAG))
+        for bad in (new[:one] + [macro] + new[one:], new[:one + 1] + [macro] + new[one + 1:], new[:one] + [tool] + new[one:]):
+            self.assertEqual(refusal(self, towerless.check_primes, bad, 3.0).detail, "prime")      # the check finds it by itself
+
+    def test_no_prime_by_the_name_another_tools_line_had(self):
+        """A change without a feature comment behind infill of another tool, alone and after SwapLess wrote the file anew."""
+        lines, cut = sliced(infill_first=True, layers=7), []
+        at = [i for i, l in enumerate(lines) if re.match(r"T\d", l) and l != "T0"]
+        for i in at:                                       # what T1 draws first is not named any more
+            if lines[i] == "T1":
+                cut.append(next(k for k in range(i, len(lines)) if lines[k].startswith(";TYPE:")))
+        lines = [l for i, l in enumerate(lines) if i not in cut]
+        cfg = gcode.settings(lines)
+        merged, swaps = swapless.rewrite(lines, cfg, {"swapless_batch": 3})
+        self.assertLess(swaps["swaps_after"], swaps["swaps_before"])
+        for source in (lines, merged):
+            new, report = towerless.inpart_prime(source, cfg)
+            self.assertGreater(report["primed"], 0)
+            self.assertGreater(report["skipped"]["unknown"], 0)
+            tool, named = 0, False
+            for line in new[swapless.body_span(new)[0]:]:
+                if re.match(r"T\d", line):
+                    tool, named = int(line[1]), False
+                named = named or bool(towerless.feature(line))
+                self.assertFalse(tool == 1 and line.endswith(towerless.PRIME_TAG), line)
+                if tool == 1 and not named:
+                    self.assertNotRegex(line, "infill")
 
     def test_the_result_is_read_back(self):
         lines = sliced(infill_first=True)
@@ -492,6 +603,16 @@ class SwapStatsTests(unittest.TestCase):
         for _ in range(towerless.MIN_SWAPS):
             self.stats._add("p", "swaps", 5)
         self.assertEqual(self.stats.tower_seconds("p"), (towerless.TOWER_S, False))
+
+    def test_visits_kept_before_they_were_paired_count_for_nothing(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"printers": {"p": {"swaps": [5] * 12, "tower": [40] * 12, "updated": 1}}, "boxes": {}}, f)
+        stats = towerless.SwapStats(self.path)
+        self.assertEqual((stats.summary("p")["count"], stats.summary("p")["tower_count"]), (12, 0))
+        self.assertEqual(stats.tower_seconds("p"), (towerless.TOWER_S, False))
+        for n in range(1, towerless.MIN_SWAPS + 1):
+            stats._add("p", "tower", 9)
+            self.assertEqual(towerless.SwapStats(self.path).tower_seconds("p"), (9.0, True) if n == towerless.MIN_SWAPS else (towerless.TOWER_S, False))
 
     def test_without_a_folder_it_stays_in_memory(self):
         self.stats = towerless.SwapStats(None)
