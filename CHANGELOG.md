@@ -19,6 +19,14 @@
 - SwapLess checks blind travel below printed parts and the full range of retraction on each toolhead. The in-part
   prime check rejects extra or misplaced primes. Print setup shows when a failed SwapLess check also rules out the
   in-part prime for that print. (#290)
+- A file sent to a busy U1 no longer looks as if it will level the bed when it is started later. The print setup showed
+  **Auto bed leveling** ticked but greyed out, yet a busy U1 refuses the print options and the file keeps neither them
+  nor the toolhead mapping. The U1 firmware also turns them off when a print ends. On a busy U1 the print setup now
+  shows them unticked, keeps your saved choices for when the U1 is idle, and says how to set leveling later. **Print**
+  on the Files page and **Print again** no longer say the print options stay as last set: the question shows what the
+  U1 reports for **Auto bed leveling** and offers **Printer print options**, which starts nothing and opens
+  **Settings > Printing > Printer print options**. Turn on **Auto bed leveling** there, then start the file again.
+  Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
 

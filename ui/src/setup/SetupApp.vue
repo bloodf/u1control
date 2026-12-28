@@ -355,14 +355,16 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <label class="su-check" for="su-ack"><Checkbox v-model="acked" input-id="su-ack" binary data-test="ack" />{{ t('setup.ack') }}</label>
     </section>
 
+    <!-- A busy U1 takes none of these, and the file keeps none of them: never shown ticked then. prefs keeps the
+         saved choice, so it shows again once the U1 is idle. -->
     <section class="su-opts" :aria-label="t('setup.options')">
-      <label v-if="has('bed_level')" class="su-check" for="su-p-bed_level"><Checkbox v-model="prefs.bed_level" input-id="su-p-bed_level" binary :disabled="busy || sent" />{{ prefLabel('bed_level') }}</label>
+      <label v-if="has('bed_level')" class="su-check" for="su-p-bed_level"><Checkbox :model-value="!busy && !!prefs.bed_level" input-id="su-p-bed_level" binary :disabled="busy || sent" @update:model-value="v => (prefs.bed_level = v)" />{{ prefLabel('bed_level') }}</label>
       <span v-if="has('flow_calibrate')" class="su-check">
-        <label class="su-check" for="su-p-flow_calibrate"><Checkbox v-model="prefs.flow_calibrate" input-id="su-p-flow_calibrate" binary :disabled="busy || sent" />{{ t('setup.flow') }}</label>
+        <label class="su-check" for="su-p-flow_calibrate"><Checkbox :model-value="!busy && !!prefs.flow_calibrate" input-id="su-p-flow_calibrate" binary :disabled="busy || sent" @update:model-value="v => (prefs.flow_calibrate = v)" />{{ t('setup.flow') }}</label>
         <Button v-if="has('flow_calibrate_heads')" size="small" text severity="secondary" :aria-label="t('setup.flowMore')" data-test="flow-more" class="su-value"
                 :disabled="busy || sent || !prefs.flow_calibrate" aria-haspopup="dialog" @click="flowPop?.toggle($event)">{{ t('setup.flowHeads') }}<OuiIcon :icon="chevronDown" :size="14" /></Button>
       </span>
-      <label v-if="has('time_lapse_camera')" class="su-check" for="su-p-time_lapse_camera"><Checkbox v-model="prefs.time_lapse_camera" input-id="su-p-time_lapse_camera" binary :disabled="busy || sent" />{{ prefLabel('time_lapse_camera') }}</label>
+      <label v-if="has('time_lapse_camera')" class="su-check" for="su-p-time_lapse_camera"><Checkbox :model-value="!busy && !!prefs.time_lapse_camera" input-id="su-p-time_lapse_camera" binary :disabled="busy || sent" @update:model-value="v => (prefs.time_lapse_camera = v)" />{{ prefLabel('time_lapse_camera') }}</label>
       <label v-if="paText" class="su-check" for="su-pa"><Checkbox v-model="storedPa" input-id="su-pa" binary :disabled="lockFile" data-test="stored-pa" />{{ t('setup.storedPa', { list: paText }) }}</label>
       <span class="oui-spacer" />
       <span class="su-check">{{ t('setup.cover') }}

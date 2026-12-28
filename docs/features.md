@@ -47,7 +47,10 @@ it prints from, a top view coloured by head, **Refresh**, **Auto mapping** and *
 options, **Print preferences** and the top-cover fans. Each option appears only when the printer's command
 list (Moonraker `/printer/gcode/help`) has its command. Turning off the window in Expert keeps the
 material and empty-toolhead checks. While the U1 is busy, **Send** through the print host can store a file
-for later without changing print options or starting a second print. When resending G-code that already
+for later without changing print options or starting a second print. The window then shows **Auto bed leveling**,
+**Flow calibration** and **Time-lapse** unticked and locked: a busy U1 refuses them, and the stored file keeps
+neither them nor the toolhead mapping for a later start. Your saved choices stay as they were and show again when
+the U1 is idle. When resending G-code that already
 carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
@@ -63,7 +66,23 @@ and stock firmware is enough. Cancel on the U1 or in the Dashboard at any time. 
 
 Print setup runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**).
 It does not run for **Export G-code** or for **Print** on the U1 Control Files page (when the U1 still holds a toolhead
-map from an earlier print setup, that **Print** shows the map and asks first). With OrcaSlicer's
+map from an earlier print setup, that **Print** shows the map and asks first).
+
+**Print** on the Files page and **Print again** on the job card start the file with the print options the U1 holds at
+that moment. The U1 firmware turns auto bed leveling, flow calibration and time-lapse off whenever a print ends, so the
+question says what the U1 reports for **Auto bed leveling** (on, off, or not reported). To level a file sent while the
+U1 was busy:
+
+1. Wait until the U1 is idle.
+2. Press **Print** on the Files page (or **Print again**), then **Printer print options** in the question. Nothing
+   starts, and **Settings > Printing > Printer print options** opens.
+3. Turn on **Auto bed leveling** there. U1 Control sends the change to the idle U1.
+4. Press **Print** again, check the file, the printer and **The U1 reports Auto bed leveling: on.**, then press
+   **Start print**.
+
+Sending the file again from OrcaSlicer while the U1 is idle also works: the print setup applies its options then.
+
+With OrcaSlicer's
 **Use printer agents instead of print hosts** preference on, the same window opens from the printer agent
 (below). **Settings > Printing > Print setup** in the U1
 Control tab says whether your process preset runs it.

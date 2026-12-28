@@ -194,6 +194,46 @@ test('Print again: a toolhead map the U1 still holds is shown and confirmed with
   eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode', revision: 'checked'}, 'no map sent');
 `);
 
+test('Print again: the U1 own Auto bed leveling is said; Printer print options starts nothing and opens it; set there, then started (Orca Cloud report 2026-12-28)', `
+  await connect();
+  const ended = options => VIEW({state: 'complete', filename: 'part.gcode', progress: 1, options});
+  await post({type: 'status', data: ended({bed_level: false, flow_calibrate: false})});
+  await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
+  await until(dialogOpen, 'asks first');
+  const first = dialogText();
+  assert(first.includes('part.gcode') && first.includes('Bench U1') && first.includes('The U1 reports Auto bed leveling: off.'), 'file, printer and the U1 own value: ' + first);
+  assert(first.includes('not your print setup choices') && first.includes('choose Printer print options'), 'what the start uses and how to change it: ' + first);
+  await answer('extra');
+  eq(cmds('print_file'), [], 'Printer print options starts nothing');
+  await until(() => q('#pref-bed_level') && q('#pref-bed_level').offsetParent, 'Settings > Printing shows Printer print options');
+  assert(!q('#pref-bed_level').disabled, 'idle: the U1 own switch can be changed');
+  await click(q('#pref-bed_level'));
+  await until(() => cmds('preferences').length, 'the existing preferences command');
+  eq(cmds('preferences').map(m => m.args), [{prefs: {bed_level: true}}], 'leveling only, turned on');
+  await reply(last('cmd', 'preferences'), true);
+  await post({type: 'status', data: ended({bed_level: true, flow_calibrate: false})});
+  await tab('dash');
+  await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
+  await until(dialogOpen, 'asks again');
+  assert(dialogText().includes('The U1 reports Auto bed leveling: on.'), 'the value the U1 now reports: ' + dialogText());
+  await yes();
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked'}], 'that file, started with nothing else sent');
+  eq(cmds('preferences').length, 1, 'Start print sends no print options');
+  await reply(last('cmd', 'print_file'), true);
+  await post({type: 'status', data: ended({})});
+  await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
+  await until(dialogOpen, 'asks');
+  assert(dialogText().includes('does not report Auto bed leveling') && !/leveling: (on|off)/.test(dialogText()), 'unreported: unknown, not a default: ' + dialogText());
+  await no();
+  eq(cmds('print_file').length, 1, 'Go back starts nothing');
+  await post({type: 'status', data: VIEW({busy: true, state: 'printing', options: {bed_level: false}})});
+  await tab('settings');
+  assert(q('#pref-bed_level').disabled, 'busy: the switch is locked');
+`);
+
 test('printer screen: the remote says it needs a mouse or touch (U1-069)', `
   await connect('extended');
   await post({type: 'status', data: VIEW()});
@@ -1071,10 +1111,15 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await until(() => text(byTest('busy')).includes('Printing'), 'a print: its state in words');
   assert(!byTest('send').disabled && !q('.su-card').disabled, 'Send and the toolheads stay on: the file is stored for later');
   assert(q('#su-p-bed_level').disabled && q('#su-p-time_lapse_camera').disabled, 'pre-print options locked: nothing runs on a busy printer');
+  // Orca Cloud report (2026-12-28): a ticked, greyed box read as "it will level later"; the U1 takes none of them now
+  assert(!q('#su-p-bed_level').checked && !q('#su-p-flow_calibrate').checked && !q('#su-p-time_lapse_camera').checked,
+    'never shown ticked on a busy U1, saved defaults on or off');
   // GitHub #244: what goes into the stored file stays editable for a send to a busy U1
   assert(!byTest('cover-more').disabled, 'the top cover mode is written into the file: still editable');
   assert(q('#su-pa') && !q('#su-pa').disabled, 'stored pressure advance is written into the file: still editable');
-  assert(text(byTest('busy-options')).includes('when a print starts'), 'why the pre-print options are off: ' + text(byTest('busy-options')));
+  const why = text(byTest('busy-options'));
+  assert(why.includes('takes no print options') && why.includes('keeps neither them nor the toolhead mapping for a later start'), 'what the file does not keep: ' + why);
+  assert(why.includes('Settings > Printing > Printer print options') && why.includes('Auto bed leveling') && why.includes('from Files'), 'how to set it once idle: ' + why);
   assert(!q('#su-why'), 'busy is not said again above the buttons');
   eq(document.body.textContent.split('stored and not started').length - 1, 1, 'busy said once');
   eq(byTest('send').getAttribute('aria-describedby'), 'su-busy', 'Apply points at the banner for why');
@@ -1084,10 +1129,35 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await press('Escape'); await until(() => !q('.oui-menu'), 'menu closed');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
   assert(!byTest('busy') && !byTest('busy-options') && !byTest('send').disabled && !q('.su-card').disabled, 'unlocked when ready');
+  assert(q('#su-p-bed_level').checked && !q('#su-p-flow_calibrate').checked && q('#su-p-time_lapse_camera').checked && !q('#su-p-bed_level').disabled,
+    'idle again: the saved choices show again, none lost');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, multiace: true, map: {}});
   await until(() => byTest('busy'), 'busy again, now with multiACE');
   assert(byTest('cover-more').disabled && q('#su-pa').disabled && !byTest('busy-options'), 'multiACE leaves the file as sliced: nothing to change on a busy U1');
 `, { mode: 'setup', data: { ...SETUP_BUSY, pa: { 0: 0.04 } } });
+
+test('setup: Send to a busy U1 leaves the saved print options as they were, defaults on', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(byTest('busy') && !q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked, 'busy: shown unticked');
+  await click(q('#su-p-bed_level'));
+  assert(!q('#su-p-bed_level').checked, 'a locked box does not change');
+  await click(byTest('send'));
+  eq(__t.submits.length, 1, 'stored');
+  const p = __t.submits[0].prefs;
+  eq([p.bed_level, p.flow_calibrate, p.time_lapse_camera], [true, false, true], 'the saved choices go back unchanged (the plugin sends none to a busy U1)');
+`, { mode: 'setup', data: SETUP_BUSY });
+
+test('setup: a busy U1 with leveling off by default: unticked busy and idle, nothing turned on', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked, 'busy: unticked');
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
+  await until(() => !byTest('busy'), 'idle');
+  assert(!q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked && !q('#su-p-bed_level').disabled, 'idle: still off, and can be ticked now');
+  await click(q('#su-p-bed_level'));
+  assert(q('#su-p-bed_level').checked, 'ticked on the idle U1');
+  await click(byTest('send'));
+  eq(__t.submits[0].prefs.bed_level, true, 'the choice made on the idle U1 is sent');
+`, { mode: 'setup', data: { ...SETUP_BUSY, prefs: { ...SETUP_FULL.prefs, bed_level: false, time_lapse_camera: false } } });
 
 test('setup: auto mapping, plugin settings, print preferences and the top-cover fans', `
   await until(() => sent().some(m => m.ready), 'ready posted');
@@ -3150,6 +3220,9 @@ test('files: Delete asks once, with the names; the camera folder is read only an
   await press('Enter');
   await until(dialogOpen, 'Enter prints, and asks');
   assert(dialogText().includes('c.gcode') && dialogText().includes('Bench U1'), dialogText());
+  assert(dialogText().includes('not your print setup choices') && dialogText().includes('does not report Auto bed leveling') && !dialogText().includes('stay as last set'),
+    'no promise that print options apply; an unreported value is unknown, not a default: ' + dialogText());
+  eq(text(q('[data-dlg="extra"]', dialogEl())), 'Printer print options', 'the way to change it, beside Start print and Go back');
   await no();
   eq(cmds('print_file'), [], 'Go back prints nothing');
   // A busy U1: the button, the menu item and Enter follow one rule, and nothing asks first (U1-059).
