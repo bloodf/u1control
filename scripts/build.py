@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "u1control"
+FOUNDATION = ROOT / "ui" / "node_modules" / "@orca-plugins" / "ui-foundation"   # the pinned tag, after npm ci
 MODULES = ("locks", "filmatch", "projectsync", "pagehost", "mesh", "wizard", "trays", "i18n_text_pl", "i18n_text_cs", "i18n_text_wave7", "i18n_text_towerless", "i18n_text_ru", "i18n_text_cloud", "i18n_text_multiace", "i18n_text", "i18n", "bridge", "moonraker", "wave7", "discover", "u1", "standby", "wave7_ops", "gcode", "towerless", "swapless", "striptest", "extended", "spoolman", "settings", "guide", "spooler_bridge", "peers", "usage", "files", "towerless_ops", "multiace_preflight", "preview", "agent", "stockview", "requirements", "copies", "snapcloud", "mqtt", "snapid", "cloudlink", "camera", "service", "fleet", "mcp_ops", "plugin_globals", "plugin_bridge", "plugin_agent", "plugin_scripts")  # dependency order (the plugin_* parts import the plugin itself)
 ART = ("toolhead-light-256.webp", "toolhead-dark-256.webp", "toolhead-filament-mask-256.webp")   # plugin.ART
 PAGE_ASSETS = ("app.js", "app.css")   # plugin.ASSETS: no WebView cap applies, they come over the page's messages
@@ -140,11 +141,14 @@ def dist_info(project, files):
     meta[di + "licenses/LICENSE"] = (ROOT / "LICENSE").read_bytes()
     # the Dashboard's printer photo is Snapmaker's product image: its credit travels too
     meta[di + "licenses/NOTICE.md"] = (ROOT / "NOTICE.md").read_bytes()
-    bundled = sorted((ROOT / "ui" / "node_modules" / "@orca-plugins" / "ui-foundation" / "licenses").glob("*.txt"))
-    if not bundled:
-        sys.exit("ui/node_modules has no ui-foundation licences: run npm ci in ui/ first")
+    bundled = sorted((FOUNDATION / "licenses").glob("*.txt"))
+    if len(bundled) < 12 or not (FOUNDATION / "LICENSE").is_file():
+        sys.exit("ui/node_modules has no complete ui-foundation licences: run npm ci in ui/ first")
     for lic in bundled:
         meta[di + "licenses/" + lic.name] = lic.read_bytes()
+    # mesh.py, wizard.py, filmatch.py (generated from its python/) and the page's shared parts come from Orca UI Foundation
+    # (MIT, the version pinned in ui/package.json): its own licence travels too, as in the other plugins' wheels
+    meta[di + "licenses/Orca-UI-Foundation.txt"] = (FOUNDATION / "LICENSE").read_bytes()
     record = []
     for path, data in {**files, **meta}.items():
         digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
