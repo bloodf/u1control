@@ -8,6 +8,7 @@ import contextlib
 import os
 import random
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -426,13 +427,22 @@ class H264RelayTests(SourceTests):
             self.assertTrue(wait_for(lambda: self.of("unsupported")))
 
     def test_a_printer_that_is_away_is_an_error_tried_again(self):
+        # Each connection is refused at once. A closed local port measured the OS instead: Windows retries a refused
+        # localhost connection for about 2 s, so six tries did not fit in wait_for's 5 s on the Windows runner.
         server = CameraServer(self)
         server.server.shutdown()
         server.server.server_close()
-        with mock.patch.object(camera, "BACKOFF", (0.01, 0.01)):
+        stream_request = server.client.stream_request
+
+        def refused(path, timeout):
+            conn, target, headers = stream_request(path, timeout)
+            conn.connect = mock.Mock(side_effect=ConnectionRefusedError("Connection refused"))
+            return conn, target, headers
+        with mock.patch.object(camera, "BACKOFF", (0.01, 0.01)), mock.patch.object(server.client, "stream_request", refused):
             relay = self.source(camera.H264Relay, server.client)
             self.assertTrue(wait_for(lambda: len(self.of("error")) >= 6))
         self.assertTrue(relay.alive and not self.of("unsupported"))
+        self.assertEqual(set(self.of("error")[:6]), {"Connection refused"})
 
     def test_a_dropped_stream_starts_anew_and_one_that_keeps_dropping_is_given_up(self):
         server = CameraServer(self, h264=h264(PICTURES[:6], 0.005, 1))
@@ -488,6 +498,29 @@ class H264RelayTests(SourceTests):
         self.assertLess(time.monotonic() - began, 0.5)
         self.assertTrue(wait_for(lambda: not relay.alive, 2))
         self.assertEqual(self.events, [])
+
+    def test_stop_lets_go_of_the_socket_handle_on_windows_only(self):
+        # Windows' shutdown leaves a read on a silent printer waiting, so stop() closes the handle there. The socket
+        # object drops it first: the reader's next call fails and cannot reach a handle that was given out again.
+        for windows in (True, False):
+            mine, printer = socket.socketpair()
+            mine.settimeout(5)   # a read that is not ended fails the test instead of hanging it
+            self.addCleanup(mine.close)
+            self.addCleanup(printer.close)
+            held = mine.makefile("rb")   # as http.client's response holds it: mine.close() alone would close nothing
+            self.addCleanup(held.close)
+            relay = camera.H264Relay(FakeClient(), lambda *a: None)
+            relay._sock = mine
+            with mock.patch.object(camera, "WINDOWS", windows):
+                relay.stop()
+            self.assertEqual(mine.fileno() == -1, windows)
+            try:   # either way the read ends at once: shut down, or no handle left at all
+                ended = held.read1(1) == b""
+            except TimeoutError:
+                ended = False
+            except OSError:
+                ended = True
+            self.assertTrue(ended)
 
     def test_orcaslicers_permission_is_asked_for_the_host_only(self):
         server = CameraServer(self, h264=h264())

@@ -32,6 +32,8 @@
   Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
+- Camera on Windows: closing the camera of a U1 that has stopped sending pictures frees its connection at once. It
+  was held for up to 10 s.
 - The wheel now carries the MIT licence of Orca UI Foundation, which provides the plugin mesh, the setup guide, the
   filament matching module and the page's shared parts, as `Orca-UI-Foundation.txt` in its `.dist-info/licenses/`
   folder, next to `LICENSE`, `NOTICE.md` and the notices of the page's libraries. 0.46.0 shipped without it. The build

@@ -2,6 +2,7 @@
 // host-like CSP, with a scripted OrcaSlicer bridge. Ported from the former fake-DOM harness (tests/ui_harness.js)
 // and extended for the review findings (U01-U12, B-01..B-12, X02/X04).
 //   node tests/page/run.mjs [name-filter]          PAGE=<built page> EXT_GROUPS=<json> are set by test_ui_page.py
+//   LIST=1 node tests/page/run.mjs [name-filter]   prints the names of the scenarios that would run, starts no browser
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -6489,6 +6490,9 @@ test('setup: what does not fit this print says why and cannot be switched on', `
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];
 const chosen = scenarios.filter(s => !filter || s.name.includes(filter));
+// LIST=1: the names that would run, as JSON, without a browser (test_ui_page.py sizes its time budget and checks that
+// every one of them ran).
+if (process.env.LIST) { console.log(JSON.stringify(chosen.map(s => s.name))); process.exit(0); }
 const page = await builtPage();
 const dir = await mkdtemp(join(tmpdir(), 'u1-page-'));
 // One browser for the run; each worker is a page in its own browser context and window (never a hidden tab).
