@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Tower diagnostics time each tool change in one window per printer. Resetting the readings also discards a change
+  in progress. The strip test checks the start and tool change commands, extrusion, feed rate, temperatures
+  and the exact path of each strip before upload. (#289)
+- SwapLess checks blind travel below printed parts and the full range of retraction on each toolhead. The in-part
+  prime check rejects extra or misplaced primes. Print setup shows when a failed SwapLess check also rules out the
+  in-part prime for that print. (#290)
+
 ## [0.46.0] - 2026-12-28
 
 ### Added

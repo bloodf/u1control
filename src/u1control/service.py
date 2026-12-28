@@ -311,6 +311,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 raise
         with self.lock:
             if changed:
+                self.swaps.stop_monitor()
                 self.generation += 1
                 self.client = client
                 self._reset_printer_state()
@@ -331,6 +332,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         with self.lock:
             if self.target is None and self.client is None:
                 return
+            self.swaps.stop_monitor()
             self.generation += 1
             self._reset_printer_state()
             self.target, self.client = None, None
@@ -424,7 +426,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             self.jobs.put(job)
 
     def close(self):
-        self.closed = True
+        with self.lock:
+            self.closed = True
+            self.swaps.stop_monitor()
         self._closing.set()
         self.jobs.put(None)
         try:
@@ -528,6 +532,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                     screen = active and self.screen_on and getattr(self.client, "remote", False) is not True
                     gen, client, target = self.generation, self.client, self.target
                 if not active:
+                    self.swaps.stop_monitor()
                     time.sleep(0.25)
                     continue
                 if now >= next_status:
@@ -542,6 +547,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                         if not failing:
                             self.log("u1control: status read failed: %s" % e)
                         failing = True
+                        self.swaps.stop_monitor()
                         self._status_failed(gen)
                         if self._current(gen):   # kind/seen: a cloud U1 that is off is shown calmly (cloudlink.describe)
                             self.publish({"type": "offline", "error": str(e) if isinstance(e, (PrinterError, PermissionError))
@@ -580,15 +586,18 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                                ("spool follow", lambda: self._spoolman_follow(view, gen)),
                                ("location mirror", lambda: self._mirror_locations(view.get("spool_ids"), gen)),
                                ("usage ledger", lambda: self._observe_jobs(target, view)),
-                               ("wave7", lambda: self._w7_poll(client, gen, status)),
-                               ("swap times", lambda: self._tl_observe(target, status, view, time.monotonic()))):
+                               ("wave7", lambda: self._w7_poll(client, gen, status))):
                 try:
                     step()
                 except Exception as e:
                     self._step_failed(name, e, gen)
             with self.lock:
-                if gen != self.generation:
+                if self.closed or gen != self.generation:
                     return
+                try:
+                    self._tl_observe(target, status, view, time.monotonic())
+                except Exception as e:
+                    self._step_failed("swap times", e, gen)
                 view["bindings"] = {str(k): v for k, v in self.bindings.items()}
                 view["firmware"] = dict(self.firmware)
                 view.update(self._wave7_view())

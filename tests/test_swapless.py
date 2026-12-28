@@ -330,6 +330,14 @@ class VerifyTests(unittest.TestCase):
         tail = max(k for k in range(self.first, self.end) if self.new[k].startswith("G1 E-"))
         self.assertEqual(self.refused(self.edit(tail, "G1 E-15 F1800")), "retraction")  # what the end G-code starts from
 
+    def test_transient_retraction_state(self):
+        i = self.at("G1 E10 F")
+        for amount in (2, -12):
+            with self.subTest(amount=amount):
+                damaged = self.edit(i, self.new[i], f"G1 E{amount} F1800", f"G1 E{-amount} F1800")
+                self.assertEqual(self.refused(damaged), "retraction")
+        swapless.verify(self.lines, self.new, self.opts, self.cfg)
+
     def test_the_retraction_every_tool_ends_with(self):
         """Between the extremes of all tools is not enough: a parked tool left at 5 mm where the slicer had 10."""
         ends = swapless.Trace(self.new, self.first, self.end).end
@@ -400,6 +408,15 @@ class VerifyTests(unittest.TestCase):
                     m.step(line)
                 self.assertEqual(self.refused(self.edit(i, "G1 Z%s F18000" % (m.z - 2.4), self.new[i])), "lift")
                 return
+
+    def test_blind_travel_cannot_pass_below_the_printed_top(self):
+        i = self.at("T", 2)
+        z = next(k for k in range(i, self.end) if self.new[k].startswith("G1 X"))
+        m = swapless.Machine().start(self.new[:self.first])
+        for line in self.new[self.first:z]:
+            m.step(line)
+        damaged = self.edit(z, "G1 Z0.1 F18000", self.new[z], "G1 Z%s F18000" % m.z)
+        self.assertEqual(self.refused(damaged), "travel")
 
     def test_a_travel_missing_after_a_change(self):
         i = self.at("T", 2)
