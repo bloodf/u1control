@@ -485,6 +485,9 @@ class PluginAgentTests(unittest.TestCase):
         self.addCleanup(self.fake.close)
         self.orca = fakes.install_orca()
         self.ns = fakes.load_wheel(self.artifact)
+        # A fresh storage folder is a new install: its setup guide (test_wizard) would open a second later and count
+        # as a print setup window on a slow machine.
+        self.ns["GUIDE_AFTER_INSTALL"] = False
         self.ns["U1Control"]().register_capabilities()
         self.agent = self.ns["U1Agent"]()
         self.addCleanup(fakes.unload_page, self, self.ns)

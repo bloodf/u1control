@@ -205,7 +205,7 @@ class GatewayTests(GatewayCase):
         self.assertEqual(snapcloud.data_dirs("darwin", {"HOME": "/h"}),
                          ["/h/Library/Application Support/Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("win32", {"APPDATA": r"C:\h\AppData\Roaming"}),
-                         [os.path.join(r"C:\h\AppData\Roaming", "Snapmaker_Orca")])
+                         [r"C:\h\AppData\Roaming\Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h"}), ["/h/.config/Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h", "XDG_CONFIG_HOME": "/x"}), ["/x/Snapmaker_Orca"])
 

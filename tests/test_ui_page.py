@@ -71,7 +71,13 @@ class BuiltPage(unittest.TestCase):
             results = os.path.join(tmp, "results.json")
             env = {**os.environ, "PAGE": page, "RESULTS": results,
                    "EXT_GROUPS": json.dumps(extended.normalize_settings(fakes.ext_settings()))}
-            proc = subprocess.run([NODE, RUNNER], capture_output=True, text=True, timeout=600, env=env, cwd=os.path.join(ROOT, "ui"))
+            # Node writes UTF-8; Windows would decode with its ANSI code page and lose the whole output.
+            try:
+                proc = subprocess.run([NODE, RUNNER], capture_output=True, text=True, encoding="utf-8", timeout=600, env=env,
+                                      cwd=os.path.join(ROOT, "ui"))
+            except subprocess.TimeoutExpired as e:   # which scenarios finished (POSIX hands back bytes even with text=True)
+                out = [x.decode("utf-8", "replace") if isinstance(x, bytes) else x or "" for x in (e.stdout, e.stderr)]
+                self.fail("page scenarios still running after 600 s:\n" + out[0][-3000:] + out[1][-2000:])
             failed = "\n".join(l for l in proc.stdout.splitlines() if l.startswith("FAIL") or l.startswith("     "))
             self.assertEqual(proc.returncode, 0, failed[-6000:] + "\n" + proc.stdout[-1500:] + proc.stderr[-3000:])
             self.assertIn("PASS", proc.stdout)

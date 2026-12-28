@@ -1,11 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.47.0] - 2026-12-28
 
 ### Added
 - **Standby** on the Dashboard leaves an idle U1 online. Confirm a clear path before parking a toolhead.
   The action switches off the heaters and chamber light, waits for motion to finish and checks motor release.
   The Dashboard reports cooling and any steps it could not verify. (#304)
+
+  Hardware limits: Standby has been tested with simulated printers only, not on a real U1. Parking can home the
+  printer. The checks follow the Snapmaker 2.2.0 firmware source; another firmware build can report a reading
+  differently, and a missing or inconsistent reading blocks Standby or stops it before every step is done. The
+  firmware keeps control of the cooling fans, and parts can still be hot when the Dashboard shows Ready.
 
 ### Fixed
 - Tower diagnostics time each tool change in one window per printer. Resetting the readings also discards a change
@@ -14,6 +19,8 @@
 - SwapLess checks blind travel below printed parts and the full range of retraction on each toolhead. The in-part
   prime check rejects extra or misplaced primes. Print setup shows when a failed SwapLess check also rules out the
   in-part prime for that print. (#290)
+- Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
+  on the same reading of Windows' coarse clock as the request.
 
 ## [0.46.0] - 2026-12-28
 

@@ -13,7 +13,9 @@ then says Snapmaker Orca isn't answering."""
 
 import http.client
 import json
+import ntpath
 import os
+import posixpath
 import sys
 import threading
 import time
@@ -114,13 +116,13 @@ class Unavailable(PrinterError):
 
 
 def data_dirs(platform=sys.platform, env=os.environ):
-    """Where Snapmaker Orca keeps its data (wxStandardPaths user data dir + its app key)."""
+    """Where Snapmaker Orca keeps its data (wxStandardPaths user data dir + its app key), in that platform's path form."""
     if platform == "darwin":
-        return [os.path.join(env.get("HOME", ""), "Library", "Application Support", APP_DIR)]
+        return [posixpath.join(env.get("HOME", ""), "Library", "Application Support", APP_DIR)]
     if platform.startswith("win"):
-        return [os.path.join(env.get("APPDATA", ""), APP_DIR)]
-    base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME", ""), ".config")
-    return [os.path.join(base, APP_DIR)]
+        return [ntpath.join(env.get("APPDATA", ""), APP_DIR)]
+    base = env.get("XDG_CONFIG_HOME") or posixpath.join(env.get("HOME", ""), ".config")
+    return [posixpath.join(base, APP_DIR)]
 
 
 def _port(data_dir):
