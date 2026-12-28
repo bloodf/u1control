@@ -75,8 +75,13 @@ class SetupTests(guard.Base):
         printer = self.printer()
         printer.state = "printing"
         result, writes = self.run_route(printer, text="\n".join(self.lines))
+        self.assertEqual((result.status, writes), ("failure", []))
+        self.assertIn("so nothing was sent", result.message)
+        self.assertNotIn("script", printer.calls)
+        result, writes = self.run_route(printer, text="\n".join(self.lines), bridged=True)
         self.assertEqual((result.status, len(writes)), ("success", 1), result.message)
         first = writes[0]
+        self.assertTrue(agent.stored_only(first))
         self.assertTrue(ops.rewritten(first))
         self.assertFalse(agent.setup_done(first))
         for state in ("standby", "printing"):

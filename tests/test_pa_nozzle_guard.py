@@ -170,7 +170,7 @@ class Base(unittest.TestCase):
 class PluginRoute(Base):
     """U1PrintSetup.execute: the window, G-code work, the last read (_still_valid), then the script and the write."""
 
-    def run_route(self, printer, *, text=None, after_window=None, use_pa=True):
+    def run_route(self, printer, *, text=None, after_window=None, use_pa=True, bridged=False):
         self.answer["stored_pa"] = use_pa
         writes = []
         self.enterContext(mock.patch.object(self.P, "Moonraker", lambda host, key="", timeout=5, **kw: printer))
@@ -188,6 +188,10 @@ class PluginRoute(Base):
         self.enterContext(mock.patch.object(self.P, "ask_setup", ask))
         cfg = {"print_host": "192.0.2.10", "printhost_apikey": "", "printer_settings_id": "Snapmaker U1 (0.4 nozzle)",
                "printer_model": "Snapmaker U1", "inherits": ""}
+        if bridged:
+            self.P.get_store(None).update({"host": cfg["print_host"]})
+            cfg["print_host"] = "127.0.0.1:%d" % self.P.bridge.DEFAULT_PORT
+            self.enterContext(mock.patch.object(self.P, "bridge_problem", return_value=""))
         ctx = types.SimpleNamespace(step="post", host="Moonraker", gcode_path=self.job_file(text, printer),
                                     output_name="part.gcode", cancelled=False, config_value=lambda k: cfg.get(k, ""))
         return self.P.U1PrintSetup().execute(ctx), writes

@@ -29,16 +29,16 @@
   **Settings > Printing > Printer print options**. Turn on **Auto bed leveling** there, then start the file again.
   A print setup confirmed while it showed the U1 busy never sends the options or starts the file, even if the U1 is
   free by the time the file goes out: through the print bridge or to another saved printer the file is stored and
-  never started, multiACE included (its preflight is left out); otherwise nothing is sent and the message asks to send
-  it again. The same holds when the U1 is busy only at the check right before the send.
-- A busy U1 gets nothing when the printer preset points straight at it. OrcaSlicer uploads that file itself and treats
-  **Upload** and **Upload and Print** alike, so the U1 could start it as soon as it was free, during the upload too,
-  without the print setup's options or toolhead map. OrcaSlicer now reports the refusal, the print setup window says
-  so while the U1 is busy, and the message says to send it again when the U1 is free. With two or more saved
-  printers, U1 Control's print bridge stores a file for a busy U1 and never starts it. The printer agent already
-  refused a busy U1. Exporting the G-code to a file is not affected. This applies only to plain G-code: with **Use 3MF
-  instead of G-code** on in the printer preset, OrcaSlicer skips U1 Control for a send straight to the U1, so keep that
-  option off. U1 Control does not change it.
+  never started. With multiACE head preflight enabled, this requires the bridge, which skips preparation. The same
+  holds when the U1 is busy only at the check right before the send. The bridge also keeps busy resends stored.
+- A busy U1 gets nothing when the printer preset points straight at it. OrcaSlicer uploads that file itself without
+  telling U1 Control whether you chose **Upload** or **Upload and Print**. The latter could start the file if the U1
+  became free during the upload, without the print setup's options or toolhead map. The window explains the refusal.
+  OrcaSlicer asks you to send the file again when the U1 is free. With two or more saved
+  printers, U1 Control's print bridge stores a file for a busy U1 and never starts it. The printer agent refuses
+  **Print** on a busy U1. Its **Send** only stores the file. Exporting the G-code to a file is not affected.
+  Keep **Use 3MF instead of G-code** off in the printer preset. With it on, OrcaSlicer skips U1 Control for a send
+  straight to the U1. U1 Control does not change that option.
   Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.

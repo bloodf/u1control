@@ -49,18 +49,21 @@ list (Moonraker `/printer/gcode/help`) has its command. Turning off the window i
 material and empty-toolhead checks. While the U1 is busy, **Send** through U1 Control's print bridge (two or more
 saved printers), or to another saved printer picked in the window, stores the file for later without changing print
 options or starting a second print. With the preset pointing straight at the U1, OrcaSlicer uploads the file itself
-and treats **Upload** and **Upload and Print** alike, so the U1 could start it as soon as it is free, during the
-upload too, without the print setup. A busy U1 gets nothing on that route: the window says so, OrcaSlicer reports
-the refusal, and you send the file again when the U1 is free. The printer agent refuses a busy U1 as well. Exporting
+and does not tell the print setup which action you chose. U1 Control refuses both **Upload** and **Upload and
+Print** when the U1 is busy because the latter could start the file if the U1 becomes free during the upload.
+OrcaSlicer reports the refusal. Send the file again when the U1 is free. The printer agent distinguishes the two
+actions. **Print** refuses a busy U1 and **Send** only stores the file. Exporting
 the G-code to a file is not a send and is not affected. The window shows **Auto bed leveling**,
 **Flow calibration** and **Time-lapse** unticked and locked: a busy U1 refuses them, and the stored file keeps
 neither them nor the toolhead mapping for a later start. Your saved choices stay as they were and show again when
 the U1 is idle. A setup confirmed while it showed the U1 busy never sends options or starts the file, even if the U1
 is free by the time the file goes out. Through the print bridge or to another saved printer the file is stored
-without options or a toolhead map and is never started, multiACE included (its preflight is left out). With the
-preset pointing straight at the U1, or with the printer agent, nothing is sent and you send it again. The same holds
+without options or a toolhead map and is never started. With multiACE head preflight enabled, this requires the
+bridge, which skips preparation for these files. With the preset pointing straight at the U1, or with the printer
+agent's **Print**, nothing is sent and you send it again. The same holds
 for a setup confirmed on an idle U1 that is busy at the check right before the send. When resending G-code that already
 carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
+A file marked for storage only stays that way on the bridge. Slice again to run a new print setup.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
 from 1 minute to 72 hours. It turns off active heaters and writes the wait at the top of the G-code as short

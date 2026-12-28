@@ -671,6 +671,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         except gcode.VirtualTool as e:   # a mixed colour's virtual filament as a T command: no toolhead holds it
             raise JobError(str(e)) from None
         mapping, heads, choice = None, None, None
+        if view is not None and stored_only(lines):
+            raise JobError(tr(BUSY_SHOWN) % "U1")
         done = setup_done(lines)
         # changed before, by choices nobody made for this print; a finished print setup counts for its own upload only
         if towerless_ops.rewritten(lines) and not (towerless_ops.take_handoff(lines, work_dir) and done) and view is not None:
@@ -870,11 +872,11 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         if options.get("multiace_preflight") and (current.get("ace") or {}).get("mode") != expected_mode:
             raise JobError(tr(multiace_preflight.CHANGED))
         if current is not view:   # the preflight's own read, before anything is uploaded
+            if u1.machine_busy(current):
+                raise JobError(_busy_reason(current))
             refuse_nozzle(current, CHANGED_BEFORE_SEND)
             towerless_ops.refuse_multiace(changed, current)
         if multiace_preflight.enabled(options, current):
-            if u1.machine_busy(current):
-                raise JobError(_busy_reason(current))
             multiace_preflight.check_options(options, choice)
             receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=current["ace"]["mode"])
             mapping = {}   # no physical-tool map: upstream owns swaps throughout the job

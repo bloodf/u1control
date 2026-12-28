@@ -530,7 +530,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                 P.settings.valid_address(host) and P.host_of(P.permission_origin(host)) not in ("", P.snapcloud.HOST)
                 and (model or (not guarded and any(line.strip() for line in lines)))
                 and not any(P.is_u1_name(cfg.get(k), ctx.config_value(k)) for k in fields)
-                and not P.agent.setup_done(lines)
+                and not P.agent.setup_done(lines) and not P.agent.stored_only(lines)
                 and not any(P.settings.same_printer(host, addr) for addr in P._route_hosts(options))
                 and P.clean(ctx.config_value("print_host")) == preset_host
             ):
@@ -569,19 +569,37 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         status = P.Later(lambda: client.query(P.u1.STATUS_OBJECTS)).result()
         view = P.u1.summarize(status)
         P.log("print setup: G-code read and U1 status in %.2f s" % (P.time.monotonic() - started))
-        # A busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
+        # On the bridge a busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
         # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
         if towerless_ops.rewritten(lines):   # an earlier print setup's choices, finished or not: this one can't undo them
             towerless_ops.take_handoff(lines, _handoffs())       # nor may its upload still come
             towerless_ops.refuse_multiace(True, view)
             raise P.PrinterError(P.tr(towerless_ops.ALREADY))
-        if P.agent.setup_done(lines):   # this G-code went through print setup already: no second window
+        stored = P.agent.stored_only(lines)
+        if stored or P.agent.setup_done(lines):   # this G-code went through print setup already: no second window
             if P.gcode.has_schedule(lines) or wave7_ops.read_schedule_line(lines):   # one-shot: an earlier wait is never sent again without asking
                 raise P.PrinterError(P.tr(SCHEDULE_USED))
+            # Only reapply a setup to the same destination OrcaSlicer will upload to.
+            if bridged:
+                secret = P.bridge_key()
+                target = P.cloud_route(cloud) if cloud is not None else host
+                same = P.bridge.resolve_route(P.bridge.routed_host(path, secret), secret, [target]) == target
+            else:
+                same = P.settings.same_printer(host, preset_host)
+            _check_destination(ctx, preset_host, same)
+            if stored:
+                if not bridged:
+                    raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
+                return P.tr(P.agent.BUSY_SHOWN_STORED) % client.address
+            if P.u1.machine_busy(view):
+                if not bridged:
+                    raise P.PrinterError(P.tr(P.BUSY_DIRECT) % (client.address, (view["machine_state"] or view["state"]).lower()))
+                P.gcode.write(path, lines + [P.agent.STORED_ONLY], newline)
+                return P.agent.busy_stored(client.address, view)
             # The U1 clears the toolhead map and print options when a print ends: a second Print of this file sends
             # again what the first one sent (setup_sent_line), never into a running print
             sent = P.setup_sent(lines)
-            script = P.u1.preprint_script(*sent) if sent and not P.u1.machine_busy(view) else ""
+            script = P.u1.preprint_script(*sent) if sent else ""
             if not script:
                 return P.tr("U1 print setup already done for this G-code; nothing sent again")
             P.run_off_thread(lambda: client.gcode(script))
@@ -618,9 +636,11 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         selected_mode = (choice or {}).get("ace_mode", (view.get("ace") or {}).get("mode"))
         shown_busy = bool((choice or {}).get("shown_busy"))   # confirmed while the window showed the U1 busy
         if options.get("multiace_preflight"):   # printer I/O off OrcaSlicer's slicing thread
-            actual_mode = (P.run_off_thread(lambda: P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))).get("ace") or {}).get("mode")
-            if actual_mode != selected_mode:
+            checked = P.run_off_thread(lambda: P.u1.summarize(client.query(P.u1.STATUS_OBJECTS)))
+            _check_destination(ctx, preset_host)
+            if (checked.get("ace") or {}).get("mode") != selected_mode:
                 raise P.PrinterError(P.tr(P.multiace_preflight.CHANGED))
+            shown_busy = shown_busy or P.u1.machine_busy(checked)   # a later idle read cannot authorize a start
         if ace and options.get("multiace_preflight") and selected_mode in ("head", "multi") and shown_busy:
             # Shown busy: no preparation; stored below without it (STORED_ONLY), never started. Only the bridge can
             # keep OrcaSlicer from starting it unprepared once the U1 is free.
@@ -1111,6 +1131,7 @@ def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client
         "levels": {k: list(v) for k, v in P.u1.LEVELS.items()}, "features": extras.get("features") or [],
         "purifier": purifier, "auto_purifier": P.u1.purifier_mode(filaments),
         "printer": extras.get("printer"), "spools": extras.get("spools") or {},
+        "busy_refused": extras.get("busy_refused"),
         "remember": bool(extras.get("remember", True)), "tags": extras.get("tags") or [],
         "keep_map": bool(extras.get("keep_map")), "multiace": bool(extras.get("multiace")),
         "ace_advice": extras.get("ace_advice") or [],
@@ -1329,12 +1350,17 @@ def _post_top_view(window, later, page_ready, stop, key="preview"):
         P.log("print setup: %s not shown: %r" % (what, e))
 
 
+def _check_destination(ctx, host, same=True):
+    if not same or P.clean(ctx.config_value("print_host")) != host:
+        raise P.PrinterError(P.tr("the printer address changed while the print setup was open; nothing was sent"))
+
+
 def _still_valid(ctx, host, client, heads, mapping):
     """Right before anything is written or sent: same printer address, and the toolheads the print uses still hold
     what the user saw; otherwise nothing is sent. Returns the U1's status now (busy: nothing is run on it)."""
-    if P.clean(ctx.config_value("print_host")) != host:
-        raise P.PrinterError(P.tr("the printer address changed while the print setup was open; nothing was sent"))
+    _check_destination(ctx, host)
     view = P.u1.summarize(P.run_off_thread(lambda: client.query(P.u1.STATUS_OBJECTS)))
+    _check_destination(ctx, host)
     t = P.agent.changed_head(heads, view["heads"], sorted(set(mapping.values())))
     if t is not None:
         raise P.PrinterError(P.tr(P.CHANGED_HEAD) % (t + 1, P.u1.head_change(heads[t], view["heads"][t])))

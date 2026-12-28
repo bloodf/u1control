@@ -546,6 +546,8 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(boot["mode"], "setup")   # the one Vue page, in print-setup mode
         data = boot["data"]
         self.assertEqual(data["map"], {"0": 0, "1": 1})
+        self.assertIs(type(data["busy_refused"]), int)
+        self.assertEqual(data["busy_refused"], 0)
         self.assertFalse(data["keep_map"])   # the slicing pipeline's map is automatic: a refresh may re-pick it
         self.assertTrue(ns["get_store"](cap).effective()["prefs"]["bed_level"])  # remembered
 
@@ -570,7 +572,8 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(f.read(), first)   # nothing inserted twice
         self.fake.state, count = "printing", len(self.fake.scripts)   # never into a running print
         result = cap.execute(self.ctx("OctoPrint"))
-        self.assertIn("already done", result.message)
+        self.assertEqual(result.status, "failure")
+        self.assertIn("so nothing was sent", result.message)
         self.assertEqual(len(self.fake.scripts), count)
 
     def test_a_forged_setup_sent_line_sends_only_what_print_setup_could(self):   # U1-012

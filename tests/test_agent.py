@@ -402,6 +402,22 @@ class FakeJobTests(unittest.TestCase):
         with open(self.path) as f:
             self.assertEqual(f.read(), SAMPLE)                                 # OrcaSlicer's file untouched
 
+    def test_preflight_read_busy_even_without_multiace(self):
+        idle = self.fake.status()
+        self.fake.state = "printing"
+        with mock.patch.dict(OPTIONS, multiace_preflight=True), \
+                mock.patch.object(self.client, "query", side_effect=[idle, self.fake.status(), idle]):
+            with self.assertRaisesRegex(agent.JobError, "busy"):
+                self.run_job()
+        self.assertEqual(self.fake.order, [])
+
+    def test_stored_only_job_cannot_be_started_by_the_agent(self):
+        with open(self.path, "a") as f:
+            f.write("\n" + agent.STORED_ONLY + "\n")
+        with self.assertRaisesRegex(agent.JobError, "busy"):
+            self.run_job()
+        self.assertEqual(self.fake.order, [])
+
     def test_busy_printer_gets_nothing(self):
         self.fake.state = "printing"
         with self.assertRaisesRegex(agent.JobError, "busy"):
@@ -643,6 +659,7 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(len(windows), 1)                                  # first print: auto shows it
         data = json.loads(re.search(r'id="u1-boot">(.*?)</script>', windows[0].html, re.S).group(1))["data"]
         self.assertEqual(data["map"], {"0": 0, "1": 1})                    # starts from OrcaSlicer's slots
+        self.assertIs(data["busy_refused"], True)
         self.assertEqual(data["printer"]["busy"], False)
         self.assertEqual(data["printer"]["doing"], ["", "standby"])   # what the U1 does, for the busy banner
         self.assertTrue(data["remember"])

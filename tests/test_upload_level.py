@@ -231,6 +231,39 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertIn("part.gcode", self.u1.uploads)
         self.assertIs(self.ns["get_store"](self.cap).effective()["prefs"]["bed_level"], True)   # saved choice kept
 
+    def test_busy_resend_stays_stored_when_free_again(self):
+        self.assertEqual(self.run_setup(shown_busy=False).status, "success")
+        scripts = list(self.u1.scripts)
+        self.assertTrue(scripts)
+        printing(self.u1)
+        result = self.run_setup(shown_busy=False)
+        self.assertEqual(result.status, "success", result.message)
+        self.assertIn(self.ns["agent"].STORED_ONLY, Path(self.path).read_text())
+        idle(self.u1)
+        self.assertEqual(self.run_setup(shown_busy=False).status, "success")
+        self.assertEqual(self.orca_uploads(start=True)[0], 409)
+        self.assertIn("part.gcode", self.u1.uploads)
+        self.assertEqual((self.u1.scripts, self.u1.started), (scripts, []))
+
+    def test_stored_job_cannot_be_redirected_to_direct_upload(self):
+        self.assertEqual(self.run_setup(shown_busy=True).status, "success")
+        self.orca.host.ui.create_window = mock.Mock(side_effect=AssertionError("unexpected second setup"))
+        ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
+                                    config_value=lambda k: {"print_host": self.u1.host}.get(k, ""))
+        result = self.cap.execute(ctx)
+        self.assertEqual(result.status, "failure")
+        self.assertIn("busy", result.message)
+        self.orca.host.ui.create_window.assert_not_called()
+        self.assertEqual(self.u1.order, [])
+
+    def test_resend_refuses_a_different_active_printer(self):
+        self.assertEqual(self.run_setup(shown_busy=False).status, "success")
+        store = self.ns["get_store"](self.cap)
+        store.update({"active_printer": store.effective()["printers"][1]["host"]})
+        result = self.run_setup(shown_busy=False)
+        self.assertEqual(result.status, "failure")
+        self.assertIn("printer address changed", result.message)
+
     def test_idle_shown_and_idle_still_prints_with_the_options_chosen(self):
         result = self.run_setup(shown_busy=False)
         self.assertEqual(result.status, "success", result.message)
@@ -280,6 +313,23 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
     def test_multiace_idle_shown_then_busy_at_the_check_then_free_is_never_started(self):
         multiace(self.u1)
         self.stored_never_started(self.run_setup(shown_busy=False, busy_at_check=True))
+
+    def test_busy_only_at_preflight_stays_stored(self):
+        self.ns["get_store"](self.cap).update({"multiace_preflight": True})
+        multiace(self.u1)
+        status = self.u1.status
+
+        def snapshot():
+            view = status()
+            if self.u1.state == "printing":
+                self.u1.state = "standby"
+            return view
+
+        with mock.patch.object(self.u1, "status", snapshot), \
+                mock.patch(__name__ + ".printing", lambda fake: setattr(fake, "state", "printing")):
+            result = self.run_setup(shown_busy=False, busy_at_check=True)
+        self.assertEqual(self.u1.state, "standby")
+        self.stored_never_started(result)
 
     def test_multiace_idle_shown_and_idle_is_as_before(self):
         """Safe sends stay: without the preflight Print starts it; with it, the preparation is left to the bridge."""
