@@ -447,6 +447,10 @@ RU.update({   # scheduled start (print setup)
         "запланированный запуск не работает с multiACE; выберите «Печатать сейчас». Ничего не отправлено",
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "в этом G-code уже задан запланированный запуск; нарежьте модель заново, чтобы выбрать время начала. Ничего не отправлено",
+    '%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to choose its toolheads and print options':
+        '%s была занята, когда вы подтвердили настройку печати, поэтому ничего не отправлено; отправьте снова, когда она освободится, чтобы выбрать головки и параметры печати',
+    '%s was busy when you confirmed the print setup: the file is sent without print options or a toolhead map, and nothing is started; print it from Files':
+        '%s была занята, когда вы подтвердили настройку печати: файл отправлен без параметров печати и карты головок, ничего не запущено; напечатайте его из раздела «Файлы»',
 })
 
 RU.update({   # recording an unconfirmed use by hand (usage_book)

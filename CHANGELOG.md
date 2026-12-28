@@ -26,6 +26,9 @@
   on the Files page and **Print again** no longer say the print options stay as last set: the question shows what the
   U1 reports for **Auto bed leveling** and offers **Printer print options**, which starts nothing and opens
   **Settings > Printing > Printer print options**. Turn on **Auto bed leveling** there, then start the file again.
+  A print setup confirmed while it showed the U1 busy never sends the options or starts the file, even if the U1 is
+  free by the time the file goes out: through the print bridge the file is stored and not started; otherwise nothing
+  is sent and the message asks to send it again.
   Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.

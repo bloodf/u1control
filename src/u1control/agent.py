@@ -764,6 +764,12 @@ def _busy_reason(view):
 
 
 BUSY_STORED = "%s is busy (%s): the file is sent and nothing is started; print it from Files when it is free"
+# The print setup was confirmed while it showed the U1 busy (its print options unticked and locked): whatever the U1 is
+# doing now, nothing it did not show is sent or started (shown_busy in the window's answer)
+BUSY_SHOWN = ("%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to "
+              "choose its toolheads and print options")
+BUSY_SHOWN_STORED = ("%s was busy when you confirmed the print setup: the file is sent without print options or a "
+                     "toolhead map, and nothing is started; print it from Files")
 
 
 def busy_stored(label, view):
@@ -837,6 +843,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         if choice:
             prefs, view = choice["prefs"], {**view, "heads": choice.get("heads") or view["heads"]}
             client = (choice.get("printer") or {}).get("client") or client
+            if choice.get("shown_busy"):   # its options were shown locked and off: never started with others
+                raise JobError(tr(BUSY_SHOWN) % getattr(client, "address", "U1"))
             if cancelled and cancelled():
                 raise Cancelled()
             now = u1.summarize(client.query(u1.STATUS_OBJECTS))   # the print setup may have stayed open a while

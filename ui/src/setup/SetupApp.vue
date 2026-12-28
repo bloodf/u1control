@@ -222,7 +222,9 @@ function send() {
   sent.value = true;
   const out: Record<string, Pref> = { ...prefs };
   if (recirculating.value) delete out.exhaust_fan;   // the plugin drops it too (u1.exhaust_blocked)
-  bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value,
+  // shown_busy: the options were shown off and locked; the plugin then sends none and starts nothing, even if the U1
+  // is free by the time it checks
+  bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value, shown_busy: busy.value,
     stored_pa: !!paText.value && storedPa.value, ...(delay ? { schedule: { mode: startWhen.value, delay_s: delay, ...(ownSchedule.value && preheatOn.value ? { preheat: { bed: +preheatBed.value, lead_min: +preheatLead.value } } : {}) } } : {}), ...(printers.length ? { printer: printerIndex.value } : {}),
     ...(D.experimental ? { experimental: { swapless: !multiace.value && swapless.value, inpart: !multiace.value && inpart.value } } : {}) });
 }

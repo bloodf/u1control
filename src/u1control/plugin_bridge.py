@@ -610,6 +610,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             if problems:
                 raise P.PrinterError(P.tr("%s. Turn on \"Show print setup before sending\" to choose toolheads.") % "; ".join(problems))
         selected_mode = (choice or {}).get("ace_mode", (view.get("ace") or {}).get("mode"))
+        shown_busy = bool((choice or {}).get("shown_busy"))   # confirmed while the window showed the U1 busy
         if options.get("multiace_preflight"):   # printer I/O off OrcaSlicer's slicing thread
             actual_mode = (P.run_off_thread(lambda: P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))).get("ace") or {}).get("mode")
             if actual_mode != selected_mode:
@@ -621,6 +622,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             P.multiace_preflight.check_options({**options, "purifier": purifier}, choice)
             if not bridged:
                 raise P.PrinterError(P.tr(P.MULTIACE_BRIDGE_REQUIRED))
+            if shown_busy:   # the bridge would send options and start it at Print once the U1 is free
+                raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
             # No live commands at slice time: the bridge knows whether this is Print or Send.
             commands = frozenset(commands) & {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"} if commands else frozenset()
             clean_prefs = P.u1.clean_prefs(prefs, commands)
@@ -644,6 +647,11 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         towerless_ops.refuse_multiace(changed, now)
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)
+        if shown_busy and not busy and not bridged and not elsewhere:
+            # free now, so OrcaSlicer's Print would start it with no options or map the window let anyone choose
+            raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
+        freed = shown_busy and not busy   # stored only (the bridge refuses a start without SETUP_DONE)
+        busy = busy or shown_busy
         filename = P.clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
         if bridged or elsewhere:
             filename = P.agent.upload_name(filename, ctx.gcode_path)   # the name U1 Control or the bridge stores it under
@@ -697,6 +705,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             "spoolman_url": P.clean(options.get("spoolman_url")),
             "spoolman_report_usage": bool(options.get("spoolman_report_usage", True))})
         towerless_ops.remember_tower(P.service(), options, choice, P.usage.printer_ident(tracked), filename)
+        if elsewhere and freed:
+            raise P.SentElsewhere(P.tr(P.agent.BUSY_SHOWN_STORED) % (name or client.address))
         if elsewhere and busy:
             raise P.SentElsewhere(P.agent.busy_stored(name or client.address, now))
         if elsewhere:
@@ -706,6 +716,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                                 % (name or client.address))
         if busy and not bridged:   # OrcaSlicer uploads it itself, and with Print asks the U1 to start it: its call
             return P.tr(P.BUSY_DIRECT) % (name or client.address, (now["machine_state"] or now["state"]).lower())
+        if freed:
+            return P.tr(P.agent.BUSY_SHOWN_STORED) % (name or client.address)
         if busy:
             return P.agent.busy_stored(name or client.address, now)
         return P.tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
@@ -1062,7 +1074,9 @@ def _clean_answer(answer, filaments, mapping, shown, prefs, purifier, remember_d
         raise P.PrinterError(P.tr(SCHEDULE_ACE))
     return {"map": final, "prefs": picked, "purifier": purifier, "heads": shown, "delay_s": delay,
             "preheat": _preheat(answer.get("schedule")) if delay else None,
-            "remember": remember if isinstance(remember, bool) else remember_default}
+            "remember": remember if isinstance(remember, bool) else remember_default,
+            # the window showed the U1 busy (print options off and locked) when Apply was pressed
+            "shown_busy": answer.get("shown_busy") is True}
 
 
 def ask_setup(job, cancelled, filaments, heads, mapping, prefs, purifier, client, extras=None, language="auto",

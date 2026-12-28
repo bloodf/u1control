@@ -21,6 +21,8 @@ import fakes  # noqa: E402
 from moonraker import PrinterError  # noqa: E402
 from service import Service, Target  # noqa: E402
 from test_corrections import build_wheel, with_machine  # noqa: E402
+from test_no_agent_mode import post  # noqa: E402
+from test_printer_picker import PickerWindow, answer  # noqa: E402
 from test_u1control import SAMPLE, wait_for  # noqa: E402
 
 
@@ -74,6 +76,130 @@ class UploadToABusyU1(unittest.TestCase):
         self.assertEqual(len(fake.scripts), 1)
         self.assertIn("SET_PRINT_PREFERENCES BED_LEVEL=1", fake.scripts[0])
         self.assertIn("print setup sent", text)
+
+
+class ConfirmedWhileBusy(unittest.TestCase):
+    """Review of 26da93e: the window showed the U1 busy (options off and locked) and the saved defaults still went back
+    in its answer; a U1 free again by the check right before the send got BED_LEVEL=1 and a SETUP_DONE record. The
+    answer now says shown_busy, and the plugin decides with it and with the U1's own state."""
+
+    SAVED_ON = {"bed_level": True, "flow_calibrate": True, "time_lapse_camera": True}
+
+    def direct(self, shown_busy, busy_at_check):
+        orca_answer = {"map": {}, "prefs": dict(self.SAVED_ON), "purifier": "auto", "shown_busy": shown_busy}
+        fake = fakes.FakePrinter()
+        self.addCleanup(fake.close)
+        with_machine(fake)
+        orca = fakes.install_orca(answer=orca_answer)
+        ns = fakes.load_wheel(build_wheel())
+        self.addCleanup(lambda: ns["service"]().close())
+        create = orca.host.ui.create_window
+
+        def window(*a, **kw):
+            if busy_at_check:   # busy by the time the plugin checks, whatever the window showed
+                printing(fake)
+            return create(*a, **kw)
+        orca.host.ui.create_window = window
+        fd, path = tempfile.mkstemp(suffix=".gcode")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        Path(path).write_text(SAMPLE)
+        ctx = types.SimpleNamespace(step="post", gcode_path=path, host="OctoPrint", output_name="part.gcode",
+                                    config_value=lambda k: {"print_host": fake.host}.get(k, ""))
+        return ns["U1PrintSetup"]().execute(ctx), fake, Path(path).read_text()
+
+    def test_busy_shown_then_free_through_orcaslicers_own_upload_sends_nothing(self):
+        """OrcaSlicer's Print would start it on the now idle U1 with nothing chosen: refused before any command."""
+        result, fake, text = self.direct(shown_busy=True, busy_at_check=False)
+        self.assertNotEqual(result.status, "success")
+        self.assertIn("was busy when you confirmed the print setup, so nothing was sent", result.message)
+        self.assertEqual((fake.scripts, fake.started, fake.uploads), ([], [], {}))
+        self.assertNotIn("print setup sent", text)
+
+    def test_busy_shown_and_still_busy_stays_an_upload_without_options(self):
+        result, fake, text = self.direct(shown_busy=True, busy_at_check=True)
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual((fake.scripts, fake.started), ([], []))
+        self.assertNotIn("print setup sent", text)
+
+    def test_idle_shown_then_busy_sends_no_options(self):
+        """The other way round: chosen on an idle U1 that is busy at the check: nothing goes into the running print."""
+        result, fake, text = self.direct(shown_busy=False, busy_at_check=True)
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual((fake.scripts, fake.started), ([], []))
+        self.assertNotIn("print setup sent", text)
+
+    def test_idle_shown_and_idle_sends_the_options_shown(self):
+        result, fake, text = self.direct(shown_busy=False, busy_at_check=False)
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(len(fake.scripts), 1)
+        self.assertIn("BED_LEVEL=1", fake.scripts[0])
+        self.assertIn("print setup sent", text)
+
+
+class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
+    """The preset on U1 Control's print bridge, which knows Print from Send: a print setup confirmed while it showed
+    the U1 busy stays an upload without options or map, never started, even though the U1 is free again."""
+
+    def setUp(self):
+        self.u1 = fakes.FakePrinter()
+        self.addCleanup(self.u1.close)
+        fd, self.path = tempfile.mkstemp(suffix=".gcode")
+        os.close(fd)
+        self.addCleanup(os.remove, self.path)
+        Path(self.path).write_text(SAMPLE)
+        self.orca = fakes.install_orca(preset={"name": "My U1", "printer_model": "Snapmaker U1",
+                                               "slicing_pipeline_plugin": '"U1 print setup"'})
+        self.ns = fakes.load_wheel(build_wheel())
+        self.addCleanup(fakes.unload_page, self, self.ns)
+        self.ns["bridge"].DEFAULT_PORT = 0   # a free port, never the real one
+        self.cap = self.ns["U1PrintSetup"]()
+        other = fakes.FakePrinter()   # the bridge serves saved printers: two, as in PrintHostMode
+        self.addCleanup(other.close)
+        self.ns["get_store"](self.cap).update({"printers": [{"name": "Bench", "host": self.u1.host, "api_key": ""},
+                                                            {"name": "Other", "host": other.host, "api_key": ""}],
+                                               "prefs": {"bed_level": True}, "remember_print_options": True})
+        self.ns["sync_bridge"]()
+        self.port, self.key = self.ns["_bridge"].port, self.ns["bridge_key"]()
+
+    def run_setup(self, shown_busy):
+        reply = {**answer(None), "prefs": {"bed_level": True, "flow_calibrate": True, "time_lapse_camera": True},
+                 "shown_busy": shown_busy}
+
+        def create(html, on_message=None, on_submit=None, **kw):
+            w = PickerWindow(on_message, on_submit, reply)   # answers at once, the first printer
+            w.html = html
+            return w
+        self.orca.host.ui.create_window = create
+        ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
+                                    config_value=lambda k: {"print_host": "127.0.0.1:%d" % self.port,
+                                                            "printhost_apikey": self.key}.get(k, ""))
+        return self.cap.execute(ctx)
+
+    def orca_uploads(self, start):
+        """OrcaSlicer's own upload to the preset's print host (the bridge) after the print setup."""
+        return post(self.port, self.key, Path(self.path).read_bytes(), start)
+
+    def test_send_stores_it_without_options_and_print_starts_nothing(self):
+        result = self.run_setup(shown_busy=True)   # the fake U1 is idle again by now
+        self.assertEqual(result.status, "success", result.message)
+        self.assertIn("without print options or a toolhead map, and nothing is started", result.message)
+        self.assertEqual(self.u1.scripts, [])
+        self.assertNotIn("print setup sent", Path(self.path).read_text())
+        self.assertEqual(self.orca_uploads(start=False)[0], 201)   # Send: stored
+        status, body = self.orca_uploads(start=True)                # Print: stored, never started
+        self.assertEqual(status, 409, body)
+        self.assertEqual(self.u1.started, [])
+        self.assertEqual(self.u1.scripts, [])
+        self.assertIn("part.gcode", self.u1.uploads)
+        self.assertIs(self.ns["get_store"](self.cap).effective()["prefs"]["bed_level"], True)   # saved choice kept
+
+    def test_idle_shown_and_idle_still_prints_with_the_options_chosen(self):
+        result = self.run_setup(shown_busy=False)
+        self.assertEqual(result.status, "success", result.message)
+        self.assertIn("BED_LEVEL=1", " ".join(self.u1.scripts))
+        self.assertEqual(self.orca_uploads(start=True)[0], 201)
+        self.assertEqual(self.u1.started, ["part.gcode"])
 
 
 class LevelingThenFilesPrint(unittest.TestCase):

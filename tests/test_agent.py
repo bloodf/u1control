@@ -698,6 +698,17 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_CANCELED"])
         self.assertEqual(self.fake.order, [])
 
+    def test_print_setup_confirmed_while_it_showed_the_u1_busy_starts_nothing(self):
+        """The window showed the U1 busy (options off and locked) when it was confirmed; free again now, the printer
+        agent's Print would have sent the saved options and started it: nothing is uploaded, sent or started."""
+        self.answer({"map": {}, "prefs": {"bed_level": True, "flow_calibrate": True}, "purifier": "auto", "shown_busy": True})
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+        self.assertEqual((self.fake.order, self.fake.scripts, self.fake.started), ([], [], []))
+        self.assertIn("was busy when you confirmed the print setup", self.updates[-1][2])
+        self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "shown_busy": False})
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)   # confirmed while idle: as before
+        self.assertIn("BED_LEVEL=1", self.fake.scripts[-1])
+
     def test_print_setup_warnings_must_be_acknowledged(self):
         self.answer({"map": {"0": 2}, "prefs": {}, "purifier": "auto", "acknowledged": []})   # T3 is empty
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])

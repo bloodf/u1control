@@ -362,6 +362,10 @@ PL.update({   # scheduled start (print setup)
         "zaplanowany start nie działa z multiACE; wybierz Drukuj teraz. Nic nie wysłano",
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "ten G-code ma już zaplanowany start; potnij model ponownie, aby wybrać godzinę rozpoczęcia. Nic nie wysłano",
+    '%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to choose its toolheads and print options':
+        '%s była zajęta, gdy potwierdziłeś ustawienia druku, więc nic nie wysłano; wyślij ponownie, gdy będzie wolna, aby wybrać głowice i opcje druku',
+    '%s was busy when you confirmed the print setup: the file is sent without print options or a toolhead map, and nothing is started; print it from Files':
+        '%s była zajęta, gdy potwierdziłeś ustawienia druku: plik wysłano bez opcji druku i mapy głowic, i nic nie uruchomiono; wydrukuj go z Plików',
 })
 
 PL.update({   # recording an unconfirmed use by hand (usage_book)

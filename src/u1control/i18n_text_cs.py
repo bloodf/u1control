@@ -452,6 +452,10 @@ CS.update({   # scheduled start (print setup)
         "naplánovaný start s multiACE nefunguje; zvolte Tisknout hned. Nic nebylo odesláno",
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "tento G-code už má naplánovaný start; slicujte znovu a zvolte, kdy má začít. Nic nebylo odesláno",
+    '%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to choose its toolheads and print options':
+        '%s byla zaneprázdněná, když jsi potvrdil nastavení tisku, takže se nic neposlalo; pošli to znovu, až bude volná, a vyber hlavy a volby tisku',
+    '%s was busy when you confirmed the print setup: the file is sent without print options or a toolhead map, and nothing is started; print it from Files':
+        '%s byla zaneprázdněná, když jsi potvrdil nastavení tisku: soubor se poslal bez voleb tisku a mapy hlav a nic se nespustilo; vytiskni ho ze Souborů',
 })
 
 CS.update({   # recording an unconfirmed use by hand (usage_book)

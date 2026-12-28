@@ -50,7 +50,10 @@ material and empty-toolhead checks. While the U1 is busy, **Send** through the p
 for later without changing print options or starting a second print. The window then shows **Auto bed leveling**,
 **Flow calibration** and **Time-lapse** unticked and locked: a busy U1 refuses them, and the stored file keeps
 neither them nor the toolhead mapping for a later start. Your saved choices stay as they were and show again when
-the U1 is idle. When resending G-code that already
+the U1 is idle. A setup confirmed while it showed the U1 busy never sends options or starts the file, even if the U1
+is free by the time the file goes out: through U1 Control's print bridge the file is stored without options or a
+toolhead map and not started; with the preset pointing straight at the U1, or with the printer agent, nothing is sent
+and you send it again. When resending G-code that already
 carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,

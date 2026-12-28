@@ -1145,6 +1145,7 @@ test('setup: Send to a busy U1 leaves the saved print options as they were, defa
   eq(__t.submits.length, 1, 'stored');
   const p = __t.submits[0].prefs;
   eq([p.bed_level, p.flow_calibrate, p.time_lapse_camera], [true, false, true], 'the saved choices go back unchanged (the plugin sends none to a busy U1)');
+  eq(__t.submits[0].shown_busy, true, 'says it was confirmed while shown busy: the plugin then sends and starts nothing, even if the U1 is free by then');
 `, { mode: 'setup', data: SETUP_BUSY });
 
 test('setup: a busy U1 with leveling off by default: unticked busy and idle, nothing turned on', `
@@ -1157,6 +1158,7 @@ test('setup: a busy U1 with leveling off by default: unticked busy and idle, not
   assert(q('#su-p-bed_level').checked, 'ticked on the idle U1');
   await click(byTest('send'));
   eq(__t.submits[0].prefs.bed_level, true, 'the choice made on the idle U1 is sent');
+  eq(__t.submits[0].shown_busy, false, 'confirmed while shown idle');
 `, { mode: 'setup', data: { ...SETUP_BUSY, prefs: { ...SETUP_FULL.prefs, bed_level: false, time_lapse_camera: false } } });
 
 test('setup: auto mapping, plugin settings, print preferences and the top-cover fans', `
