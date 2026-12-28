@@ -1323,7 +1323,17 @@ class TrayIdTests(unittest.TestCase):
         self.assertEqual(sb.tray_filament_id(self.SPOOL, presets, profiles, self.LABEL), "SPL0000000012")
         self.assertEqual(sb.tray_filament_id({**self.SPOOL, "id": 3}, presets, profiles, self.LABEL), "SPL0000000003")
 
-    def test_no_id_leaves_it_to_the_generic_preset(self):
+    def test_nozzle_labels_report_the_selected_printers_preset_id(self):
+        """#296: the Device tab's tray id comes from the preset of the selected printer's nozzle, not the first label."""
+        two, four = "SUNLU PLA Black @Snapmaker U1 0.2", "SUNLU PLA Black @Snapmaker U1 0.4"
+        profiles = {"version": 1, "filaments": {"7": {self.LABEL + " 0.2": "_local/spooler/" + two,
+                                                      self.LABEL + " 0.4": "_local/spooler/" + four}},
+                    "ids": {"_local/spooler/" + two: "SPL0000000002", "_local/spooler/" + four: "SPL0000000004"}}
+        decoy = "SUNLU PLA @Snapmaker U1 0.%d"   # same vendor, material and colour, shorter: the colour guess
+        self.assertEqual(sb.tray_filament_id(self.SPOOL, self.presets(four, decoy % 4), profiles, self.LABEL), "SPL0000000004")
+        self.assertEqual(sb.tray_filament_id(self.SPOOL, self.presets(two, decoy % 2), profiles, self.LABEL), "SPL0000000002")
+
+
         listed = {"version": 1, "filaments": {"7": {self.LABEL: "_local/spooler/" + self.MATTE}}}
         presets = self.presets(self.MATTE)
         self.assertEqual(sb.tray_filament_id(self.SPOOL, presets, listed, self.LABEL), "")   # an inheriting preset

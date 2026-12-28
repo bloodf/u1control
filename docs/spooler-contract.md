@@ -99,7 +99,11 @@ refreshed on every rewrite and on Sync Presets, because OrcaSlicer's "sync from 
 standalone presets, and OrcaSlicer's plugin API doesn't show a preset's `filament_id`.
 
 When u1control puts filament profiles into the project, it uses that file to pick the exact Spooler
-profile for each linked spool. The printer agent uses it too: a toolhead linked to a spool reports
+profile for each linked spool. The keys under a filament or spool are Spooler's printer labels: the printer
+model, or `"<model> <nozzle>"` (`"Snapmaker U1 0.4"`) when two printer presets share a model. u1control asks
+for the model: the exact label wins, then every `"<model> <nozzle>"` label in turn, and it takes the first
+preset OrcaSlicer counts as usable with the selected printer, so with a 0.2 and a 0.4 U1 preset the 0.4 printer
+gets its own 0.4 profile. The printer agent uses it too: a toolhead linked to a spool reports
 that profile's id from `"ids"` as the tray's `tray_info_idx`, which OrcaSlicer's "sync from AMS" matches
 presets on, so the sync loads that Spooler profile. The agent reads the links from Spoolman when the
 printer connects, so this works before the tab is opened. It reads only `"version": 1` with `filaments` as an object of objects

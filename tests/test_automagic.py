@@ -406,6 +406,27 @@ class SpoolerTests(PluginBase):
         longer = {"version": 1, "filaments": {"12": {"Snapmaker U1 0.4": "p"}}}
         self.assertEqual(sb.profile_lookup(longer, 12, "snapmaker u1"), "p")
 
+    def test_profiles_json_one_label_per_nozzle_size(self):
+        """#296: Spooler labels "Snapmaker U1 0.2" and "Snapmaker U1 0.4" when two printer presets share the model; the
+        preset usable with the selected printer wins, not the first label, and not a colour guess."""
+        spool = {"id": 5, "filament_id": 12, "vendor": "Sunlu", "material": "PLA", "colour": "#000000"}
+        matte, plus = "Sunlu PLA Matte Black @Snapmaker U1 0.4", "Sunlu PLA+ 2.0 HS Black @Snapmaker U1 0.4"
+        presets = [self.meta(matte, "#000000", "Sunlu"), self.meta(plus, "#000000", "Sunlu")]   # the 0.4 printer's
+        profiles = {"version": 1, "filaments": {"12": {
+            "Snapmaker U1 0.2": "_local/spooler/Sunlu PLA+ 2.0 HS Black @Snapmaker U1 0.2",
+            "Snapmaker U1 0.4": "_local/spooler/" + plus}}}
+        self.assertEqual(sb.preset_for_spool(presets, spool, profiles, "Snapmaker U1"), plus)
+        self.assertEqual(sb.profile_candidates(profiles, 12, "Snapmaker U1"),
+                         ["_local/spooler/Sunlu PLA+ 2.0 HS Black @Snapmaker U1 0.2", "_local/spooler/" + plus])
+        exact = {"version": 1, "filaments": {"12": {"Snapmaker U1 0.4": "a", "Snapmaker U1": "b"}}}
+        self.assertEqual(sb.profile_candidates(exact, 12, "Snapmaker U1"), ["b", "a"])   # the exact label first
+        # the spool's own preset first, then its filament's when the spool's isn't usable here
+        per_spool = {**profiles, "spools": {"5": {"Snapmaker U1 0.2": "_local/spooler/Sunlu #5 @Snapmaker U1 0.2"}}}
+        self.assertEqual(sb.profile_candidates(per_spool, 12, "Snapmaker U1", 5)[0], "_local/spooler/Sunlu #5 @Snapmaker U1 0.2")
+        self.assertEqual(sb.preset_for_spool(presets, spool, per_spool, "Snapmaker U1"), plus)
+        self.assertEqual(sb.profile_candidates(None, 12, "Snapmaker U1"), [])
+        self.assertEqual(sb.profile_candidates({"version": 2, "filaments": {}}, 12, "Snapmaker U1"), [])
+
     def test_files_and_marker(self):
         root = tempfile.mkdtemp()
         store = os.path.join(root, "OrcaSlicer", "orca_plugins", "plugin_data", "u1")
