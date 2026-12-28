@@ -133,8 +133,11 @@ def preview(lines, cfg, options, times=((towerless.TOWER_S, False), (towerless.S
     merged, reports = dry_run(lines, "swapless")
     out.update(reports)
     out.update(dry_run(lines, "inpart")[1])
-    if merged is not lines and "inpart" in out:      # both on: what transform() does next with SwapLess's result
-        out["inpart_after"] = dry_run(merged, "inpart")[1]["inpart"]
+    if "inpart" in out and "swapless" in reports:
+        if "why" in reports["swapless"] and "why" not in out["inpart"]:
+            out["inpart_after"] = reports["swapless"]
+        elif merged is not lines:
+            out["inpart_after"] = dry_run(merged, "inpart")[1]["inpart"]
     return out
 
 
@@ -274,6 +277,7 @@ class TowerlessMixin:
     def _tl_observe(self, target, status, view, now):
         """One status answer the monitor read anyway: a tool change is timed from it, nothing is asked."""
         if not self._tl_on():
+            self.swaps.stop_monitor()
             return
         tools = [i for i, e in enumerate(view.get("extruders") or []) if e.get("active")]
         head = status.get("toolhead") if isinstance(status, dict) else None

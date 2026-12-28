@@ -606,6 +606,7 @@ class Trace:
 
     def __init__(self, lines, first, end, radius=None):
         self.moves, self.states, self.fed = {}, {}, {}
+        self.feed_range = {}
         self.changes = 0
         self.max_dz = self.top = self.high = 0.0
         self.logs = {"M73": [], "M140": [], "SET_PRINT_STATS_INFO": [], "TIMELAPSE_TAKE_FRAME": [], "DEFECT_DETECTION_DETECT": []}
@@ -635,10 +636,16 @@ class Trace:
                     self.fed[t].append(m.fed.get(t, 0.0))
                     if m.lost:
                         self.fail("position", i)
+                if kind == "E":
+                    fed = m.fed[m.tool]
+                    low, high = self.feed_range.get(m.tool, (0.0, 0.0))
+                    self.feed_range[m.tool] = min(low, fed), max(high, fed)
                 if kind != "G" and m.word["E"] > 0 and not m.warm(m.tool):
                     self.fail("temperature", i)
                 if radius is not None:
                     low = min(m.old[2], m.z)
+                    if m.blind and m.word.keys() & {"X", "Y"} and low < self.top - EPS:
+                        self.fail("travel", i)
                     if low < self.top - EPS:
                         if seen != low:
                             seen, wide = low, 0
@@ -707,6 +714,11 @@ def verify(lines, new, opts, cfg):
         raise Refused("verify", "state")
     for t, fed in a.fed.items():
         if any(abs(y - x) > 1e-3 for x, y in zip(fed, b.fed[t], strict=True)):      # neither short nor a blob
+            raise Refused("verify", "retraction")
+    # The rewrite can reorder retracts. It must keep transient feed within the slicer's per-tool envelope.
+    for tool, (low, high) in b.feed_range.items():
+        original_low, original_high = a.feed_range.get(tool, (0.0, 0.0))
+        if low < original_low - 1e-3 or high > original_high + 1e-3:
             raise Refused("verify", "retraction")
     if any(abs(b.end.get(t, 0.0) - a.end.get(t, 0.0)) > 1e-2 for t in {*a.end, *b.end}):      # each tool as the slicer left it
         raise Refused("verify", "retraction")

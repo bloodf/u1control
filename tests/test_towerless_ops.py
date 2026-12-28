@@ -150,6 +150,12 @@ class ApplyTests(unittest.TestCase):
             self.assertIn("two filaments go to the same toolhead", shown[key]["why"])
         self.assertNotIn("inpart_after", shown)
 
+    def test_combined_preview_preserves_swapless_refusal(self):
+        with mock.patch.object(swapless, "verify", side_effect=towerless.Refused("verify", "plastic")):
+            shown = ops.preview(self.lines, self.cfg, ON, mapping=SAME)
+        self.assertGreater(shown["inpart"]["primed"], 0)
+        self.assertEqual(shown["inpart_after"], shown["swapless"])
+
     def test_dry_runs_ask_once_for_a_printers_times(self):
         times = {"a": [((13.8, False), (6.0, False)), ((20.0, True), (9.0, True))], "b": [((13.8, False), (8.0, True))]}
         dry = ops.DryRuns(self.lines, self.cfg, ON, lambda host: times[host].pop(0), self.logged.append)
