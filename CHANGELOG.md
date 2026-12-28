@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.46.0] - 2026-12-28
 
 ### Added
 - Experimental, all off by default and never turned on by Automagic (Settings > Printing > Experimental). Supervise every
@@ -22,6 +22,14 @@
   filaments by then.
 
   Based on [otisz22/u1-towerless](https://github.com/otisz22/u1-towerless) (MIT).
+
+### Fixed
+- With two or more U1 printer presets of different nozzle sizes (Spooler then labels its presets "Snapmaker U1 0.2",
+  "Snapmaker U1 0.4"), **Apply to project filaments** and the printer agent's tray profiles now use the linked
+  spool's own Spooler preset for the selected printer's nozzle. Before, the first nozzle label was taken; its preset
+  doesn't suit the selected printer, so a colour guess took its place and could pick another preset of the same
+  vendor, material and colour (a Sunlu PLA+ 2.0 HS spool came up as Sunlu PLA Matte). Thanks to @rando-calrissian
+  for the report and the diagnosis. (#296)
 
 ## [0.45.0] - 2026-12-24
 

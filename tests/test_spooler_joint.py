@@ -358,6 +358,27 @@ class PresetsTest(JointCase):
                     for head, fid in enumerate((31, 30, 32, 33))}  # spools 9, 7, 11, 13
         self.assertEqual(written, expected)  # same slot = head + 1, exactly Spooler's names
 
+    def test_two_nozzle_sizes_of_one_model_get_the_selected_printers_presets(self):
+        """#296: with a 0.2 and a 0.4 U1 preset, Spooler labels them "Snapmaker U1 0.2" and "Snapmaker U1 0.4". Project
+        sync on the 0.4 printer asks for "Snapmaker U1" and must write the 0.4 presets, not the 0.2 ones (which the 0.4
+        printer can't use) nor a colour guess: spool 8's colour guess is the shorter-named Matte Black of the same colour."""
+        printers = [{"target": "Snapmaker U1 (0.2 nozzle)", "label": PRINTER_NAME + " 0.2", "model": PRINTER_NAME,
+                     "hosts": []},
+                    {"target": U1_TARGET, "label": PRINTER_NAME + " 0.4", "model": PRINTER_NAME, "hosts": []}]
+        with mock.patch(__name__ + ".SPOOLER_PRINTERS", printers):
+            self.sp._ui_snap.update(printers=printers)
+            self.start(spools=stock_spools() + [spoolman_spool(8, 34, "Generic", "PLA", "PLA+ 2.0 HS Black", "111111")])
+            for head, spool_id in enumerate((9, 8, 11, 13)):
+                self.bind(head, spool_id)
+            profiles = self.spooler_profile_sync()
+        for per_printer in profiles["filaments"].values():
+            self.assertEqual(sorted(per_printer), [PRINTER_NAME + " 0.2", PRINTER_NAME + " 0.4"])
+            self.assertNotEqual(per_printer[PRINTER_NAME + " 0.2"], per_printer[PRINTER_NAME + " 0.4"])
+        written = self.u1control_sync()
+        expected = {head + 1: profiles["filaments"][str(fid)][PRINTER_NAME + " 0.4"]
+                    for head, fid in enumerate((31, 34, 32, 33))}  # spools 9, 8, 11, 13
+        self.assertEqual(written, expected)
+
     def test_keep_slots_leaves_what_u1control_wrote_over_three_passes(self):
         self.start()
         self.bind_all()

@@ -85,28 +85,32 @@ def profile_lookup(profiles, filament_id, printer_label, spool_id=None):
     """Preset name Spooler published for a Spoolman spool (its own preset, made when Spooler has presets per
     spool) or else its filament, on the printer with this label; None when there is none (also for a file of
     another version or shape)."""
+    names = profile_candidates(profiles, filament_id, printer_label, spool_id)
+    return names[0] if names else None
+
+
+def profile_candidates(profiles, filament_id, printer_label, spool_id=None):
+    """Every preset name Spooler published for the spool, best first: the spool's own before its filament's, and
+    under each the exact printer label before "<label> <nozzle>" labels (Spooler adds the nozzle when two printer
+    presets share a model, so a model can have one per nozzle size). [] when there is none."""
     if not isinstance(profiles, dict) or profiles_problem(profiles):
-        return None
+        return []
     spools = profiles.get("spools") if isinstance(profiles.get("spools"), dict) else {}
+    out = []
     for table, key in ((spools, spool_id), (profiles["filaments"], filament_id)):
-        name = _label_lookup(table.get(str(key)), printer_label) if key is not None else None
-        if name:
-            return name
-    return None
+        if key is not None:
+            out += [n for n in _label_matches(table.get(str(key)), printer_label) if n not in out]
+    return out
 
 
-def _label_lookup(entry, printer_label):
+def _label_matches(entry, printer_label):
     if not isinstance(entry, dict) or not entry:
-        return None
+        return []
     label = str(printer_label or "").casefold()
     names = [(str(k).casefold(), v) for k, v in entry.items() if isinstance(v, str) and v]
-    for key, name in names:
-        if key == label:
-            return name
-    for key, name in names:  # "Snapmaker U1 0.4" style labels when the model is duplicated
-        if label and key.startswith(label):
-            return name
-    return None
+    exact = [name for key, name in names if key == label]
+    longer = [name for key, name in names if label and key != label and key.startswith(label)]
+    return exact + longer
 
 
 def as_list(value):
@@ -155,12 +159,12 @@ def shown_names(names):
 
 
 def preset_for_spool(presets, spool, profiles=None, printer_label=""):
-    """Name of the Spooler preset for a bound spool: Spooler's published profiles.json entry, else the
+    """Name of the Spooler preset for a bound spool: the first of Spooler's published profiles.json entries that is
+    among presets (those usable with the printer: one per nozzle size can share the printer label), else the
     nearest colour of the same vendor + material."""
-    published = profile_lookup(profiles, spool.get("filament_id"), printer_label, spool.get("id"))
-    if published:
-        by_bare = {_bare(p["name"]).casefold(): p["name"] for p in presets}
-        if _bare(published).casefold() in by_bare:
+    by_bare = {_bare(p["name"]).casefold(): p["name"] for p in presets}
+    for published in profile_candidates(profiles, spool.get("filament_id"), printer_label, spool.get("id")):
+        if _bare(published).casefold() in by_bare:   # the first one usable with this printer (#296)
             return by_bare[_bare(published).casefold()]
     vendor, material = _norm(spool.get("vendor")), _norm(spool.get("material"))
     near = []
