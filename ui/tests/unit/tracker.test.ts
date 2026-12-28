@@ -76,3 +76,14 @@ test('a command failing because the cloud U1 went offline is no error toast: the
   await b;
   assert.equal(toasts().length, 1, 'an account problem still says so');
 });
+
+test('a late response needing interpretation retains the unknown outcome', async () => {
+  const { tr, sends, advance } = setup();
+  const command = tr.run({ key: 'standby', label: 'Standby', cmd: 'standby', timeoutMs: 100, keepUnknownOnLate: true });
+  await advance(100);
+  assert.deepEqual(await command, { ok: false, reason: 'timeout' });
+  sends[0].resolve({ ok: false, failed: ['heaters'] });
+  await advance(0);
+  assert.equal(toasts().length, 1);
+  assert.equal(toasts()[0].tone, 'warn');
+});

@@ -25,7 +25,7 @@ can't be told: SpoolLink books it on the Extended Firmware, so guessing could bo
 `print_task_config` (filament per head, mapping, print options, `filament_spool_id` on the Extended
 Firmware), `filament_detect` (RFID tags), `filament_feed left|right` (feeder state per head),
 `machine_state_manager` (idle, printing, loading, calibrating, ...), `exception_manager`, `purifier`,
-`led cavity_led`, `heater_bed`, `extruder`…`extruder3`, `toolhead`, `gcode_move`, `fan`.
+`led cavity_led`, `heater_bed`, `extruder`…`extruder3`, `toolhead`, `gcode_move`, `fan`, `pause_resume`, `idle_timeout`.
 
 The Bed mesh dashboard widget reads `bed_mesh` (`probed_matrix`, `mesh_min`, `mesh_max`) via
 `GET /printer/objects/query` when opened or refreshed. The measured points are positioned by their printer coordinates over the U1’s 270 × 270 mm printable area.
@@ -51,6 +51,28 @@ The Bed mesh dashboard widget reads `bed_mesh` (`probed_matrix`, `mesh_min`, `me
 
 Mapping, used heads and print options are refused by the firmware once a print runs, which is why
 they are sent before the upload and not written into the G-code.
+
+### Standby
+
+The [Snapmaker 2.2.0 source](https://github.com/Snapmaker/u1-klipper/tree/ec74215dee209a47fcde0f5db42894fd1d4f2532)
+defines the signals below. Exact firmware builds can differ. A missing or inconsistent reading can
+prevent Standby or stop it before all steps complete.
+
+- Check machine and action state, maintenance mode, pause, SD activity, power-loss recovery,
+  filament channels and errors. At most one head may report `ACTIVATE`. Every other head must
+  report `PARKED`. A single-use confirmation expires after 60 seconds and belongs to the selected printer, head and job.
+- [Park](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/klippy/kinematics/extruder.py#L1435-L1454)
+  can home the printer. Send the existing `PARK_EXTRUDER` or `PARK_EXTRUDER1` through
+  `PARK_EXTRUDER3` command only for an attached head after confirmation. Check all four docks.
+- Verify zero targets on the four nozzles and bed after `TURN_OFF_HEATERS`, and zero LED channels
+  after `SET_LED LED=cavity_led WHITE=0 SYNC=0`.
+- [Motor release](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/klippy/extras/stepper_enable.py#L89-L130)
+  disables all steppers. Read `stepper_enable.steppers` and `gcode.commands`. Before sending
+  `M84` or `M18`, wait with `M400` and recheck idle state, docking and the reported controls.
+  Check that X, Y, Z and all four extruders report and that every reported motor is disabled.
+  Klipper's [idle timer](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/klippy/extras/idle_timeout.py#L80-L105)
+  may briefly report `Printing` during parking or motor release. During this transition the plugin
+  only reads status. It stops if the timer stays busy or any other guard fails.
 
 ## Printer agent (u1control as OrcaSlicer's agent)
 

@@ -7,7 +7,9 @@ export interface Tag { vendor?: string; manufacturer?: string; type?: string; su
   hotend_min?: number; hotend_max?: number; bed_temp?: number; sku?: string }
 /** A stepper driver (u1.driver_states): temp and state are null while its motor is off. */
 export interface Driver { name: string; temp: number | null; state: 'ok' | 'otpw' | 'ot' | null }
+export interface StandbyStatus { allowed: boolean; head: number | null; token: string; cool: boolean | null; outputs_off?: boolean; reason: 'busy' | 'recovery' | 'unknown' | 'readonly' | '' }
 export interface Status {
+  standby?: StandbyStatus | null;
   /** halted: Klipper stopped (webhooks shutdown or error, u1.summarize); only a firmware restart brings it back */
   state: string; halted?: boolean; message?: string; filename?: string; job_id?: string; progress?: number; layer?: number; total_layers?: number;
   print_duration?: number; total_duration?: number; left?: number | null; extruders: Heater[]; bed: Heater; heads: Head[];

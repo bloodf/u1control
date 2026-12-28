@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- **Standby** on the Dashboard leaves an idle U1 online. Confirm a clear path before parking a toolhead.
+  The action switches off the heaters and chamber light, waits for motion to finish and checks motor release.
+  The Dashboard reports cooling and any steps it could not verify. (#304)
+
 ### Fixed
 - Tower diagnostics time each tool change in one window per printer. Resetting the readings also discards a change
   in progress. The strip test checks the start and tool change commands, extrusion, feed rate, temperatures

@@ -79,6 +79,7 @@ A partir de um arquivo:
 
 | Recurso | O que você tem |
 |---|---|
+| [Espera](docs/features.md#standby) | Deixe a U1 ociosa e conectada, com as quatro cabeças estacionadas, aquecedores e luz da câmara desligados e motores liberados. Confira se o caminho está livre antes de confirmar. O Painel mostra o resfriamento e as etapas pendentes. |
 | Timelapses | A página Arquivos lista todos os vídeos que a U1 gravou, do mais novo ao mais antigo, com a imagem de capa, o nome da impressão, a data e o tamanho. **Salvar** copia o vídeo para `Downloads/u1control`; **Excluir** pergunta antes e remove o vídeo e as capas da impressora. As duas funcionam durante a impressão. |
 | Opções de impressão | Nivelamento automático da mesa, calibração de fluxo e timelapse, enviados com os comandos que o Snapmaker Orca usa. Reabastecimento automático, detecção de emaranhado, descarregar ao terminar e apagar a luz ao terminar quando o firmware oferece. |
 | Correções de G-code | Sete correções em todo fatiamento para a U1: linha da tampa superior, espera da câmara, malha 11×11 da mesa inteira, ventilador da peça desligado na sondagem, elevação na troca de ferramenta ao imprimir por objeto, contagem real de camadas e cores do arquivo. Cada uma pode ser desligada no modo Especialista. |

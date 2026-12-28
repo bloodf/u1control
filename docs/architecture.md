@@ -34,6 +34,7 @@ plugin. The sources live in `src/u1control/`, and `scripts/build.py` packs them.
 | `wizard.py`, `guide.py` | The setup guide | no |
 | `locks.py`, `preview.py`, `i18n.py` | File locks, G-code preview pictures, and the translated texts the plugin sends | no |
 | `camera.py` | The live camera: Extended Firmware's H.264 stream remuxed to fragmented MP4 for the page's own player, its MJPEG stream, or single pictures; chooses between them | no |
+| `standby.py` | Checks idle state, dock sensors, temperatures, heater targets, chamber light and motor feedback for Standby | no |
 | `service.py` | Runs printer work for the U1 Control tab: command worker, status monitor, Spoolman follow, job tracker | no |
 | `plugin.py` | OrcaSlicer glue: the capabilities (including the `U1Agent` printer agent), settings wiring, preset changes | yes |
 | `ui/app.html` | The U1 Control tab and the print setup pop-up: one compiled Vue 3 + Tailwind CSS 4 + Reka UI page (built from the top-level `ui/` project; mode chosen by the boot JSON `plugin.page_html` fills in) | — |
@@ -46,7 +47,8 @@ compiled page ships as a plain file, `u1control/app.html`, which `plugin._asset`
 unpacked folder or a zip alike). Nothing is embedded as source text or executed at load time, and the
 modules never use plain names like `settings` or `service` that could clash with other plugins.
 The sources keep `import u1` style so they run and test in place; the build rewrites those imports
-to relative form (`from . import u1`) in the wheel copies. The build writes the zip with fixed timestamps so the same sources give the
+to relative form (`from . import u1`) in the wheel copies. The build stores shared English keys once for the Polish, Czech and Russian base translations. The wheel test checks every translated entry against the source.
+The build writes the zip with fixed timestamps so the same sources give the
 same bytes. It also writes `dist/SHA256SUMS`.
 
 ## Capabilities
