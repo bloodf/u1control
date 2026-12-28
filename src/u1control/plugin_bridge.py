@@ -268,8 +268,10 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             raise P.bridge.Refused(409, P.tr(towerless_ops.ACE_NOW))
         if changed and start and not fresh:      # printed again later
             raise P.bridge.Refused(409, P.tr(towerless_ops.ALREADY))
+        # the print setup showed the U1 busy, or found it so: stored, never started, the multiACE preparation neither
+        stored = P.agent.stored_only(P._tail_lines(path))
         # Send stores the file as sliced: the multiACE preparation is Print's
-        head_preflight = start and P.multiace_preflight.enabled(options, view)
+        head_preflight = start and not stored and P.multiace_preflight.enabled(options, view)
         if start and P.bridge.has_preflight(path) and not head_preflight:
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
         if head_preflight and cloud is not None:   # it reads the U1's own web server
@@ -325,9 +327,9 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         gone = (lambda: hung_up is not None and hung_up())   # OrcaSlicer cancelled (or hung up) meanwhile
         if start and gone():
             raise P.UploadCancelled()
-        if start and set_up and not P.u1.multiace(view) and not P.agent.setup_done(P._tail_lines(path)):
+        if start and (stored or set_up and not P.u1.multiace(view) and not P.agent.setup_done(P._tail_lines(path))):
             # the U1 was busy at the print setup, so its toolhead map and options were never sent: stored, not started
-            P.log("print bridge: %s stored on %s, not started: print setup sent no toolhead map" % (name, client.address))
+            P.log("print bridge: %s stored on %s, not started: print setup sent no options or toolhead map" % (name, client.address))
             raise P.bridge.Refused(409, P.tr(P.SETUP_SKIPPED) % label)
         if start:   # the upload can take minutes: the U1 now, not as it was before it
             after = P._recheck_after_upload(client, view, name, label)
@@ -598,9 +600,13 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                     return bool(cancel() if callable(cancel) else cancel)
                 except Exception:
                     return False
+            # the printer OrcaSlicer uploads to itself: busy, it gets nothing (below). Through the bridge, or to a
+            # printer U1 Control uploads to itself, a busy U1 gets the file stored, never started.
+            busy_refused = None if bridged else next((i for i, p in enumerate(printers)
+                                                      if P.settings.same_printer(p["host"], preset_host)), 0)
             choice = P.open_setup(store, options, view, host, client, lines, cfg, filaments, mapping, prefs,
                                 P.clean(getattr(ctx, "output_name", "")), slicing_cancelled, printers=printers,
-                                printer_index=index)
+                                printer_index=index, busy_refused=busy_refused)
             mapping, prefs, purifier, commands = choice["map"], choice["prefs"], choice["purifier"], choice["commands"]
             heads, ace = choice.get("heads") or heads, choice.get("multiace", ace)
             if choice.get("printer"):
@@ -615,15 +621,18 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             actual_mode = (P.run_off_thread(lambda: P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))).get("ace") or {}).get("mode")
             if actual_mode != selected_mode:
                 raise P.PrinterError(P.tr(P.multiace_preflight.CHANGED))
-        if ace and options.get("multiace_preflight") and selected_mode in ("head", "multi"):
+        if ace and options.get("multiace_preflight") and selected_mode in ("head", "multi") and shown_busy:
+            # Shown busy: no preparation; stored below without it (STORED_ONLY), never started. Only the bridge can
+            # keep OrcaSlicer from starting it unprepared once the U1 is free.
+            if not bridged:
+                raise P.PrinterError(P.tr(P.MULTIACE_BRIDGE_REQUIRED))
+        elif ace and options.get("multiace_preflight") and selected_mode in ("head", "multi"):
             if cloud is not None:   # the preflight reads the U1's own web server
                 raise P.PrinterError(P.tr(P.cloudlink.LAN_ONLY))
             # the top cover mode this job gets (a remembered one too, without print setup)
             P.multiace_preflight.check_options({**options, "purifier": purifier}, choice)
             if not bridged:
                 raise P.PrinterError(P.tr(P.MULTIACE_BRIDGE_REQUIRED))
-            if shown_busy:   # the bridge would send options and start it at Print once the U1 is free
-                raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
             # No live commands at slice time: the bridge knows whether this is Print or Send.
             commands = frozenset(commands) & {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"} if commands else frozenset()
             clean_prefs = P.u1.clean_prefs(prefs, commands)
@@ -647,10 +656,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         towerless_ops.refuse_multiace(changed, now)
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)
-        if shown_busy and not busy and not bridged and not elsewhere:
-            # free now, so OrcaSlicer's Print would start it with no options or map the window let anyone choose
-            raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
-        freed = shown_busy and not busy   # stored only (the bridge refuses a start without SETUP_DONE)
+        freed = shown_busy and not busy   # stored only: the bridge never starts a STORED_ONLY file
         busy = busy or shown_busy
         filename = P.clean(getattr(ctx, "output_name", "")) or os.path.basename(ctx.gcode_path)
         if bridged or elsewhere:
@@ -662,6 +668,14 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         t = P.agent.pa_nozzle_changed(heads, now["heads"], choice, mapping, P.agent.has_print_start(lines), ace)
         if t is not None:   # the stored PA was picked for the nozzle type this head had: before the script and the write
             raise P.PrinterError(P.tr(P.CHANGED_HEAD) % (t + 1, P.agent.nozzle_change(heads[t], now["heads"][t])))
+        if busy and not bridged and not elsewhere:   # busy now, or shown busy (freed)
+            # OrcaSlicer's own upload to the preset's U1, whose Upload and Upload and Print look alike here: it may start
+            # the file once the U1 is free, during the upload too, with none of the options or the map. Only a failure
+            # stops it before anything is uploaded (local export never gets this far). The running print's own name
+            # and a changed head are said first, above.
+            if freed:
+                raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
+            raise P.PrinterError(P.tr(P.BUSY_DIRECT) % (client.address, (now["machine_state"] or now["state"]).lower()))
         script = "" if busy else P.u1.preprint_script(mapping, prefs, commands)   # never into a running print
         if script:
             P.run_off_thread(lambda: client.gcode(script))
@@ -681,6 +695,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                                                    [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)])
                         + (towerless_ops.hand_off(_handoffs()) if changed and not elsewhere else [])
                         + ([wave7_ops.schedule_line(planned)] if planned else [])
+                        + ([P.agent.STORED_ONLY] if busy and bridged else [])
                         + ([P.bridge.route_line(host, P.bridge_key()) if cloud is None else
                             P.bridge.route_line(P.cloud_route(cloud), P.bridge_key(), P.CLOUD_ROUTE)]
                            if bridged else []), newline)
@@ -714,8 +729,6 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                                    "Press Print next to it in U1 Control's Files. OrcaSlicer's own upload was stopped, so it "
                                    "reports this as an error.")
                                 % (name or client.address))
-        if busy and not bridged:   # OrcaSlicer uploads it itself, and with Print asks the U1 to start it: its call
-            return P.tr(P.BUSY_DIRECT) % (name or client.address, (now["machine_state"] or now["state"]).lower())
         if freed:
             return P.tr(P.agent.BUSY_SHOWN_STORED) % (name or client.address)
         if busy:
@@ -896,11 +909,13 @@ def remember_choice(store, options, choice):
 
 
 def open_setup(store, options, view, host, client, lines, cfg, filaments, mapping, prefs, name, cancelled,
-               keep_map=False, printers=(), printer_index=0):
+               keep_map=False, printers=(), printer_index=0, busy_refused=None):
     """Everything the print setup needs, then the window (job thread). prefs: the basic options as offered so far;
     the extra ones are offered only when the printer has their command. Returns ask_setup's answer plus
     "commands" (and "printer" with printers: the one picked, see settings.printer_choices; host is
     printers[printer_index]). keep_map: the slots came from OrcaSlicer's Print dialog, so a refresh of the toolheads keeps them.
+    busy_refused: where a busy U1 gets nothing, so the window says so: True everywhere (the printer agent), else the
+    index in printers (0 without) of the U1 OrcaSlicer uploads to itself; None: a busy U1 stores the file.
     The caller remembers the options (remember_choice) only after the send went through."""
     # The window comes first: the U1's answers are asked for at once, side by side, and the top view (the slowest
     # part on a long print) is drawn after the window shows.
@@ -922,7 +937,7 @@ def open_setup(store, options, view, host, client, lines, cfg, filaments, mappin
     offered = {**prefs, **P.u1.offered_extras(saved, view, commands)}
     extras = {"printer": {"name": P.settings.printer_label(P.clean(options.get("printer_name"))),
                           "busy": P.u1.machine_busy(view), "doing": P.doing(view), "address": host},
-              "spools": spools, "remember": bool(options["remember_print_options"]),
+              "spools": spools, "remember": bool(options["remember_print_options"]), "busy_refused": busy_refused,
               "features": P.u1.features(commands), "tags": P.rfid_flags(view), "keep_map": keep_map,
               "multiace": multiace, "ace_mode": (view.get("ace") or {}).get("mode"), "ace_advice": P.u1.ace_setup_advice(filaments, view.get("ace")), "stored_pa": bool(options.get("stored_pa")),
               "ui_theme": options["ui_theme"], "top_view": top, "trial": trial, "dry": dry, "options": options, "commands": commands,

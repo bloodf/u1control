@@ -992,11 +992,11 @@ MESSAGES = {
         "Ajustes no guardados: otra ventana de OrcaSlicer los está guardando. Inténtalo de nuevo.",
         "Einstellungen nicht gespeichert: Ein anderes OrcaSlicer-Fenster speichert sie gerade. Bitte erneut versuchen.",
         "设置未保存：另一个 OrcaSlicer 窗口正在保存设置。请重试。"),
-    '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': _m(
-        '%s está ocupada (%s): o OrcaSlicer envia o arquivo agora. Se você escolheu Imprimir, a impressora decide se o inicia; confira Arquivos quando ela estiver livre',
-        '%s está ocupada (%s): OrcaSlicer envía el archivo ahora. Si eligió Imprimir, la impresora decide si lo inicia; revise Archivos cuando esté libre',
-        '%s ist beschäftigt (%s): OrcaSlicer sendet die Datei jetzt. Wenn Sie Drucken gewählt haben, entscheidet der Drucker, ob er sie startet; prüfen Sie Dateien, sobald er frei ist',
-        '%s 正忙（%s）：OrcaSlicer 现在发送文件。如果您选择了打印，是否开始由打印机决定；空闲后请查看“文件”'),
+    "%s is busy (%s), so nothing was sent: OrcaSlicer sends straight to it here and could start the file as soon as it is free, without this print setup. Send it again when the U1 is free. With two or more printers in Settings > Printers, Print and Send go through U1 Control's print bridge, which stores a file for a busy U1 and never starts it": _m(
+        "%s está ocupada (%s), então nada foi enviado: aqui o OrcaSlicer envia direto para ela e poderia iniciar o arquivo assim que ela ficasse livre, sem esta configuração de impressão. Envie de novo quando a U1 estiver livre. Com duas ou mais impressoras em Configurações > Impressoras, Imprimir e Enviar passam pela ponte de impressão do U1 Control, que guarda o arquivo para uma U1 ocupada e nunca o inicia",
+        "%s está ocupada (%s), así que no se envió nada: aquí OrcaSlicer envía directamente a ella y podría iniciar el archivo en cuanto quede libre, sin esta configuración de impresión. Envíelo de nuevo cuando la U1 esté libre. Con dos o más impresoras en Ajustes > Impresoras, Imprimir y Enviar pasan por el puente de impresión de U1 Control, que guarda el archivo para una U1 ocupada y nunca lo inicia",
+        "%s ist beschäftigt (%s), daher wurde nichts gesendet: OrcaSlicer sendet hier direkt an ihn und könnte die Datei starten, sobald er frei ist, ohne diese Druckeinrichtung. Senden Sie sie erneut, wenn der U1 frei ist. Mit zwei oder mehr Druckern unter Einstellungen > Drucker laufen Drucken und Senden über die Druckbrücke von U1 Control, die eine Datei für einen beschäftigten U1 speichert und nie startet",
+        "%s 正忙（%s），因此未发送任何内容：此处 OrcaSlicer 直接发送到打印机，打印机一空闲就可能开始打印该文件，而不使用此打印设置。请在 U1 空闲时重新发送。在 设置 > 打印机 中保存两台或更多打印机时，打印和发送会经过 U1 Control 的打印桥，它会为忙碌的 U1 保存文件且从不开始打印"),
     'another OrcaSlicer window keeps it': _m(
         'outra janela do OrcaSlicer o mantém',
         'otra ventana de OrcaSlicer lo mantiene',
@@ -1396,11 +1396,11 @@ MESSAGES = {
         'Imprimir prepara y luego inicia; Enviar sube el archivo tal como se laminó. multiACE prepara el archivo mediante su API de solo devolución. U1 Control no ejecuta código proporcionado por la impresora. No se aplica ningún cambio de G-Code de U1 Control.',
         'Drucken bereitet vor und startet dann; Senden lädt die Datei unverändert aus dem Slicer hoch. multiACE bereitet die Datei über seine Return-only-API vor. In U1 Control wird kein vom Drucker gelieferter Code ausgeführt. Es werden keine G-Code-Änderungen von U1 Control angewendet.',
         '打印会先准备再开始；发送会上传原始切片文件。multiACE 通过仅返回 API 准备文件。U1 Control 不运行打印机提供的代码。不会应用 U1 Control 的 G-code 修改。'),
-    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": _m(
-        "%s estava ocupada durante a configuração de impressão, então o mapa de cabeçotes não foi enviado: o arquivo está na U1 e nada foi iniciado; imprima-o em Arquivos",
-        "%s estaba ocupada durante la configuración de impresión, así que no se envió su mapa de cabezales: el archivo está en la U1 y no se inició nada; imprímalo desde Archivos",
-        "%s war während der Druckeinrichtung beschäftigt, daher wurde die Werkzeugkopf-Zuordnung nicht gesendet: Die Datei ist auf dem U1 und nichts wurde gestartet; drucken Sie sie unter Dateien",
-        "%s 在打印设置期间正忙，因此未发送其打印头映射：文件已在 U1 上，未开始任何打印；请在“文件”中打印它"),
+    "%s was busy during the print setup, so its print options and toolhead map were not sent: the file is on the U1 and nothing was started; print it from Files": _m(
+        "%s estava ocupada durante a configuração de impressão, então as opções de impressão e o mapa de cabeçotes não foram enviados: o arquivo está na U1 e nada foi iniciado; imprima-o em Arquivos",
+        "%s estaba ocupada durante la configuración de impresión, así que no se enviaron sus opciones de impresión ni su mapa de cabezales: el archivo está en la U1 y no se inició nada; imprímalo desde Archivos",
+        "%s war während der Druckeinrichtung beschäftigt, daher wurden die Druckoptionen und die Werkzeugkopf-Zuordnung nicht gesendet: Die Datei ist auf dem U1 und nichts wurde gestartet; drucken Sie sie unter Dateien",
+        "%s 在打印设置期间正忙，因此未发送其打印选项和打印头映射：文件已在 U1 上，未开始任何打印；请在“文件”中打印它"),
     "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": _m(
         "outro programa usa a porta %d, então a ponte de impressão do U1 Control não pode iniciar e Imprimir e Enviar não alcançam a U1; feche esse programa e reinicie o OrcaSlicer",
         "otro programa usa el puerto %d, así que el puente de impresión de U1 Control no puede iniciarse e Imprimir y Enviar no llegan a la U1; cierre ese programa y reinicie OrcaSlicer",

@@ -709,6 +709,30 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)   # confirmed while idle: as before
         self.assertIn("BED_LEVEL=1", self.fake.scripts[-1])
 
+    def test_with_multiace_a_print_setup_shown_busy_starts_nothing_either(self):
+        """multiACE routing, its preflight off or on: the window showed the U1 busy, so nothing is uploaded, sent or
+        started; busy again by the check after the window, the same."""
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        for preflight in (False, True):
+            self.setting(multiace_preflight=preflight)
+            with self.subTest(preflight=preflight):
+                self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "shown_busy": True})
+                self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+                self.assertIn("was busy when you confirmed the print setup", self.updates[-1][2])
+                self.assertEqual((self.fake.order, self.fake.scripts, self.fake.started), ([], [], []))
+                windows = self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "shown_busy": False})
+                real = self.fake.status
+
+                def busy_after_the_window():
+                    return {**real(), "print_stats": {**real()["print_stats"], "state": "printing"}} if windows else real()
+                self.fake.status = busy_after_the_window
+                try:
+                    self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+                finally:
+                    self.fake.status = real
+                self.assertEqual((self.fake.order, self.fake.scripts, self.fake.started), ([], [], []))
+
     def test_print_setup_warnings_must_be_acknowledged(self):
         self.answer({"map": {"0": 2}, "prefs": {}, "purifier": "auto", "acknowledged": []})   # T3 is empty
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])

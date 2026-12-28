@@ -1137,6 +1137,22 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   assert(byTest('cover-more').disabled && q('#su-pa').disabled && !byTest('busy-options'), 'multiACE leaves the file as sliced: nothing to change on a busy U1');
 `, { mode: 'setup', data: { ...SETUP_BUSY, pa: { 0: 0.04 } } });
 
+test('setup: a busy U1 that OrcaSlicer uploads to itself gets nothing, so the window never says stored there', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  const busy = text(byTest('busy'));
+  assert(busy.includes('Nothing is sent to a busy printer from here') && busy.includes('Send it again when it’s free'), 'refused, said: ' + busy);
+  assert(!busy.includes('stored') && !byTest('busy-options'), 'no stored file to print from Files later: ' + busy);
+  await click(byTest('printer-pick')); await until(() => q('.oui-select-overlay'), 'options open');
+  await click(qa('.oui-select-overlay [role="option"]')[1]);
+  await until(() => text(byTest('busy')).includes('stored and not started'), 'another saved printer: U1 Control uploads and stores it');
+  assert(byTest('busy-options'), 'and what the stored file keeps');
+`, { mode: 'setup', data: { ...SETUP_BUSY, busy_refused: 0, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0 } });
+
+test('setup: the printer agent refuses a busy U1 at every step: the window says nothing is sent', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(text(byTest('busy')).includes('Nothing is sent to a busy printer from here') && !byTest('busy-options'), text(byTest('busy')));
+`, { mode: 'setup', data: { ...SETUP_BUSY, busy_refused: true } });
+
 test('setup: Send to a busy U1 leaves the saved print options as they were, defaults on', `
   await until(() => sent().some(m => m.ready), 'ready posted');
   assert(byTest('busy') && !q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked, 'busy: shown unticked');

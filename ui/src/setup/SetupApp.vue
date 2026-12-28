@@ -40,6 +40,7 @@ interface Data { job: { name?: string; time?: string; weight?: number | string; 
   /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean;
   /** Saved printers to send to (Settings > Connection), the one shown first; none: no picker. Name '' = the preset's. */
   printers?: { name: string; address: string }[]; printer_index?: number;
+  busy_refused?: boolean | number | null;   // where a busy U1 gets nothing: everywhere, or the printer OrcaSlicer uploads to itself
   /** Only while Settings > Printing > Experimental has something on; its dry run follows in a message. */ experimental?: { kinds: MaterialKinds } }
 const D = boot.data as Data;
 const heads = ref<SetupHead[]>(D.heads);
@@ -73,6 +74,8 @@ const printers = (D.printers ?? []).map((p, i) => ({ id: i, name: p.name || D.pr
 const printerIndex = ref(D.printer_index ?? 0);
 const switching = ref(false);   // until the picked printer's toolheads arrive
 const offline = ref(false);     // the picked printer didn't answer
+// Sent from here, a busy printer gets nothing (the plugin refuses it): never "stored" there
+const busyRefused = computed(() => D.busy_refused === true || (typeof D.busy_refused === 'number' && (printers.length ? printerIndex.value : 0) === D.busy_refused));
 const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { name: D.printer.name, address: D.printer.address } : null));
 function pickPrinter(i: number) {
   printerIndex.value = i;
@@ -293,7 +296,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       </div>
     </header>
 
-    <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="busyWhat ? `${t('setup.busyTitle')}: ${busyWhat}` : t('setup.busyTitle')" data-test="busy">{{ t('setup.busyText') }}</OuiBanner>
+    <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="busyWhat ? `${t('setup.busyTitle')}: ${busyWhat}` : t('setup.busyTitle')" data-test="busy">{{ busyRefused ? t('setup.busyRefused') : t('setup.busyText') }}</OuiBanner>
 
     <div v-if="multiace">
       <OuiBanner tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
@@ -374,7 +377,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
                 data-test="cover-more" :disabled="lockFile" aria-haspopup="dialog" @click="coverPop?.toggle($event)">{{ t(`purifier.${purifier}` as any) }}<OuiIcon :icon="chevronDown" :size="14" /></Button></span>
     </section>
     <!-- GitHub #244: these run on the U1 when a print starts; the top cover and stored PA go into the file, so they stay on -->
-    <p v-if="busy && !sent && !multiace" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
+    <p v-if="busy && !sent && !multiace && !busyRefused" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
 
     <ExperimentalCard v-if="showTrial && kinds" v-model:swapless="swapless" v-model:inpart="inpart" :trial="trial" :pending="trialPending"
                       :kinds="kinds" :map="map" :disabled="sent" />

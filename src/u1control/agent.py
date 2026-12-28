@@ -759,6 +759,15 @@ def setup_done(lines):
     return any(line.strip() == SETUP_DONE for line in lines[-50:])
 
 
+# Last lines of G-code the print setup sent through the print bridge while it showed the U1 busy, or found it busy: the
+# bridge stores it and never starts it, multiACE included (whose files never get SETUP_DONE).
+STORED_ONLY = gcode.MARK + " stored only, not started"
+
+
+def stored_only(lines):
+    return any(line.strip() == STORED_ONLY for line in lines[-50:])
+
+
 def _busy_reason(view):
     return tr("the U1 is busy (%s); wait for it to finish first") % (view["machine_state"] or view["state"]).lower()
 

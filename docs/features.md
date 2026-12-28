@@ -46,14 +46,20 @@ sending** is on, which is the default. It shows the print and the printer, one c
 it prints from, a top view coloured by head, **Refresh**, **Auto mapping** and **Heads settings**, the print
 options, **Print preferences** and the top-cover fans. Each option appears only when the printer's command
 list (Moonraker `/printer/gcode/help`) has its command. Turning off the window in Expert keeps the
-material and empty-toolhead checks. While the U1 is busy, **Send** through the print host can store a file
-for later without changing print options or starting a second print. The window then shows **Auto bed leveling**,
+material and empty-toolhead checks. While the U1 is busy, **Send** through U1 Control's print bridge (two or more
+saved printers), or to another saved printer picked in the window, stores the file for later without changing print
+options or starting a second print. With the preset pointing straight at the U1, OrcaSlicer uploads the file itself
+and treats **Upload** and **Upload and Print** alike, so the U1 could start it as soon as it is free, during the
+upload too, without the print setup. A busy U1 gets nothing on that route: the window says so, OrcaSlicer reports
+the refusal, and you send the file again when the U1 is free. The printer agent refuses a busy U1 as well. Exporting
+the G-code to a file is not a send and is not affected. The window shows **Auto bed leveling**,
 **Flow calibration** and **Time-lapse** unticked and locked: a busy U1 refuses them, and the stored file keeps
 neither them nor the toolhead mapping for a later start. Your saved choices stay as they were and show again when
 the U1 is idle. A setup confirmed while it showed the U1 busy never sends options or starts the file, even if the U1
-is free by the time the file goes out: through U1 Control's print bridge the file is stored without options or a
-toolhead map and not started; with the preset pointing straight at the U1, or with the printer agent, nothing is sent
-and you send it again. When resending G-code that already
+is free by the time the file goes out. Through the print bridge or to another saved printer the file is stored
+without options or a toolhead map and is never started, multiACE included (its preflight is left out). With the
+preset pointing straight at the U1, or with the printer agent, nothing is sent and you send it again. The same holds
+for a setup confirmed on an idle U1 that is busy at the check right before the send. When resending G-code that already
 carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
@@ -70,6 +76,13 @@ and stock firmware is enough. Cancel on the U1 or in the Dashboard at any time. 
 Print setup runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**).
 It does not run for **Export G-code** or for **Print** on the U1 Control Files page (when the U1 still holds a toolhead
 map from an earlier print setup, that **Print** shows the map and asks first).
+
+The print setup and the busy-U1 rules above apply only to plain G-code, which OrcaSlicer passes to U1 Control before
+it uploads. Keep **Use 3MF instead of G-code** off in the U1 printer preset (OrcaSlicer's printer settings, Advanced
+mode); U1 Control never changes that option for you. With it on, OrcaSlicer 2.5.3 and 2.5.4 skip U1 Control for a
+send straight to the U1: the print setup does not open, the G-code is not adjusted, and nothing stops the upload or a
+start on a busy U1. U1 Control's print bridge refuses such a file and asks you to turn the option off. The printer
+agent uploads and starts the file itself, so its checks still apply.
 
 **Print** on the Files page and **Print again** on the job card start the file with the print options the U1 holds at
 that moment. The U1 firmware turns auto bed leveling, flow calibration and time-lapse off whenever a print ends, so the

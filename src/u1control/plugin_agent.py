@@ -1049,7 +1049,8 @@ class U1Agent(P.pa.PrinterAgentBase):
             if not options["print_dialog"]:
                 return None
             return P.open_setup(self._settings(), options, view, host, client, lines, cfg, filaments, mapping, prefs,
-                              name, cancel_fn, keep_map=True, printers=printers, printer_index=index)
+                              name, cancel_fn, keep_map=True, printers=printers, printer_index=index,
+                              busy_refused=True)   # run_job refuses a busy U1 at every step
         return choose
 
     def start_local_print_with_record(self, params, update_fn, cancel_fn, wait_fn):

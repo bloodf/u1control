@@ -638,19 +638,27 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertEqual(self.fake.scripts, [])
 
-    def test_a_busy_u1_gets_the_file_ready_and_nothing_runs_on_it(self):
-        """Send while printing: the G-code is fixed for the toolheads so the stored file is ready to print later, but no
-        pre-print script reaches the busy U1 (OrcaSlicer's own upload stores it; the U1 doesn't start a second print)."""
+    def test_a_busy_u1_gets_nothing_through_orcaslicers_own_upload(self):
+        """Upload or Upload and Print while printing, the preset straight at the U1: OrcaSlicer's job looks the same for
+        both, and the printer could start the file once free during the upload. Refused (a failure stops OrcaSlicer
+        before anything is uploaded), saying how to store it: the print bridge, or once the U1 is free."""
+        self.fake.state = "printing"
+        _, ns = self.load()
+        result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint"))
+        self.assertEqual(result.status, "failure")
+        self.assertIn("is busy (printing), so nothing was sent", result.message)
+        self.assertIn("print bridge, which stores a file for a busy U1 and never starts it", result.message)
+        self.assertEqual((self.fake.scripts, self.fake.uploads, self.fake.started), ([], {}, []))
+        self.assertNotIn("; u1control: print setup done", Path(self.path).read_text(encoding="utf-8"))
+
+    def test_export_to_a_file_is_not_a_send_even_while_the_u1_prints(self):
         self.fake.state = "printing"
         _, ns = self.load()
         before = Path(self.path).read_text(encoding="utf-8")
-        result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint"))
+        result = ns["U1PrintSetup"]().execute(self.ctx("File"))
         self.assertEqual(result.status, "success", result.message)
-        self.assertIn("the printer decides", result.message)   # OrcaSlicer uploads it itself: never "nothing is started"
-        self.assertEqual(self.fake.scripts, [])
-        after = Path(self.path).read_text(encoding="utf-8")
-        self.assertNotEqual(after, before)   # the G-code fixes are in the file
-        self.assertNotIn("; u1control: print setup done", after)   # a resend once free asks again
+        self.assertNotEqual(Path(self.path).read_text(encoding="utf-8"), before)   # the G-code fixes are in the file
+        self.assertEqual((self.fake.scripts, self.fake.uploads), ([], {}))
 
     def test_cancel(self):
         _, ns = self.load(answer={"cancelled": True})

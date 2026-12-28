@@ -4,8 +4,9 @@
 
 ### Added
 - **Standby** on the Dashboard leaves an idle U1 online. Confirm a clear path before parking a toolhead.
-  The action switches off the heaters and chamber light, waits for motion to finish and checks motor release.
-  The Dashboard reports cooling and any steps it could not verify. (#304)
+  The action switches off the heaters and chamber light, waits for motion to finish and checks motor release. Before
+  and between these steps it checks that the printer is still idle. The Dashboard shows **Parking…**, **Cooling** or
+  **Ready**, and names the step that failed: park, heaters, light, motors or state. (#304)
 
   Hardware limits: Standby has been tested with simulated printers only, not on a real U1. Parking can home the
   printer. The checks follow the Snapmaker 2.2.0 firmware source; another firmware build can report a reading
@@ -27,8 +28,17 @@
   U1 reports for **Auto bed leveling** and offers **Printer print options**, which starts nothing and opens
   **Settings > Printing > Printer print options**. Turn on **Auto bed leveling** there, then start the file again.
   A print setup confirmed while it showed the U1 busy never sends the options or starts the file, even if the U1 is
-  free by the time the file goes out: through the print bridge the file is stored and not started; otherwise nothing
-  is sent and the message asks to send it again.
+  free by the time the file goes out: through the print bridge or to another saved printer the file is stored and
+  never started, multiACE included (its preflight is left out); otherwise nothing is sent and the message asks to send
+  it again. The same holds when the U1 is busy only at the check right before the send.
+- A busy U1 gets nothing when the printer preset points straight at it. OrcaSlicer uploads that file itself and treats
+  **Upload** and **Upload and Print** alike, so the U1 could start it as soon as it was free, during the upload too,
+  without the print setup's options or toolhead map. OrcaSlicer now reports the refusal, the print setup window says
+  so while the U1 is busy, and the message says to send it again when the U1 is free. With two or more saved
+  printers, U1 Control's print bridge stores a file for a busy U1 and never starts it. The printer agent already
+  refused a busy U1. Exporting the G-code to a file is not affected. This applies only to plain G-code: with **Use 3MF
+  instead of G-code** on in the printer preset, OrcaSlicer skips U1 Control for a send straight to the U1, so keep that
+  option off. U1 Control does not change it.
   Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
