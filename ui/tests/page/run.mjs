@@ -368,6 +368,118 @@ test('park: only the head on the carriage offers Park, and it asks first', `
   await until(() => !q('[data-park]'), 'no Park while printing');
 `);
 
+const STANDBY = `
+  await connect('stock', 7);
+  const report = (head, standby, extra) => post({type: 'status', data: VIEW({
+    extruders: [0, 1, 2, 3].map(i => ({temp: 20, target: 0, picked: i === head, active: i === head})),
+    standby: {allowed: true, head, token: 'offer-1', cool: true, outputs_off: head === null, reason: '', ...standby}, ...extra})});
+  const action = () => byTest('standby');
+  const progress = () => text(byTest('standby-status'));
+`;
+
+test('standby: missing, busy, recovery, read-only and stale readings block the action', STANDBY + `
+  await post({type: 'status', data: VIEW()});
+  assert(!action() || action().disabled, 'no standby telemetry');
+  for (const [reason, extra] of [
+    ['busy', {state: 'printing', busy: true}], ['busy', {state: 'paused', busy: true}],
+    ['busy', {machine_state: 'CALIBRATING'}], ['busy', {feed: [{state: 'loading'}]}],
+    ['recovery', {power_loss: true}], ['readonly', {read_only: 'monitor only'}], ['unknown', {}],
+  ]) {
+    await report(null, {allowed: false, reason, token: ''}, extra);
+    assert(!action() || action().disabled, 'blocked for ' + JSON.stringify(extra));
+  }
+  await report(0);
+  await click(action());
+  await post({type: 'offline', error: 'timed out'});
+  await until(() => !dialogOpen(), 'offline cancels confirmation');
+  assert(!action() || action().disabled, 'no standby offline');
+  await report(0);
+  const real = Date.now;
+  Date.now = () => real() + 20000;
+  try {
+    await until(() => byTest('stale'), 'out of date');
+    assert(action().disabled, 'no standby with stale readings');
+  } finally { Date.now = real; }
+  eq(cmds('standby'), [], 'nothing sent');
+`);
+
+test('standby: cancelled and obsolete path confirmations send nothing', STANDBY + `
+  await report(1);
+  await click(action());
+  assert(byTest('standby-confirm') && byTest('standby-confirm-cancel') && byTest('standby-confirm-submit'), 'confirmation');
+  const prompt = dialogText();
+  assert(['Bench U1', 'T2', 'path', 'clear', 'homing'].every(s => prompt.toLowerCase().includes(s.toLowerCase())), prompt);
+  await no();
+  for (const changed of [() => report(2), () => report(1, {token: 'offer-2'}),
+    () => report(1, {allowed: false, reason: 'busy'}, {state: 'paused', busy: true}),
+    () => post({type: 'selection_changed'})]) {
+    await report(1);
+    await click(action());
+    await until(dialogOpen, 'question for T2');
+    await changed();
+    await until(() => !dialogOpen(), 'obsolete question dismissed');
+  }
+  eq(cmds('standby'), [], 'no command without a current confirmation');
+  eq(cmds('park'), [], 'no separate Park command');
+`);
+
+test('standby: one confirmed command for this printer and head, then cooling and ready', STANDBY + `
+  await report(1, {cool: false});
+  await click(action());
+  eq(cmds('standby'), [], 'no action before confirmation');
+  await yes();
+  const sent = cmds('standby');
+  eq(sent.map(m => [m.gen, m.args.token, m.args.head, m.args.confirmed]), [[7, 'offer-1', 1, true]], 'bound to T2');
+  assert(action().disabled && progress().includes('Parking'), 'parking once: ' + progress());
+  await click(action());
+  assert(!dialogOpen(), 'no second confirmation while waiting');
+  await reply(sent[0], {ok: true, failed: []});
+  await report(null, {cool: false, token: 'offer-2'});
+  await until(() => progress().includes('Cooling'), 'cooling on hot readings');
+  await report(null, {cool: true, token: 'offer-2'});
+  await until(() => progress().includes('Ready'), 'ready on cool readings');
+  await report(null, {token: 'offer-2'}, {bed: {temp: 25, target: 60}});
+  assert(!progress().includes('Ready'), 'heating again clears Ready');
+  eq(cmds('standby').length, 1, 'no repeat');
+`);
+
+test('standby: ready needs a new valid report and cannot reappear after the printer changes', STANDBY + `
+  const request = async () => {
+    await report(null);
+    await click(action());
+    await yes();
+    await reply(last('cmd', 'standby'), {ok: true, failed: []});
+    assert(progress().includes('Checking') && action().disabled, 'waiting on a fresh status: ' + progress());
+  };
+  await request();
+  await report(null, {cool: null});
+  assert(progress().includes('Temperature unknown'), progress());
+  await report(null);
+  assert(progress().includes('Ready'), progress());
+  for (const change of [() => report(1), () => report(null, {}, {light: true}),
+    () => report(null, {outputs_off: false}), () => report(null, {}, {busy: true, state: 'printing'})]) {
+    await request();
+    await change();
+    await report(null);
+    assert(!progress().includes('Ready'), 'old result must stay cleared');
+  }
+  eq(cmds('standby').length, 5, 'only explicit confirmations');
+`);
+
+test('standby: already docked skips the motion warning and reports incomplete steps', STANDBY + `
+  await report(null);
+  await click(action());
+  assert(dialogText().includes('parked') && !/homing/i.test(dialogText()), dialogText());
+  await yes();
+  const request = last('cmd', 'standby');
+  eq([request.args.confirmed, request.args.head, request.gen], [true, null, 7], 'docked heads');
+  await reply(request, {ok: false, failed: ['heaters', 'motors']});
+  await report(null, {token: 'offer-2'});
+  assert(['heaters', 'motors'].every(step => progress().includes(step)) && !progress().includes('Ready'), progress());
+  eq(cmds('standby').length, 1, 'no retry after a partial result');
+  eq(cmds('park'), [], 'no separate motion');
+`);
+
 test('temperatures & fans: the chamber, only the drivers that report, and the four fans set where they are read', `
   await connect();
   const drivers = [['X', 45, 'ok'], ['Y', null, null], ['Z', 71, 'otpw'], ['T1', null, 'ok'], ['T2', null, 'ot'], ['T3', null, null], ['T4', null, null]]

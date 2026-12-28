@@ -289,6 +289,7 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
   - Camera, status and progress, pause, resume, cancel and emergency stop, temperatures with each
     head's filament, speed, chamber light and top cover. **Save picture** keeps the camera picture on
     screen in `Downloads/u1control`.
+  - [Standby](#standby) parks an attached head after confirmation and lets the U1 cool down while it stays online.
   - The four toolheads: filament and colour, RFID tag details (Snapmaker tags, and with the Extended
     Firmware OpenRFID, OpenSpool, NTAG and external readers), edit, load, unload and read the tag again.
   - Spoolman: one spool per toolhead, picked from a list that shows each spool's colour, brand,
@@ -338,6 +339,24 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
   for Czech and stay in English in every other language.
   While a print runs, firmware settings that restart Klipper or reboot the printer, Restart Klipper and
   Reboot wait until it ends ([which ones](firmware.md#firmware-settings-during-a-print)).
+
+### Standby
+
+In **Dashboard > Controls > Machine**, use **Standby** after a job to leave the U1 online.
+The printer must report that it is idle. Printing, pausing, calibration, feeding filament, a pending
+power-loss recovery or incomplete status can block the action.
+
+1. Check the printer name and the toolhead on the carriage. Remove the print and clear the path.
+   **Park may home the machine.** Confirm only when it is safe to move. If all four heads report
+   that they are docked, Standby skips the move.
+2. The plugin switches off all nozzle and bed heaters and the chamber light. It checks that the
+   heads are docked and waits for queued moves to finish before it releases enabled motors.
+   Motor release clears the homing state. The firmware keeps control of the cooling fans.
+3. Check the result. **Cooling** means a nozzle or the bed is still above 45 °C. **Ready** requires
+   readings at or below 45 °C for all five. Parts may still be hot. If a step fails, the sequence
+   stops. Check the printer before trying again. There is no automatic retry.
+
+See [firmware checks](firmware.md#standby). Standby has been tested with simulated printers only.
 
 ## Firmware support
 

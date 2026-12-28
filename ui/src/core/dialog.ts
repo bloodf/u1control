@@ -5,6 +5,7 @@ import { reactive, nextTick } from 'vue';
 // control that now stands for it after a re-render (data-focus-key), never to <body> (B-01).
 export interface ChoiceItem { value: string; label: string }
 export interface DialogRequest {
+  testId?: string;
   title: string;
   text: string;
   yes?: string;
@@ -33,7 +34,7 @@ async function open<T>(req: DialogRequest, cancelValue: T): Promise<T | any> {
   await hidden;
   if (mine !== latest) return cancelValue;   // a later request came while waiting: it shows, as when one is open
   return new Promise(resolve => {
-    Object.assign(dialog, { yes: undefined, no: undefined, danger: false, input: undefined, choices: undefined },
+    Object.assign(dialog, { yes: undefined, no: undefined, danger: false, input: undefined, choices: undefined, testId: undefined },
       req, { visible: true, resolve, cancelValue, inputValue: req.input?.value ?? '' });
   });
 }
