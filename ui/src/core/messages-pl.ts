@@ -778,6 +778,7 @@ export const pl: Record<PolishKey, string> = {
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
   'lang.ru': 'Русский',
+  'lang.fr': 'Français',
   'lang.help': 'Automatycznie oznacza język OrcaSlicer, a potem systemu. Twój wybór jest zapisywany tylko w tym OrcaSlicer.',
   'theme.label': 'Motyw',
   'theme.auto': 'Automatycznie',

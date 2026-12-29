@@ -43,7 +43,7 @@ POLL_WAIT = 25.0        # s a poll waits for a message
 SESSION_IDLE = 60.0     # s without a poll before a page counts as gone (active())
 SESSION_KEEP = 600.0    # s without a poll before its queue is dropped: a laptop asleep a few minutes keeps its replies
 SESSIONS_MAX = 4
-QUEUE_MAX = 200         # messages kept for a page between two polls; the oldest go first
+QUEUE_MAX = 200         # messages kept for a page between two polls; evict events before replies
 POLLS_MAX = SESSIONS_MAX   # polls waiting at once, one per page kept: more get a 503 and try again
 REPLY_PREFIX = "pagehost:"
 SESSION_RE = re.compile(r"[0-9a-f]{32}")
@@ -55,7 +55,8 @@ FRAME = "frame"         # the type of a camera picture message: only the latest 
 class Channel:
     """Each page's queue of the plugin's messages, by session (a random id the page makes when it loads)."""
 
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, log=print):
+        self.log = log
         self.clock = clock
         self._cond = threading.Condition()
         self._sessions = {}   # session -> {"queue": deque, "seen": time}
@@ -82,6 +83,18 @@ class Channel:
             message = {**message, "id": "%s%s:%s" % (REPLY_PREFIX, sid, json.dumps(message["id"]))}
         return message
 
+    def _enqueue(self, queue, message, reply=False):
+        if len(queue) == QUEUE_MAX:
+            for i, old in enumerate(queue):
+                if not isinstance(old, dict) or old.get("type") != "reply":
+                    del queue[i]
+                    break
+            else:
+                if reply:
+                    self.log("pagehost: reply queue saturated, new reply dropped")
+                return
+        queue.append(message)
+
     def push(self, message):
         """Queue a plugin message: a reply to a page's message for that page only (True: it was a page's), anything
         else for every page (False)."""
@@ -92,7 +105,7 @@ class Channel:
                 entry = self._sessions.get(sid)
                 if entry is not None:
                     try:
-                        entry["queue"].append({**message, "id": json.loads(original)})
+                        self._enqueue(entry["queue"], {**message, "id": json.loads(original)}, reply=True)
                     except ValueError:
                         pass
                     self._cond.notify_all()
@@ -104,7 +117,7 @@ class Channel:
                 if frame:   # a camera picture replaces the one not taken yet: a slow page gets the latest, not a backlog
                     for old in [m for m in entry["queue"] if isinstance(m, dict) and m.get("type") == FRAME]:
                         entry["queue"].remove(old)
-                entry["queue"].append(message)
+                self._enqueue(entry["queue"], message)
             if self._sessions:
                 self._cond.notify_all()
             return False
@@ -207,7 +220,7 @@ class PageHost:
     def __init__(self, page, on_message, key, limiter=None, log=print, connect_src=()):
         self.page, self.on_message, self.key, self.limiter, self.log = page, on_message, key, limiter, log
         self.connect_src = connect_sources(connect_src)
-        self.channel = Channel()
+        self.channel = Channel(log=log)
         self.polls = threading.BoundedSemaphore(POLLS_MAX)
 
     @staticmethod

@@ -107,7 +107,7 @@ const gradient = computed(() => (colours.value && headGradient(linked.value, hea
 // Filament left (headFraction), given to OuiSlot as remaining/initial; null when unknown, which draws the full reel with
 // the unknown badge. The weight line below is ours.
 const fraction = computed(() => headFraction(has.value, linked.value));
-const grams = (v: number) => Math.round(v).toLocaleString(document.documentElement.lang || undefined);
+const grams = (v: number) => fmt.number(Math.round(v));
 // The weight is on the bar right above: the line names the spool only.
 const label = (sp: Spool) => t('pick.option', { vendor: sp.vendor, name: sp.name, material: sp.material });
 // The compact line shows the linked spool; it opens the shared colour-first picker (OuiSpoolPick) under it, over the card.

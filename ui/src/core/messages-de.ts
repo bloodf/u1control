@@ -785,6 +785,7 @@ export const de: Record<MessageKey, string> = {
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
   'lang.ru': 'Русский',
+  'lang.fr': 'Français',
   'lang.help': 'Automatisch folgt der Sprache von OrcaSlicer, danach der des Systems. Ihre Wahl wird nur in diesem OrcaSlicer gespeichert.',
   'theme.label': 'Design',
   'theme.auto': 'Automatisch',

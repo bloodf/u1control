@@ -96,12 +96,12 @@ test('normalizeLocale: blanks and non-strings are null; whitespace and case are 
   assert.equal(normalizeLocale(42), null);
   assert.equal(normalizeLocale(' DE_at '), 'de');
   assert.equal(normalizeLocale('zh_Hant_TW'), 'zh-CN');
-  assert.equal(normalizeLocale('fr'), null);
+  assert.equal(normalizeLocale('nl'), null);
 });
 
 test('resolveLocale: an empty browser list and unknown host fall back to English', () => {
   assert.equal(resolveLocale('auto', 'xx', []), 'en');
-  assert.equal(resolveLocale('auto', null, ['fr-FR', 'cs-CZ']), 'cs');
+  assert.equal(resolveLocale('auto', null, ['ja-JP', 'cs-CZ']), 'cs');
 });
 
 test('interpolate: no params leaves placeholders; an unknown placeholder stays as written', () => {

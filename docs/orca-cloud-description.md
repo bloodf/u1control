@@ -41,7 +41,7 @@ Local network by default. Spoolman is optional. For prints that finished with Or
 
 **Snapmaker Cloud** is experimental and off by default. Keep OrcaSlicer open; Snapmaker Orca can stay closed. In **Settings > Snapmaker Cloud**, sign in with your email and password or an emailed code, then choose your U1. For **Print** and **Send**, select a user preset with the U1 Control print bridge. Remote prints use Snapmaker's storage. Sign-in tokens stay in the plugin data folder. Camera, touchscreen, file previews and downloads need LAN.
 
-No telemetry. Independent project, not made or supported by Snapmaker. English, Português, Español, Deutsch, 简体中文, Polski, Čeština, Русский.
+No telemetry. Independent project, not made or supported by Snapmaker. English, Português, Español, Deutsch, 简体中文, Polski, Čeština, Русский, Français.
 
 [Credits and contributors](https://github.com/bloodf/u1control/blob/main/docs/credits.md)
 
