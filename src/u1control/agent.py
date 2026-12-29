@@ -788,7 +788,7 @@ def setup_state(target, view, bridged):
     """Bind one upload to the printer and heads. Only the bridge has yet to apply the chosen settings."""
     facts = [target, view["heads"], ace_route(view), bridged]
     if bridged:
-        facts.extend([view.get("extruder_map"), view["options"], view["tuning"]])
+        facts.extend([view.get("extruder_map"), view["options"], view["tuning"], view["unload_heads"]])
     return hashlib.sha256(json.dumps(facts, sort_keys=True).encode())
 
 
@@ -826,9 +826,13 @@ def applied(view, mapping, prefs):
         return False
     live = {**view["options"], **view["tuning"]}
     for key, value in prefs.items():
-        if key in u1.COVER_FANS or key == "flow_calibrate_heads" and not prefs.get("flow_calibrate"):
+        if key in u1.COVER_FANS or key == "flow_calibrate_heads" and (not prefs.get("flow_calibrate") or not value):
             continue
-        if key == "unload_when_done" and not mapping or key == "flow_calibrate" and prefs.get("flow_calibrate_heads") == []:
+        if key == "unload_when_done":
+            if view["unload_heads"] != (sorted(set(mapping.values())) if value else []):
+                return False
+            continue
+        if key == "flow_calibrate" and prefs.get("flow_calibrate_heads") == []:
             value = False
         if live.get(key) != value:
             return False
@@ -988,6 +992,8 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             refuse_nozzle(current, CHANGED_BEFORE_SEND)
             towerless_ops.refuse_multiace(changed, current)
         if multiace_preflight.enabled(options, current):
+            if done:   # a previous setup never confirmed preflight
+                raise JobError(tr(multiace_preflight.CHANGED))
             multiace_preflight.check_options(options, choice)
             receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=current["ace"]["mode"])
             mapping = {}   # no physical-tool map: upstream owns swaps throughout the job
@@ -1040,7 +1046,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
             if cancelled and cancelled():
                 raise Cancelled()
-        if not receipt:   # a script or status read may race with a change of routing or cancellation
+        else:   # a script or status read may race with a change of routing or cancellation
             final = u1.summarize(client.query(u1.STATUS_OBJECTS))
             if cancelled and cancelled():
                 raise Cancelled()
@@ -1048,17 +1054,17 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(final))
             if changed and u1.multiace(final):
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(towerless_ops.ACE_NOW))
-            if ace_route(final) != ace_route(current):
-                raise JobError(tr(multiace_preflight.CHANGED))
             if done and setup_state(client.address, view, True).digest() != setup_state(client.address, final, True).digest():
                 raise JobError(tr(SETUP_CHANGED))
             refuse_nozzle(final, HEAD_CHANGED)
             if changed_head(view["heads"], final["heads"], sorted(set(mapping.values()))) is not None:
                 raise JobError(tr(SETUP_CHANGED))
-            if not done and not applied(final, mapping, u1.clean_prefs(prefs, choice.get("commands", False) if choice else False)):
-                raise JobError(tr(SETUP_CHANGED))
             if not mapping and u1.map_left_over(final):
                 raise JobError(tr(u1.MAP_LEFT_OVER))
+        if ace_route(final) != ace_route(current):
+            raise JobError(tr(multiace_preflight.CHANGED))
+        if not done and not applied(final, mapping, u1.clean_prefs(prefs, choice.get("commands", False) if choice else False)):
+            raise JobError(tr(SETUP_CHANGED))
         if choice and choice.get("printer_schedule") and choice.get("delay_s"):
             wave7_ops.arm(client, filename, wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat")))
         else:

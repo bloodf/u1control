@@ -228,12 +228,14 @@ class PluginPaths(unittest.TestCase):
         self.assertNotIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
         self.assertTrue(any(p.get("multiace") is True and "heads" in p for p in self.windows[0].posted))
 
-    def test_pick_from_multiace_to_stock_maps_the_toolheads(self):
+    def test_pick_from_multiace_to_stock_only_stores_the_fixed_file(self):
         self.a.extra["ace"] = ace_status()
         self.store.update({"printers": [{"name": "Garage", "host": self.b.host, "api_key": ""}]})
         self.window(pick=1)
         self.assertEqual(self.run_setup().status, "failure")
-        self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
+        self.assertEqual(self.a.order, [])
+        self.assertEqual([step for step, _ in self.b.order], ["upload"])
+        self.assertEqual((self.b.scripts, self.b.started), ([], []))
         self.assertIn("; u1control:", self.b.uploads["part.gcode"].decode())   # the G-code fixes went in too
 
     def test_pick_uses_the_picked_printers_commands(self):

@@ -221,10 +221,10 @@ and time-lapse set this way take effect. See the [changelog](../CHANGELOG.md).
 printer, no API key, read at most every 30 s and every 5 minutes after a failed answer). It never runs code the
 printer serves.
 
-- In **multi** or **head** mode multiACE routes the filaments, so U1 print setup and the printer agent send no
-  `SET_PRINT_EXTRUDER_MAP` / `SET_PRINT_USED_EXTRUDERS` and leave the G-code exactly as sliced (no
-  `; u1control:` lines, which multiACE's tools refuse). The print setup says so and still sends the print
-  options. In **normal** mode, or without multiACE, nothing changes.
+- In **multi** or **head** mode multiACE routes the filaments. With head preflight off, U1 print setup and
+  the printer agent leave the sliced print instructions intact and send neither `SET_PRINT_EXTRUDER_MAP` nor
+  `SET_PRINT_USED_EXTRUDERS`. The bridge adds comments for routing and print setup. For a print, you can
+  still choose print options. In **normal** mode, or without multiACE, nothing changes.
 - **Filament units** (Dashboard widget list): units, slots with colour and material, which slot feeds which
   toolhead, temperature, humidity, drying and time left. **Dry** / **Stop drying** send `ACE_DRY ACE=n`
   (multiACE's own temperature and time for that unit) or `ACE_STOP_DRYING ACE=n`, after a confirmation, and are
@@ -290,12 +290,13 @@ in #225.
   nozzle, 0.6 mm fitted"). A head whose nozzle multiACE doesn't report is refused the same way.
 - **Print** uploads under a new unique name and checks the created path and current loadout again. Before the
   start it sends the U1's own toolhead map (`SET_PRINT_EXTRUDER_MAP` T1-T4 each to itself, so multiACE's T0-T3
-  are the heads), then the chosen print preferences, checks the loadout, busy status, the map and cancellation
-  once more, then explicitly starts it. A map left over from a print that never started is therefore replaced,
-  not refused; if the U1 still reports another map, nothing is started. **Send** uploads the file as sliced:
-  no multiACE preparation, map, preferences, loading, swapping or start command. The bridge signs chosen preferences and
-  binds them to the selected address and exact export bytes; they are not executed during slicing. A
-  disconnected or expired bridge Print request cannot later start a print.
+  are the heads), then the chosen print preferences. It checks the loadout, busy status, map, reported
+  preferences and cancellation once more before starting. This replaces a map left over from a print that
+  never started. If the U1 still reports another map, nothing is started. **Send** stores the file without
+  multiACE preparation, map, preferences, loading, swapping or a start command. The bridge signs the chosen
+  preferences and binds them to the selected address, confirmed ACE mode and exact export bytes. Slice again and confirm
+  the setup if you change preflight or switch ACE modes, or if the file has older metadata without a mode.
+  A disconnected or expired bridge Print request cannot later start a print.
 - U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting cannot
   be combined with this workflow: such a job is refused before anything is prepared. No chamber-wait,
   whole-bed-mesh, probing-fan, by-object-lift, layer-count or metadata-colour pass is applied after multiACE.

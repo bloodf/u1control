@@ -281,15 +281,17 @@ class CloudPrintSetupTests(PluginCase):
         with mock.patch("u1control.cloud_client", lambda cfg: self.client):
             result = self.run_setup()
             self.assertEqual(result.status, "success", result.message)
-            self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.fake.scripts))
+            self.assertEqual(self.fake.scripts, [])
             with open(self.path) as f:   # the account's U1 by an opaque id (U1-056), never a LAN address or its serial
-                last = f.read().splitlines()[-1]
+                text = f.read()
             target = self.ns["cloud_route"](self.client)
-            self.assertEqual(last, self.ns["bridge"].route_line(target, self.key, snapcloud.HOST + "/"))
-            self.assertNotIn("user@example.invalid", last)
-            self.assertNotIn(SN, last)
+            self.assertEqual(text.splitlines()[-2], self.ns["bridge"].route_line(target, self.key, snapcloud.HOST + "/"))
+            self.assertNotIn("user@example.invalid", text)
+            self.assertNotIn(SN, text)
             with open(self.path, "rb") as f:
                 self.assertEqual(post(self.port, self.key, f.read(), True)[0], 201)
+        self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.fake.scripts))
+        self.assertEqual([step for step, _ in self.fake.order], ["upload", "gcode", "start"])
         self.assertEqual(self.fake.started, ["part.gcode"])
         job, = self.ns["service"]().ledger.jobs.values()
         self.assertEqual(job.host, self.ns["usage"].printer_ident(snapcloud.HOST + "/" + SN))   # its own, by serial

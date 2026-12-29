@@ -36,6 +36,33 @@ def view(**kw):
             "fan": 0.5, "filename": "a.gcode", "layer": 3, "total_layers": 10, "light": True, **kw}
 
 
+class AppliedPreferencesTests(unittest.TestCase):
+    def applied(self, **task):
+        return agent.applied(u1.summarize({"print_task_config": {"extruder_map_table": [1, 0, 2, 3], **task}}),
+                             {0: 1, 1: 0}, self.prefs)
+
+    def test_unload_requires_the_exact_four_reported_heads(self):
+        self.prefs = {"unload_when_done": True}
+        for bits in ([True, True, False, False], [1, 1, 0, 0]):
+            self.assertTrue(self.applied(end_unload_filament=bits))
+        for bits in ([0, 0, 0, 1], [1, 1], [1, 1, 0, 0, 0], [1, 1, 0, 2], [1, 1, 0, "0"], None):
+            self.assertFalse(self.applied(end_unload_filament=bits), bits)
+        self.prefs["unload_when_done"] = False
+        self.assertTrue(self.applied(end_unload_filament=[0] * 4))
+        self.assertFalse(self.applied(end_unload_filament=[]))
+        self.assertFalse(self.applied())
+
+    def test_flow_requires_only_the_values_sent(self):
+        self.prefs = {"flow_calibrate": True, "flow_calibrate_heads": []}
+        self.assertTrue(self.applied(flow_calibrate=False, flow_calib_extruders=[1] * 4))
+        self.assertFalse(self.applied(flow_calibrate=True, flow_calib_extruders=[]))
+        self.assertFalse(self.applied(flow_calibrate=None, flow_calib_extruders=[0] * 4))
+        self.prefs["flow_calibrate_heads"] = [0, 1]
+        self.assertTrue(self.applied(flow_calibrate=True, flow_calib_extruders=[1, 1, 0, 0]))
+        for bits in ([0, 0, 1, 1], [1, 1], [1, 1, 0, 0, 0], [2, 1, 0, 0], None):
+            self.assertFalse(self.applied(flow_calibrate=True, flow_calib_extruders=bits), bits)
+
+
 class PushTests(unittest.TestCase):
     def test_print_dialog_flags(self):
         p = agent.push_status(view())["print"]

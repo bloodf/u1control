@@ -300,6 +300,15 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertEqual(self.orca_uploads(True)[0], 409)
         self.assertEqual((self.u1.scripts, self.u1.started), ([], []))
 
+    def test_preflight_enabled_after_common_setup_requires_new_confirmation_for_print(self):
+        multiace(self.u1)
+        self.assertEqual(self.run_setup(False).status, "success")
+        self.ns["get_store"](self.cap).update({"multiace_preflight": True})
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual(self.u1.order, [])
+        self.assertEqual(self.orca_uploads(False)[0], 201)
+        self.assertEqual([k for k, _ in self.u1.order], ["upload"])
+
     def test_ace_mode_changed_during_upload_without_preflight(self):
         multiace(self.u1)
         self.assertEqual(self.run_setup(False).status, "success")

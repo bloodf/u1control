@@ -114,7 +114,7 @@ def _recheck_after_upload(client, before, name, label, sent=None):
     if sent:
         if not P.agent.applied(after, *sent):
             raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
-    elif before["options"] != after["options"] or before["tuning"] != after["tuning"]:
+    elif any(before[k] != after[k] for k in ("options", "tuning", "unload_heads")):
         raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
     if P.u1.multiace(after) and P.u1.map_left_over(after):   # multiACE routes: U1 Control sent no map
         raise P.bridge.Refused(409, P.tr("%s; the file is on the U1, nothing was started") % P.tr(P.u1.MAP_LEFT_OVER))
@@ -284,7 +284,9 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             target = P.cloud_route(cloud) if cloud is not None else client.address
             sent = P.agent.verified_setup(path, tail, binding, target, view, True)
         # Send stores the file as sliced: the multiACE preparation is Print's
-        head_preflight = start and not stored and not prepared and P.multiace_preflight.enabled(options, view)
+        head_preflight = start and not stored and P.multiace_preflight.enabled(options, view)
+        if head_preflight and prepared:
+            raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
         if head_preflight and set_up and not P.bridge.has_preflight(path):
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.INVALID))
         if start and P.bridge.has_preflight(path) and not head_preflight:
@@ -303,6 +305,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 envelope = P.bridge.preflight_copy(path, tmp, P.bridge_key(), picked["host"])
                 prefs, commands = {}, False
                 if envelope:
+                    if envelope["mode"] != view["ace"]["mode"]:
+                        raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
                     prefs, commands = envelope["prefs"], envelope["commands"]
                     allowed = {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"}
                     if not isinstance(prefs, dict) or not isinstance(commands, list) \
@@ -315,6 +319,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 P.multiace_preflight.uploaded_as(uploaded, name)
                 P.multiace_preflight.revalidate(client, receipt, cancelled)
                 before = P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))
+                if P.agent.ace_route(before) != P.agent.ace_route(view):
+                    raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
                 if P.u1.machine_busy(before):
                     raise P.bridge.Refused(409, P.tr("the U1 is busy; wait for it to finish first"))
                 if cancelled():
@@ -324,11 +330,13 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 client.gcode(P.multiace_preflight.reset_map_script() + ("\n" + script if script else ""))
                 P.multiace_preflight.revalidate(client, receipt, cancelled)
                 final = P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))
-                if cancelled() or P.u1.machine_busy(final):
+                if cancelled() or P.u1.machine_busy(final) or P.agent.ace_route(final) != P.agent.ace_route(view):
                     raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
                 if P.u1.map_left_over(final):   # the reset above didn't take
                     raise P.bridge.Refused(409, P.tr("%s; the file is on the U1, nothing was started")
                                          % P.tr(P.u1.MAP_LEFT_OVER))
+                if not P.agent.applied(final, {}, prefs):
+                    raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
                 client.print_start(name)
                 P.show_tab_after_print()
                 return {"name": name}
@@ -672,7 +680,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             # No live commands at slice time: the bridge knows whether this is Print or Send.
             commands = frozenset(commands) & {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"} if commands else frozenset()
             clean_prefs = P.u1.clean_prefs(prefs, commands)
-            metadata = P.bridge.preflight_line(host, P.bridge_key(), clean_prefs, commands, ctx.gcode_path)
+            metadata = P.bridge.preflight_line(host, P.bridge_key(), clean_prefs, commands, ctx.gcode_path, selected_mode)
             with P.open(ctx.gcode_path, "ab") as out:
                 out.write((newline + P.bridge.route_line(host, P.bridge_key()) + newline + metadata + newline).encode("utf-8"))
             try:   # the G-code is changed already: settings another window holds never fail it

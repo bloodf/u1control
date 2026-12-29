@@ -44,9 +44,13 @@
   confirmation. If the reading changes or is unavailable, check the setting and confirm again.
 - Uploading through the bridge or forwarding to another saved printer leaves the machine's options and toolhead
   map alone. For immediate printing, the ordinary bridge applies the choices after upload and verifies them
-  before starting. The bridge and printer agent check for changes in multiACE routing and reject a mismatched
-  or reused print setup. Slice again for a fresh setup if the ten-minute handoff expires. A direct upload to an
-  idle U1 still applies the options before OrcaSlicer takes over, even for **Upload**.
+  before starting. The ordinary print setup is valid for one upload and expires after ten minutes. Slice again
+  for a fresh setup. A direct upload to an idle U1 still applies the options before OrcaSlicer takes over, even
+  for **Upload**.
+- Changing multiACE preflight or switching ACE modes after print setup requires a new setup. The bridge and
+  printer agent check the reported print options before starting a prepared print, including bed leveling
+  with preflight enabled. They verify which heads will unload filament. Deselecting all heads for flow
+  calibration turns it off even if the U1 remembers a previous selection.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
 - Camera on Windows: closing the camera of a U1 that has stopped sending pictures frees its connection at once. It

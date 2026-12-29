@@ -840,6 +840,15 @@ class JobEntryBase(PreflightBase):
         self.client.print_start = lambda name: self.client.events.append(("start", name))
         self.options = {"multiace_preflight": True, "purifier": "auto"}
 
+    def ignore_leveling(self):
+        apply = self.client.gcode
+
+        def gcode(script):
+            apply(script)
+            self.assertIn("BED_LEVEL=1", script)
+            self.status["print_task_config"]["auto_bed_leveling"] = False
+        self.client.gcode = gcode
+
     def run_job(self, client=None, choose=None):
         return self.agent.run_job(client or self.client, self.path, "print", 1, "", self.options,
                                   lambda view: {"bed_level": True}, {}, "dev", self.folder.name,
@@ -847,6 +856,25 @@ class JobEntryBase(PreflightBase):
 
 
 class JobEntryTests(JobEntryBase):
+    def test_native_print_refuses_ignored_leveling(self):
+        self.ignore_leveling()
+        choice = {"map": {}, "multiace": True, "prefs": {"bed_level": True}, "purifier": "auto"}
+        with self.assertRaises(self.agent.JobError):
+            self.run_job(choose=lambda *args: choice)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+
+
+    def test_common_setup_cannot_authorize_a_new_preflight(self):
+        import fakes
+        from pathlib import Path
+        self.client.address = "printer.example"
+        Path(self.path).write_text(fakes.prepared_job(self.agent, self.folder.name, self.original.decode(),
+                                                      self.client.address, self.status, bridged=False))
+        with self.assertRaisesRegex(self.agent.JobError, "multiACE"):
+            self.run_job()
+        self.assertEqual(self.client.calls, [])
+        self.assertEqual(self.client.events, [])
+
     def test_native_print_prepares_uploads_then_explicit_start(self):
         result = self.run_job()
         events = self.client.events
@@ -970,6 +998,24 @@ class JobEntryTests(JobEntryBase):
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_legacy_signed_preferences_without_a_mode_require_new_setup(self):
+        import base64
+        import bridge
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder, "source"), Path(folder, "copy")
+            source.write_bytes(b"T0")
+            key, host = "local-secret", "printer.example"
+            line = bridge.preflight_line(host, key, {}, [], source, "head")
+            data = json.loads(base64.urlsafe_b64decode(line[len(bridge.PREFLIGHT):].split()[0]))
+            data.pop("mode")
+            data["v"] = 1
+            payload = base64.urlsafe_b64encode(json.dumps(data).encode()).decode()
+            source.write_text("T0\n" + bridge.PREFLIGHT + payload + " #" + bridge._route_tag(payload, key) + "\n")
+            with self.assertRaises(bridge.Refused) as refused:
+                bridge.preflight_copy(source, target, key, host)
+            self.assertEqual(refused.exception.status, 409)
+
     def test_signed_preferences_bind_to_source_bytes_and_host(self):
         import bridge
         with tempfile.TemporaryDirectory() as folder:
@@ -977,11 +1023,12 @@ class EnvelopeTests(unittest.TestCase):
             with open(source, "wb") as f:
                 f.write(b"T0\r\nG1 X2")
             key, host = "local-secret", "printer.example"
-            line = bridge.preflight_line(host, key, {"bed_level": True}, ["SET_PRINT_PREFERENCES"], source)
+            line = bridge.preflight_line(host, key, {"bed_level": True}, ["SET_PRINT_PREFERENCES"], source, "head")
             with open(source, "ab") as f:
                 f.write(("\n" + bridge.route_line(host, key) + "\n" + line + "\n").encode())
             result = bridge.preflight_copy(source, target, key, host)
             self.assertEqual(result["prefs"], {"bed_level": True})
+            self.assertEqual(result["mode"], "head")
             with open(target, "rb") as f:
                 self.assertEqual(f.read(), b"T0\r\nG1 X2")
             for bad_key, bad_host in (("wrong", host), (key, "other.example")):
@@ -1016,7 +1063,7 @@ class BridgeEntryTests(JobEntryBase):
 
     def signed(self):
         line = self.bridge.preflight_line(self.picked["host"], self.key, {"bed_level": True},
-                                          ["SET_PRINT_PREFERENCES"], self.path)
+                                          ["SET_PRINT_PREFERENCES"], self.path, "head")
         with open(self.path, "ab") as f:
             f.write(("\n" + self.bridge.route_line(self.picked["host"], self.key) + "\n" + line + "\n").encode())
 
@@ -1047,10 +1094,33 @@ class BridgeEntryTests(JobEntryBase):
 
     def test_bridge_mode_changed_after_setup_never_uploads_raw_marked_file(self):
         self.signed()
-        self.status["ace"]["mode"] = "multi"
-        with self.assertRaises(self.bridge.Refused):
+        self.status["ace"]["mode"] = self.client.live["mode"] = "multi"
+        with self.assertRaises(self.bridge.Refused) as refused:
             self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(self.client.calls, [])
         self.assertEqual(self.client.events, [])
+
+    def test_bridge_print_refuses_ignored_leveling(self):
+        self.signed()
+        self.ignore_leveling()
+        with self.assertRaises(self.bridge.Refused) as refused:
+            self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+
+    def test_bridge_refuses_a_mode_change_during_the_script(self):
+        self.signed()
+        apply = self.client.gcode
+
+        def change(script):
+            apply(script)
+            self.status["ace"]["mode"] = "multi"
+        self.client.gcode = change
+        with self.assertRaises(self.bridge.Refused) as refused:
+            self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
 
     def test_bridge_disconnect_after_upload_never_sends_prefs_or_starts(self):
         self.signed()
