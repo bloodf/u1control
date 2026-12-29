@@ -351,6 +351,20 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertEqual(self.orca_uploads(False)[0], 201)
         self.assertEqual([k for k, _ in self.u1.order], ["upload"])
 
+    def test_preflight_enabled_during_bridge_upload_stops_before_script(self):
+        multiace(self.u1)
+        self.assertEqual(self.run_setup(False).status, "success")
+        original = self.u1.parse_upload
+
+        def toggle(*args):
+            self.ns["get_store"](self.cap).update({"multiace_preflight": True})
+            return original(*args)
+        with mock.patch.object(self.u1, "parse_upload", toggle):
+            status, body = self.orca_uploads(True)
+        self.assertEqual(status, 409, body)
+        self.assertIn("multiACE", str(body))
+        self.assertEqual([k for k, _ in self.u1.order], ["upload"])
+
     def test_ace_mode_changed_during_upload_without_preflight(self):
         multiace(self.u1)
         self.assertEqual(self.run_setup(False).status, "success")

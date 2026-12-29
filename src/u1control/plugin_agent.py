@@ -1000,7 +1000,7 @@ class U1Agent(P.pa.PrinterAgentBase):
                                 lambda view: P.U1PrintSetup._offered_prefs(options, view["options"]), task, P.VERSION,
                                 self._work_dir(), self._progress(update_fn), cancel_fn, on_stage,
                                 self._chooser(options, host, name, client, cancel_fn, printers, index),
-                                switchable=bool(printers))
+                                switchable=bool(printers), current_options=self._settings().effective)
         except P.agent.Cancelled:
             return P.ERR_CANCELED
         except Exception as e:

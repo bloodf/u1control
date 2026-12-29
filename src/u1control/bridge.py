@@ -161,7 +161,7 @@ PREFLIGHT = "; u1control multiACE: "
 BAD_PREFLIGHT = "invalid multiACE preparation metadata"
 
 
-def preflight_line(host, key, prefs, commands, path, mode, expected=None):
+def preflight_line(host, key, prefs, commands, path, mode, *, selection, expected=None):
     """Only our setup can request deferred preferences; never trust commands from a G-code comment."""
     digest = hashlib.sha256()
     with open(path, "rb") as src:
@@ -169,8 +169,8 @@ def preflight_line(host, key, prefs, commands, path, mode, expected=None):
             digest.update(chunk)
     if expected is not None and digest.digest() != expected:
         return None
-    payload = base64.urlsafe_b64encode(json.dumps({"v": 2, "host": ROUTE_ID + route_id(host, key),
-                                                 "mode": mode, "prefs": prefs,
+    payload = base64.urlsafe_b64encode(json.dumps({"v": 3, "host": ROUTE_ID + route_id(host, key),
+                                                 "mode": mode, "prefs": prefs, "selection": selection,
                                                  "size": os.path.getsize(path), "sha256": digest.hexdigest(),
                                                  "commands": sorted(commands) if commands else []},
                                                 sort_keys=True, separators=(",", ":")).encode()).decode()
@@ -198,10 +198,10 @@ def preflight_copy(source, dest, key, host):
                 except (ValueError, TypeError):
                     raise Refused(409, tr(BAD_PREFLIGHT)) from None
                 # the printer by its route_id (U1-056); the address itself in a file made by an earlier version
-                if envelope is not None or not isinstance(data, dict) or data.get("v") != 2 \
+                if envelope is not None or not isinstance(data, dict) or data.get("v") != 3 \
                         or data.get("mode") not in ("head", "multi") \
                         or data.get("host") not in (host, ROUTE_ID + route_id(host, key)) \
-                        or set(data) != {"v", "host", "mode", "prefs", "commands", "size", "sha256"}:
+                        or set(data) != {"v", "host", "mode", "selection", "prefs", "commands", "size", "sha256"}:
                     raise Refused(409, tr(BAD_PREFLIGHT))
                 envelope = data
             elif text in (route_line(host, key), "%s%s #%s" % (ROUTE, host, _route_tag(host, key))):   # new, earlier

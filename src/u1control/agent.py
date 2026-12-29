@@ -929,7 +929,7 @@ def prepared_name(filename):
 
 
 def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs, task, version, work_dir,
-            progress=None, cancelled=None, stage=None, choose=None, switchable=False):
+            progress=None, cancelled=None, stage=None, choose=None, switchable=False, current_options=None):
     """Print from the dialog: refuse a busy U1, map (and ask, see prepare_gcode's choose) and fix the G-code,
     upload, send the toolhead map and print options (u1.preprint_script), then start the print.
     task: {"bed_leveling", "flow_cali", "timelapse"}. offered_prefs(view) -> the prefs u1control offers for this
@@ -940,6 +940,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
     if u1.machine_busy(view) and not switchable:
         discard_setup(path, plate_index, work_dir)
         raise JobError(_busy_reason(view))
+    options = dict(options)
     prefs = job_prefs(offered_prefs(view), task.get("bed_leveling"), task.get("flow_cali"), task.get("timelapse"))
     placed = [False]   # the G-code the print setup was shown: does it have a PRINT_START for the stored PA?
 
@@ -982,6 +983,13 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         receipt = None
         current = u1.summarize(client.query(u1.STATUS_OBJECTS)) if options.get("multiace_preflight") else (now if choice else view)
         expected_mode = choice.get("ace_mode", (view.get("ace") or {}).get("mode")) if choice else (view.get("ace") or {}).get("mode")
+        confirmed = multiace_preflight.policy(options, expected_mode)
+
+        def check_policy():
+            if current_options and multiace_preflight.policy(current_options(), expected_mode) != confirmed:
+                raise JobError(tr(multiace_preflight.FAILED) % tr(SETUP_CHANGED))
+
+        check_policy()
         if (current.get("ace") or {}).get("mode") != expected_mode:
             raise JobError(tr(multiace_preflight.CHANGED))
         if current is not view:   # the preflight's own read, before anything is uploaded
@@ -1031,6 +1039,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             stage("start")
         if cancelled and cancelled():
             raise Cancelled()
+        check_policy()
         if script:
             client.gcode(script)
         if cancelled and cancelled():
@@ -1063,6 +1072,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise JobError(tr(multiace_preflight.CHANGED))
         if not done and not applied(final, mapping, u1.clean_prefs(prefs, choice.get("commands", False) if choice else False)):
             raise JobError(tr(SETUP_CHANGED))
+        check_policy()
         if choice and choice.get("printer_schedule") and choice.get("delay_s"):
             wave7_ops.arm(client, filename, wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat")))
         else:

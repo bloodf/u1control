@@ -274,6 +274,13 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         except P.agent.JobError as e:
             raise P.bridge.Refused(409, str(e)) from None
         options = P.get_store(None).effective()
+        mode = (view.get("ace") or {}).get("mode")
+        confirmed = P.multiace_preflight.policy(options, mode)
+
+        def check_policy():
+            if P.multiace_preflight.policy(P.get_store(None).effective(), mode) != confirmed:
+                raise P.bridge.Refused(409, P.tr(P.multiace_preflight.FAILED) % P.tr(P.agent.SETUP_CHANGED))
+
         # Changed by an experimental feature: never where multiACE routes, its preflight on or off. multiACE switched on
         # during the upload is a changed toolhead map (_recheck_after_upload): nothing is started then either.
         if changed and P.u1.multiace(view):
@@ -309,6 +316,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                 envelope = P.bridge.preflight_copy(path, tmp, P.bridge_key(), picked["host"])
                 prefs, commands = {}, False
                 if envelope:
+                    if envelope["selection"] != confirmed:
+                        raise P.bridge.Refused(409, P.tr(P.multiace_preflight.FAILED) % P.tr(P.agent.SETUP_CHANGED))
                     if envelope["mode"] != view["ace"]["mode"]:
                         raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
                     prefs, commands = envelope["prefs"], envelope["commands"]
@@ -331,6 +340,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                     raise P.bridge.Refused(409, P.tr(P.multiace_preflight.INVALID))
                 # first the U1's own toolhead map (a left-over one included), then the options
                 script = P.u1.preprint_script({}, prefs, frozenset(commands) if commands else False)
+                check_policy()
                 client.gcode(P.multiace_preflight.reset_map_script() + ("\n" + script if script else ""))
                 P.multiace_preflight.revalidate(client, receipt, cancelled)
                 final = P.u1.summarize(client.query(P.u1.STATUS_OBJECTS))
@@ -341,6 +351,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                                          % P.tr(P.u1.MAP_LEFT_OVER))
                 if not P.agent.applied(final, {}, prefs):
                     raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
+                check_policy()
                 client.print_start(name)
                 P.show_tab_after_print()
                 return {"name": name}
@@ -369,6 +380,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         if start and gone():
             raise P.UploadCancelled()
         if start:
+            check_policy()
             step = "start"
             planned = wave7_ops.read_schedule_line(tail) if cloud is None else None
             if planned:   # bloodf print_schedule: the printer starts it at the time picked in the print setup
@@ -383,6 +395,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                             raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
                     if gone():
                         raise P.UploadCancelled()
+                check_policy()
                 client.print_start(name)
             P.show_tab_after_print()
     except PermissionError as e:   # OrcaSlicer's network permission (the cloud's file storage) is still being asked
@@ -555,7 +568,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             cfg = P.gcode.settings(lines)
             u1_print = P.gcode.is_u1(cfg)
         store = self._settings()
-        options = store.effective()
+        options = dict(store.effective())
         external = sending and P.external_setup(options)
         if u1_print is False and not bridged:
             # Success lets OrcaSlicer upload. Never skip a U1 destination, or bypass an upload guard
@@ -663,6 +676,13 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             if problems:
                 raise P.PrinterError(P.tr("%s. Turn on \"Show print setup before sending\" to choose toolheads.") % "; ".join(problems))
         selected_mode = (choice or {}).get("ace_mode", (view.get("ace") or {}).get("mode"))
+        confirmed = P.multiace_preflight.policy(options, selected_mode)
+
+        def check_policy():
+            if P.multiace_preflight.policy(store.effective(), selected_mode) != confirmed:
+                raise P.PrinterError(P.tr(P.multiace_preflight.FAILED) % P.tr(P.agent.SETUP_CHANGED))
+
+        check_policy()
         shown_busy = bool((choice or {}).get("shown_busy"))   # confirmed while the window showed the U1 busy
         if options.get("multiace_preflight"):   # printer I/O off OrcaSlicer's slicing thread
             checked = P.run_off_thread(lambda: P.u1.summarize(client.query(P.u1.STATUS_OBJECTS)))
@@ -686,7 +706,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             commands = frozenset(commands) & {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"} if commands else frozenset()
             clean_prefs = P.u1.clean_prefs(prefs, commands)
             metadata = P.bridge.preflight_line(host, P.bridge_key(), clean_prefs, commands, ctx.gcode_path,
-                                               selected_mode, expected=source.digest())
+                                               selected_mode, expected=source.digest(), selection=confirmed)
             if metadata is None:
                 raise P.PrinterError(P.tr(P.agent.SETUP_CHANGED))
             with P.open(ctx.gcode_path, "ab") as out:
@@ -731,6 +751,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                 raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
             raise P.PrinterError(P.tr(P.BUSY_DIRECT) % (client.address, (now["machine_state"] or now["state"]).lower()))
         script = "" if busy else P.u1.preprint_script(mapping, prefs, commands)   # never into a running print
+        check_policy()
         if script and not bridged and not elsewhere:   # only Orca's direct upload lacks an action
             P.run_off_thread(lambda: client.gcode(script))
         delay, planned = (choice or {}).get("delay_s", 0), None
@@ -796,6 +817,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             return P.agent.busy_stored(name or client.address, now)
         if bridged:
             return P.tr("U1 print setup")
+        check_policy()
         return P.tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
 
     @staticmethod

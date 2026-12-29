@@ -821,6 +821,36 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)   # confirmed while idle: as before
         self.assertIn("BED_LEVEL=1", self.fake.scripts[-1])
 
+    def test_enabling_preflight_during_the_agent_dialog_refuses_the_job(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.setting(multiace_preflight=False)
+        self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
+        create = self.orca.host.ui.create_window
+
+        def toggle(*args, **kw):
+            self.setting(multiace_preflight=True)
+            return create(*args, **kw)
+        self.orca.host.ui.create_window = toggle
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+        self.assertIn("multiACE", self.updates[-1][2])
+        self.assertEqual(self.fake.order, [])
+
+    def test_enabling_preflight_during_agent_upload_stops_before_script(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.setting(multiace_preflight=False)
+        self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto"})
+        upload = self.fake.parse_upload
+
+        def toggle(*args):
+            self.setting(multiace_preflight=True)
+            return upload(*args)
+        with mock.patch.object(self.fake, "parse_upload", toggle):
+            self.assertNotEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+        self.assertIn("multiACE", self.updates[-1][2])
+        self.assertEqual([k for k, _ in self.fake.order], ["upload"])
+
     def test_with_multiace_a_print_setup_shown_busy_starts_nothing_either(self):
         """multiACE routing, its preflight off or on: the window showed the U1 busy, so nothing is uploaded, sent or
         started; busy again by the check after the window, the same."""
