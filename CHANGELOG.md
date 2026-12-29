@@ -11,8 +11,11 @@
   Thanks to orca_a8506d6621 on Orca Cloud for asking.
 
 ### Changed
-- Shared Orca UI foundation 6.2.0: French and Italian labels for its controls, overlays that stay usable when the
+- Shared Orca UI foundation 6.2.1: French and Italian labels for its controls, overlays that stay usable when the
   window is resized, and the foundation's filament matching, plugin mesh and page message fixes.
+- Filament preset matching: a plain spool no longer gets a filled (-CF, -GF, ESD) or Support preset, and takes the
+  plain preset over a Translucent, Benchy or Galaxy one. A plain Snapmaker PLA or PLA+ spool gets Snapmaker PLA, a
+  plain Snapmaker PETG spool gets Snapmaker PETG, and NYLON gets Generic PA.
 - Numbers, dates and times use a no-break space where the language's format asks for a narrow one, which the page
   font does not have. Grams on a toolhead card follow the page language like every other number.
 
