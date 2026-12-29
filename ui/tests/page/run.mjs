@@ -2492,7 +2492,9 @@ test('i18n: host language fr_FR gives fr, including safety dialogs, errors and F
   await fail(last('cmd', 'spools') || {id: -1}, 'x');
   await click(byTest('pause'));
   await fail(last('cmd', 'pause'), 'timeout');
-  assert(alerts().includes('Échec de l’action «\u00a0Mettre en pause\u00a0»\u00a0: timeout'), 'errors in fr with no-break spaces, printer text as given: ' + alerts());
+  // text() folds whitespace, U+00A0 included, so the no-break spaces are checked on the toast's raw text.
+  assert(alerts().includes('Échec de l’action « Mettre en pause » : timeout'), 'errors in fr, printer text as given: ' + alerts());
+  assert(qa('.oui-toast strong').some(e => e.textContent.includes('Échec de l’action «\u00a0Mettre en pause\u00a0»\u00a0:')), 'no-break spaces in the French error');
   assert(!/[\u202f\u0178]/.test(document.body.textContent), 'no narrow no-break space or Ÿ, which the font lacks');
 `, { lang: 'fr_FR' });
 
