@@ -6,7 +6,7 @@ Follow-ups the owner chose to do later (from the 2026-12 review). Not promised f
   failed while Spoolman was away, and offer to clear or move a removed printer's spool locations. The first half
   (only the plain names "U1" and "Snapmaker U1" link loosely when several printers are known) is done.
 - **Extended Firmware texts in every language** (U1-068): the Firmware card's labels come from the printer and are
-  translated for Czech only; translate the same texts for the other six languages.
+  translated for Czech only; translate the same texts for the other seven languages.
 - **Pause polling when U1 Control's tab is not showing** (U1-064): first measure on a real OrcaSlicer whether the
   page is told it is hidden when another OrcaSlicer tab shows; if not, add an idle rule (drop camera and screen
   leases, slow the polls after some minutes without input).

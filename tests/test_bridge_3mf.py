@@ -28,7 +28,8 @@ pa = importlib.import_module("test_pa_nozzle_guard")   # its Base (a fresh plugi
 NEEDS_GCODE = "The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” in the printer preset and send again."
 OPTION = {"en": "Use 3MF instead of G-code", "pt-BR": "Usar 3MF em vez de G-code", "es": "Utiliza 3MF en lugar de G-code",
           "de": "Benutze 3MF statt G-Code", "zh-CN": "使用 3MF 代替 G-code", "pl": "Użyj 3MF zamiast G-code",
-          "cs": "Použít 3MF místo G-code", "ru": "Сжатие G-кода перед отправкой"}
+          "cs": "Použít 3MF místo G-code", "ru": "Сжатие G-кода перед отправкой",
+          "fr": "Utiliser le 3MF au lieu du G-code"}
 
 
 def archive(compression, plates=2):

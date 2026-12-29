@@ -112,6 +112,7 @@ MATERIAL_ALIASES = {
     "PLA+": "PLA", "PLAPLUS": "PLA", "PLAPRO": "PLA", "HSPLA": "PLA", "PLAHS": "PLA",
     "SILKPLA": "PLA", "PLASILK": "PLA", "MATTEPLA": "PLA", "PLAMATTE": "PLA", "PETG+": "PETG",
     "HSPETG": "PETG", "PETGHS": "PETG", "PETGHF": "PETG", "ABS+": "ABS", "NYLON": "PA",
+    "HTPLA": "PLA", "HIGHSPEEDPLA": "PLA", "HIGHSPEEDPETG": "PETG",
 }
 
 FILAMENT_FAMILIES = {
@@ -272,22 +273,40 @@ def override_name(names, head, tag, overrides):
     return ""
 
 
+def _has_material_alias(text, family):
+    words = re.findall(r"[A-Z0-9+]+", text)
+    longest = max(map(len, MATERIAL_ALIASES))
+    for start in range(len(words)):
+        key = ""
+        for end in range(start, len(words)):
+            key += words[end]
+            if len(key) > longest:
+                break
+            if MATERIAL_ALIASES.get(key) == family:
+                return True
+    return False
+
+
 def _preset_scorer(head, tag, printer_hint):
     ftype = (tag.get("type") or head.get("type") or "").upper()
-    family = material_base(ftype)
+    family = MATERIAL_ALIASES.get(material_key(ftype)) or material_base(ftype)
     filled = fillers(ftype)
     vendor = (tag.get("vendor") or tag.get("manufacturer") or head.get("vendor") or "").lower()
     sub = (_words(tag.get("sub_type") or head.get("sub_type")) | (_words(ftype) & SUB_TYPE_WORDS)) - {"basic"}
     hint = str(printer_hint or "").strip()
     on_printer = re.compile(r"@\s*(snapmaker\s*)?%s\b" % re.escape(hint), re.I) if hint else None
 
-    def score(name):
-        n, up = name.lower(), name.upper()
-        if not family or not re.search(r"(?<![A-Z0-9])%s(?![A-Z])" % re.escape(family), up):
+    def score(name, preset_type):
+        base, separator, printer = name.partition("@")
+        n, up = base.lower(), (preset_type or base).upper()
+        polymer = MATERIAL_ALIASES.get(material_key(up), up)
+        if not family:
+            return None, []
+        if not re.search(r"(?<![A-Z0-9])%s(?![A-Z])" % re.escape(family), polymer) and not _has_material_alias(up, family):
             return None, []
         exact = re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9+])" % re.escape(ftype.replace(" ", "-")), up.replace(" ", "-"))
         s, reasons = (20, [["material", ftype]]) if exact else (5, [["variant", family]])
-        if filled - fillers(up):
+        if filled - fillers(up) - fillers(base.upper()):
             s -= FILLER_MISSING
         if vendor and vendor in n:
             s += 30
@@ -297,16 +316,16 @@ def _preset_scorer(head, tag, printer_hint):
             reasons.append(["generic", ""])
         if on_printer is None:
             pass
-        elif on_printer.search(name):
+        elif on_printer.search(separator + printer):
             s += 10
             reasons.append(["printer", ""])
-        elif "@" in name:
+        elif separator:
             s -= 10
             reasons.append(["other_printer", ""])
-        if "0.4" in name:
+        if "0.4" in (printer if separator else base):
             s += 1
             reasons.append(["nozzle", "0.4"])
-        extra = (_words(name) & SUB_TYPE_WORDS) - {"basic"}
+        extra = (_words(base) & SUB_TYPE_WORDS) - {"basic"}
         s += 8 * len(sub & extra) - 6 * len(extra - sub)
         reasons += [["word", w] for w in sorted(sub & extra)] + [["extra_word", w] for w in sorted(extra - sub)]
         return s, reasons
@@ -322,8 +341,10 @@ def rank_filament_presets(names, head, tag=None, printer_hint="U1", colours=None
         return delta_e(want, colours.get(name)) if colours and want else 0
 
     ranked = []
-    for name in names:
-        points, reasons = score(name)
+    for preset in names:
+        name = preset["name"] if isinstance(preset, dict) else preset
+        preset_type = (preset.get("filament_type") or preset.get("type")) if isinstance(preset, dict) else None
+        points, reasons = score(name, preset_type)
         if points is not None:
             ranked.append((-points, far(name), len(name), name, reasons))
     ranked.sort(key=lambda r: r[:4])
@@ -430,7 +451,7 @@ def load_matches(path, strict=False):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
-        data = None
+        return {"version": MATCHES_VERSION, "entries": {}}
     except OSError:
         if strict:
             raise
@@ -441,6 +462,8 @@ def load_matches(path, strict=False):
         data = None
     if strict and isinstance(data, dict) and data.get("version") != MATCHES_VERSION:
         raise OSError("%s is of another version" % os.path.basename(path))
+    if strict and not (isinstance(data, dict) and isinstance(data.get("entries"), dict)):
+        raise ValueError("%s is damaged" % os.path.basename(path))
     if not isinstance(data, dict) or data.get("version") != MATCHES_VERSION or not isinstance(data.get("entries"), dict):
         return {"version": MATCHES_VERSION, "entries": {}}
     return data

@@ -159,7 +159,7 @@ def apply(planned, orca, log=print):
 
 # --- Text ----------------------------------------------------------------------------------------
 
-LANGUAGES = {"en": "en", "pt": "pt-BR", "es": "es", "de": "de", "zh": "zh-CN", "pl": "pl", "cs": "cs", "ru": "ru"}
+LANGUAGES = {"en": "en", "pt": "pt-BR", "es": "es", "de": "de", "zh": "zh-CN", "pl": "pl", "cs": "cs", "ru": "ru", "it": "it", "fr": "fr"}
 
 TEXT = {
     "en": {
@@ -228,6 +228,22 @@ TEXT = {
         "colour_by_hand": "Осталось задать только цвета: нажмите на цвет каждого филамента и подберите такой же, так как этот OrcaSlicer не позволяет плагинам задавать цвета.",
         "slot_failed": "Не изменено: филамент {value}.",
     },
+    "it": {
+        "done": "Filamenti del progetto impostati dalla stampante.",
+        "same": "I filamenti del progetto corrispondono già alla stampante.",
+        "add_slots": {"one": "Aggiungi {value} posizione per il filamento con + sopra l'elenco dei filamenti, poi sincronizza di nuovo.",
+                      "other": "Aggiungi {value} posizioni per i filamenti con + sopra l'elenco dei filamenti, poi sincronizza di nuovo."},
+        "colour_by_hand": "Restano solo i colori: fai clic sul colore di ogni filamento per abbinarlo, perché questo OrcaSlicer non permette ai plugin di impostare i colori.",
+        "slot_failed": "Non modificato: filamento {value}.",
+    },
+    "fr": {
+        "done": "Filaments du projet définis d'après l'imprimante.",
+        "same": "Les filaments du projet correspondent déjà à l'imprimante.",
+        "add_slots": {"one": "Ajoutez {value} emplacement de filament avec + au-dessus de la liste des filaments, puis synchronisez à nouveau.",
+                      "other": "Ajoutez {value} emplacements de filament avec + au-dessus de la liste des filaments, puis synchronisez à nouveau."},
+        "colour_by_hand": "Il ne reste que les couleurs\u00a0: cliquez sur la couleur de chaque filament pour l'accorder, car cet OrcaSlicer ne permet pas aux plugins de définir les couleurs.",
+        "slot_failed": "Non modifié\u00a0: filament {value}.",
+    },
 }
 
 
@@ -237,7 +253,8 @@ def language(tag):
 
 
 def plural(lang, n):
-    """The CLDR plural category of a whole number n: one/few/many in ru, pl and cs, one/other elsewhere (other in zh)."""
+    """The CLDR plural category of a whole number n: one/few/many in ru, pl and cs, one for 0 and 1 in fr, one/other
+    elsewhere (other in zh)."""
     n = abs(int(n))
     if lang == "zh-CN":
         return "other"
@@ -245,6 +262,8 @@ def plural(lang, n):
         one = n % 10 == 1 and n % 100 != 11 if lang == "ru" else n == 1
         few = 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 if lang != "cs" else 2 <= n <= 4
         return "one" if one else "few" if few else "many"
+    if lang == "fr":
+        return "one" if n <= 1 else "other"
     return "one" if n == 1 else "other"
 
 

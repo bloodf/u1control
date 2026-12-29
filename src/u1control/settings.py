@@ -85,7 +85,7 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          "dashboard": {}}   # the Dashboard's layouts (clean_dashboard); {} = the page's default   # the page re-reads Spoolman this often while it shows (0 = off; 10-300)
 EXTRA_RANGES = {**swapless.LIMITS, "inpart_prime_max_mm": (0.0, towerless.PRIME_CAP, 3.0)}   # (lowest, highest, default)
 EXTRA_CHOICES = {"multiace_select": MULTIACE_SELECT_CHOICES, "multiace_tolerance": MULTIACE_TOLERANCE_CHOICES}
-UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru")   # "auto": OrcaSlicer's language, then the system's
+UI_LANGUAGES = ("auto", "en", "pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru", "fr")   # "auto": OrcaSlicer's language, then the system's
 UI_THEMES = ("auto", "light", "dark")   # "auto": OrcaSlicer's background, then the system's light/dark mode
 UI_CLOCKS = ("auto", "24", "12")   # times of day: "auto" = the page language's usual clock
 CAMERA_FPS = (2, 5, 10, 15, 30)   # live camera: most pictures a second U1 Control asks the printer for

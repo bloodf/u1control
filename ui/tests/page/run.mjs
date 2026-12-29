@@ -2476,6 +2476,32 @@ test('i18n: host language ru_RU gives ru, including safety dialogs and errors', 
   assert(alerts().includes('Пауза: ошибка') && alerts().includes('timeout'), 'errors in ru, printer text as given: ' + alerts());
 `, { lang: 'ru_RU' });
 
+test('i18n: host language fr_FR gives fr, including safety dialogs, errors and French spacing', `
+  await until(() => last('hello'));
+  eq(document.documentElement.lang, 'fr', 'lang attribute');
+  assert(text(q('[data-tab="dash"]')).includes('Tableau de bord') && text(q('[data-tab="settings"]')).includes('Paramètres'), 'nav in fr');
+  await connect();
+  await post({type: 'status', data: VIEW({state: 'printing', busy: true})});
+  assert(text(byTest('state')).startsWith('Impression'), 'state translated: ' + text(byTest('state')));
+  await click(byTest('cancel'));
+  assert(btn('Annuler l’impression', dialogEl()) && btn('Continuer l’impression', dialogEl()), 'cancel dialog in fr');
+  await no();
+  await click(byTest('estop'));
+  assert(btn('Arrêter maintenant', dialogEl()) && btn('Retour', dialogEl()), 'E-stop dialog in fr');
+  await no();
+  await fail(last('cmd', 'spools') || {id: -1}, 'x');
+  await click(byTest('pause'));
+  await fail(last('cmd', 'pause'), 'timeout');
+  assert(alerts().includes('Échec de l’action «\u00a0Mettre en pause\u00a0»\u00a0: timeout'), 'errors in fr with no-break spaces, printer text as given: ' + alerts());
+  assert(!/[\u202f\u0178]/.test(document.body.textContent), 'no narrow no-break space or Ÿ, which the font lacks');
+`, { lang: 'fr_FR' });
+
+test('i18n: French Canadian OrcaSlicer reads French', `
+  await until(() => last('hello'));
+  eq(document.documentElement.lang, 'fr', 'fr_CA -> fr');
+  assert(text(q('[data-tab="settings"]')).includes('Paramètres'), 'nav in French');
+`, { lang: 'fr_CA' });
+
 test('i18n: Traditional Chinese OrcaSlicer reads Simplified Chinese', `
   await until(() => last('hello'));
   eq(document.documentElement.lang, 'zh-CN', 'zh_TW -> zh-CN');
@@ -2484,11 +2510,11 @@ test('i18n: Traditional Chinese OrcaSlicer reads Simplified Chinese', `
 
 test('i18n: unknown host language falls back to English', `
   await until(() => last('hello'));
-  eq(document.documentElement.lang, 'en', 'fr_FR -> en');
+  eq(document.documentElement.lang, 'en', 'nl_NL -> en');
   assert(text(q('[data-tab="settings"]')).includes('Settings'), 'nav in English');
-`, { lang: 'fr_FR' });
+`, { lang: 'nl_NL' });
 
-test('i18n: Deutsch, Español, 简体中文, Polski, Čeština and Русский can be chosen by hand and are kept', `
+test('i18n: Deutsch, Español, 简体中文, Polski, Čeština, Français and Русский can be chosen by hand and are kept', `
   await connect();
   await tab('settings');
   await pick(byTest('lang'), 'Deutsch');
@@ -2506,6 +2532,9 @@ test('i18n: Deutsch, Español, 简体中文, Polski, Čeština and Русски�
   await pick(byTest('lang'), 'Čeština');
   assert(text(q('[data-tab="settings"]')).includes('Nastavení'), 'switched to Czech');
   eq(last('ui_language').value, 'cs', 'Czech kept');
+  await pick(byTest('lang'), 'Français');
+  assert(text(q('[data-tab="settings"]')).includes('Paramètres'), 'switched to French');
+  eq(last('ui_language').value, 'fr', 'French kept');
   await pick(byTest('lang'), 'Русский');
   assert(text(q('[data-tab="settings"]')).includes('Настройки'), 'switched to Russian');
   eq(last('ui_language').value, 'ru', 'Russian kept');
@@ -5772,7 +5801,7 @@ test('found: a key draft cannot follow a changed or missing offer', `
   eq(field().value, '', 'no draft retained after saving');
 `);
 
-for (const lang of ['en', 'pt_BR', 'es', 'de', 'zh_CN', 'pl', 'cs', 'ru']) test(`found: identify printer controls by keyboard in ${lang}`, `
+for (const lang of ['en', 'pt_BR', 'es', 'de', 'zh_CN', 'pl', 'cs', 'ru', 'fr']) test(`found: identify printer controls by keyboard in ${lang}`, `
   await until(() => last('hello'));
   await fail(last('hello'), 'no target', {no_target: true});
   await until(() => last('discover'));

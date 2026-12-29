@@ -1,5 +1,5 @@
 """Texts Python writes (errors, notices, the agent's Print dialog progress) in English, Portuguese, Spanish,
-German, Simplified Chinese, Polish, Czech and Russian: every text has every language with the same placeholders, and the language
+German, Simplified Chinese, Polish, Czech, Russian and French: every text has every language with the same placeholders, and the language
 follows the user's choice, then OrcaSlicer's, then English."""
 
 import ast
@@ -58,14 +58,26 @@ class Messages(unittest.TestCase):
                 self.assertTrue(text.strip(), (lang, key))
                 self.assertEqual(HOLES.findall(text), HOLES.findall(key), (lang, key, text))
 
-    def test_polish_czech_and_russian_are_translations(self):
-        for lang in ("pl", "cs", "ru"):
+    def test_polish_czech_russian_and_french_are_translations(self):
+        for lang in ("pl", "cs", "ru", "fr"):
             same = [k for k, langs in MESSAGES.items() if langs[lang] == k and re.search("[a-z]{4}", k)]
             self.assertLess(len(same), len(MESSAGES) * 0.05, (lang, same))
 
     def test_russian_covers_every_text(self):
         from i18n_text_ru import RU
         self.assertEqual(set(RU), set(MESSAGES))
+
+    def test_french_covers_every_text(self):
+        from i18n_text_fr import FR
+        self.assertEqual(set(FR), set(MESSAGES))
+
+    def test_french_typography_fits_the_font(self):
+        # a no-break space (U+00A0) before ":;?!" and inside « »; the page font has neither U+202F nor "Ÿ"
+        for key, langs in MESSAGES.items():
+            text = langs["fr"]
+            self.assertNotIn("\u202f", text, key)
+            self.assertNotIn("Ÿ", text, key)
+            self.assertIsNone(re.search(r" [:;?!»]|« ", text), (key, text))
 
     def test_every_text_python_shows_is_translated(self):
         missing = sorted(tr_keys() - set(MESSAGES))
@@ -92,7 +104,12 @@ class Messages(unittest.TestCase):
         self.assertEqual(i18n.resolve("auto", "ru_RU"), "ru")
         self.assertEqual(i18n.resolve("auto", "ru-RU"), "ru")
         self.assertEqual(i18n.resolve("auto", "ru"), "ru")
-        self.assertEqual(i18n.resolve("auto", "fr_FR"), "en")
+        self.assertEqual(i18n.resolve("auto", "fr_FR"), "fr")
+        self.assertEqual(i18n.resolve("auto", "fr-CA"), "fr")
+        self.assertEqual(i18n.resolve("auto", "FR"), "fr")
+        self.assertEqual(i18n.resolve("fr", "de_DE"), "fr")
+        self.assertEqual(i18n.resolve("auto", "ja_JP"), "en")
+        self.assertEqual(i18n.resolve("auto", "nl_NL"), "en")
         self.assertEqual(i18n.resolve("auto", None), "en")
         self.assertEqual(i18n.resolve("xx", "de"), "de")
         self.assertIsNone(i18n.normalize("esperanto"))
@@ -108,6 +125,8 @@ class Messages(unittest.TestCase):
         self.assertEqual(i18n.tr("Print started"), "Tisk spuštěn")
         i18n.use("ru")
         self.assertEqual(i18n.tr("Print started"), "Печать запущена")
+        i18n.use("fr")
+        self.assertEqual(i18n.tr("Print started"), "Impression démarrée")
         self.assertEqual(i18n.tr("text from the printer"), "text from the printer")   # unknown: as given
         i18n.use("klingon")
         self.assertEqual(i18n.language(), "en")

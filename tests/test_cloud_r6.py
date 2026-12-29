@@ -185,7 +185,7 @@ class DetailTextTests(unittest.TestCase):
 
     def test_every_cloud_detail_is_in_every_language(self):
         for detail in self.DETAILS:
-            for language in ("pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru"):
+            for language in ("pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru", "fr"):
                 with self.subTest(detail=detail, language=language):
                     mock.patch.object(i18n, "_language", language).start()
                     self.addCleanup(mock.patch.stopall)

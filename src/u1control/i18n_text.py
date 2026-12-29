@@ -1,8 +1,8 @@
 """Translations of the texts Python writes (see i18n.py). Key: the English text, exactly as in the source.
 
-Every entry has every language and the same placeholders in the same order as its key (Polish, Czech and Russian are kept
-apart, in i18n_text_pl.py, i18n_text_cs.py and i18n_text_ru.py, and joined in below). Words for shared terms are OrcaSlicer's own (toolhead, nozzle, bed, preset,
-time-lapse). German is formal ("Sie"), Spanish neutral, Chinese uses its own punctuation, Polish and Czech informal ("ty"), Russian formal ("вы"). Text from the printer, Spoolman or the system fills the placeholders as it came.
+Every entry has every language and the same placeholders in the same order as its key (Polish, Czech, Russian and French are kept
+apart, in i18n_text_pl.py, i18n_text_cs.py, i18n_text_ru.py and i18n_text_fr.py, and joined in below). Words for shared terms are OrcaSlicer's own (toolhead, nozzle, bed, preset,
+time-lapse). German is formal ("Sie"), Spanish neutral, Chinese uses its own punctuation, Polish and Czech informal ("ty"), Russian and French formal ("вы", "vous"). Text from the printer, Spoolman or the system fills the placeholders as it came.
 """
 
 from i18n_text_cs import CS
@@ -1472,3 +1472,7 @@ MESSAGES.update(WAVE7)
 from i18n_text_towerless import TOWERLESS  # noqa: E402  (experimental prime tower features, every language)
 
 MESSAGES.update(TOWERLESS)
+
+from i18n_text_fr import FR  # noqa: E402  (French joins last, over every text above)
+
+MESSAGES = {key: {**langs, **({"fr": FR[key]} if key in FR else {})} for key, langs in MESSAGES.items()}

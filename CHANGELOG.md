@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.48.0] - 2026-12-29
+
+### Added
+- **French.** The page, the print setup, OrcaSlicer's Print dialog messages, errors and notices are in French, with
+  OrcaSlicer's French terms (tête d'impression, buse, plateau, profil, bobine, filament, timelapse). U1 Control follows
+  OrcaSlicer's language when it is French (fr_FR, fr_CA and other French variants), or pick **Français** under
+  **Settings > General > Language & appearance > Page language** (in French: **Paramètres > Général > Langue et
+  apparence > Langue de la page**). Corrections from French speakers are welcome.
+  Thanks to orca_a8506d6621 on Orca Cloud for asking.
+
+### Changed
+- Shared Orca UI foundation 6.2.0: French and Italian labels for its controls, overlays that stay usable when the
+  window is resized, and the foundation's filament matching, plugin mesh and page message fixes.
+- Numbers, dates and times use a no-break space where the language's format asks for a narrow one, which the page
+  font does not have. Grams on a toolhead card follow the page language like every other number.
+
 ## [0.47.0] - 2026-12-28
 
 ### Added

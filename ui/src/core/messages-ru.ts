@@ -794,6 +794,7 @@ export const ru: Record<RussianKey, string> = {
   'lang.pl': 'Polski',
   'lang.cs': 'Čeština',
   'lang.ru': 'Русский',
+  'lang.fr': 'Français',
   'lang.help': 'Автоматически берётся язык OrcaSlicer, затем язык системы. Ваш выбор сохраняется только в этом OrcaSlicer.',
   'theme.label': 'Тема',
   'theme.auto': 'Автоматически',
