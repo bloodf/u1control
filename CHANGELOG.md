@@ -40,8 +40,8 @@
   Keep **Use 3MF instead of G-code** off in the printer preset. With it on, OrcaSlicer skips U1 Control for a send
   straight to the U1. U1 Control does not change that option.
   Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
-- **Print** in Files and **Print again** check that the U1 still reports the leveling choice shown in the
-  confirmation. If the reading changes or is unavailable, check the setting and confirm again.
+- **Print** in Files and **Print again** recheck **Auto bed leveling**. A changed or missing reading
+  blocks the start. Check the setting and confirm again.
 - Uploading through the bridge or forwarding to another saved printer leaves the machine's options and toolhead
   map alone. For immediate printing, the ordinary bridge applies the choices after upload and verifies them
   before starting. The ordinary print setup is valid for one upload and expires after ten minutes. Slice again
@@ -51,6 +51,10 @@
   printer agent check the reported print options before starting a prepared print, including bed leveling
   with preflight enabled. They verify which heads will unload filament. Deselecting all heads for flow
   calibration turns it off even if the U1 remembers a previous selection.
+- The bridge keeps the confirmed destination and storage-only instruction even when later processing adds
+  comments. It refuses ambiguous routes. A file changed during multiACE setup needs a new confirmation.
+  The bridge and printer agent recheck preflight settings before starting. A partial map that swaps toolheads
+  or a reported set of active extruders that disagrees with the applied map blocks the start.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
 - Camera on Windows: closing the camera of a U1 that has stopped sending pictures frees its connection at once. It
@@ -59,6 +63,10 @@
   filament matching module and the page's shared parts, as `Orca-UI-Foundation.txt` in its `.dist-info/licenses/`
   folder, next to `LICENSE`, `NOTICE.md` and the notices of the page's libraries. 0.46.0 shipped without it. The build
   stops when that licence or the page's notices are missing.
+
+### Changed
+- The plugin tab, store tile and release artwork use the new U1 Control icon. The integration diagrams
+  also show the new Spooler icon.
 
 ## [0.46.0] - 2026-12-28
 

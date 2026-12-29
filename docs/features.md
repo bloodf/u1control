@@ -74,7 +74,11 @@ The printer can change between them or after the handoff to OrcaSlicer.
 The ordinary print setup is for one upload. The bridge and printer agent check prepared G-code against a local
 record of the file, printer, toolheads and choices. The record expires after ten minutes. A second attempt, a
 different destination or a missing record requires slicing again for a new print setup. A file marked for storage
-only stays that way on the bridge.
+only stays that way on the bridge. Adding comments after the instructions does not change the destination or
+allow a start. If the destination is missing from a prepared file or ambiguous, the bridge refuses the upload.
+When the U1 reports which extruders are in use, the bridge and agent check that they match the map they sent.
+A partial map that swaps heads blocks a start after a multiACE reset and cannot be confirmed in **Files** or
+**Print again**.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
 from 1 minute to 72 hours. It turns off active heaters and writes the wait at the top of the G-code as short
@@ -294,8 +298,10 @@ in #225.
   preferences and cancellation once more before starting. This replaces a map left over from a print that
   never started. If the U1 still reports another map, nothing is started. **Send** stores the file without
   multiACE preparation, map, preferences, loading, swapping or a start command. The bridge signs the chosen
-  preferences and binds them to the selected address, confirmed ACE mode and exact export bytes. Slice again and confirm
-  the setup if you change preflight or switch ACE modes, or if the file has older metadata without a mode.
+  preferences together with the selected address, ACE mode, spool selection, colour tolerance and exact bytes
+  read before confirmation. Changing the file during setup invalidates that confirmation. Slice again and confirm
+  if you change preflight settings or ACE modes, or if the file has older metadata. Unlike ordinary print setup,
+  the signed multiACE instructions do not expire after one upload. Each Print still requires a fresh preflight.
   A disconnected or expired bridge Print request cannot later start a print.
 - U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting cannot
   be combined with this workflow: such a job is refused before anything is prepared. No chamber-wait,
