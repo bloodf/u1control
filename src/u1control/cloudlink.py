@@ -258,9 +258,10 @@ class Link:
                 self._heard_at, self.seen_at = _clock(), time.time()
 
     def _missed(self, sent):
-        """A request sent at `sent` got no answer in time: offline, unless the U1 was heard since."""
+        """A request sent at `sent` got no answer in time: offline, unless the U1 was heard since. Heard on the same
+        clock reading counts as before it: Windows' monotonic clock moves in 15.6 ms steps."""
         with self._state:
-            if self._heard_at is None or self._heard_at < sent:
+            if self._heard_at is None or self._heard_at <= sent:
                 self._offline = True
 
     def _check_account(self):

@@ -1554,7 +1554,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 self.screen_view_only = True
             raise PrinterError(tr("the printer's remote screen is set to view only; turn touches on in Settings > Firmware"))
 
-    def cmd_print_file(self, path, extruder_map=None, revision=None):
+    def cmd_print_file(self, path, extruder_map=None, revision=None, bed_level=None):
         """Start a file already on the U1. A toolhead map other than the U1's own (map_left_over) starts only when
         the caller confirmed exactly that map (extruder_map: the page showed it in its question, U1-039)."""
         multiace_preflight.refuse_staged_reprint(path)
@@ -1574,6 +1574,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             if (not isinstance(live, list) or len(live) < 4 or live[:4] != extruder_map
                     or any(type(h) is not int or h not in range(u1.TOOLHEADS) for h in live[:4] + extruder_map)):
                 raise PrinterError(tr("The toolhead map changed or is unavailable. Check it before printing again."))
+        if type(bed_level) is not bool or view["options"].get("bed_level") is not bed_level:
+            raise PrinterError(tr("Auto bed leveling changed or is unavailable. Check it before printing again."))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
     def cmd_save_pa(self, head, *, expected_spool_id=..., expected_pa=..., expected_nozzle=...):

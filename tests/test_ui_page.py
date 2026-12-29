@@ -22,6 +22,10 @@ import u1  # noqa: E402
 
 NODE = os.environ.get("NODE") or shutil.which("node")
 RUNNER = os.path.join(ROOT, "ui", "tests", "page", "run.mjs")
+# Time for the whole page run, per scenario: it grows with the scenarios instead of a fixed total they outgrow. One
+# scenario takes about 1.1 s on the Linux runner and 2.7 s on the macOS one (WORKERS=1); each keeps its own limits
+# inside the page (until()'s 4 s, PAGE_STALL_MS).
+SECONDS_PER_SCENARIO = 4
 
 
 UNIT = os.path.join(ROOT, "ui", "tests", "unit")
@@ -71,13 +75,25 @@ class BuiltPage(unittest.TestCase):
             results = os.path.join(tmp, "results.json")
             env = {**os.environ, "PAGE": page, "RESULTS": results,
                    "EXT_GROUPS": json.dumps(extended.normalize_settings(fakes.ext_settings()))}
-            proc = subprocess.run([NODE, RUNNER], capture_output=True, text=True, timeout=600, env=env, cwd=os.path.join(ROOT, "ui"))
+            # Node writes UTF-8; Windows would decode with its ANSI code page and lose the whole output.
+            run = dict(capture_output=True, text=True, encoding="utf-8", env=env, cwd=os.path.join(ROOT, "ui"))
+            listed = subprocess.run([NODE, RUNNER], **{**run, "env": {**env, "LIST": "1"}}, timeout=120)
+            self.assertEqual(listed.returncode, 0, listed.stderr[-3000:])
+            names = json.loads(listed.stdout)
+            self.assertGreaterEqual(len(names), 31)
+            budget = SECONDS_PER_SCENARIO * len(names)
+            try:
+                proc = subprocess.run([NODE, RUNNER], **run, timeout=budget)
+            except subprocess.TimeoutExpired as e:   # which scenarios finished (POSIX hands back bytes even with text=True)
+                out = [x.decode("utf-8", "replace") if isinstance(x, bytes) else x or "" for x in (e.stdout, e.stderr)]
+                self.fail("page scenarios still running after %d s (%d scenarios):\n" % (budget, len(names))
+                          + out[0][-3000:] + out[1][-2000:])
             failed = "\n".join(l for l in proc.stdout.splitlines() if l.startswith("FAIL") or l.startswith("     "))
             self.assertEqual(proc.returncode, 0, failed[-6000:] + "\n" + proc.stdout[-1500:] + proc.stderr[-3000:])
             self.assertIn("PASS", proc.stdout)
             with open(results, encoding="utf-8") as f:
                 done = json.load(f)
-            self.assertGreaterEqual(len(done), 31)
+            self.assertEqual(sorted(r["name"] for r in done), sorted(names))   # every scenario listed ran, once
             self.assertTrue(all(r["ok"] for r in done))
 
 

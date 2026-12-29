@@ -12,10 +12,11 @@ RU = {
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "При внешней настройке печати отправка через U1 Control отключена. Используйте профиль прямого подключения по локальной сети и отключите агенты принтера.",
     "Could not check the active print. Try again when the U1 reports its status.": "Не удалось проверить текущую печать. Повторите попытку, когда U1 сообщит о своём состоянии.",
     "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Файл %s используется. Прежде чем менять файл или его папки, дождитесь окончания печати.",
+    "Auto bed leveling changed or is unavailable. Check it before printing again.": "Настройка автовыравнивания стола изменилась или недоступна. Проверьте её перед повторной печатью.",
+    "Could not verify this print setup. Slice the file again and check the printer and print options.": "Не удалось проверить настройки печати. Повторно нарежьте файл и проверьте принтер и параметры печати.",
     "The toolhead map changed or is unavailable. Check it before printing again.": "Карта головок изменилась или недоступна. Проверьте её перед повторной печатью.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 хранит карту головок %s от прежней настройки печати; запустите печать снова и подтвердите её или перезапустите U1, чтобы сбросить её',
     '%s is now at %s': '%s: новый адрес %s',
-    'U1 print setup already done for this G-code; nothing sent again': 'настройка печати U1 для этого G-code уже выполнена; повторно ничего не отправлено',
     'unknown top-cover fan %r': 'неизвестный вентилятор верхней крышки %r',
     'not supported by this firmware': 'не поддерживается этой прошивкой',
     'U1 Control — print setup': 'U1 Control — настройка печати',
@@ -271,7 +272,7 @@ RU = {
     "%s The start request was refused. Check this U1's status.": "%s Запрос на запуск печати отклонён. Проверьте состояние этого U1.",
     "%s The print start was not confirmed. Printing may already be in progress. Check this U1's status. If in doubt, do not repeat the request.": "%s Запуск печати не подтверждён. Возможно, печать уже идёт. Проверьте состояние этого U1. Если сомневаетесь, не повторяйте запрос.",
     'Settings not saved: another OrcaSlicer window is saving them. Try again.': 'Настройки не сохранены: другое окно OrcaSlicer сейчас их сохраняет. Повторите попытку.',
-    '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': 'Принтер %s занят (%s): OrcaSlicer сейчас отправляет файл. Если вы выбрали «Печать», принтер сам решит, запускать ли печать; проверьте «Файлы», когда он освободится',
+    "%s is busy (%s), so nothing was sent: OrcaSlicer sends straight to it here and could start the file as soon as it is free, without this print setup. Send it again when the U1 is free. With two or more printers in Settings > Printers, Print and Send go through U1 Control's print bridge, which stores a file for a busy U1 and never starts it": "Принтер %s занят (%s), поэтому ничего не отправлено: здесь OrcaSlicer отправляет напрямую на него и может запустить файл, как только он освободится, без этой настройки печати. Отправьте файл снова, когда U1 освободится. Если в разделе «Настройки > Принтеры» сохранено два принтера или больше, «Печать» и «Отправить» идут через мост печати U1 Control, который сохраняет файл для занятого U1 и никогда его не запускает",
     'another OrcaSlicer window keeps it': 'его удерживает другое окно OrcaSlicer',
     'that U1 was not among the ones found; search again': 'этого U1 нет среди найденных; повторите поиск',
     '%s answers at %s, not at its saved address %s. Move it there? It has an API key, so U1 Control sends the key to the new address only after you accept.': 'Принтер %s отвечает по адресу %s, а не по сохранённому адресу %s. Перенести его туда? У него есть ключ API, поэтому U1 Control отправит ключ на новый адрес только после вашего согласия.',
@@ -355,7 +356,7 @@ RU = {
     'For multiACE head preflight use the U1 Control print bridge or printer agent, then send again': 'Для предпроверки multiACE в режиме head используйте мост печати U1 Control или агент принтера, затем отправьте снова',
     'multiACE preflight is deferred to the upload; no filament was loaded and nothing started': 'Предпроверка multiACE отложена до загрузки файла; филамент не загружался и ничего не запущено',
     'invalid multiACE preparation metadata': 'недопустимые метаданные подготовки multiACE',
-    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": "%s была занята во время настройки печати, поэтому карта головок не отправлена: файл на U1, ничего не запущено; напечатайте его из раздела «Файлы»",
+    "%s was busy during the print setup, so its print options and toolhead map were not sent: the file is on the U1 and nothing was started; print it from Files": "%s была занята во время настройки печати, поэтому параметры печати и карта головок не отправлены: файл на U1, ничего не запущено; напечатайте его из раздела «Файлы»",
     "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": "порт %d занят другой программой, поэтому мост печати U1 Control не может запуститься, а «Печать» и «Отправить» не доходят до U1; закройте эту программу и перезапустите OrcaSlicer",
     'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'принтер не ответил вовремя; возможно, он всё ещё выполняет команду. Проверьте его состояние, прежде чем повторять',
     'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s отправлен повторно, пока печатается предыдущая копия; текущая печать учитывается со своим расходом филамента, новая копия не отслеживается.',
@@ -447,6 +448,10 @@ RU.update({   # scheduled start (print setup)
         "запланированный запуск не работает с multiACE; выберите «Печатать сейчас». Ничего не отправлено",
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "в этом G-code уже задан запланированный запуск; нарежьте модель заново, чтобы выбрать время начала. Ничего не отправлено",
+    '%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to choose its toolheads and print options':
+        '%s была занята, когда вы подтвердили настройку печати, поэтому ничего не отправлено; отправьте снова, когда она освободится, чтобы выбрать головки и параметры печати',
+    '%s was busy when you confirmed the print setup: the file is sent without print options or a toolhead map, and nothing is started; print it from Files':
+        '%s была занята, когда вы подтвердили настройку печати: файл отправлен без параметров печати и карты головок, ничего не запущено; напечатайте его из раздела «Файлы»',
 })
 
 RU.update({   # recording an unconfirmed use by hand (usage_book)

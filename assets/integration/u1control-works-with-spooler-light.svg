@@ -4,18 +4,71 @@
 <g id="rect-1"><rect x="0" y="0" width="1600" height="700" rx="0" fill="#FFFFFF"/></g>
 <g id="rect-2"><rect x="64" y="64" width="656" height="256" rx="24" fill="#F6F7FB" stroke="#ACB2BD" stroke-width="1"/></g>
 <g id="rect-3"><rect x="880" y="64" width="656" height="256" rx="24" fill="#F6F7FB" stroke="#ACB2BD" stroke-width="1"/></g>
-<g id="brand-symbol-5"><svg x="176" y="128" width="128" height="128" viewBox="0 0 256 256"><g id="symbol-4-control" fill="#14181F"><path d="M40 96H72V160A32 32 0 0 0 104 192H152A32 32 0 0 0 184 160V96H216V160A64 64 0 0 1 152 224H104A64 64 0 0 1 40 160Z"/></g>
-<g id="symbol-4-t1"><rect x="40" y="40" width="32" height="64" rx="8" fill="#FF997D"/></g>
-<g id="symbol-4-t2"><rect x="88" y="40" width="32" height="64" rx="8" fill="#F4CF78"/></g>
-<g id="symbol-4-t3"><rect x="136" y="40" width="32" height="64" rx="8" fill="#A99BFF"/></g>
-<g id="symbol-4-t4"><rect x="184" y="40" width="32" height="64" rx="8" fill="#78CFD5"/></g></svg></g>
+<g id="brand-symbol-5"><svg x="176" y="128" width="128" height="128" viewBox="0 0 128 128"><defs>
+  <linearGradient id="u1-enamel" x1=".22" x2=".78" y2="1">
+    <stop stop-color="#458dff"/><stop offset=".5" stop-color="#255ae3"/><stop offset="1" stop-color="#1d259f"/>
+  </linearGradient>
+  <linearGradient id="u1-rim" x2="0" y2="1">
+    <stop stop-color="#fff" stop-opacity=".43"/><stop offset=".4" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#0f145e" stop-opacity=".36"/>
+  </linearGradient>
+  <linearGradient id="u1-ice" x2=".25" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#adc9ff"/></linearGradient>
+  <linearGradient id="u1-signal" x2=".2" y2="1"><stop stop-color="#85fff3"/><stop offset="1" stop-color="#19dbb7"/></linearGradient>
+  <linearGradient id="u1-well" x2="0" y2="1"><stop stop-color="#0f145e"/><stop offset="1" stop-color="#1d259f"/></linearGradient>
+  <filter id="u1-lift" x="-40%" y="-40%" width="180%" height="200%" color-interpolation-filters="sRGB">
+    <feDropShadow dx="0" dy="4" stdDeviation="3.3" flood-color="#0f145e" flood-opacity=".38"/>
+    <feDropShadow dx="0" dy="1.2" stdDeviation=".35" flood-color="#0f145e" flood-opacity=".28"/>
+  </filter>
+</defs>
+<rect width="128" height="128" rx="30" fill="url(#u1-enamel)"/>
+<rect x="1" y="1" width="126" height="126" rx="29" fill="none" stroke="url(#u1-rim)" stroke-width="1.5"/>
+<g filter="url(#u1-lift)" fill="#fff" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(21 26)">
+  <path d="M0 5Q0 0 5 0H13Q18 0 18 5V28Q18 31 16 33L11 40Q9 43 7 40L2 33Q0 31 0 28Z" fill="url(#u1-ice)"/>
+  <rect width="18" height="26" rx="5" fill="#fff"/>
+</g>
+<g transform="translate(44 42)">
+  <path d="M0 5Q0 0 5 0H13Q18 0 18 5V28Q18 31 16 33L11 40Q9 43 7 40L2 33Q0 31 0 28Z" fill="url(#u1-signal)"/>
+  <rect width="18" height="26" rx="5" fill="#85fff3"/>
+</g>
+<g transform="translate(67 26)">
+  <path d="M0 5Q0 0 5 0H13Q18 0 18 5V28Q18 31 16 33L11 40Q9 43 7 40L2 33Q0 31 0 28Z" fill="url(#u1-ice)"/>
+  <rect width="18" height="26" rx="5" fill="#fff"/>
+</g>
+<g transform="translate(90 26)">
+  <path d="M0 5Q0 0 5 0H13Q18 0 18 5V28Q18 31 16 33L11 40Q9 43 7 40L2 33Q0 31 0 28Z" fill="url(#u1-ice)"/>
+  <rect width="18" height="26" rx="5" fill="#fff"/>
+</g>
+<path d="M26 81V85Q26 98 39 98H89Q102 98 102 85V81" stroke="url(#u1-ice)" stroke-width="12" fill="none"/>
+</g></svg></g>
 <g id="wordmark-6"><text data-text="u1control" fill="#14181F" font-family="Outfit" font-size="64"><tspan x="328" y="216" font-weight="700">u1</tspan><tspan x="387" y="216" font-weight="300">control</tspan></text></g>
-<g id="rect-7"><!--spooler-logo--><svg x="1016" y="128" width="128" height="128" viewBox="0 0 256 256"><rect x="0" y="0" width="256" height="256" rx="32" fill="#14181F"/><g fill="none" stroke-linecap="round" stroke-linejoin="round">
-<path d="M188.36 107.66A77 77 0 1 1 116 57H216M201 42L216 57L201 72" stroke="#A99BFF" stroke-width="16"/>
-<path d="M85.59 103.59A43 43 0 0 1 146.41 103.59" stroke="#78CFD5" stroke-width="14"/>
-<path d="M157.53 122.87A43 43 0 0 1 127.13 175.53" stroke="#F4CF78" stroke-width="14"/>
-<path d="M104.87 175.53A43 43 0 0 1 74.47 122.87" stroke="#FF997D" stroke-width="14"/>
-<circle cx="116" cy="134" r="14" stroke="#F6F7FB" stroke-width="10"/>
+<g id="rect-7"><!--spooler-logo--><svg x="1016" y="128" width="128" height="128" viewBox="0 0 128 128"><defs>
+  <linearGradient id="enamel" x1=".22" x2=".78" y2="1">
+    <stop stop-color="#fd65a0"/><stop offset=".5" stop-color="#d32373"/><stop offset="1" stop-color="#870553"/>
+  </linearGradient>
+  <linearGradient id="rim" x2="0" y2="1">
+    <stop stop-color="#fff" stop-opacity=".43"/><stop offset=".4" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#51083a" stop-opacity=".36"/>
+  </linearGradient>
+  <linearGradient id="ice" x2=".25" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#ffb8dd"/></linearGradient>
+  <linearGradient id="signal" x2=".2" y2="1"><stop stop-color="#ffee97"/><stop offset="1" stop-color="#ffaf53"/></linearGradient>
+  <linearGradient id="well" x2="0" y2="1"><stop stop-color="#51083a"/><stop offset="1" stop-color="#870553"/></linearGradient>
+  <filter id="lift" x="-40%" y="-40%" width="180%" height="200%" color-interpolation-filters="sRGB">
+    <feDropShadow dx="0" dy="4" stdDeviation="3.3" flood-color="#51083a" flood-opacity=".38"/>
+    <feDropShadow dx="0" dy="1.2" stdDeviation=".35" flood-color="#51083a" flood-opacity=".28"/>
+  </filter>
+</defs>
+<rect width="128" height="128" rx="30" fill="url(#enamel)"/>
+<rect x="1" y="1" width="126" height="126" rx="29" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+<g filter="url(#lift)" fill="#fff" stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(-23 64 64)">
+<ellipse cx="80" cy="62" rx="25" ry="41" fill="url(#ice)"/>
+<path d="M47 28H78C106 28 106 96 78 96H47Z" fill="url(#signal)"/>
+<path d="M65 30C86 38 86 86 65 94M74 30C95 38 95 86 74 94" fill="none" stroke="#870553" stroke-width="3" opacity=".43"/>
+<ellipse cx="48" cy="62" rx="27" ry="41" fill="url(#ice)"/>
+<ellipse cx="44" cy="61" rx="24" ry="40"/>
+<ellipse cx="44" cy="61" rx="12" ry="20" fill="url(#well)"/>
+<path d="M41 42C29 47 29 75 41 80C45 74 46 53 41 42" fill="#d32373"/>
+</g>
+<path d="M92 56Q94 63 93 74V86Q93 98 105 98H109" fill="none" stroke="url(#signal)" stroke-width="7"/>
 </g></svg><rect x="1016" y="128" width="128" height="128" rx="16" stroke="#ACB2BD" stroke-width="2" fill="none"/><!--/spooler-logo--></g>
 <g id="text-8"><text data-text="Spooler" fill="#14181F" font-family="Outfit" font-weight="400" font-size="64" xml:space="preserve"><tspan x="1176" y="216">Spooler</tspan></text></g>
 <g id="icon-link-10"><svg xmlns="http://www.w3.org/2000/svg" x="768" y="160" width="64" height="64" viewBox="0 0 24 24" fill="none" color="#806600" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g id="link-9-link"><path d="M10 8L12 6A4 4 0 0 1 18 12L16 14M14 16L12 18A4 4 0 0 1 6 12L8 10M8 16L16 8"/></g></svg></g>

@@ -205,7 +205,7 @@ class GatewayTests(GatewayCase):
         self.assertEqual(snapcloud.data_dirs("darwin", {"HOME": "/h"}),
                          ["/h/Library/Application Support/Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("win32", {"APPDATA": r"C:\h\AppData\Roaming"}),
-                         [os.path.join(r"C:\h\AppData\Roaming", "Snapmaker_Orca")])
+                         [r"C:\h\AppData\Roaming\Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h"}), ["/h/.config/Snapmaker_Orca"])
         self.assertEqual(snapcloud.data_dirs("linux", {"HOME": "/h", "XDG_CONFIG_HOME": "/x"}), ["/x/Snapmaker_Orca"])
 
@@ -692,11 +692,13 @@ class CloudPrintTests(unittest.TestCase):
         self.assertTrue(self.ns["bridge_wanted"](self.store.effective()))
 
     def test_a_u1_the_print_setup_named_still_gets_it(self):
+        from test_u1control import SAMPLE
         self.store.update({"printers": [{"name": "Bench", "host": self.fake.host, "api_key": ""}]})
-        with open(self.path, "a", newline="") as f:   # as print setup leaves it: the map was sent (U1-026)
-            f.write("\n" + self.ns["agent"].SETUP_DONE + "\n")
-        with mock.patch.object(self.ns["bridge"], "routed_host", lambda path, key: self.fake.host), \
-                mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
+        folder = os.path.join(self.ns["_storage"](), self.ns["JOBS_DIR"])
+        with open(self.path, "w", newline="") as f:
+            route = self.ns["bridge"].route_line(self.fake.host, self.ns["bridge_key"]())
+            f.write(fakes.prepared_job(self.ns["agent"], folder, SAMPLE + "\n" + route, self.fake.host, self.fake.status()))
+        with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
             self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
         self.assertEqual(self.fake.started, ["part.gcode"])
 

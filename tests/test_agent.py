@@ -36,6 +36,41 @@ def view(**kw):
             "fan": 0.5, "filename": "a.gcode", "layer": 3, "total_layers": 10, "light": True, **kw}
 
 
+class AppliedPreferencesTests(unittest.TestCase):
+    def applied(self, **task):
+        return agent.applied(u1.summarize({"print_task_config": {"extruder_map_table": [1, 0, 2, 3], **task}}),
+                             {0: 1, 1: 0}, self.prefs)
+
+    def test_used_extruders_must_match_the_map_when_reported(self):
+        self.prefs = {}
+        self.assertTrue(self.applied())   # older firmware
+        for bits in ([True, True, False, False], [1, 1, 0, 0]):
+            self.assertTrue(self.applied(extruders_used=bits))
+        for bits in ([0, 0, 0, 1], [1, 1], [1, 1, 0, 2], [1, 1, 0, "0"], None):
+            self.assertFalse(self.applied(extruders_used=bits), bits)
+
+    def test_unload_requires_the_exact_four_reported_heads(self):
+        self.prefs = {"unload_when_done": True}
+        for bits in ([True, True, False, False], [1, 1, 0, 0]):
+            self.assertTrue(self.applied(end_unload_filament=bits))
+        for bits in ([0, 0, 0, 1], [1, 1], [1, 1, 0, 0, 0], [1, 1, 0, 2], [1, 1, 0, "0"], None):
+            self.assertFalse(self.applied(end_unload_filament=bits), bits)
+        self.prefs["unload_when_done"] = False
+        self.assertTrue(self.applied(end_unload_filament=[0] * 4))
+        self.assertFalse(self.applied(end_unload_filament=[]))
+        self.assertFalse(self.applied())
+
+    def test_flow_requires_only_the_values_sent(self):
+        self.prefs = {"flow_calibrate": True, "flow_calibrate_heads": []}
+        self.assertTrue(self.applied(flow_calibrate=False, flow_calib_extruders=[1] * 4))
+        self.assertFalse(self.applied(flow_calibrate=True, flow_calib_extruders=[]))
+        self.assertFalse(self.applied(flow_calibrate=None, flow_calib_extruders=[0] * 4))
+        self.prefs["flow_calibrate_heads"] = [0, 1]
+        self.assertTrue(self.applied(flow_calibrate=True, flow_calib_extruders=[1, 1, 0, 0]))
+        for bits in ([0, 0, 1, 1], [1, 1], [1, 1, 0, 0, 0], [2, 1, 0, 0], None):
+            self.assertFalse(self.applied(flow_calibrate=True, flow_calib_extruders=bits), bits)
+
+
 class PushTests(unittest.TestCase):
     def test_print_dialog_flags(self):
         p = agent.push_status(view())["print"]
@@ -378,12 +413,29 @@ class FakeJobTests(unittest.TestCase):
 
     def test_marked_gcode_follows_the_map_the_print_setup_sent(self):
         # Owner 2026-12-09 (review r1 #14): no second script; the U1's held map is what prints and gets booked
-        with open(self.path, "a", newline="") as f:
-            f.write("\n" + agent.SETUP_DONE + "\n")
         self.fake.task["extruder_map_table"] = [3, 0, 2, 1] + [0] * 28
+        text = fakes.prepared_job(agent, self.work, SAMPLE, self.client.address, self.fake.status(),
+                                  bridged=False, mapping={0: 3, 1: 0})
+        pathlib.Path(self.path).write_text(text, newline="")
         job = self.run_job(ams="[1, 1]")
         self.assertEqual((job["script"], job["mapping"]), ("", {0: 3, 1: 0}))
         self.assertEqual([k for k, _ in self.fake.order], ["upload", "start"])
+
+    def test_marked_file_needs_the_same_heads_map_and_settings_and_is_single_use(self):
+        for field, value in (("auto_bed_leveling", True), ("extruder_map_table", [1, 0, 2, 3]),
+                             ("filament_type", ["PETG"] * 4)):
+            self.fake.task = {**fakes.task_config(), "extruder_map_table": [0, 1, 2, 3]}
+            text = fakes.prepared_job(agent, self.work, SAMPLE, self.client.address, self.fake.status(),
+                                      bridged=False, mapping={0: 0, 1: 1}, prefs={"bed_level": False})
+            pathlib.Path(self.path).write_text(text, newline="")
+            old = self.fake.task[field]
+            self.fake.task[field] = value
+            with self.assertRaises(agent.JobError):
+                self.run_job()
+            self.fake.task[field] = old
+            with self.assertRaises(agent.JobError):
+                self.run_job()
+        self.assertEqual(self.fake.order, [])
 
     def test_print_maps_fixes_uploads_then_sets_options_then_starts(self):
         job = self.run_job()
@@ -401,6 +453,41 @@ class FakeJobTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.work), [])                            # work file removed
         with open(self.path) as f:
             self.assertEqual(f.read(), SAMPLE)                                 # OrcaSlicer's file untouched
+
+    def test_preflight_read_busy_even_without_multiace(self):
+        idle = self.fake.status()
+        self.fake.state = "printing"
+        with mock.patch.dict(OPTIONS, multiace_preflight=True), \
+                mock.patch.object(self.client, "query", side_effect=[idle, self.fake.status(), idle]):
+            with self.assertRaisesRegex(agent.JobError, "busy"):
+                self.run_job()
+        self.assertEqual(self.fake.order, [])
+
+    def test_later_comments_do_not_hide_storage_only(self):
+        with open(self.path, "a") as f:
+            f.write("\n" + agent.STORED_ONLY + "\n" + "; later comment\n" * 250)
+        with self.assertRaisesRegex(agent.JobError, "busy"):
+            self.run_job()
+        self.assertEqual(self.fake.order, [])
+
+    def test_reformatted_storage_route_and_setup_cannot_be_printed_as_plain_gcode(self):
+        for marker in (agent.STORED_ONLY, agent.SETUP_DONE, agent.SETUP_SENT, agent.bridge.ROUTE, agent.bridge.PREFLIGHT):
+            for prefix in (" ; ", "\t;\t", ";  ", ";"):
+                with self.subTest(marker=marker, prefix=prefix):
+                    pathlib.Path(self.path).write_text(SAMPLE + "\n" + prefix + marker[2:] + "\n")
+                    with self.assertRaises(agent.JobError):
+                        self.run_job()
+                    if marker in (agent.bridge.ROUTE, agent.bridge.PREFLIGHT):
+                        with self.assertRaises(agent.JobError):
+                            agent.send_job(self.client, self.path, "saved", 1, OPTIONS, "dev", self.work)
+                    self.assertEqual(self.fake.order, [])
+
+    def test_stored_only_job_cannot_be_started_by_the_agent(self):
+        with open(self.path, "a") as f:
+            f.write("\n" + agent.STORED_ONLY + "\n")
+        with self.assertRaisesRegex(agent.JobError, "busy"):
+            self.run_job()
+        self.assertEqual(self.fake.order, [])
 
     def test_busy_printer_gets_nothing(self):
         self.fake.state = "printing"
@@ -442,6 +529,61 @@ class FakeJobTests(unittest.TestCase):
                     self.run_job()
                 self.assertEqual([k for k, _ in self.fake.order], ["upload"])   # no options, no start
                 self.assertEqual(os.listdir(self.work), [])
+
+    def test_changed_ace_routing_during_upload_starts_nothing_without_preflight(self):
+        from test_multiace_nozzle import ace_status
+        upload = self.client.upload
+        for change in ("mode", "source"):
+            self.fake.extra["ace"] = ace_status(mode="head")
+
+            def reroute(*args, **kw):
+                result = upload(*args, **kw)
+                if change == "mode":
+                    self.fake.extra["ace"]["mode"] = "multi"
+                else:
+                    self.fake.extra["ace"]["head_source"]["0"]["slot"] = 2
+                return result
+            with self.subTest(change=change), mock.patch.object(self.client, "upload", reroute):
+                with self.assertRaisesRegex(agent.JobError, "multiACE"):
+                    self.run_job()
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "upload"])
+
+    def test_wrong_used_extruders_after_the_script_starts_nothing(self):
+        apply = fakes.apply_print_script
+
+        def wrong_heads(task, script):
+            apply(task, script)
+            task["extruders_used"] = [False, False, False, True]
+        with mock.patch.object(fakes, "apply_print_script", wrong_heads):
+            with self.assertRaisesRegex(agent.JobError, "verify this print setup"):
+                self.run_job(ams="[0, 1]")
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "gcode"])
+
+    def test_wrong_level_after_the_script_starts_nothing(self):
+        apply = fakes.apply_print_script
+
+        def ignore_level(task, script):
+            apply(task, script)
+            task["auto_bed_leveling"] = True
+        with mock.patch.object(fakes, "apply_print_script", ignore_level):
+            with self.assertRaisesRegex(agent.JobError, "verify this print setup"):
+                self.run_job()
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "gcode"])
+
+    def test_busy_refusal_consumes_the_setup_for_send_and_print(self):
+        for action in ("Send", "Print"):
+            text = fakes.prepared_job(agent, self.work, SAMPLE, self.client.address, self.fake.status(), bridged=False)
+            pathlib.Path(self.path).write_text(text, newline="")
+            self.fake.state = "printing"
+            with self.assertRaises(agent.JobError):
+                if action == "Send":
+                    agent.send_job(self.client, self.path, "a", 1, OPTIONS, "0.10.0", self.work)
+                else:
+                    self.run_job()
+            self.fake.state = "standby"
+            with self.assertRaisesRegex(agent.JobError, "verify this print setup"):
+                self.run_job()
+        self.assertEqual(self.fake.order, [])
 
     def test_cancel_after_the_options_starts_nothing(self):
         with self.assertRaises(agent.Cancelled):
@@ -485,6 +627,9 @@ class PluginAgentTests(unittest.TestCase):
         self.addCleanup(self.fake.close)
         self.orca = fakes.install_orca()
         self.ns = fakes.load_wheel(self.artifact)
+        # A fresh storage folder is a new install: its setup guide (test_wizard) would open a second later and count
+        # as a print setup window on a slow machine.
+        self.ns["GUIDE_AFTER_INSTALL"] = False
         self.ns["U1Control"]().register_capabilities()
         self.agent = self.ns["U1Agent"]()
         self.addCleanup(fakes.unload_page, self, self.ns)
@@ -640,6 +785,7 @@ class PluginAgentTests(unittest.TestCase):
         self.assertEqual(len(windows), 1)                                  # first print: auto shows it
         data = json.loads(re.search(r'id="u1-boot">(.*?)</script>', windows[0].html, re.S).group(1))["data"]
         self.assertEqual(data["map"], {"0": 0, "1": 1})                    # starts from OrcaSlicer's slots
+        self.assertIs(data["busy_refused"], True)
         self.assertEqual(data["printer"]["busy"], False)
         self.assertEqual(data["printer"]["doing"], ["", "standby"])   # what the U1 does, for the busy banner
         self.assertTrue(data["remember"])
@@ -694,6 +840,89 @@ class PluginAgentTests(unittest.TestCase):
         self.answer({"cancelled": True})
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_CANCELED"])
         self.assertEqual(self.fake.order, [])
+
+    def test_print_setup_confirmed_while_it_showed_the_u1_busy_starts_nothing(self):
+        """The window showed the U1 busy (options off and locked) when it was confirmed; free again now, the printer
+        agent's Print would have sent the saved options and started it: nothing is uploaded, sent or started."""
+        self.answer({"map": {}, "prefs": {"bed_level": True, "flow_calibrate": True}, "purifier": "auto", "shown_busy": True})
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+        self.assertEqual((self.fake.order, self.fake.scripts, self.fake.started), ([], [], []))
+        self.assertIn("was busy when you confirmed the print setup", self.updates[-1][2])
+        self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "shown_busy": False})
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)   # confirmed while idle: as before
+        self.assertIn("BED_LEVEL=1", self.fake.scripts[-1])
+
+    def test_enabling_preflight_during_the_agent_dialog_refuses_the_job(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.setting(multiace_preflight=False)
+        self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
+        create = self.orca.host.ui.create_window
+
+        def toggle(*args, **kw):
+            self.setting(multiace_preflight=True)
+            return create(*args, **kw)
+        self.orca.host.ui.create_window = toggle
+        self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+        self.assertIn("multiACE", self.updates[-1][2])
+        self.assertEqual(self.fake.order, [])
+
+    def test_enabling_preflight_during_agent_upload_stops_before_script(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.setting(multiace_preflight=False)
+        self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto"})
+        upload = self.fake.parse_upload
+
+        def toggle(*args):
+            self.setting(multiace_preflight=True)
+            return upload(*args)
+        with mock.patch.object(self.fake, "parse_upload", toggle):
+            self.assertNotEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
+        self.assertIn("multiACE", self.updates[-1][2])
+        self.assertEqual([k for k, _ in self.fake.order], ["upload"])
+
+    def test_another_window_enables_preflight_during_agent_upload(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.setting(multiace_preflight=False)
+        self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto"})
+        store = self.ns["get_store"](self.agent)
+        upload = self.fake.parse_upload
+
+        def toggle(*args):
+            type(store)(store.path).update({"multiace_preflight": True})
+            return upload(*args)
+        with mock.patch.object(self.fake, "parse_upload", toggle):
+            self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+        self.assertIn("multiACE", self.updates[-1][2])
+        self.assertEqual([k for k, _ in self.fake.order], ["upload"])
+        self.assertTrue(type(store)(store.path).effective()["multiace_preflight"])
+        self.assertFalse(store.effective()["multiace_preflight"])
+
+    def test_with_multiace_a_print_setup_shown_busy_starts_nothing_either(self):
+        """multiACE routing, its preflight off or on: the window showed the U1 busy, so nothing is uploaded, sent or
+        started; busy again by the check after the window, the same."""
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        for preflight in (False, True):
+            self.setting(multiace_preflight=preflight)
+            with self.subTest(preflight=preflight):
+                self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "shown_busy": True})
+                self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+                self.assertIn("was busy when you confirmed the print setup", self.updates[-1][2])
+                self.assertEqual((self.fake.order, self.fake.scripts, self.fake.started), ([], [], []))
+                windows = self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "shown_busy": False})
+                real = self.fake.status
+
+                def busy_after_the_window():
+                    return {**real(), "print_stats": {**real()["print_stats"], "state": "printing"}} if windows else real()
+                self.fake.status = busy_after_the_window
+                try:
+                    self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+                finally:
+                    self.fake.status = real
+                self.assertEqual((self.fake.order, self.fake.scripts, self.fake.started), ([], [], []))
 
     def test_print_setup_warnings_must_be_acknowledged(self):
         self.answer({"map": {"0": 2}, "prefs": {}, "purifier": "auto", "acknowledged": []})   # T3 is empty

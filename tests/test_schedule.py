@@ -135,8 +135,15 @@ class Pipeline(guard.Base):
     def test_a_u1_that_turned_busy_stores_the_file_without_a_wait(self):
         printer = guard.Printer()
         result, writes = self.route(printer, after_window=lambda: printer.__dict__.update(state="printing"))
+        self.assertEqual((result.status, writes), ("failure", []))
+        self.assertIn("so nothing was sent", result.message)
+        self.assertNotIn("script", printer.calls)
+        printer = guard.Printer()
+        result, writes = self.route(printer, bridged=True, after_window=lambda: printer.__dict__.update(state="printing"))
         self.assertEqual(result.status, "success", result.message)
         self.assertFalse(gcode.has_schedule(writes[-1]))
+        self.assertTrue(guard.agent.stored_only(writes[-1]))
+        self.assertNotIn("script", printer.calls)
 
 
 class Agent(guard.Base):

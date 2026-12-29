@@ -1739,8 +1739,8 @@ BRIDGE_DOWN = "U1 Control's print bridge is not running (%s), so Print and Send 
               "and allow its network access"
 
 
-SETUP_SKIPPED = ("%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and "
-                 "nothing was started; print it from Files")
+SETUP_SKIPPED = ("%s was busy during the print setup, so its print options and toolhead map were not sent: the file is "
+                 "on the U1 and nothing was started; print it from Files")
 PORT_TAKEN = ("another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach "
               "the U1; close that program, then restart OrcaSlicer")
 CLOUD_ROUTE = snapcloud.HOST + "/"   # bridge.route_line scope for the account's U1
@@ -1763,8 +1763,12 @@ MULTIACE_BRIDGE_REQUIRED = "For multiACE head preflight use the U1 Control print
 MULTIACE_DEFERRED = "multiACE preflight is deferred to the upload; no filament was loaded and nothing started"
 
 
-BUSY_DIRECT = ("%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it "
-               "starts it; check Files when it is free")
+# OrcaSlicer's own upload to the preset's U1: Upload and Upload and Print look alike to the print setup, and the
+# printer may start it once free during the upload, so a busy U1 gets nothing on that route.
+BUSY_DIRECT = ("%s is busy (%s), so nothing was sent: OrcaSlicer sends straight to it here and could start the file as "
+               "soon as it is free, without this print setup. Send it again when the U1 is free. With two or more "
+               "printers in Settings > Printers, Print and Send go through U1 Control's print bridge, which stores a "
+               "file for a busy U1 and never starts it")
 
 
 UPLOAD_TIMEOUT = 15 * 60   # seconds U1 Control's own upload to a picked printer may take

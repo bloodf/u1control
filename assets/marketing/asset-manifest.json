@@ -1,100 +1,100 @@
 {
-  "about": "U1 Control marketing images. Sources are the native originals, kept unchanged; exports are made by scripts/render_images.py. The screenshots inside are mock previews of the built page with fake data, not captures from OrcaSlicer. Entries marked frozen (the Portuguese images) are no longer re-rendered; their bytes and hash describe the committed files.",
+  "about": "U1 Control marketing images. Native artwork and app bar icons updated on 2026-12-28. Exports use scripts/render_images.py and preserve the original mock previews. The screenshots inside are mock previews of the built page with fake data, not captures from OrcaSlicer. Entries marked frozen (the Portuguese images) are no longer re-rendered; their bytes and hash describe the committed files.",
   "sources": [
     {
       "file": "assets/marketing/source/u1control-workshop-cover-en.png",
-      "bytes": 1676343,
-      "sha256": "2db619117e75c3e700051f91fdf37c4cf44c24afcede95acbe3e4967ff60da98"
+      "bytes": 1427178,
+      "sha256": "d76e5bc1fb1313fd6ff742878370047e039bed59617b66bfde2b0f85f50d3615"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-01-setup-en.png",
-      "bytes": 1641581,
-      "sha256": "a6b91924fa18216f651ba1358f505382ceeb526c9083a798db87a57baf0e72de"
+      "bytes": 1420438,
+      "sha256": "d7dc198d3033bccc70dc1bdfcd06ea03308502c42533aa6519f41269c58a65d3"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-01-setup-pt-BR.png",
-      "bytes": 1653574,
-      "sha256": "d2a3acc8a33e40d89a7564d98afcfeaba3d1344ca1642ff5bfae2387d1a08a0a"
+      "bytes": 1403930,
+      "sha256": "120bf5c588ef70026f60e78575f3898a46aaed4c3bf77bf0315adcd48956101b"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-02-dashboard-en.png",
-      "bytes": 1673434,
-      "sha256": "f172e60bd1d1425cbf568d4f12ba4e4ac93c8e24aaf7136f4f178abe962db633"
+      "bytes": 1409613,
+      "sha256": "bb262dc189c0dde19280e941f0817b3e9080dff5c03a9f5d126cbfcd83284dbd"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-02-dashboard-pt-BR.png",
-      "bytes": 1704206,
-      "sha256": "67b623954040d1251c20d6342e3dec9f84a89ac64834cd652ece8be9623a06c5"
+      "bytes": 1453583,
+      "sha256": "c8b859b6082fdff9ce7222e28968e41e27599b5ac0443ddcdfa35d1fa0836b6c"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-03-filament-en.png",
-      "bytes": 1586174,
-      "sha256": "6f0659ea92b167e15686bb646fcc69dc64f6b49321739bc06ac136962de60e87"
+      "bytes": 1344734,
+      "sha256": "91712be330c98eac4e0fdb4890dde96bc83e28b5e017f4005bdbc6c25a3c8601"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-03-filament-pt-BR.png",
-      "bytes": 1689153,
-      "sha256": "7a6c53f852565c84afb62e3489cb119fab17f2d99f9504afe57f546ec6352b2e"
+      "bytes": 1440116,
+      "sha256": "79a0ce697d06fecd3e68a79ca71e80c7d69694476ce0fd8ed8330b0e3051465a"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-04-files-en.png",
-      "bytes": 1660361,
-      "sha256": "c2a6a046f9e7fc5868658960f9e49d1ecc1b91abbaee520c8cf24a5cac3ac77e"
+      "bytes": 1418742,
+      "sha256": "f8a01503e4f919e1bc838b90d0a19670c4b553511240f788620997ac24fd4f20"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-feature-04-files-pt-BR.png",
-      "bytes": 1667952,
-      "sha256": "c6883e9abf2732404fa8b24a20531748d5aca9ea68377d14f65d71e55a162ee3"
+      "bytes": 1417272,
+      "sha256": "1865781fc112a3ac151eccac6ccb647ef5d6a5714414d86d0d0ca266650ca0e3"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-hero-dark-en.png",
-      "bytes": 1693886,
-      "sha256": "be75adc562142de2c81897599b803f14bfb7b3926ac94af42a2550d7f4d4d83a"
+      "bytes": 1447049,
+      "sha256": "a93f88e16956690eb2a8355be87ce50f70b020072be37c19abde47263b638a04"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-hero-dark-pt-BR.png",
-      "bytes": 1722815,
-      "sha256": "11bbcc54cc35544034fc9239e26064eb8ff33cf9e1cc0424a22bb6fd4d863f9e"
+      "bytes": 1466236,
+      "sha256": "eaf674600bf5d5d4e6de05f704884a2ae2d980f7c621993129243183c83088a3"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-hero-light-en.png",
-      "bytes": 1545592,
-      "sha256": "d080a0f9011008a5e2cb7b2542f7f5d690575e1a157890f8d06f1ef41ddc3d69"
+      "bytes": 1306294,
+      "sha256": "8d20ffe501d7cd62d00a5269aada860a9a18b98c0ed14eeb00dfcbc2d451d839"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-hero-light-pt-BR.png",
-      "bytes": 1522651,
-      "sha256": "3cff864f63a2faa1c7ddc711eb24009c6d55a796dd01d9fb04d4c9f327ef92ef"
+      "bytes": 1280730,
+      "sha256": "20830bded5f0b53326f55ed1679f32af231f38d5b23f4241a314df821ee06670"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-main-pt-BR.png",
-      "bytes": 1636686,
-      "sha256": "000c0f2306c3f24e1936b53abf2a6412adfa0f7e6640ce52afedbdf899f9a365"
+      "bytes": 1394125,
+      "sha256": "45789468d24ca9b337b67727d2d12ea428e4d17f8247a2579cff5069b368ab57"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-main-square-en.png",
-      "bytes": 1758764,
-      "sha256": "1702bde48c5a1b8877d996acc7d4f62ecc23ba9b80642b435328ed8826286f53"
+      "bytes": 1512217,
+      "sha256": "6f7a6b7656883164c49c19a864e509b8a5e601d808e424cb8b984761ffb67561"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-main-square-pt-BR.png",
-      "bytes": 1841646,
-      "sha256": "6e9a5e6bf8e0072d121832e995eecc302eb62d11589978d738dd1792abb30a3b"
+      "bytes": 1606145,
+      "sha256": "0a132236a2e5791ca3ac1c6d76245aa344f8405d5aebfb89816562f8eb96547d"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-social-preview-en.png",
-      "bytes": 1698992,
-      "sha256": "b54bed4e4364bc1288d39109a776d5faaff62023cac2a3bef014ab15e93809da"
+      "bytes": 1435081,
+      "sha256": "7d926e8ba6dac38a2a73691665b39c941a7a21dd66d22718cb08c35d2565b664"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-social-preview-pt-BR.png",
-      "bytes": 1739902,
-      "sha256": "6c55c5990367d8d89a1c219cb96cb508424fd0eda500b0c058889298f43e5c65"
+      "bytes": 1489846,
+      "sha256": "2d219970eeb566a35e4ed553032651e9910b454215980f36e45bfcbcc69aa660"
     },
     {
       "file": "assets/marketing/source/u1control-workshop-tile.png",
-      "bytes": 1222954,
-      "sha256": "73fcff93399b56fe233617ae0229ca60daa3e5aed066a90a657dbb3654552ed9"
+      "bytes": 193044,
+      "sha256": "63e7ccb9d43aacaf58c51f041360a2df974b098ac652a4eedffedc36aac2edae"
     }
   ],
   "exports": [
@@ -102,9 +102,9 @@
       "file": "assets/orca-cloud/u1control-feature-01-setup-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1167474,
-      "sha256": "b51415873d348c4d8d8c98b85f8557cee51659db8e0656c3e7483b0e2f347d36",
-      "date": "2026-12-23",
+      "bytes": 1165306,
+      "sha256": "b18f05078c9717abad185297a1073d2cadac734d9d86c10225b21124241ca9d3",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-01-setup-en.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'setup' (dark, en) pasted inside the square at x=847 y=96, 681x657, corner radius 11",
       "use": "Orca Cloud gallery and README feature grid"
@@ -113,9 +113,9 @@
       "file": "assets/orca-cloud/u1control-feature-01-setup-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1129214,
-      "sha256": "667d49b9058fcbcce22e5af7a8c3bc25e062caaf469534fe8d2a3fb79c8d1cb7",
-      "date": "2026-11-19",
+      "bytes": 1125255,
+      "sha256": "4f8ae51ce6a5b172524776aced160edab589b1316d21efdf9c0a9a56525c50d5",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-01-setup-pt-BR.png",
       "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'setup' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x657, corner radius 11",
       "use": "Orca Cloud gallery and README feature grid",
@@ -125,22 +125,22 @@
       "file": "assets/orca-cloud/u1control-feature-02-dashboard-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1250278,
-      "sha256": "e9be2f80c96f320062b4b3a7c9e96f6861b11303970f285ea4d94dfab7417aa2",
-      "date": "2026-12-23",
+      "bytes": 1247428,
+      "sha256": "6b6b1dc2045a3e6c0dd93a94a722e8d500779e7a4872ee50918de36770b80881",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-02-dashboard-en.png",
-      "operation": "resized 1671x941 to 1600x900 (Lanczos); mock screenshot 'camera' (dark, en) pasted inside the square at x=847 y=96, 681x656, corner radius 11",
+      "operation": "resized 1671x941 to 1600x900 (Lanczos); mock screenshot 'camera' (dark, en) pasted inside the square at x=847 y=96, 681x656, corner radius 11; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud gallery and README feature grid"
     },
     {
       "file": "assets/orca-cloud/u1control-feature-02-dashboard-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1300596,
-      "sha256": "5722526fe95c8c8ed7932e34ce09bc7963e445e2507241037f2a9e742f407958",
-      "date": "2026-11-19",
+      "bytes": 1295016,
+      "sha256": "0ea03e8224a7a3376c76a107e3fda02c2be08eb44e212d434ac12b7961baa4d4",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-02-dashboard-pt-BR.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'camera' (dark, pt-BR) pasted inside the square at x=847 y=95, 681x658, corner radius 12",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'camera' (dark, pt-BR) pasted inside the square at x=847 y=95, 681x658, corner radius 12; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud gallery and README feature grid",
       "frozen": true
     },
@@ -148,22 +148,22 @@
       "file": "assets/orca-cloud/u1control-feature-03-filament-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1160773,
-      "sha256": "05873c16cb2c4f05f8978d0f76fa6bbeb867b1aa8fc019791acfc4382959f0d0",
-      "date": "2026-12-23",
+      "bytes": 1159424,
+      "sha256": "160bb379cdef0a452e199170f65075866f5e4d6c2cc9a360cabd3193d74e9288",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-03-filament-en.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'heads' (dark, en) pasted inside the square at x=847 y=96, 681x657, corner radius 12",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'heads' (dark, en) pasted inside the square at x=847 y=96, 681x657, corner radius 12; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud gallery and README feature grid"
     },
     {
       "file": "assets/orca-cloud/u1control-feature-03-filament-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1214890,
-      "sha256": "df60e6e2892ff40a89994595e04ccf16e08c7f27170cd0a99a280a55a1de4f7b",
-      "date": "2026-11-19",
+      "bytes": 1209812,
+      "sha256": "b307fba5a4b86a48b532ad748fb5f193d780cf47931c9fdc212c47339b5aa727",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-03-filament-pt-BR.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'heads' (dark, pt-BR) pasted inside the square at x=848 y=96, 680x656, corner radius 12",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'heads' (dark, pt-BR) pasted inside the square at x=848 y=96, 680x656, corner radius 12; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud gallery and README feature grid",
       "frozen": true
     },
@@ -171,22 +171,22 @@
       "file": "assets/orca-cloud/u1control-feature-04-files-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1163890,
-      "sha256": "f55e070194da38adca03e1344b6ac00078e018583d6c55c34f7299281a0b791c",
-      "date": "2026-12-23",
+      "bytes": 1161825,
+      "sha256": "7c70eab5f2b71ffedd007e5f69a80f28b111fe65507dfbc1139836c294f7bf40",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-04-files-en.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'files' (dark, en) pasted inside the square at x=847 y=96, 681x656, corner radius 13",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'files' (dark, en) pasted inside the square at x=847 y=96, 681x656, corner radius 13; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud gallery and README feature grid"
     },
     {
       "file": "assets/orca-cloud/u1control-feature-04-files-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1135268,
-      "sha256": "b855af521bb7d4759623b3a045216274ff859ea5c83559a4d7076b72fb44a09a",
-      "date": "2026-11-19",
+      "bytes": 1130765,
+      "sha256": "b39529a500f15c46d6d98614d4f3c070743c9127ecf94419a8e612f0030f7fbf",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-feature-04-files-pt-BR.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'files' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x657, corner radius 11",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'files' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x657, corner radius 11; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud gallery and README feature grid",
       "frozen": true
     },
@@ -194,55 +194,55 @@
       "file": "assets/orca-cloud/u1control-main-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1189802,
-      "sha256": "437823addaac7ad6ef378ff123d215b2223ce834b9974ab8aaa2370bcc3e0972",
-      "date": "2026-12-23",
+      "bytes": 1187488,
+      "sha256": "95424e27ef73147bf2ab3b86e62180e9845315c5a4f6d1dfd3f09aed3aa02d04",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-cover-en.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=847 y=96, 680x657, corner radius 12",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=847 y=96, 680x657, corner radius 12; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud main image"
     },
     {
       "file": "assets/orca-cloud/u1control-main-square-en.png",
       "width": 900,
       "height": 900,
-      "bytes": 823567,
-      "sha256": "b24e253c3a0d762dc924139ead829f43443781e387a7f1a0c7433c81e1697786",
-      "date": "2026-12-23",
+      "bytes": 821994,
+      "sha256": "cccecbcd6c8f1354d8023c6984a2fc01303c413eec49c7654efa2b64860df02f",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-main-square-en.png",
-      "operation": "resized 1254x1254 to 900x900 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=513 y=321, 357x359, corner radius 10",
+      "operation": "resized 1254x1254 to 900x900 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=513 y=321, 357x359, corner radius 10; app bar icon updated from the approved U1 Control artwork",
       "use": "Orca Cloud square image"
     },
     {
       "file": "assets/orca-cloud/u1control-tile.png",
       "width": 512,
       "height": 512,
-      "bytes": 192791,
-      "sha256": "58d83040ee34d7ded98cad51e83b0ed5d97d210be24a70701ab806d50eb82eac",
-      "date": "2026-12-23",
+      "bytes": 193044,
+      "sha256": "63e7ccb9d43aacaf58c51f041360a2df974b098ac652a4eedffedc36aac2edae",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-tile.png",
-      "operation": "resized 1254x1254 to 512x512 (Lanczos)",
+      "operation": "original PNG tile",
       "use": "store tile and plugin table icon"
     },
     {
       "file": "assets/readme/u1control-hero-dark-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1211522,
-      "sha256": "642d63ead91b6844d12145f56f34fefc0727183d5472fea36402a31facef8aba",
-      "date": "2026-12-23",
+      "bytes": 1209335,
+      "sha256": "4f46d4348ee44c952b7349359c0f676f69c7b8d060b249aac242b82e6eb84c2a",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-hero-dark-en.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=848 y=96, 680x656, corner radius 12",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=848 y=96, 680x656, corner radius 12; app bar icon updated from the approved U1 Control artwork",
       "use": "README hero"
     },
     {
       "file": "assets/readme/u1control-hero-dark-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1240779,
-      "sha256": "a139dda78663f3f46e07c6ecefaf747cdec5a12e54a95f9f9109cf4c4cd2771b",
-      "date": "2026-11-19",
+      "bytes": 1235450,
+      "sha256": "654402552abfc32c97f1241af46b1112d4e4e8deb2b5df33c522a17c6fa81cea",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-hero-dark-pt-BR.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x656, corner radius 11",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (dark, pt-BR) pasted inside the square at x=847 y=96, 681x656, corner radius 11; app bar icon updated from the approved U1 Control artwork",
       "use": "README hero",
       "frozen": true
     },
@@ -250,22 +250,22 @@
       "file": "assets/readme/u1control-hero-light-en.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1175112,
-      "sha256": "38028173207cc6bd249f89cda67aebf8100da7dd243c466a0c7721bf6fde1bad",
-      "date": "2026-12-23",
+      "bytes": 1172042,
+      "sha256": "a93eb79bd110e7750703a3865c1270546e469d2afc7fa1858a8d4d8c04a146a7",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-hero-light-en.png",
-      "operation": "resized 1671x941 to 1600x900 (Lanczos); mock screenshot 'dash' (light, en) pasted inside the square at x=847 y=96, 681x657, corner radius 13",
+      "operation": "resized 1671x941 to 1600x900 (Lanczos); mock screenshot 'dash' (light, en) pasted inside the square at x=847 y=96, 681x657, corner radius 13; app bar icon updated from the approved U1 Control artwork",
       "use": "README hero"
     },
     {
       "file": "assets/readme/u1control-hero-light-pt-BR.png",
       "width": 1600,
       "height": 900,
-      "bytes": 1185298,
-      "sha256": "b15145ad7d021686f706fbffc590154e7bbdeff87300494589b039b28b3f003d",
-      "date": "2026-11-19",
+      "bytes": 1179840,
+      "sha256": "f041bd3bcbfd47cdfb8b7e18c88d1f5f6e3cafcccd5f57b4e5da5f7af76ef103",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-hero-light-pt-BR.png",
-      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (light, pt-BR) pasted inside the square at x=847 y=95, 683x659, corner radius 12",
+      "operation": "resized 1672x941 to 1600x900 (Lanczos); mock screenshot 'dash' (light, pt-BR) pasted inside the square at x=847 y=95, 683x659, corner radius 12; app bar icon updated from the approved U1 Control artwork",
       "use": "README hero",
       "frozen": true
     },
@@ -273,22 +273,22 @@
       "file": "assets/readme/u1control-screenshot-dashboard-dark-en.png",
       "width": 1600,
       "height": 1662,
-      "bytes": 503882,
-      "sha256": "d1f03748e9df13aa2abeb88068a01dadf08d9546f57132ba11834fcfe3789e70",
-      "date": "2026-12-23",
+      "bytes": 504766,
+      "sha256": "650854f3f120bcb277e37ee5a2a7ecf3ebe0aaa979b73e67107bb7681d3f5e79",
+      "date": "2026-12-28",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
-      "operation": "mock screenshot 'wide' (dark, en), 1280x1330 CSS px at 1.25x",
+      "operation": "mock screenshot 'wide' (dark, en), 1280x1330 CSS px at 1.25x; app bar icon updated from the approved U1 Control artwork",
       "use": "README screenshot"
     },
     {
       "file": "assets/readme/u1control-screenshot-dashboard-dark-pt-BR.png",
       "width": 1600,
       "height": 1662,
-      "bytes": 550575,
-      "sha256": "021279389854d96461299139b9eb0a5b2acb38a13eafe8d43a1fe623d3e3b7b5",
-      "date": "2026-11-19",
+      "bytes": 548796,
+      "sha256": "d3795eb81a4120e807655855194e2bf97b847a92a39e8edebd02bda6d2d7fae3",
+      "date": "2026-12-28",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
-      "operation": "mock screenshot 'wide' (dark, pt-BR), 1280x1330 CSS px at 1.25x",
+      "operation": "mock screenshot 'wide' (dark, pt-BR), 1280x1330 CSS px at 1.25x; app bar icon updated from the approved U1 Control artwork",
       "use": "README screenshot",
       "frozen": true
     },
@@ -296,22 +296,22 @@
       "file": "assets/readme/u1control-screenshot-dashboard-light-en.png",
       "width": 1600,
       "height": 1662,
-      "bytes": 492843,
-      "sha256": "f3160725576420b546a75963c801f4f7c9a3a6e685848610cad7afa0cd9442ce",
-      "date": "2026-12-23",
+      "bytes": 493737,
+      "sha256": "1999ea5d257419a655988399ada4c8defa21603504edcb009fa4c3bb98ef3180",
+      "date": "2026-12-28",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
-      "operation": "mock screenshot 'wide' (light, en), 1280x1330 CSS px at 1.25x",
+      "operation": "mock screenshot 'wide' (light, en), 1280x1330 CSS px at 1.25x; app bar icon updated from the approved U1 Control artwork",
       "use": "README screenshot"
     },
     {
       "file": "assets/readme/u1control-screenshot-dashboard-light-pt-BR.png",
       "width": 1600,
       "height": 1662,
-      "bytes": 539692,
-      "sha256": "163c04de1cf15bb057e01e21aab9c045ff5e162dd1ce0e9a1b58e8ea6434085a",
-      "date": "2026-11-19",
+      "bytes": 537708,
+      "sha256": "81731c740b216dbdd23aa89a002848e669340d2c6aab546cc6de2c707dac350c",
+      "date": "2026-12-28",
       "source": "the built page (src/u1control/ui/app.html) with fake data",
-      "operation": "mock screenshot 'wide' (light, pt-BR), 1280x1330 CSS px at 1.25x",
+      "operation": "mock screenshot 'wide' (light, pt-BR), 1280x1330 CSS px at 1.25x; app bar icon updated from the approved U1 Control artwork",
       "use": "README screenshot",
       "frozen": true
     },
@@ -365,11 +365,11 @@
       "file": "assets/social/u1control-social-preview-en.png",
       "width": 1280,
       "height": 640,
-      "bytes": 763706,
-      "sha256": "00f11c788bcfb6eebe47b3052f13b7cc7e449a6d0111ad709f3594d7e2b9114d",
-      "date": "2026-12-23",
+      "bytes": 762703,
+      "sha256": "158e41fb3ae844823ac6aaf22698d6dea40a3802ffcc55e9acf7a52d60a4f1df",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-social-preview-en.png",
-      "operation": "resized 1774x887 to 1280x640 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=755 y=59, 474x470, corner radius 8",
+      "operation": "resized 1774x887 to 1280x640 (Lanczos); mock screenshot 'dash' (dark, en) pasted inside the square at x=755 y=59, 474x470, corner radius 8; app bar icon updated from the approved U1 Control artwork",
       "use": "GitHub social preview"
     }
   ]

@@ -2,9 +2,11 @@
 the other region gets a new broker session, a certificate ssl can't load is fetched again, and the print bridge's
 hang-up check works for any socket number. Fakes only: no printer, no Snapmaker Cloud."""
 
+import contextlib
 import http.client
 import json
 import os
+import selectors
 import shutil
 import ssl
 import sys
@@ -142,8 +144,11 @@ class BridgeHangUpTests(unittest.TestCase):
         return {"name": name}
 
     def test_a_socket_number_above_1023_is_not_a_hang_up(self):
-        # select.select refuses a descriptor >= FD_SETSIZE with ValueError: the check must not depend on it
-        with mock.patch("select.select", side_effect=ValueError("filedescriptor out of range in select()")):
+        # POSIX select.select refuses a descriptor >= FD_SETSIZE with ValueError: the check must not depend on it.
+        # Windows' select has no such limit and is what DefaultSelector uses there, so it stays real on Windows.
+        posix_limit = selectors.DefaultSelector is not selectors.SelectSelector
+        with (mock.patch("select.select", side_effect=ValueError("filedescriptor out of range in select()"))
+              if posix_limit else contextlib.nullcontext()):
             conn = http.client.HTTPConnection("127.0.0.1", self.server.port, timeout=10)
             self.addCleanup(conn.close)
             conn.request("POST", "/api/files/local", body=multipart((b"file", b"G1\n", b"a.gcode")),

@@ -44,16 +44,16 @@ class BusyPrintSetup(unittest.TestCase):
         self.assertEqual(Path(self.path).read_text(encoding="utf-8"), before)   # no overwrite before upload
         self.assertEqual(self.fake.scripts, [])
 
-    def test_another_name_on_a_busy_u1_says_the_printer_decides_about_starting(self):
-        """OrcaSlicer uploads it itself, and with Print it asks the U1 to print: what happens then is the printer's
-        call, so the message never says nothing is started."""
+    def test_another_name_on_a_busy_u1_is_refused_before_upload_too(self):
+        """OrcaSlicer could start the file once free even if the name is different."""
+        before = Path(self.path).read_bytes()
         self.fake.state = "printing"
         _, ns = self.load()
         result = ns["U1PrintSetup"]().execute(self.ctx("OctoPrint"))
-        self.assertEqual(result.status, "success", result.message)
-        self.assertNotIn("nothing is started", result.message)
-        self.assertIn("busy", result.message)
-        self.assertEqual(self.fake.scripts, [])
+        self.assertEqual(result.status, "failure", result.message)
+        self.assertIn("is busy (printing), so nothing was sent", result.message)
+        self.assertEqual(Path(self.path).read_bytes(), before)
+        self.assertEqual(self.fake.order, [])
 
     def test_settings_another_window_holds_never_fail_a_print_already_set_up(self):
         _, ns = self.load(answer={"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "remember": True})

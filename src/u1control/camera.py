@@ -16,6 +16,7 @@ import base64
 import contextlib
 import http.client
 import math
+import os
 import socket
 import struct
 import threading
@@ -43,6 +44,7 @@ MAX_NAL = 4 * 1024 * 1024
 MAX_FRAME = 8 * 1024 * 1024
 NO_START = 256 * 1024       # bytes without a single start code: not H.264
 STALL_S = 10.0              # s without a byte: the connection is dead
+WINDOWS = os.name == "nt"
 NO_FRAME_S = 15.0           # s of data without a picture: use the next source
 STEADY_S = 5.0              # a connection that played this long was good: reconnect at once
 RECONNECT_S = 0.5
@@ -399,6 +401,15 @@ class Source:
                 sock.shutdown(socket.SHUT_RDWR)   # ends a read that waits on a silent printer
             except OSError:
                 pass
+            if WINDOWS:
+                # Windows' shutdown does not wake that read; closing the handle does. sock.close() would not close it
+                # while http.client's file holds the socket, so detach() it: the socket object has no handle from
+                # then on and the reader's next call fails, never reaching a handle that was given out again. On
+                # POSIX closing would not wake the read and would open that race, so the shutdown is all it gets.
+                try:
+                    socket.close(sock.detach())
+                except OSError:
+                    pass
 
     def close(self):
         self.stop()

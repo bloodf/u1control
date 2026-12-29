@@ -1,11 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [0.47.0] - 2026-12-28
 
 ### Added
 - **Standby** on the Dashboard leaves an idle U1 online. Confirm a clear path before parking a toolhead.
-  The action switches off the heaters and chamber light, waits for motion to finish and checks motor release.
-  The Dashboard reports cooling and any steps it could not verify. (#304)
+  It turns off heaters and the chamber light, waits for motion after parking and before releasing enabled motors,
+  and checks the release. It checks for an idle printer at each step. The Dashboard shows **Parking…**, **Cooling**
+  or **Ready** and names any failed step (park, heaters, light, motors or state). (#304)
+
+  Hardware limits: Standby has been tested with simulated printers only, not on a real U1. Parking can home the
+  printer. The checks follow the Snapmaker 2.2.0 firmware source; another firmware build can report a reading
+  differently, and a missing or inconsistent reading blocks Standby or stops it before every step is done. The
+  firmware keeps control of the cooling fans, and parts can still be hot when the Dashboard shows Ready.
 
 ### Fixed
 - Tower diagnostics time each tool change in one window per printer. Resetting the readings also discards a change
@@ -14,6 +20,55 @@
 - SwapLess checks blind travel below printed parts and the full range of retraction on each toolhead. The in-part
   prime check rejects extra or misplaced primes. Print setup shows when a failed SwapLess check also rules out the
   in-part prime for that print. (#290)
+- A file sent to a busy U1 no longer looks as if it will level the bed when it is started later. The print setup showed
+  **Auto bed leveling** ticked but greyed out, yet a busy U1 refuses the print options and the file keeps neither them
+  nor the toolhead mapping. The U1 firmware also turns them off when a print ends. On a busy U1 the print setup now
+  shows them unticked, keeps your saved choices for when the U1 is idle, and says how to set leveling later. **Print**
+  on the Files page and **Print again** no longer say the print options stay as last set: the question shows what the
+  U1 reports for **Auto bed leveling** and offers **Printer print options**, which starts nothing and opens
+  **Settings > Printing > Printer print options**. Turn on **Auto bed leveling** there, then start the file again.
+  A print setup confirmed while it showed the U1 busy never sends the options or starts the file, even if the U1 is
+  free by the time the file goes out: through the print bridge or to another saved printer the file is stored and
+  never started. With multiACE head preflight enabled, this requires the bridge, which skips preparation. The same
+  holds when the U1 is busy only at the check right before the send. The bridge also keeps busy resends stored.
+- A busy U1 gets nothing when the printer preset points straight at it. OrcaSlicer uploads that file itself without
+  telling U1 Control whether you chose **Upload** or **Upload and Print**. The latter could start the file if the U1
+  became free during the upload, without the print setup's options or toolhead map. The window explains the refusal.
+  OrcaSlicer asks you to send the file again when the U1 is free. With two or more saved
+  printers, U1 Control's print bridge stores a file for a busy U1 and never starts it. The printer agent refuses
+  **Print** on a busy U1. Its **Send** only stores the file. Exporting the G-code to a file is not affected.
+  Keep **Use 3MF instead of G-code** off in the printer preset. With it on, OrcaSlicer skips U1 Control for a send
+  straight to the U1. U1 Control does not change that option.
+  Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
+- **Print** in Files and **Print again** recheck **Auto bed leveling**. A changed or missing reading
+  blocks the start. Check the setting and confirm again.
+- Uploading through the bridge or forwarding to another saved printer leaves the machine's options and toolhead
+  map alone. For immediate printing, the ordinary bridge applies the choices after upload and verifies them
+  before starting. The ordinary print setup is valid for one upload and expires after ten minutes. Slice again
+  for a fresh setup. A direct upload to an idle U1 still applies the options before OrcaSlicer takes over, even
+  for **Upload**.
+- Changing multiACE preflight or switching ACE modes after print setup requires a new setup. The bridge and
+  printer agent check the reported print options before starting a prepared print, including bed leveling
+  with preflight enabled. They verify which heads will unload filament. Deselecting all heads for flow
+  calibration turns it off even if the U1 remembers a previous selection.
+- The bridge keeps the confirmed destination and storage-only instruction even when later processing adds
+  comments. It refuses ambiguous routes and reformatted setup markers, including changes to spaces or tabs.
+  A file changed during multiACE setup needs a new confirmation. Changes to preflight settings saved in another
+  OrcaSlicer window can also stop a print. The bridge and printer agent recheck these settings before sending
+  commands and before starting. A partial map that swaps toolheads or a reported set of active extruders that
+  disagrees with the applied map blocks the start.
+- Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
+  on the same reading of Windows' coarse clock as the request.
+- Camera on Windows: closing the camera of a U1 that has stopped sending pictures frees its connection at once. It
+  was held for up to 10 s.
+- The wheel now carries the MIT licence of Orca UI Foundation, which provides the plugin mesh, the setup guide, the
+  filament matching module and the page's shared parts, as `Orca-UI-Foundation.txt` in its `.dist-info/licenses/`
+  folder, next to `LICENSE`, `NOTICE.md` and the notices of the page's libraries. 0.46.0 shipped without it. The build
+  stops when that licence or the page's notices are missing.
+
+### Changed
+- The plugin tab, store tile and release artwork use the new U1 Control icon. The integration diagrams
+  also show the new Spooler icon.
 
 ## [0.46.0] - 2026-12-28
 

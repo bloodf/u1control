@@ -57,8 +57,9 @@ class Bridge3mf(pa.Base):
         self.addCleanup(i18n.use, i18n.language())
 
     def plain(self):
-        lines = pa.GCODE.split("\n") + [agent.SETUP_DONE, self.P.bridge.route_line(self.HOST, self.P.bridge_key())]
-        return ("\n".join(lines) + "\n").encode()
+        text = pa.GCODE + "\n" + self.P.bridge.route_line(self.HOST, self.P.bridge_key())
+        return pa.fakes.prepared_job(agent, os.path.join(self.P._storage(), self.P.JOBS_DIR), text,
+                                     self.HOST, pa.BridgePrinter().raw()).encode()
 
     def file(self, data, name="bridge-1-x.part"):
         path = os.path.join(self.tmp, name)

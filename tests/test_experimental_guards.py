@@ -75,8 +75,13 @@ class SetupTests(guard.Base):
         printer = self.printer()
         printer.state = "printing"
         result, writes = self.run_route(printer, text="\n".join(self.lines))
+        self.assertEqual((result.status, writes), ("failure", []))
+        self.assertIn("so nothing was sent", result.message)
+        self.assertNotIn("script", printer.calls)
+        result, writes = self.run_route(printer, text="\n".join(self.lines), bridged=True)
         self.assertEqual((result.status, len(writes)), ("success", 1), result.message)
         first = writes[0]
+        self.assertTrue(agent.stored_only(first))
         self.assertTrue(ops.rewritten(first))
         self.assertFalse(agent.setup_done(first))
         for state in ("standby", "printing"):
@@ -98,11 +103,13 @@ class SetupTests(guard.Base):
                 self.assertIn("slice it again", result.message)
                 self.assertNotIn("script", printer.calls)
         result, _ = self.run_route(self.printer(), text=changed("; plain", [agent.SETUP_DONE, sent]))
-        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(result.status, "failure", result.message)
+        self.assertIn("Slice the file again", result.message)
 
     def test_what_this_setup_changed_may_be_uploaded_once(self):
         """The file as written goes on to the printer agent; sent again later, unticked or not, it is refused everywhere."""
-        result, writes = self.run_route(self.printer(), text="\n".join(self.lines))
+        printer = self.printer()
+        result, writes = self.run_route(printer, text="\n".join(self.lines))
         self.assertEqual(result.status, "success", result.message)
         self.assertTrue(ops.rewritten(writes[0]) and agent.setup_done(writes[0]))
         text, folder = "\n".join(writes[0]), handoffs(self.P)
@@ -110,7 +117,6 @@ class SetupTests(guard.Base):
 
         def run(printer):
             agent.run_job(printer, path, "part", 1, "[0, 1, 2, 3]", options, lambda view: {}, {}, "0", folder)
-        printer = self.printer()
         run(printer)
         self.assertEqual(printer.calls.count("print_start"), 1)
         printer = self.printer()
@@ -256,8 +262,8 @@ class BridgeTests(guard.Base):
         route = self.P.bridge.route_line(self.HOST, self.P.bridge_key())
         done = [agent.SETUP_DONE, route]
 
-        def fresh():
-            return [agent.SETUP_DONE, *ops.hand_off(handoffs(self.P)), route]
+        def fresh(mark=MARKS[0]):
+            return guard.fakes.prepared_job(agent, handoffs(self.P), changed(mark, [route]), self.HOST, Printer().raw())
         for preflight in (False, True):
             self.P.get_store(None).update({"mode": "expert", "multiace_preflight": preflight})
             for mark in MARKS:
@@ -267,16 +273,16 @@ class BridgeTests(guard.Base):
                     self.assertNotIn("upload", printer.calls)
                 printer = Printer()
                 printer.on_upload = lambda p=printer: setattr(p, "ace", True)
-                self.refused(printer, changed(mark, fresh()), "nothing was started")
+                self.refused(printer, fresh(mark), "nothing was started")
                 self.assertIn("upload", printer.calls)
-        printer, text = Printer(), changed(tail=fresh())
+        printer, text = Printer(), fresh()
         self.send(printer, text)
         self.assertEqual(printer.calls.count("print_start"), 1)
         for again in (text, changed(tail=done)):                   # printed again later: a finished setup is no excuse
             printer = Printer()
             self.refused(printer, again, "slice it again")
             self.assertNotIn("upload", printer.calls)
-        text = changed(tail=fresh())
+        text = fresh()
         self.send(Printer(), text, start=False)                    # Send stores it, and that was its one upload
         self.refused(Printer(), text, "slice it again")
 
@@ -303,14 +309,18 @@ class BridgeTests(guard.Base):
 
 
 class AgentTests(guard.Base):
+    def fresh(self):
+        printer = Printer()
+        return guard.fakes.prepared_job(agent, os.path.join(self.tmp, "work"), changed(), printer.address,
+                                        printer.raw(), bridged=False)
+
     def run_job(self, printer, text, **options):
         options = {**self.P.get_store(None).effective(), **options}
         return agent.run_job(printer, self.job_file(text, printer), "part", 1, "[0, 1]", options, lambda view: {}, {}, "0",
                              os.path.join(self.tmp, "work"))
 
     def test_multiace_before_and_after_the_upload(self):
-        def fresh():
-            return changed(tail=[agent.SETUP_DONE, *ops.hand_off(os.path.join(self.tmp, "work"))])
+        fresh = self.fresh
         for preflight in (False, True):
             printer = Printer(ace=True)
             with self.assertRaisesRegex(moonraker.PrinterError, "multiACE"):
@@ -334,7 +344,7 @@ class AgentTests(guard.Base):
         def on(printer, read):
             printer.at_read[read] = lambda: setattr(printer, "ace", True)
             return printer
-        text = lambda: changed(tail=[agent.SETUP_DONE, *ops.hand_off(os.path.join(self.tmp, "work"))])   # noqa: E731
+        text = self.fresh
         printer = on(Printer(), 2)                      # read 1 opens the job, 2 comes after the work on the file
         with self.assertRaisesRegex(moonraker.PrinterError, "multiACE"):
             self.run_job(printer, text())
@@ -351,7 +361,7 @@ class AgentTests(guard.Base):
 
     def test_a_cancel_or_a_print_during_the_last_status_read_starts_nothing(self):
         """Read 4 is the last one before the start; its answer can take seconds."""
-        text = lambda: changed(tail=[agent.SETUP_DONE, *ops.hand_off(os.path.join(self.tmp, "work"))])   # noqa: E731
+        text = self.fresh
         options, stop = self.P.get_store(None).effective(), []
         printer = Printer()
         printer.at_read[4] = lambda: stop.append(True)

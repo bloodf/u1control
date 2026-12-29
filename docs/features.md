@@ -46,9 +46,39 @@ sending** is on, which is the default. It shows the print and the printer, one c
 it prints from, a top view coloured by head, **Refresh**, **Auto mapping** and **Heads settings**, the print
 options, **Print preferences** and the top-cover fans. Each option appears only when the printer's command
 list (Moonraker `/printer/gcode/help`) has its command. Turning off the window in Expert keeps the
-material and empty-toolhead checks. While the U1 is busy, **Send** through the print host can store a file
-for later without changing print options or starting a second print. When resending G-code that already
-carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
+material and empty-toolhead checks. While the U1 is busy, **Send** through U1 Control's print bridge (two or more
+saved printers), or to another saved printer picked in the window, stores the file for later without changing print
+options or starting a second print. With the preset pointing straight at the U1, OrcaSlicer uploads the file itself
+and does not tell the print setup which action you chose. U1 Control refuses both **Upload** and **Upload and
+Print** when the U1 is busy because the latter could start the file if the U1 becomes free during the upload.
+OrcaSlicer reports the refusal. Send the file again when the U1 is free. The printer agent distinguishes the two
+actions. **Print** refuses a busy U1 and **Send** only stores the file. Exporting
+the G-code to a file is not a send and is not affected. The window shows **Auto bed leveling**,
+**Flow calibration** and **Time-lapse** unticked and locked: a busy U1 refuses them, and the stored file keeps
+neither them nor the toolhead mapping for a later start. Your saved choices stay as they were and show again when
+the U1 is idle. A setup confirmed while it showed the U1 busy never sends options or starts the file, even if the U1
+is free by the time the file goes out. Through the print bridge or to another saved printer the file is stored
+without options or a toolhead map and is never started. With multiACE head preflight enabled, this requires the
+bridge, which skips preparation for these files. With the preset pointing straight at the U1, or with the printer
+agent's **Print**, nothing is sent and you send it again. The same holds
+for a setup confirmed on an idle U1 that is busy at the check right before the send.
+
+Even on an idle U1, **Upload** through the bridge and forwarding to a different saved printer only store the file.
+Neither applies a toolhead map or print options to the machine. For an immediate **Print**, the ordinary bridge
+checks the printer again after uploading, applies the confirmed map and options, then checks what the U1 reports
+before starting. A change in the heads, multiACE routing, map or settings can stop the start. MultiACE head
+preflight has its own preparation and checks. For a direct upload to an idle U1, the plugin still applies the
+options before handing control to OrcaSlicer, even for **Upload**. Printer checks are separate from the commands.
+The printer can change between them or after the handoff to OrcaSlicer.
+
+The ordinary print setup is for one upload. The bridge and printer agent check prepared G-code against a local
+record of the file, printer, toolheads and choices. The record expires after ten minutes. A second attempt, a
+different destination or a missing record requires slicing again for a new print setup. A file marked for storage
+only stays that way on the bridge. Adding comments after the instructions does not change the destination or
+allow a start. If the destination is missing from a prepared file or ambiguous, the bridge refuses the upload.
+When the U1 reports which extruders are in use, the bridge and agent check that they match the map they sent.
+A partial map that swaps heads blocks a start after a multiACE reset and cannot be confirmed in **Files** or
+**Print again**.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
 from 1 minute to 72 hours. It turns off active heaters and writes the wait at the top of the G-code as short
@@ -63,7 +93,32 @@ and stock firmware is enough. Cancel on the U1 or in the Dashboard at any time. 
 
 Print setup runs when OrcaSlicer sends the print through the U1's print host (**Print** or **Send**).
 It does not run for **Export G-code** or for **Print** on the U1 Control Files page (when the U1 still holds a toolhead
-map from an earlier print setup, that **Print** shows the map and asks first). With OrcaSlicer's
+map from an earlier print setup, that **Print** shows the map and asks first).
+
+The print setup and the busy-U1 rules above apply only to plain G-code, which OrcaSlicer passes to U1 Control before
+it uploads. Keep **Use 3MF instead of G-code** off in the U1 printer preset (OrcaSlicer's printer settings, Advanced
+mode); U1 Control never changes that option for you. With it on, OrcaSlicer 2.5.3 and 2.5.4 skip U1 Control for a
+send straight to the U1: the print setup does not open, the G-code is not adjusted, and nothing stops the upload or a
+start request from OrcaSlicer. Whether the printer accepts it depends on the print host and firmware. U1 Control's
+print bridge refuses the archive and asks you to turn the option off. The printer agent extracts the plate's
+G-code and applies its own checks.
+
+**Print** on the Files page and **Print again** on the job card start the file with the print options the U1 holds at
+that moment. The U1 firmware turns auto bed leveling, flow calibration and time-lapse off whenever a print ends, so the
+question says what the U1 reports for **Auto bed leveling** (on, off, or not reported). If the reading changes
+or is unavailable, U1 Control refuses to start. Check the setting and open the confirmation again. To level a
+file sent while the U1 was busy:
+
+1. Wait until the U1 is idle.
+2. Press **Print** on the Files page (or **Print again**), then **Printer print options** in the question. Nothing
+   starts, and **Settings > Printing > Printer print options** opens.
+3. Turn on **Auto bed leveling** there. U1 Control sends the change to the idle U1.
+4. Press **Print** again, check the file, the printer and **The U1 reports Auto bed leveling: on.**, then press
+   **Start print**.
+
+You can also slice again and choose **Print** from OrcaSlicer while the U1 is idle.
+
+With OrcaSlicer's
 **Use printer agents instead of print hosts** preference on, the same window opens from the printer agent
 (below). **Settings > Printing > Print setup** in the U1
 Control tab says whether your process preset runs it.
@@ -170,10 +225,10 @@ and time-lapse set this way take effect. See the [changelog](../CHANGELOG.md).
 printer, no API key, read at most every 30 s and every 5 minutes after a failed answer). It never runs code the
 printer serves.
 
-- In **multi** or **head** mode multiACE routes the filaments, so U1 print setup and the printer agent send no
-  `SET_PRINT_EXTRUDER_MAP` / `SET_PRINT_USED_EXTRUDERS` and leave the G-code exactly as sliced (no
-  `; u1control:` lines, which multiACE's tools refuse). The print setup says so and still sends the print
-  options. In **normal** mode, or without multiACE, nothing changes.
+- In **multi** or **head** mode multiACE routes the filaments. With head preflight off, U1 print setup and
+  the printer agent leave the sliced print instructions intact and send neither `SET_PRINT_EXTRUDER_MAP` nor
+  `SET_PRINT_USED_EXTRUDERS`. The bridge adds comments for routing and print setup. For a print, you can
+  still choose print options. In **normal** mode, or without multiACE, nothing changes.
 - **Filament units** (Dashboard widget list): units, slots with colour and material, which slot feeds which
   toolhead, temperature, humidity, drying and time left. **Dry** / **Stop drying** send `ACE_DRY ACE=n`
   (multiACE's own temperature and time for that unit) or `ACE_STOP_DRYING ACE=n`, after a confirmation, and are
@@ -239,12 +294,15 @@ in #225.
   nozzle, 0.6 mm fitted"). A head whose nozzle multiACE doesn't report is refused the same way.
 - **Print** uploads under a new unique name and checks the created path and current loadout again. Before the
   start it sends the U1's own toolhead map (`SET_PRINT_EXTRUDER_MAP` T1-T4 each to itself, so multiACE's T0-T3
-  are the heads), then the chosen print preferences, checks the loadout, busy status, the map and cancellation
-  once more, then explicitly starts it. A map left over from a print that never started is therefore replaced,
-  not refused; if the U1 still reports another map, nothing is started. **Send** uploads the file as sliced:
-  no multiACE preparation, map, preferences, loading, swapping or start command. The bridge signs chosen preferences and
-  binds them to the selected address and exact export bytes; they are not executed during slicing. A
-  disconnected or expired bridge Print request cannot later start a print.
+  are the heads), then the chosen print preferences. It checks the loadout, busy status, map, reported
+  preferences and cancellation once more before starting. This replaces a map left over from a print that
+  never started. If the U1 still reports another map, nothing is started. **Send** stores the file without
+  multiACE preparation, map, preferences, loading, swapping or a start command. The bridge signs the chosen
+  preferences together with the selected address, ACE mode, spool selection, colour tolerance and exact bytes
+  read before confirmation. Changing the file during setup invalidates that confirmation. Slice again and confirm
+  if you change preflight settings or ACE modes, or if the file has older metadata. Unlike ordinary print setup,
+  the signed multiACE instructions do not expire after one upload. Each Print still requires a fresh preflight.
+  A disconnected or expired bridge Print request cannot later start a print.
 - U1 Control's stored pressure advance, explicit purifier/fan overrides and custom local G-code rewriting cannot
   be combined with this workflow: such a job is refused before anything is prepared. No chamber-wait,
   whole-bed-mesh, probing-fan, by-object-lift, layer-count or metadata-colour pass is applied after multiACE.

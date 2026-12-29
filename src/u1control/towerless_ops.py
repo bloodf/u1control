@@ -194,7 +194,7 @@ HANDOFF = gcode.MARK + " handoff "     # in a changed file, for the one upload t
 HANDOFF_S = 600                        # seconds until an upload that never came is no longer expected
 
 
-def hand_off(folder):
+def hand_off(folder, bind=None):
     """[the line that lets a changed file be printed once] by the bridge or the printer agent, in any OrcaSlicer window:
     its number names a file in `folder` (the plugin's own), which take_handoff() removes. [] when it can't be written."""
     name = "handoff-" + os.urandom(16).hex()
@@ -204,28 +204,32 @@ def hand_off(folder):
             if old.startswith("handoff-") and time.time() - os.path.getmtime(os.path.join(folder, old)) > HANDOFF_S:
                 with contextlib.suppress(OSError):      # another window was first
                     os.remove(os.path.join(folder, old))
-        with open(os.path.join(folder, name), "w", encoding="ascii"):
-            pass
+        with open(os.path.join(folder, name), "x", encoding="ascii") as f:
+            if bind:
+                f.write(bind(HANDOFF + name))
     except OSError as e:
         _print("changed G-code not announced to the upload: %s" % e)
         return []
     return [HANDOFF + name]
 
 
-def take_handoff(lines, folder):
+def take_handoff(lines, folder, *, bound=False):
     """This changed G-code comes straight from its print setup. True once: the same file sent again is refused, whatever
     it says about a finished print setup."""
-    line = next((l for l in reversed(lines[-50:]) if l.startswith(HANDOFF)), "")
+    line = next((l for l in reversed(lines) if l.startswith(HANDOFF)), "")
     m = re.fullmatch(r"handoff-[0-9a-f]{32}", line[len(HANDOFF):].strip())
     if not m:
         return False
     path = os.path.join(folder, m[0])
     try:
         fresh = time.time() - os.path.getmtime(path) <= HANDOFF_S
+        if bound:
+            with open(path, encoding="ascii") as f:
+                binding = f.read(65)
         os.remove(path)             # only one window's remove succeeds
     except OSError:
         return False
-    return fresh
+    return (binding if fresh else "") if bound else fresh
 
 
 def rewritten_file(path):

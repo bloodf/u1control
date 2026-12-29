@@ -370,6 +370,24 @@ class Busy(OSError):
     """A save refused because the lock between OrcaSlicer windows couldn't be had: nothing was written."""
 
 
+def preflight_options(store):
+    """Read the current policy without adopting another window's connection or using a backup."""
+    if not getattr(store, "path", None):
+        return store.effective()
+    try:
+        with open(store.path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None if store.raw() else {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("multiace_preflight", False), bool):
+        return None
+    if data.get("multiace_preflight") and any(data.get(k, EXTRA[k]) not in choices for k, choices in EXTRA_CHOICES.items()):
+        return None
+    return data
+
+
 class Store:
     """JSON file at `path`, or load() -> text / save(text) callables when no path is available."""
 

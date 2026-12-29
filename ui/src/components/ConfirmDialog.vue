@@ -27,6 +27,7 @@ function confirm() { close(dialog.input ? dialog.inputValue : true); }
       </li>
     </ul>
     <template #footer>
+      <Button v-if="dialog.extra" :label="dialog.extra" severity="secondary" data-dlg="extra" :data-test="dialog.testId ? `${dialog.testId}-extra` : undefined" @click="close('extra')" />
       <Button :label="dialog.no ?? t('common.goBack')" severity="secondary" :autofocus="!dialog.input" data-dlg="no" :data-test="dialog.testId ? `${dialog.testId}-cancel` : undefined" @click="close(dialog.cancelValue)" />
       <Button v-if="!dialog.choices" :label="dialog.yes ?? t('common.ok')" :severity="dialog.danger ? 'danger' : undefined" data-dlg="yes" :data-test="dialog.testId ? `${dialog.testId}-submit` : undefined"
               :disabled="!!dialog.input && !dialog.input.optional && !dialog.inputValue.trim()" @click="confirm" />
