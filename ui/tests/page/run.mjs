@@ -6048,12 +6048,19 @@ test('shell: a failure while starting the app is shown once', `
 
 test('shell: a send that fails after its part timed out does not stop the retry', `
   await until(() => q('#app > *'), 'app mounted', 8000);
+  assert(__t.lateSendFailed, 'the expired send failed');
   assert(!q('#u1-load'), 'no error');
   await connect();
-`, { noMount: true, init: `window.__u1AssetWait = 300;
-  { const o = window.orca, post = o.postMessage; let first = true; delete window.orca;
-    o.postMessage = function (m) { if (m && m.type === '__asset' && first) { first = false; throw new Error('late send failure'); } return post.call(this, m); };
-    setTimeout(() => { window.orca = o; }, 500); }` });
+`, { noMount: true, init: `window.__u1AssetWait = 15000;
+  { const o = window.orca, post = o.postMessage; const schedule = window.setTimeout;
+    delete window.orca;
+    // Expire only the first part, then expose the bridge once its retry is waiting.
+    window.setTimeout = function (fn, ms, ...args) {
+      if (ms !== window.__u1AssetWait) return schedule(fn, ms, ...args);
+      window.setTimeout = schedule;
+      return schedule(() => { fn(); window.orca = o; }, 0);
+    };
+    o.postMessage = function (m) { if (m && m.type === '__asset' && !__t.lateSendFailed) { __t.lateSendFailed = true; throw new Error('late send failure'); } return post.call(this, m); }; }` });
 
 test('shell finds window.orca injected after it starts', `
   await until(() => q('#app > *'), 'app mounted');

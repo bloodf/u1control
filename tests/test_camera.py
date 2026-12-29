@@ -559,16 +559,28 @@ class MjpegStreamTests(SourceTests):
         self.assertEqual(self.of("frame"), sorted(set(self.of("frame"))))   # the latest each time, none twice
 
     def test_the_next_picture_waits_for_the_page(self):
-        source = self.source(camera.MjpegStream, CameraServer(self, mjpeg=mjpeg()).client, ack=False, fps=30.0)
+        clock = [0.0]
+        server = CameraServer(self, mjpeg=mjpeg())
+        source = self.source(camera.MjpegStream, server.client, ack=False, fps=30.0, clock=lambda: clock[0])
         self.assertTrue(wait_for(lambda: self.of("frame")))
-        time.sleep(0.4)
-        self.assertEqual(len(self.of("frame")), 1)
         first = self.of("frame")[0]
-        self.assertEqual(source.last_frame[0], first)                    # Save picture: the one on screen
-        source.ack()
+        clock[0] = 0.4
+        with source._cond:
+            self.assertTrue(source._cond.wait_for(
+                lambda: source._latest and int(source._latest[2:8]) > int(first[2:8]) + 5, timeout=5))
+            latest = source._latest
+            self.assertEqual(len(self.of("frame")), 1)
+            self.assertEqual(source.last_frame[0], first)                # Save picture: the one on screen
+            source.ack()
         self.assertTrue(wait_for(lambda: len(self.of("frame")) == 2))
         self.assertGreater(int(self.of("frame")[1][2:8]), int(first[2:8]) + 5)   # the latest, not a backlog
-        self.assertTrue(wait_for(lambda: len(self.of("frame")) == 3, camera.FRAME_ACK_TIMEOUT + 2))   # a lost ack
+        self.assertGreaterEqual(self.of("frame")[1], latest)
+        clock[0] += camera.FRAME_ACK_TIMEOUT - 0.01
+        with source._cond:
+            self.assertTrue(source._cond.wait_for(lambda: source._latest is not None, timeout=5))
+            self.assertEqual(len(self.of("frame")), 2)
+            clock[0] += 0.02
+        self.assertTrue(wait_for(lambda: len(self.of("frame")) == 3))    # a lost ack
 
     def test_other_answers_are_unsupported(self):
         for name, answer in {"404": None, "a page": plain(200, "text/html", b"<html>"),
