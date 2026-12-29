@@ -5,6 +5,7 @@ is read through P, the plugin module itself, so it behaves exactly as when it li
 
 import contextlib
 import errno
+import hashlib
 import json
 import os
 import re
@@ -544,16 +545,17 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         preset_host = host = P.clean(ctx.config_value("print_host")) if sending else ""
         key = P.clean(ctx.config_value("printhost_apikey")) if host else ""
         path = getattr(ctx, "gcode_path", None)
+        bridged = sending and P.on_bridge(preset_host)
         u1_print = None
         if path:   # an incomplete context must still reach the upload guards below
-            lines, newline = P.gcode.read(path)
+            source = hashlib.sha256() if bridged else None
+            lines, newline = P.gcode.read(path, digest=source)
             if sending:
                 towerless_ops.take_handoff(lines, _handoffs())   # a second pass cancels the previous upload
             cfg = P.gcode.settings(lines)
             u1_print = P.gcode.is_u1(cfg)
         store = self._settings()
         options = store.effective()
-        bridged = sending and P.on_bridge(preset_host)
         external = sending and P.external_setup(options)
         if u1_print is False and not bridged:
             # Success lets OrcaSlicer upload. Never skip a U1 destination, or bypass an upload guard
@@ -683,7 +685,10 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             # No live commands at slice time: the bridge knows whether this is Print or Send.
             commands = frozenset(commands) & {"SET_PRINT_PREFERENCES", "DEFECT_DETECTION_CONFIG", "SET_PURIFIER_MODE"} if commands else frozenset()
             clean_prefs = P.u1.clean_prefs(prefs, commands)
-            metadata = P.bridge.preflight_line(host, P.bridge_key(), clean_prefs, commands, ctx.gcode_path, selected_mode)
+            metadata = P.bridge.preflight_line(host, P.bridge_key(), clean_prefs, commands, ctx.gcode_path,
+                                               selected_mode, expected=source.digest())
+            if metadata is None:
+                raise P.PrinterError(P.tr(P.agent.SETUP_CHANGED))
             with P.open(ctx.gcode_path, "ab") as out:
                 out.write((newline + P.bridge.route_line(host, P.bridge_key()) + newline + metadata + newline).encode("utf-8"))
             try:   # the G-code is changed already: settings another window holds never fail it

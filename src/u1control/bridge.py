@@ -161,12 +161,14 @@ PREFLIGHT = "; u1control multiACE: "
 BAD_PREFLIGHT = "invalid multiACE preparation metadata"
 
 
-def preflight_line(host, key, prefs, commands, path, mode):
+def preflight_line(host, key, prefs, commands, path, mode, expected=None):
     """Only our setup can request deferred preferences; never trust commands from a G-code comment."""
     digest = hashlib.sha256()
     with open(path, "rb") as src:
         while chunk := src.read(256 * 1024):
             digest.update(chunk)
+    if expected is not None and digest.digest() != expected:
+        return None
     payload = base64.urlsafe_b64encode(json.dumps({"v": 2, "host": ROUTE_ID + route_id(host, key),
                                                  "mode": mode, "prefs": prefs,
                                                  "size": os.path.getsize(path), "sha256": digest.hexdigest(),

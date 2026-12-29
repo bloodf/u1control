@@ -1199,6 +1199,22 @@ class BridgeEntryTests(JobEntryBase):
                 mock.patch.object(self.plugin, "service", return_value=mock.Mock()):
             return self.plugin.U1PrintSetup()._postprocess(ctx)
 
+    def test_preflight_never_signs_a_replacement_seen_only_after_the_dialog(self):
+        changed = self.original.replace(b"G1 Z2.4", b"G1 Z3.4")
+        self.assertNotEqual(changed, self.original)
+
+        def swap(*args, **kw):
+            self.assertIn("G1 Z2.4", "\n".join(args[5]))
+            with open(self.path, "wb") as f:
+                f.write(changed)
+            return {"map": {}, "prefs": {}, "purifier": "auto", "commands": False,
+                    "multiace": True, "ace_mode": "head"}
+        with mock.patch.object(self.plugin, "open_setup", swap):
+            with self.assertRaisesRegex(PrinterError, "verify this print setup"):
+                self.post(print_dialog=True)
+        self.assertEqual(self.content(), changed)
+        self.assertEqual((self.client.events, self.client.calls), ([], []))
+
     def test_print_host_signs_the_job_and_the_bridge_prepares_and_starts_it(self):
         self.assertEqual(self.post(), self.plugin.tr(self.plugin.MULTIACE_DEFERRED))
         self.assertTrue(self.bridge.has_preflight(self.path))
