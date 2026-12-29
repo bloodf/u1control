@@ -49,7 +49,7 @@ No telemetry. Independent project, not made or supported by Snapmaker. English, 
 
 [Organizer](https://cloud.orcaslicer.com/p/5bf381fd42d4) · [Embedder](https://cloud.orcaslicer.com/p/58222d4f9e52) · [Print Calculator](https://cloud.orcaslicer.com/p/521c07cf6de2) · [Spooler](https://cloud.orcaslicer.com/p/50c35dcbd6f3) · [Kobra Control](https://cloud.orcaslicer.com/p/59c786285255)
 
-Source only · [Flashforge Control](https://github.com/bloodf/flashforgecontrol) · [Creality Control](https://github.com/bloodf/crealitycontrol)
+[Flashforge Control](https://cloud.orcaslicer.com/p/56f58e9e5a45) · [Creality Control](https://cloud.orcaslicer.com/p/5074c5e93708)
 
 [Source code](https://github.com/bloodf/u1control) · GPL-3.0-only
 ```
