@@ -641,5 +641,16 @@ class PluginFixTests(unittest.TestCase):
         self.assertEqual(callers[0].name, "u1control-presets")
 
 
+    def test_project_opened_reaches_the_tab(self):
+        # project_auto_sync is the tab's: the plugin only tells it a project opened (and never for a preset choice)
+        orca, ns = self.load()
+        page = ns["U1ControlPage"]()
+        page.on_lifecycle_event(orca.LifecycleEvent.ProjectOpened, type("C", (), {"msg": ""})())
+        self.assertIn({"type": "project_opened"}, getattr(page, "posted", []))
+        page.posted = []
+        page.on_lifecycle_event(orca.LifecycleEvent.PresetSelected, type("C", (), {"msg": "filament"})())
+        self.assertNotIn({"type": "project_opened"}, page.posted)
+
+
 if __name__ == "__main__":
     unittest.main()

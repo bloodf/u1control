@@ -4097,6 +4097,35 @@ test('requirements: no Spoolman turns stock links off with the reason', `
   assert(stockRows().every(b => !b.disabled) && !byTest('stock-why'), 'Spoolman set: links on again');
 `);
 
+test('project_auto_sync: the toolheads go to the project when it opens, when the tab first sees them and when a head changes', `
+  const syncs = () => sent().filter(x => x.type === 'sync_project');
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  await connect();
+  await post({type: 'config', mode: 'expert', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'expert', project_auto_sync: true, rfid_auto_sync: true}});
+  await post({type: 'status', data: VIEW()});
+  await until(() => syncs().length === 1, 'the first toolheads seen: one sync');
+  eq([syncs()[0].auto, syncs()[0].id], [true, undefined], 'an automatic one (the plugin says the result as a notice)');
+  await post({type: 'status', data: VIEW({progress: 3})});
+  await wait(1800);
+  eq(syncs().length, 1, 'the same toolheads again: nothing');
+  const changed = VIEW(); changed.heads[2] = head('PETG', {index: 2});
+  await post({type: 'status', data: changed});
+  await post({type: 'rfid', heads: [2], tags: [null, null, {type: 'PETG'}, null]});
+  await until(() => syncs().length === 2, 'a head changed (and its tag read): one sync');
+  await wait(1800);
+  eq(syncs().length, 2, 'the tag read gave no second one');
+  await post({type: 'project_opened'});
+  await until(() => syncs().length === 3, 'a project opened: one sync');
+  await post({type: 'config', mode: 'expert', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'expert', project_auto_sync: false, rfid_auto_sync: false}});
+  await post({type: 'project_opened'});
+  const other = VIEW(); other.heads[1] = head('ABS', {index: 1});
+  await post({type: 'status', data: other});
+  await wait(1800);
+  eq(syncs().length, 3, 'off: nothing by itself');
+`);
+
 test('Apply to project filaments: busy until the plugin answers, then says what it applied or why not', `
   await connect();
   await post({type: 'status', data: VIEW()});

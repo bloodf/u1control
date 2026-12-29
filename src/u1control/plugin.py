@@ -1368,9 +1368,11 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             _remember_reads()
             publish_locations(self._config())
             self._post({"type": "selection_changed"})
-        if (event == orca.LifecycleEvent.PresetSelected and kind in ("print", "process", "printer")) or (
-                event == getattr(orca.LifecycleEvent, "ProjectOpened", None)):
+        opened = event == getattr(orca.LifecycleEvent, "ProjectOpened", None)
+        if (event == orca.LifecycleEvent.PresetSelected and kind in ("print", "process", "printer")) or opened:
             self._auto_pipeline()
+        if opened:
+            self._post({"type": "project_opened"})   # the tab applies its toolheads when project_auto_sync is on
 
     def on_load(self):
         # OrcaSlicer calls this when the plugin loads, whether or not the tab is enabled or shown.

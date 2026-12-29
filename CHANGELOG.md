@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Settings > Mode (Expert): "Apply toolheads to project filaments automatically". When it's on, the toolheads go to the
+  project's filaments by themselves, the same as Apply to project filaments: when a project opens, when the tab first
+  sees the toolheads, and whenever what a toolhead holds changes, with or without an RFID tag. Changes that come
+  together, like a tag read followed by the spool written to the head, give one sync. It overwrites the project's
+  filament presets and colours, so it's off by default, in Automagic too.
+
 ## [0.49.1] - 2026-12-31
 
 ### Fixed

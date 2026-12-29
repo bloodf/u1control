@@ -488,6 +488,7 @@ function onMessage(m: any): void {
     case 'held': s.held = m.items; break;
     case 'config': s.config = m; configHandlers.forEach(h => h(m)); break;
     case 'rfid': rfidHandlers.forEach(h => h(m)); break;
+    case 'project_opened': projectHandlers.forEach(h => h()); break;
     case 'selection_changed': void hello(); break;
     case 'show_tab': if (m.tab === 'settings') openSettings('print-setup'); break;   // the print setup's "Plugin settings"
     case 'reply': if (m.error) tracker.notify('error', String(m.error)); break;
@@ -497,6 +498,9 @@ const configHandlers = new Set<(m: Config) => void>();
 const rfidHandlers = new Set<(m: any) => void>();
 export const onConfig = (h: (m: Config) => void) => { configHandlers.add(h); return () => configHandlers.delete(h); };
 export const onRfid = (h: (m: any) => void) => { rfidHandlers.add(h); return () => rfidHandlers.delete(h); };
+const projectHandlers = new Set<() => void>();
+/** OrcaSlicer opened a project (the plugin's ProjectOpened lifecycle event). */
+export const onProjectOpened = (h: () => void) => { projectHandlers.add(h); return () => projectHandlers.delete(h); };
 
 /** The tabs that show Spooler's stock or what depends on it: the Dashboard (spool links follow Spooler's) and Stock. */
 const stockShown = () => !s.hidden && (s.tab === 'dash' || s.tab === 'stock');
