@@ -26,6 +26,8 @@
       'Tato stránka funguje jen v OrcaSliceru', 'Otevři ji z karty Zařízení v OrcaSliceru, nebo použij kartu U1 Control. Na kartě Zařízení znovu vyber profil tiskárny, ať ji OrcaSlicer načte znovu.'],
     ru: ['Загрузка U1 Control…', 'Не удалось загрузить U1 Control', 'Закройте это окно или вкладку и откройте снова. Если это повторяется, переустановите U1 Control.',
       'Эта страница работает только в OrcaSlicer', 'Откройте её на вкладке «Устройство» в OrcaSlicer или используйте вкладку U1 Control. На вкладке «Устройство» заново выберите профиль принтера, чтобы OrcaSlicer перезагрузил её.'],
+    fr: ['Chargement de U1 Control…', 'Impossible de charger U1 Control', 'Fermez cette fenêtre ou cet onglet et rouvrez-le. Si le problème persiste, réinstallez U1 Control.',
+      'Cette page ne fonctionne que dans OrcaSlicer', 'Ouvrez-la depuis l’onglet Appareil d’OrcaSlicer, ou utilisez l’onglet U1 Control. Dans l’onglet Appareil, sélectionnez à nouveau le profil d’imprimante pour qu’OrcaSlicer la recharge.'],
   };
   var nonce = (document.currentScript && document.currentScript.nonce) || '';
   // In the head, so the page's text (body.textContent) holds none of this; it starts once the body is there.

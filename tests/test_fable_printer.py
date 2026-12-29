@@ -369,7 +369,7 @@ class SmallThingsTests(unittest.TestCase):   # U1-082, U1-083, U1-085(a), U1-086
 
     def test_peer_state_detail_is_translated(self):
         import i18n_text
-        self.assertEqual(set(i18n_text.MESSAGES["state %r"]), {"pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru"})
+        self.assertEqual(set(i18n_text.MESSAGES["state %r"]), {"pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru", "fr"})
 
     def test_odd_thumbnail_metadata_never_fails_the_listing(self):
         meta = {"thumbnails": [{"width": "a", "height": "b", "relative_path": ".thumbs/a.png"}, "odd",

@@ -315,7 +315,7 @@ class BrokerReasonTests(unittest.TestCase):   # U1-051
         for error in failures:
             reason = cloudlink._why(error)
             self.assertTrue(reason in i18n_text.MESSAGES, "%r -> %r" % (error, reason))
-            self.assertEqual(set(i18n_text.MESSAGES[reason]), {"pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru"})
+            self.assertEqual(set(i18n_text.MESSAGES[reason]), {"pt-BR", "es", "de", "zh-CN", "pl", "cs", "ru", "fr"})
         self.assertEqual(cloudlink._why(snapid.CloudError("already said")), "already said")
 
     def test_the_raw_failure_goes_to_the_log_only(self):
