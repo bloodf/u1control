@@ -93,8 +93,8 @@
     },
     {
       "file": "assets/marketing/source/u1control-workshop-tile.png",
-      "bytes": 1222954,
-      "sha256": "73fcff93399b56fe233617ae0229ca60daa3e5aed066a90a657dbb3654552ed9"
+      "bytes": 193044,
+      "sha256": "63e7ccb9d43aacaf58c51f041360a2df974b098ac652a4eedffedc36aac2edae"
     }
   ],
   "exports": [
@@ -216,11 +216,11 @@
       "file": "assets/orca-cloud/u1control-tile.png",
       "width": 512,
       "height": 512,
-      "bytes": 192791,
-      "sha256": "58d83040ee34d7ded98cad51e83b0ed5d97d210be24a70701ab806d50eb82eac",
-      "date": "2026-12-23",
+      "bytes": 193044,
+      "sha256": "63e7ccb9d43aacaf58c51f041360a2df974b098ac652a4eedffedc36aac2edae",
+      "date": "2026-12-28",
       "source": "assets/marketing/source/u1control-workshop-tile.png",
-      "operation": "resized 1254x1254 to 512x512 (Lanczos)",
+      "operation": "original PNG tile",
       "use": "store tile and plugin table icon"
     },
     {
