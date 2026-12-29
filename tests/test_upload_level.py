@@ -234,7 +234,7 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
     def test_busy_resend_stays_stored_when_free_again(self):
         self.assertEqual(self.run_setup(shown_busy=False).status, "success")
         scripts = list(self.u1.scripts)
-        self.assertTrue(scripts)
+        self.assertEqual(scripts, [])
         printing(self.u1)
         result = self.run_setup(shown_busy=False)
         self.assertEqual(result.status, "success", result.message)
@@ -267,9 +267,70 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
     def test_idle_shown_and_idle_still_prints_with_the_options_chosen(self):
         result = self.run_setup(shown_busy=False)
         self.assertEqual(result.status, "success", result.message)
-        self.assertIn("BED_LEVEL=1", " ".join(self.u1.scripts))
+        self.assertEqual(self.u1.scripts, [])
         self.assertEqual(self.orca_uploads(start=True)[0], 201)
+        self.assertIn("BED_LEVEL=1", " ".join(self.u1.scripts))
+        self.assertEqual([k for k, _ in self.u1.order], ["upload", "gcode", "start"])
         self.assertEqual(self.u1.started, ["part.gcode"])
+
+    def test_idle_upload_consumes_the_setup_without_running_it(self):
+        self.assertEqual(self.run_setup(False).status, "success")
+        self.assertEqual(self.orca_uploads(False)[0], 201)
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual((self.u1.scripts, self.u1.started), ([], []))
+
+    def test_incomplete_setup_cannot_fall_back_to_an_unprepared_print(self):
+        self.assertEqual(self.run_setup(False).status, "success")
+        path = Path(self.path)
+        path.write_text(path.read_text().replace(self.ns["agent"].SETUP_DONE, ""))
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual((self.u1.scripts, self.u1.started), ([], []))
+
+    def test_changed_setup_cannot_authorize_a_bridge_start(self):
+        self.u1.task["extruder_map_table"] = [0, 1, 2, 3]
+        self.assertEqual(self.run_setup(False).status, "success")
+        self.u1.task["extruder_map_table"] = [1, 0, 2, 3]
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual((self.u1.scripts, self.u1.started), ([], []))
+        self.u1.task["extruder_map_table"] = [0, 1, 2, 3]
+        self.assertEqual(self.orca_uploads(True)[0], 409)   # no replay after refusal
+        Path(self.path).write_text(SAMPLE)
+        self.assertEqual(self.run_setup(False).status, "success")
+        Path(self.path).write_bytes(b"; another file\n" + Path(self.path).read_bytes())
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual((self.u1.scripts, self.u1.started), ([], []))
+
+    def test_ace_mode_changed_during_upload_without_preflight(self):
+        multiace(self.u1)
+        self.assertEqual(self.run_setup(False).status, "success")
+        original = self.u1.parse_upload
+
+        def upload(*args):
+            self.u1.extra["ace"] = ace_status(mode="multi")
+            return original(*args)
+        with mock.patch.object(self.u1, "parse_upload", upload):
+            status, body = self.orca_uploads(True)
+        self.assertEqual(status, 409, body)
+        self.assertIn("multiACE", str(body))
+        self.assertEqual([k for k, _ in self.u1.order], ["upload"])
+
+    def test_level_changed_during_upload_or_ignored_by_printer(self):
+        self.u1.task["auto_bed_leveling"] = True
+        self.assertEqual(self.run_setup(False).status, "success")
+        original = self.u1.parse_upload
+
+        def upload(*args):
+            self.u1.task["auto_bed_leveling"] = False
+            return original(*args)
+        with mock.patch.object(self.u1, "parse_upload", upload):
+            self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual((self.u1.scripts, self.u1.started), ([], []))
+        Path(self.path).write_text(SAMPLE)
+        self.assertEqual(self.run_setup(False).status, "success")
+        with mock.patch.object(fakes, "apply_print_script", return_value=None):
+            self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertTrue(self.u1.scripts)
+        self.assertEqual(self.u1.started, [])
 
     def stored_never_started(self, result):
         self.assertEqual(result.status, "success", result.message)
@@ -491,13 +552,23 @@ class LevelingThenFilesPrint(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any(m.get("id") == rid for m in self.replies)))
         return next(m for m in self.replies if m.get("id") == rid)
 
+    def test_missing_stale_or_non_boolean_level_cannot_start(self):
+        for i, value in enumerate((None, True, 0, "false")):
+            args = {"path": "gcodes/b.gcode"}
+            if value is not None:
+                args["bed_level"] = value
+            self.assertIn("Auto bed leveling", self.run_cmd(i + 1, "print_file", args)["error"])
+        self.fake.task.pop("auto_bed_leveling")
+        self.assertIn("error", self.run_cmd(5, "print_file", {"path": "gcodes/b.gcode", "bed_level": False}))
+        self.assertEqual(self.fake.order, [])
+
     def test_turned_on_while_idle_then_that_file_starts_with_nothing_else_sent(self):
         reply = self.run_cmd(1, "preferences", {"prefs": {"bed_level": True}})
         self.assertNotIn("error", reply)
         self.assertEqual(len(self.fake.scripts), 1)
         self.assertIn("SET_PRINT_PREFERENCES BED_LEVEL=1", self.fake.scripts[0])
         self.assertNotIn("FLOW_CALIBRATE", self.fake.scripts[0])   # only what was changed
-        reply = self.run_cmd(2, "print_file", {"path": "gcodes/b.gcode"})
+        reply = self.run_cmd(2, "print_file", {"path": "gcodes/b.gcode", "bed_level": True})
         self.assertNotIn("error", reply)
         self.assertEqual(self.fake.started, ["b.gcode"])
         self.assertEqual(len(self.fake.scripts), 1)   # Start print sends no print options or map of its own

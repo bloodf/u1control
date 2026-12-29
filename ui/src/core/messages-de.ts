@@ -502,6 +502,7 @@ export const de: Record<MessageKey, string> = {
   'confirm.print.how': 'Zum Ändern wählen Sie Druckoptionen des Druckers. Nichts startet; stellen Sie dort die Automatische Bett-Nivellierung ein und starten Sie die Datei dann erneut.',
   'confirm.print.yes': 'Druck starten',
   'confirm.print.map': 'Die U1 hat noch die Druckkopf-Zuordnung {map} von einer früheren Druckeinrichtung, und dieser Druck folgt ihr.',
+  'confirm.print.levelChanged': 'Die Automatische Bett-Nivellierung hat sich geändert oder ist nicht verfügbar. Prüfen Sie sie vor dem nächsten Druck.',
   'confirm.print.changed': 'Die Druckkopf-Zuordnung hat sich geändert oder ist nicht verfügbar. Prüfen Sie sie, bevor Sie erneut drucken.',
 
   'console.title': 'G-Code-Konsole',

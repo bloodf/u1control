@@ -45,11 +45,6 @@ MESSAGES = {
         "Se desactivaron los envíos de U1 Control para usar una configuración de impresión externa. Usa un perfil de red local directa con los agentes de impresora desactivados.",
         "Für die externe Druckeinrichtung sind Uploads über U1 Control deaktiviert. Verwenden Sie ein direktes LAN-Profil ohne Druckeragenten.",
         "使用外部打印设置时，U1 Control 会停用上传。请关闭打印机代理，使用直连局域网的打印机预设。"),
-    "U1 print setup already done for this G-code; nothing sent again": _m(
-        "o preparo da impressão na U1 já foi feito para este G-code; nada foi enviado de novo",
-        "la preparación de impresión de la U1 ya se hizo para este G-Code; no se envió nada de nuevo",
-        "die U1-Druckvorbereitung wurde für diesen G-Code bereits ausgeführt; es wurde nichts erneut gesendet",
-        "此 G-code 已完成 U1 打印准备；未再次发送任何内容"),
     "unknown top-cover fan %r": _m("ventilador da tampa superior desconhecido: %r", "ventilador de la tapa superior desconocido: %r",
                                    "unbekannter Lüfter der oberen Abdeckung: %r", "未知的顶盖风扇：%r"),
     "not supported by this firmware": _m("não é compatível com este firmware", "no es compatible con este firmware",
@@ -1210,6 +1205,16 @@ MESSAGES = {
         "El archivo %s está en uso. Espere a que termine la impresión antes de cambiar el archivo o las carpetas que lo contienen.",
         "Die Datei %s wird verwendet. Warten Sie bis zum Druckende, bevor Sie die Datei oder ihre Ordner ändern.",
         "文件 %s 正在使用中。请等到打印结束后再修改此文件或其所在的文件夹。"),
+    "Auto bed leveling changed or is unavailable. Check it before printing again.": _m(
+        "O Nivelamento automático da mesa mudou ou está indisponível. Confira antes de imprimir de novo.",
+        "La Nivelación de cama automática cambió o no está disponible. Compruébela antes de volver a imprimir.",
+        "Die Automatische Bett-Nivellierung hat sich geändert oder ist nicht verfügbar. Prüfen Sie sie vor dem nächsten Druck.",
+        "自动热床调平已更改或不可用。请在重新打印前检查。"),
+    "Could not verify this print setup. Slice the file again and check the printer and print options.": _m(
+        "Não foi possível verificar este preparo. Fatie o arquivo de novo e confira a impressora e as opções de impressão.",
+        "No se pudo verificar la configuración de impresión. Vuelva a laminar el archivo y compruebe la impresora y las opciones de impresión.",
+        "Die Druckeinrichtung konnte nicht geprüft werden. Slicen Sie die Datei erneut und prüfen Sie Drucker und Druckoptionen.",
+        "无法验证此打印设置。请重新切片并检查打印机和打印选项。"),
     "The toolhead map changed or is unavailable. Check it before printing again.": _m(
         "O mapa de cabeças mudou ou está indisponível. Confira o mapa antes de imprimir de novo.",
         "La asignación de cabezales cambió o no está disponible. Compruébela antes de volver a imprimir.",

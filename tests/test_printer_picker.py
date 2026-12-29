@@ -132,7 +132,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("sent to Right, not started", result.message)
         self.assertEqual(self.data()["printers"], [{"name": "", "address": self.a.host}, {"name": "Right", "address": self.b.host}])
         self.assertEqual(self.data()["printer_index"], 0)
-        self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
+        self.assertEqual(self.b.scripts, [])
         self.assertFalse(self.b.uploads["part.gcode"].decode().rstrip().endswith("; u1control: print setup done"))
         with open(self.path) as f:   # unmarked: a resend shows the window again instead of OrcaSlicer's own upload
             self.assertNotIn("; u1control: print setup done", f.read())

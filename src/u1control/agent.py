@@ -16,6 +16,7 @@ SDCARD_PRINT_FILE_WITH_PARAMETERS (u1-klipper 2.1.0 virtual_sdcard.py:359) is no
 whether older firmware has it, and the commands below work on every U1 firmware u1control supports.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -651,7 +652,7 @@ def _remove(path):
 
 
 def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir, prefs=None, choose=None,
-                  multiace=False):
+                  multiace=False, target=None):
     """Read the job, check it against the toolheads and apply u1control's G-code fixes into a temp file.
     Returns (temp path, mapping, filaments, choice, done); done: the G-code already went through print setup (its
     window, warnings and pre-print script). Raises JobError: not a U1 print, or the mapping has warnings.
@@ -663,6 +664,7 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
     tmp = _copy_job(path, plate_index, work_dir)
     try:
         lines, newline = gcode.read(tmp)
+        binding = towerless_ops.take_handoff(lines, work_dir, bound=True)
         cfg = gcode.settings(lines)
         if not gcode.is_u1(cfg):
             raise JobError(tr("this G-code was not sliced for a Snapmaker U1"))
@@ -673,16 +675,22 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         mapping, heads, choice = None, None, None
         if view is not None and stored_only(lines):
             raise JobError(tr(BUSY_SHOWN) % "U1")
-        done = setup_done(lines)
-        # changed before, by choices nobody made for this print; a finished print setup counts for its own upload only
-        if towerless_ops.rewritten(lines) and not (towerless_ops.take_handoff(lines, work_dir) and done) and view is not None:
-            raise JobError(tr(towerless_ops.ALREADY))
+        done = setup_marked(lines)
+        changed = towerless_ops.rewritten(lines)
+        if view is not None and changed:
+            towerless_ops.refuse_multiace(True, view)
+            if not done or not binding:
+                raise JobError(tr(towerless_ops.ALREADY))
+        if view is not None and done:
+            sent = verified_setup(tmp, lines, binding, target, view, False)
+            if not sent or not applied(view, *sent):
+                raise JobError(tr(SETUP_CHANGED))
         ace = multiace or u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
         if view is not None:
             heads = view["heads"]
             mapping = {} if ace else job_mapping(ams_mapping, filaments, heads)
-            if done and not ace:   # the print follows the map the print setup sent: checked and booked by it
-                mapping = held_map(view, filaments) or mapping
+            if done:
+                mapping = sent[0]
             choice = choose(view, filaments, mapping, prefs, lines, cfg) if choose and not done else None
             if choice:
                 mapping, heads, ace = choice["map"], choice.get("heads") or heads, choice.get("multiace", ace)
@@ -704,15 +712,6 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
     except BaseException:
         _remove(tmp)
         raise
-
-
-def held_map(view, filaments):
-    """{filament index: toolhead} the U1 holds for the next print (extruder_map_table), or None (older firmware)."""
-    table = view.get("extruder_map")
-    if not isinstance(table, list) or len(table) < u1.TOOLHEADS:
-        return None
-    out = {f["index"]: table[f["index"]] for f in filaments if f["index"] < len(table)}
-    return out if all(type(t) is int and 0 <= t < u1.TOOLHEADS for t in out.values()) else None
 
 
 HEAD_FACTS = ("loaded", "type", "colour", "vendor", "official")   # what a toolhead holds (plugin uses these too)
@@ -755,14 +754,100 @@ def nozzle_change(before, after):
 SETUP_DONE = gcode.MARK + " print setup done"   # last line of G-code that went through print setup
 
 
+SETUP_SENT = "; u1control: print setup sent "   # after SETUP_DONE: the toolhead map and print options it sent
+
+
+def setup_sent_line(mapping, prefs, commands):
+    return SETUP_SENT + json.dumps({"map": {str(f): t for f, t in mapping.items()},
+                                    "prefs": u1.clean_prefs(prefs, commands)}, sort_keys=True, separators=(",", ":"))
+
+
+def setup_sent(lines):
+    """(mapping, prefs) the print setup sent for this G-code (setup_sent_line), else None. The options go through
+    clean_prefs again and the map must name toolheads: a G-code comment gets nothing the print setup couldn't send."""
+    line = next((x for x in reversed(lines[-50:]) if x.startswith(SETUP_SENT)), "")
+    try:
+        data = json.loads(line[len(SETUP_SENT):])
+        mapping = {int(f): t for f, t in data["map"].items()}
+        prefs = u1.clean_prefs(data["prefs"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    ok = all(f >= 0 and type(t) is int and 0 <= t < u1.TOOLHEADS for f, t in mapping.items())
+    return (mapping, prefs) if ok else None
+
+
+SETUP_CHANGED = "Could not verify this print setup. Slice the file again and check the printer and print options."
+
+
+def ace_route(view):
+    ace = view.get("ace") or {}
+    return [ace.get(k) for k in ("mode", "heads", "head_feeder", "head_ace", "ace_heads")]
+
+
+def setup_state(target, view, bridged):
+    """Bind one upload to the printer and heads. Only the bridge has yet to apply the chosen settings."""
+    facts = [target, view["heads"], ace_route(view), bridged]
+    if bridged:
+        facts.extend([view.get("extruder_map"), view["options"], view["tuning"]])
+    return hashlib.sha256(json.dumps(facts, sort_keys=True).encode())
+
+
+def bind_setup(folder, lines, newline, target, view, bridged):
+    """Only a digest goes into the private, single-use handoff shared by the slicer's windows."""
+    def bind(marker):
+        digest = setup_state(target, view, bridged)
+        for i in range(0, len(lines), 4096):
+            digest.update(newline.join(lines[i:i + 4096]).encode("utf-8", "surrogateescape"))
+            digest.update(newline.encode())
+        digest.update(marker.encode())
+        return digest.hexdigest()
+    handoff = towerless_ops.hand_off(folder, bind)
+    if not handoff:
+        raise JobError(tr(SETUP_CHANGED))
+    return handoff
+
+
+def verified_setup(path, lines, binding, target, view, bridged):
+    if binding and target and setup_done(lines):
+        digest = setup_state(target, view, bridged)
+        with open(path, "rb") as f:
+            while chunk := f.read(256 * 1024):
+                digest.update(chunk)
+        if digest.hexdigest() == binding:
+            return setup_sent(lines)
+    return None
+
+
+def applied(view, mapping, prefs):
+    """The U1 must report the requested map and printer settings. Cover fans are part of the file."""
+    table = view.get("extruder_map")
+    if any(not isinstance(table, list) or f >= len(table) or type(table[f]) is not int or table[f] != t
+           for f, t in mapping.items()):
+        return False
+    live = {**view["options"], **view["tuning"]}
+    for key, value in prefs.items():
+        if key in u1.COVER_FANS or key == "flow_calibrate_heads" and not prefs.get("flow_calibrate"):
+            continue
+        if key == "unload_when_done" and not mapping or key == "flow_calibrate" and prefs.get("flow_calibrate_heads") == []:
+            value = False
+        if live.get(key) != value:
+            return False
+    return True
+
+
+def setup_marked(lines):
+    """A partial setup must never fall back to a plain job."""
+    return setup_done(lines) or any(line.startswith((SETUP_SENT, towerless_ops.HANDOFF, wave7_ops.SCHEDULE_LINE))
+                                    for line in lines[-60:])
+
+
 def setup_done(lines):
-    """True when this G-code already went through U1 print setup (the slicing pipeline or the printer agent):
-    a second pass shows no window, sends no second pre-print script and changes nothing in it."""
+    """This file passed through setup. A marker alone never authorizes a start."""
     return any(line.strip() == SETUP_DONE for line in lines[-50:])
 
 
 # Last lines of G-code the print setup sent through the print bridge while it showed the U1 busy, or found it busy: the
-# bridge stores it and never starts it, multiACE included (whose files never get SETUP_DONE).
+# bridge stores it and never starts it, multiACE included.
 STORED_ONLY = gcode.MARK + " stored only, not started"
 
 
@@ -794,13 +879,38 @@ def refuse_running_name(view, filename):
         raise JobError(tr("the U1 is printing %s now; send it under another name or wait") % filename)
 
 
+def tail_lines(path, tail=8192):
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - tail))
+        return f.read().decode("utf-8", "replace").splitlines()
+
+
+def discard_setup(path, plate_index, work_dir):
+    """A busy refusal also consumes this attempt, even before the normal G-code checks."""
+    tmp = None
+    try:
+        if path.lower().endswith(".3mf"):
+            tmp = _copy_job(path, plate_index, work_dir)
+        towerless_ops.take_handoff(tail_lines(tmp or path), work_dir)
+    except (OSError, JobError, zipfile.BadZipFile):
+        pass   # keep the original refusal
+    finally:
+        if tmp:
+            _remove(tmp)
+
+
 def send_job(client, path, name, plate_index, options, version, work_dir, progress=None, cancelled=None):
     """Send (upload only, no print starts): the G-code fixes, then the upload. Returns the printer file name.
     With multiACE routing the filaments the file goes up as sliced: no fixes and no multiACE preparation (that is
     Print's). Refuses a name the U1 is printing now: the upload would replace the running print's file."""
     filename = upload_name(name, path)
     view = u1.summarize(client.query(u1.STATUS_OBJECTS))
-    refuse_running_name(view, filename)
+    try:
+        refuse_running_name(view, filename)
+    except JobError:
+        discard_setup(path, plate_index, work_dir)
+        raise
     tmp = prepare_gcode(path, plate_index, options, None, None, version, work_dir, multiace=u1.multiace(view))[0]
     try:
         towerless_ops.refuse_multiace_now(towerless_ops.rewritten_file(tmp), client)
@@ -826,6 +936,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
     JobError, Cancelled or moonraker.PrinterError."""
     view = u1.summarize(client.query(u1.STATUS_OBJECTS))
     if u1.machine_busy(view) and not switchable:
+        discard_setup(path, plate_index, work_dir)
         raise JobError(_busy_reason(view))
     prefs = job_prefs(offered_prefs(view), task.get("bed_leveling"), task.get("flow_cali"), task.get("timelapse"))
     placed = [False]   # the G-code the print setup was shown: does it have a PRINT_START for the stored PA?
@@ -834,7 +945,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         placed[0] = has_print_start(args[4])
         return choose(*args)
     tmp, mapping, filaments, choice, done = prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_dir,
-                                                    prefs, choose_noting if choose else None)
+                                                    prefs, choose_noting if choose else None, target=getattr(client, "address", None))
     pa_map = mapping   # the toolheads the stored PA was written for (mapping is zeroed by a multiACE rewrite)
     pa_ace = choice.get("multiace", u1.multiace(view)) if choice else False
 
@@ -867,9 +978,9 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise JobError(_busy_reason(view))
         # Re-read the chosen endpoint, not the printer used before the setup opened.
         receipt = None
-        current = u1.summarize(client.query(u1.STATUS_OBJECTS)) if options.get("multiace_preflight") else view
+        current = u1.summarize(client.query(u1.STATUS_OBJECTS)) if options.get("multiace_preflight") else (now if choice else view)
         expected_mode = choice.get("ace_mode", (view.get("ace") or {}).get("mode")) if choice else (view.get("ace") or {}).get("mode")
-        if options.get("multiace_preflight") and (current.get("ace") or {}).get("mode") != expected_mode:
+        if (current.get("ace") or {}).get("mode") != expected_mode:
             raise JobError(tr(multiace_preflight.CHANGED))
         if current is not view:   # the preflight's own read, before anything is uploaded
             if u1.machine_busy(current):
@@ -900,6 +1011,10 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
             raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(after))
         if changed and u1.multiace(after):
             raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(towerless_ops.ACE_NOW))
+        if ace_route(after) != ace_route(current):
+            raise JobError(tr(multiace_preflight.CHANGED))
+        if done and setup_state(client.address, view, True).digest() != setup_state(client.address, after, True).digest():
+            raise JobError(tr(SETUP_CHANGED))
         if not mapping and not receipt and u1.map_left_over(after):   # multiACE routes: no map of ours replaces a stale one
             raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
         t = changed_head(view["heads"], after["heads"], sorted(set(mapping.values())))
@@ -925,14 +1040,25 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(u1.MAP_LEFT_OVER))
             if cancelled and cancelled():
                 raise Cancelled()
-        if changed:       # the script took its time too, and so may this read: cancelled or busy by now starts nothing
+        if not receipt:   # a script or status read may race with a change of routing or cancellation
             final = u1.summarize(client.query(u1.STATUS_OBJECTS))
             if cancelled and cancelled():
                 raise Cancelled()
             if u1.machine_busy(final):
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % _busy_reason(final))
-            if u1.multiace(final):
+            if changed and u1.multiace(final):
                 raise JobError(tr("%s; the file is on the U1, nothing was started") % tr(towerless_ops.ACE_NOW))
+            if ace_route(final) != ace_route(current):
+                raise JobError(tr(multiace_preflight.CHANGED))
+            if done and setup_state(client.address, view, True).digest() != setup_state(client.address, final, True).digest():
+                raise JobError(tr(SETUP_CHANGED))
+            refuse_nozzle(final, HEAD_CHANGED)
+            if changed_head(view["heads"], final["heads"], sorted(set(mapping.values()))) is not None:
+                raise JobError(tr(SETUP_CHANGED))
+            if not done and not applied(final, mapping, u1.clean_prefs(prefs, choice.get("commands", False) if choice else False)):
+                raise JobError(tr(SETUP_CHANGED))
+            if not mapping and u1.map_left_over(final):
+                raise JobError(tr(u1.MAP_LEFT_OVER))
         if choice and choice.get("printer_schedule") and choice.get("delay_s"):
             wave7_ops.arm(client, filename, wave7_ops.plan(choice["start_at"], mapping, script, choice.get("preheat")))
         else:

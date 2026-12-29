@@ -500,6 +500,7 @@ export const en = {
   'confirm.print.how': 'To change it, choose Printer print options. Nothing starts; set Auto bed leveling there, then start the file again.',
   'confirm.print.yes': 'Start print',
   'confirm.print.map': 'The U1 still holds the toolhead map {map} from an earlier print setup, and this print follows it.',
+  'confirm.print.levelChanged': 'Auto bed leveling changed or is unavailable. Check it before printing again.',
   'confirm.print.changed': 'The toolhead map changed or is unavailable. Check it before printing again.',
 
   'console.title': 'G-code console',
@@ -1766,6 +1767,7 @@ export const ptBR: Record<MessageKey, string> = {
   'confirm.print.how': 'Para mudar, escolha Opções de impressão da impressora. Nada é iniciado; ajuste o Nivelamento automático da mesa ali e inicie o arquivo de novo.',
   'confirm.print.yes': 'Iniciar impressão',
   'confirm.print.map': 'A U1 ainda tem o mapa de cabeças {map} de uma configuração de impressão anterior, e esta impressão o segue.',
+  'confirm.print.levelChanged': 'O Nivelamento automático da mesa mudou ou está indisponível. Confira antes de imprimir de novo.',
   'confirm.print.changed': 'O mapa de cabeças mudou ou está indisponível. Confira o mapa antes de imprimir de novo.',
 
   'console.title': 'Console G-code',

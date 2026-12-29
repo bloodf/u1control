@@ -369,7 +369,7 @@ class PrinterTests(unittest.TestCase):
         self.assertEqual(self.fake.scripts[-1], "M112")
         with self.assertRaises(RuntimeError):
             self._call(svc, pub, "ext_settings")  # stock firmware
-        self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
 
     def test_file_changes_cannot_default_to_the_next_printer(self):
@@ -393,10 +393,10 @@ class PrinterTests(unittest.TestCase):
         self.fake.task["extruder_map_table"] = [0, 0, 2, 3] + [0] * 28
         svc, pub = self._service()
         with self.assertRaisesRegex(RuntimeError, "toolhead map"):
-            self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+            self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, [])
         self.fake.task["extruder_map_table"] = [0, 1, 2, 3] + [0] * 28
-        self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
 
     def test_files_print_starts_a_left_over_map_only_once_it_was_confirmed(self):
@@ -407,11 +407,11 @@ class PrinterTests(unittest.TestCase):
         self.assertEqual(u1.map_text({"extruder_map": [2, 1, 0, 3]}), "T1→T3, T3→T1")
         svc, pub = self._service()
         with self.assertRaisesRegex(RuntimeError, "T1→T3, T3→T1"):
-            self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+            self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode")
         with self.assertRaisesRegex(RuntimeError, "toolhead map"):   # another map than the one the U1 holds
-            self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[0, 1, 2, 3])
+            self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode", extruder_map=[0, 1, 2, 3])
         self.assertEqual(self.fake.started, [])
-        self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
+        self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
         self.assertEqual(self.fake.started, ["b.gcode"])
 
     def test_files_print_refuses_an_acknowledgement_after_the_map_disappears(self):
@@ -420,11 +420,11 @@ class PrinterTests(unittest.TestCase):
             with self.subTest(current=current):
                 self.fake.task["extruder_map_table"] = current
                 with self.assertRaisesRegex(RuntimeError, "toolhead map"):
-                    self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
+                    self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode", extruder_map=[2, 1, 0, 3])
                 self.assertEqual(self.fake.started, [])
         # Older firmware can omit the table. There was no earlier map to acknowledge here.
         self.fake.task.pop("extruder_map_table")
-        self._call(svc, pub, "print_file", path="gcodes/b.gcode")
+        self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode")
         self.assertEqual(self.fake.started, ["b.gcode"])
 
     def test_boolean_or_invalid_slots_cannot_confirm_a_toolhead_map(self):
@@ -433,7 +433,7 @@ class PrinterTests(unittest.TestCase):
                                 ([4, 0, 2, 3], [4, 0, 2, 3])):
             self.fake.task["extruder_map_table"] = live
             with self.assertRaisesRegex(RuntimeError, "toolhead map"):
-                self._call(svc, pub, "print_file", path="gcodes/b.gcode", extruder_map=confirmed)
+                self._call(svc, pub, "print_file", bed_level=False, path="gcodes/b.gcode", extruder_map=confirmed)
         self.assertEqual(self.fake.started, [])
 
     def test_extended_config(self):
@@ -551,10 +551,25 @@ class PluginTests(unittest.TestCase):
         self.assertFalse(data["keep_map"])   # the slicing pipeline's map is automatic: a refresh may re-pick it
         self.assertTrue(ns["get_store"](cap).effective()["prefs"]["bed_level"])  # remembered
 
+    def test_setup_for_a_cannot_be_reused_for_b_by_pipeline_or_agent(self):
+        orca, ns = self.load(answer={"map": {}, "prefs": {"bed_level": True}, "purifier": "auto"})
+        other = fakes.FakePrinter()
+        self.addCleanup(other.close)
+        cap = ns["U1PrintSetup"]()
+        self.assertEqual(cap.execute(self.ctx("OctoPrint")).status, "success")
+        ctx = self.ctx("OctoPrint")
+        ctx.config_value = lambda k: other.host if k == "print_host" else ""
+        client = ns["Moonraker"](other.host, "", timeout=5)
+        with self.assertRaises(ns["agent"].JobError):
+            ns["agent"].run_job(client, self.path, "part.gcode", 1, None, ns["get_store"](cap).effective(),
+                                lambda _: {}, {}, "0", os.path.join(ns["_storage"](), ns["JOBS_DIR"]))
+        self.assertEqual(cap.execute(ctx).status, "failure")
+        self.assertEqual(other.order, [])
+        self.assertEqual(len(orca.windows), 1)
+
     def test_print_setup_runs_once_per_gcode(self):
         """A G-code that already went through print setup (its marker line) shows no second window and changes
-        nothing in it. The U1 clears its toolhead map and print options when a print ends, so a second Print of the
-        same file sends again what the first one sent (U1-012)."""
+        nothing in it. A second Print needs a fresh slice and confirmation instead of replaying the script."""
         orca, ns = self.load(answer={"map": {"1": 3}, "prefs": {"bed_level": True}, "purifier": "auto",
                                      "acknowledged": ["material:1:3"]})
         cap = ns["U1PrintSetup"]()
@@ -565,9 +580,10 @@ class PluginTests(unittest.TestCase):
         windows, script = len(orca.windows), self.fake.scripts[-1]
         self.assertIn("SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=1 MAP_EXTRUDER=3", script)
         result = cap.execute(self.ctx("OctoPrint"))   # the U1 printed it and reset its map meanwhile
-        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(result.status, "failure", result.message)
+        self.assertIn("Slice the file again", result.message)
         self.assertEqual(len(orca.windows), windows)
-        self.assertEqual(self.fake.scripts[-2:], [script, script])   # the map and options sent twice
+        self.assertEqual(self.fake.scripts, [script])
         with open(self.path) as f:
             self.assertEqual(f.read(), first)   # nothing inserted twice
         self.fake.state, count = "printing", len(self.fake.scripts)   # never into a running print

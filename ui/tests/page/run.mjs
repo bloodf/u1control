@@ -178,21 +178,21 @@ test('Edit: a head type outside the 14 offered is shown and kept (U1-062)', `
 
 test('Print again: a toolhead map the U1 still holds is shown and confirmed with the print (U1-039)', `
   await connect();
-  await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
+  await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
   await click(byTest('print-again'));
   await reply(last('cmd', 'file_revision'), 'checked');
   await until(dialogOpen, 'asks first');
   assert(dialogText().includes('T1→T3, T3→T1'), 'the map shown: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', bed_level: false, extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
   await reply(last('cmd', 'print_file'), true);
-  await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [0, 1, 2, 3].concat(Array(28).fill(0))})});
+  await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'part.gcode', progress: 1, extruder_map: [0, 1, 2, 3].concat(Array(28).fill(0))})});
   await click(byTest('print-again'));
   await reply(last('cmd', 'file_revision'), 'checked');
   await until(dialogOpen, 'asks again');
   assert(!dialogText().includes('→'), 'the U1 own map: nothing to say: ' + dialogText());
   await yes();
-  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode', revision: 'checked'}, 'no map sent');
+  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode', revision: 'checked', bed_level: false}, 'no map sent');
 `);
 
 test('Print again: the U1 own Auto bed leveling is said; Printer print options starts nothing and opens it; set there, then started (Orca Cloud report 2026-12-28)', `
@@ -220,7 +220,7 @@ test('Print again: the U1 own Auto bed leveling is said; Printer print options s
   await until(dialogOpen, 'asks again');
   assert(dialogText().includes('The U1 reports Auto bed leveling: on.'), 'the value the U1 now reports: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked'}], 'that file, started with nothing else sent');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', bed_level: true}], 'that file, started with nothing else sent');
   eq(cmds('preferences').length, 1, 'Start print sends no print options');
   await reply(last('cmd', 'print_file'), true);
   await post({type: 'status', data: ended({})});
@@ -233,6 +233,22 @@ test('Print again: the U1 own Auto bed leveling is said; Printer print options s
   await post({type: 'status', data: VIEW({busy: true, state: 'printing', options: {bed_level: false}})});
   await tab('settings');
   assert(q('#pref-bed_level').disabled, 'busy: the switch is locked');
+`);
+
+test('Print again: a changed or unavailable leveling setting requires a fresh confirmation', `
+  await connect();
+  const status = options => post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, options})});
+  for (const [before, after] of [[true, false], [false, true], [true, undefined], [undefined, undefined]]) {
+    await status({bed_level: before});
+    await click(byTest('print-again'));
+    await reply(last('cmd', 'file_revision'), 'checked');
+    await until(dialogOpen);
+    await status({bed_level: after});
+    await yes();
+    eq(cmds('print_file'), [], 'no stale start');
+    eq(cmds('preferences'), [], 'no automatic corrections');
+    assert(toasts().includes('Auto bed leveling'), 'explains the refusal');
+  }
 `);
 
 test('printer screen: the remote says it needs a mouse or touch (U1-069)', `
@@ -2678,7 +2694,7 @@ const FILES_OPEN = `
 `;
 for (const command of ['delete','move','rename','print_file']) test(`files: preserve the listed revision for ${command}`, `
   ${FILES_OPEN.replace(JSON.stringify(ABC), JSON.stringify({ ...ABC, files: ABC.files.map(f => ({...f, revision: 'seen-' + f.name})) }))}
-  await post({type: 'status', data: VIEW()});
+  await post({type: 'status', data: VIEW({options: {bed_level: false}})});
   const cmd = '${command}';
   if (cmd === 'delete') {
     await tick(row('b')); await click(btn('Delete', bar()));
@@ -2860,7 +2876,7 @@ test('files: stop batch delete on unmount, even with the same printer selected',
 
 for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhead map invalidates the previous confirmation`, `
   ${source === 'Files' ? FILES_OPEN : 'await connect();'}
-  const show = extruder_map => post({type: 'status', data: VIEW({state: 'complete', filename: 'a.gcode', progress: 1, extruder_map})});
+  const show = extruder_map => post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'a.gcode', progress: 1, extruder_map})});
   await show([2, 1, 0, 3]);
   if ('${source}' === 'Files') await click(row('a'));
   const start = async () => {
@@ -2878,7 +2894,7 @@ for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhe
   await until(dialogOpen);
   assert(dialogText().includes('T1→T2, T2→T1'), 'new map shown');
   await yes();
-  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', ...('${source}' === 'Print again' ? {revision:'checked'} : {}), extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
+  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', ...('${source}' === 'Print again' ? {revision:'checked'} : {}), bed_level: false, extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
 `);
 
 test('files: a tree of the printer\'s folders, several files selected, moved by the menu and by dragging onto a folder', `
@@ -5479,7 +5495,7 @@ test('default layout: every card is as tall as its rows; the console only in Exp
 
 test('status block: a print that ended says what it took and offers Print again; a failure says why; an idle printer leads to the files', `
   await connect();
-  await post({type: 'status', data: VIEW({state: 'complete', filename: 'sub/part.gcode', progress: 1, layer: 110, total_layers: 110, total_duration: 4500, message: 'Printer is ready'})});
+  await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'sub/part.gcode', progress: 1, layer: 110, total_layers: 110, total_duration: 4500, message: 'Printer is ready'})});
   const card = byTest('job-card');
   assert(!q('[role=progressbar]', card) && !text(card).includes('100'), 'no full bar for a print that ended: ' + text(card));
   assert(/Took\\s*1 h 15 min/.test(text(card)) && /Layers\\s*110/.test(text(card)), 'how long it took and its layers: ' + text(card));
@@ -5488,7 +5504,7 @@ test('status block: a print that ended says what it took and offers Print again;
   await reply(last('cmd', 'file_revision'), 'checked');
   assert(dialogText().includes('part.gcode') && dialogText().includes('Bench U1'), 'asks first, like Print on the Files tab: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/sub/part.gcode', revision: 'checked'}], 'the same file is printed again');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/sub/part.gcode', revision: 'checked', bed_level: false}], 'the same file is printed again');
   await reply(last('cmd', 'print_file'), true);
   await post({type: 'status', data: VIEW({state: 'error', filename: 'part.gcode', message: 'Heater extruder not heating at expected rate', layer: 3, total_layers: 110, machine_state: 'ABNORMAL', busy: true})});
   const err = byTest('job-error');

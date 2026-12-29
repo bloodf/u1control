@@ -378,12 +378,29 @@ class FakeJobTests(unittest.TestCase):
 
     def test_marked_gcode_follows_the_map_the_print_setup_sent(self):
         # Owner 2026-12-09 (review r1 #14): no second script; the U1's held map is what prints and gets booked
-        with open(self.path, "a", newline="") as f:
-            f.write("\n" + agent.SETUP_DONE + "\n")
         self.fake.task["extruder_map_table"] = [3, 0, 2, 1] + [0] * 28
+        text = fakes.prepared_job(agent, self.work, SAMPLE, self.client.address, self.fake.status(),
+                                  bridged=False, mapping={0: 3, 1: 0})
+        pathlib.Path(self.path).write_text(text, newline="")
         job = self.run_job(ams="[1, 1]")
         self.assertEqual((job["script"], job["mapping"]), ("", {0: 3, 1: 0}))
         self.assertEqual([k for k, _ in self.fake.order], ["upload", "start"])
+
+    def test_marked_file_needs_the_same_heads_map_and_settings_and_is_single_use(self):
+        for field, value in (("auto_bed_leveling", True), ("extruder_map_table", [1, 0, 2, 3]),
+                             ("filament_type", ["PETG"] * 4)):
+            self.fake.task = {**fakes.task_config(), "extruder_map_table": [0, 1, 2, 3]}
+            text = fakes.prepared_job(agent, self.work, SAMPLE, self.client.address, self.fake.status(),
+                                      bridged=False, mapping={0: 0, 1: 1}, prefs={"bed_level": False})
+            pathlib.Path(self.path).write_text(text, newline="")
+            old = self.fake.task[field]
+            self.fake.task[field] = value
+            with self.assertRaises(agent.JobError):
+                self.run_job()
+            self.fake.task[field] = old
+            with self.assertRaises(agent.JobError):
+                self.run_job()
+        self.assertEqual(self.fake.order, [])
 
     def test_print_maps_fixes_uploads_then_sets_options_then_starts(self):
         job = self.run_job()
@@ -458,6 +475,50 @@ class FakeJobTests(unittest.TestCase):
                     self.run_job()
                 self.assertEqual([k for k, _ in self.fake.order], ["upload"])   # no options, no start
                 self.assertEqual(os.listdir(self.work), [])
+
+    def test_changed_ace_routing_during_upload_starts_nothing_without_preflight(self):
+        from test_multiace_nozzle import ace_status
+        upload = self.client.upload
+        for change in ("mode", "source"):
+            self.fake.extra["ace"] = ace_status(mode="head")
+
+            def reroute(*args, **kw):
+                result = upload(*args, **kw)
+                if change == "mode":
+                    self.fake.extra["ace"]["mode"] = "multi"
+                else:
+                    self.fake.extra["ace"]["head_source"]["0"]["slot"] = 2
+                return result
+            with self.subTest(change=change), mock.patch.object(self.client, "upload", reroute):
+                with self.assertRaisesRegex(agent.JobError, "multiACE"):
+                    self.run_job()
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "upload"])
+
+    def test_wrong_level_after_the_script_starts_nothing(self):
+        apply = fakes.apply_print_script
+
+        def ignore_level(task, script):
+            apply(task, script)
+            task["auto_bed_leveling"] = True
+        with mock.patch.object(fakes, "apply_print_script", ignore_level):
+            with self.assertRaisesRegex(agent.JobError, "verify this print setup"):
+                self.run_job()
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "gcode"])
+
+    def test_busy_refusal_consumes_the_setup_for_send_and_print(self):
+        for action in ("Send", "Print"):
+            text = fakes.prepared_job(agent, self.work, SAMPLE, self.client.address, self.fake.status(), bridged=False)
+            pathlib.Path(self.path).write_text(text, newline="")
+            self.fake.state = "printing"
+            with self.assertRaises(agent.JobError):
+                if action == "Send":
+                    agent.send_job(self.client, self.path, "a", 1, OPTIONS, "0.10.0", self.work)
+                else:
+                    self.run_job()
+            self.fake.state = "standby"
+            with self.assertRaisesRegex(agent.JobError, "verify this print setup"):
+                self.run_job()
+        self.assertEqual(self.fake.order, [])
 
     def test_cancel_after_the_options_starts_nothing(self):
         with self.assertRaises(agent.Cancelled):

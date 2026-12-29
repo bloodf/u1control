@@ -237,7 +237,11 @@ export async function printFile(label: string, name: string, path: string, revis
   if (answer !== true) return;
   if (epoch !== s.epoch) return;
   if (map !== leftMap.value) { tracker.notify('info', t('confirm.print.changed')); return; }
-  await run({ key: 'print', label, cmd: 'print_file', args: { path, revision, ...(confirmed ? { extruder_map: confirmed } : {}) },
+  if (typeof level !== 'boolean' || level !== s.status?.options?.bed_level) {
+    tracker.notify('info', t('confirm.print.levelChanged'));
+    return;
+  }
+  await run({ key: 'print', label, cmd: 'print_file', args: { path, revision, bed_level: level, ...(confirmed ? { extruder_map: confirmed } : {}) },
     okText: t('ok.print'), timeoutMs: 60000 });
 }
 /** Why the guided toolhead commands (Edit, Load, Unload) are off, or ''. */

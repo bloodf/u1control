@@ -501,6 +501,7 @@ export const es: Record<MessageKey, string> = {
   'confirm.print.how': 'Para cambiarla, elija Opciones de impresión de la impresora. No se inicia nada; ajuste allí la Nivelación de cama automática y vuelva a iniciar el archivo.',
   'confirm.print.yes': 'Iniciar impresión',
   'confirm.print.map': 'La U1 aún tiene el mapa de cabezales {map} de una configuración de impresión anterior, y esta impresión lo sigue.',
+  'confirm.print.levelChanged': 'La Nivelación de cama automática cambió o no está disponible. Compruébela antes de volver a imprimir.',
   'confirm.print.changed': 'La asignación de cabezales cambió o no está disponible. Compruébela antes de volver a imprimir.',
 
   'console.title': 'Consola de G-Code',

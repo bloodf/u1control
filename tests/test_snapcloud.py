@@ -692,9 +692,11 @@ class CloudPrintTests(unittest.TestCase):
         self.assertTrue(self.ns["bridge_wanted"](self.store.effective()))
 
     def test_a_u1_the_print_setup_named_still_gets_it(self):
+        from test_u1control import SAMPLE
         self.store.update({"printers": [{"name": "Bench", "host": self.fake.host, "api_key": ""}]})
-        with open(self.path, "a", newline="") as f:   # as print setup leaves it: the map was sent (U1-026)
-            f.write("\n" + self.ns["agent"].SETUP_DONE + "\n")
+        folder = os.path.join(self.ns["_storage"](), self.ns["JOBS_DIR"])
+        with open(self.path, "w", newline="") as f:
+            f.write(fakes.prepared_job(self.ns["agent"], folder, SAMPLE, self.fake.host, self.fake.status()))
         with mock.patch.object(self.ns["bridge"], "routed_host", lambda path, key: self.fake.host), \
                 mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
             self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)

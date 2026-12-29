@@ -40,6 +40,13 @@
   Keep **Use 3MF instead of G-code** off in the printer preset. With it on, OrcaSlicer skips U1 Control for a send
   straight to the U1. U1 Control does not change that option.
   Tested with simulated printers only. Thanks to hiimrobin on Orca Cloud for the report.
+- **Print** in Files and **Print again** check that the U1 still reports the leveling choice shown in the
+  confirmation. If the reading changes or is unavailable, check the setting and confirm again.
+- Uploading through the bridge or forwarding to another saved printer leaves the machine's options and toolhead
+  map alone. For immediate printing, the ordinary bridge applies the choices after upload and verifies them
+  before starting. The bridge and printer agent check for changes in multiACE routing and reject a mismatched
+  or reused print setup. Slice again for a fresh setup if the ten-minute handoff expires. A direct upload to an
+  idle U1 still applies the options before OrcaSlicer takes over, even for **Upload**.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
 - Camera on Windows: closing the camera of a U1 that has stopped sending pictures frees its connection at once. It

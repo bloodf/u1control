@@ -89,7 +89,7 @@ def _cloud_stored(cloud, name, uploaded):
             P.log("print bridge: filament use of %s not tracked as %s (%r)" % (name, saved, e))
 
 
-def _recheck_after_upload(client, before, name, label):
+def _recheck_after_upload(client, before, name, label, sent=None):
     """Right before a bridge print starts: the U1 read again. Busy now, a toolhead that changed (filament, colour,
     brand, spool, loaded) or a toolhead map that changed since `before`: Refused (409), the file stays on the U1 and
     nothing is started; OrcaSlicer shows what changed and the user prints again once it is right. Every toolhead is
@@ -106,9 +106,16 @@ def _recheck_after_upload(client, before, name, label):
     t = P.agent.changed_head(before["heads"], after["heads"], range(P.u1.TOOLHEADS))
     if t is not None:
         raise P.bridge.Refused(409, P.tr(P.agent.HEAD_CHANGED) % (t + 1, P.u1.head_change(before["heads"][t], after["heads"][t])))
-    if before.get("extruder_map") != after.get("extruder_map") or \
-            (before.get("ace") or {}).get("heads") != (after.get("ace") or {}).get("heads"):
+    if before.get("ace") and after.get("ace") and before["ace"]["mode"] != after["ace"]["mode"]:
+        raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
+    if P.agent.ace_route(before) != P.agent.ace_route(after) or (
+            not sent and before.get("extruder_map") != after.get("extruder_map")):
         raise P.bridge.Refused(409, P.tr(P.MAP_CHANGED))
+    if sent:
+        if not P.agent.applied(after, *sent):
+            raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
+    elif before["options"] != after["options"] or before["tuning"] != after["tuning"]:
+        raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
     if P.u1.multiace(after) and P.u1.map_left_over(after):   # multiACE routes: U1 Control sent no map
         raise P.bridge.Refused(409, P.tr("%s; the file is on the U1, nothing was started") % P.tr(P.u1.MAP_LEFT_OVER))
     return after
@@ -218,7 +225,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
     """The bridge's thread: OrcaSlicer's upload to the U1 the print setup picked (bridge.route_line), else the default."""
     changed = towerless_ops.rewritten_file(path)
     # one upload, a Send or a refused one included: taken before anything below can refuse it
-    fresh = changed and towerless_ops.take_handoff(P._tail_lines(path), _handoffs())
+    tail = P._tail_lines(path)
+    binding = towerless_ops.take_handoff(tail, _handoffs(), bound=True)
     cfg = P.get_store(None).effective()
     if P.external_setup(cfg):
         raise P.bridge.Refused(409, P.tr(P.EXTERNAL_SETUP))
@@ -266,12 +274,19 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         # during the upload is a changed toolhead map (_recheck_after_upload): nothing is started then either.
         if changed and P.u1.multiace(view):
             raise P.bridge.Refused(409, P.tr(towerless_ops.ACE_NOW))
-        if changed and start and not fresh:      # printed again later
+        if changed and start and not binding:      # printed again later
             raise P.bridge.Refused(409, P.tr(towerless_ops.ALREADY))
         # the print setup showed the U1 busy, or found it so: stored, never started, the multiACE preparation neither
-        stored = P.agent.stored_only(P._tail_lines(path))
+        stored = P.agent.stored_only(tail)
+        prepared = P.agent.setup_marked(tail)
+        sent = None
+        if start and not stored and prepared:
+            target = P.cloud_route(cloud) if cloud is not None else client.address
+            sent = P.agent.verified_setup(path, tail, binding, target, view, True)
         # Send stores the file as sliced: the multiACE preparation is Print's
-        head_preflight = start and not stored and P.multiace_preflight.enabled(options, view)
+        head_preflight = start and not stored and not prepared and P.multiace_preflight.enabled(options, view)
+        if head_preflight and set_up and not P.bridge.has_preflight(path):
+            raise P.bridge.Refused(409, P.tr(P.multiace_preflight.INVALID))
         if start and P.bridge.has_preflight(path) and not head_preflight:
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
         if head_preflight and cloud is not None:   # it reads the U1's own web server
@@ -327,7 +342,9 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         gone = (lambda: hung_up is not None and hung_up())   # OrcaSlicer cancelled (or hung up) meanwhile
         if start and gone():
             raise P.UploadCancelled()
-        if start and (stored or set_up and not P.u1.multiace(view) and not P.agent.setup_done(P._tail_lines(path))):
+        if start and prepared and not stored and not sent:
+            raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
+        if start and (stored or set_up and not sent):
             # the U1 was busy at the print setup, so its toolhead map and options were never sent: stored, not started
             P.log("print bridge: %s stored on %s, not started: print setup sent no options or toolhead map" % (name, client.address))
             raise P.bridge.Refused(409, P.tr(P.SETUP_SKIPPED) % label)
@@ -341,10 +358,19 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             raise P.UploadCancelled()
         if start:
             step = "start"
-            planned = wave7_ops.read_schedule_line(P._tail_lines(path)) if cloud is None else None
+            planned = wave7_ops.read_schedule_line(tail) if cloud is None else None
             if planned:   # bloodf print_schedule: the printer starts it at the time picked in the print setup
                 wave7_ops.arm(client, name, planned)
             else:
+                if sent:
+                    script = P.u1.preprint_script(*sent)
+                    if script:
+                        client.gcode(script)
+                        final = P._recheck_after_upload(client, view, name, label, sent)
+                        if final["heads"] != view["heads"]:
+                            raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
+                    if gone():
+                        raise P.UploadCancelled()
                 client.print_start(name)
             P.show_tab_after_print()
     except PermissionError as e:   # OrcaSlicer's network permission (the cloud's file storage) is still being asked
@@ -384,11 +410,7 @@ def _handoffs():
     return P._storage() and os.path.join(P._storage(), P.JOBS_DIR)
 
 
-def _tail_lines(path, tail=8192):
-    with open(path, "rb") as f:
-        f.seek(0, os.SEEK_END)
-        f.seek(max(0, f.tell() - tail))
-        return f.read().decode("utf-8", "replace").splitlines()
+_tail_lines = P.agent.tail_lines
 
 
 def sync_bridge():
@@ -514,6 +536,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         u1_print = None
         if path:   # an incomplete context must still reach the upload guards below
             lines, newline = P.gcode.read(path)
+            if sending:
+                towerless_ops.take_handoff(lines, _handoffs())   # a second pass cancels the previous upload
             cfg = P.gcode.settings(lines)
             u1_print = P.gcode.is_u1(cfg)
         store = self._settings()
@@ -530,7 +554,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                 P.settings.valid_address(host) and P.host_of(P.permission_origin(host)) not in ("", P.snapcloud.HOST)
                 and (model or (not guarded and any(line.strip() for line in lines)))
                 and not any(P.is_u1_name(cfg.get(k), ctx.config_value(k)) for k in fields)
-                and not P.agent.setup_done(lines) and not P.agent.stored_only(lines)
+                and not P.agent.setup_marked(lines) and not P.agent.stored_only(lines)
                 and not any(P.settings.same_printer(host, addr) for addr in P._route_hosts(options))
                 and P.clean(ctx.config_value("print_host")) == preset_host
             ):
@@ -572,14 +596,13 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         # On the bridge a busy U1 is no refusal: Send stores the file for later (Moonraker takes uploads while printing, and the U1
         # starts no second print). The G-code is still fixed, so the stored file is ready; nothing is run on the U1.
         if towerless_ops.rewritten(lines):   # an earlier print setup's choices, finished or not: this one can't undo them
-            towerless_ops.take_handoff(lines, _handoffs())       # nor may its upload still come
             towerless_ops.refuse_multiace(True, view)
             raise P.PrinterError(P.tr(towerless_ops.ALREADY))
         stored = P.agent.stored_only(lines)
-        if stored or P.agent.setup_done(lines):   # this G-code went through print setup already: no second window
+        if stored or P.agent.setup_marked(lines):   # this G-code went through print setup already: no second window
             if P.gcode.has_schedule(lines) or wave7_ops.read_schedule_line(lines):   # one-shot: an earlier wait is never sent again without asking
                 raise P.PrinterError(P.tr(SCHEDULE_USED))
-            # Only reapply a setup to the same destination OrcaSlicer will upload to.
+            # Even storage must stay on the same destination.
             if bridged:
                 secret = P.bridge_key()
                 target = P.cloud_route(cloud) if cloud is not None else host
@@ -596,14 +619,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                     raise P.PrinterError(P.tr(P.BUSY_DIRECT) % (client.address, (view["machine_state"] or view["state"]).lower()))
                 P.gcode.write(path, lines + [P.agent.STORED_ONLY], newline)
                 return P.agent.busy_stored(client.address, view)
-            # The U1 clears the toolhead map and print options when a print ends: a second Print of this file sends
-            # again what the first one sent (setup_sent_line), never into a running print
-            sent = P.setup_sent(lines)
-            script = P.u1.preprint_script(*sent) if sent else ""
-            if not script:
-                return P.tr("U1 print setup already done for this G-code; nothing sent again")
-            P.run_off_thread(lambda: client.gcode(script))
-            return P.tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
+            raise P.PrinterError(P.tr(P.agent.SETUP_CHANGED))
         filaments = P.gcode.filaments(lines, cfg)
         heads = view["heads"]
         ace = P.u1.multiace(view)   # multiACE routes the filaments: no mapping, the file left as sliced
@@ -674,6 +690,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         now = P._still_valid(ctx, preset_host, client, heads, mapping)   # after the G-code work: right before the send
         changed = towerless_ops.rewritten(lines)
         towerless_ops.refuse_multiace(changed, now)
+        if (now.get("ace") or {}).get("mode") != selected_mode:
+            raise P.PrinterError(P.tr(P.multiace_preflight.CHANGED))
         busy = P.u1.machine_busy(now)
         elsewhere = not bridged and not P.settings.same_printer(host, preset_host)
         freed = shown_busy and not busy   # stored only: the bridge never starts a STORED_ONLY file
@@ -697,10 +715,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                 raise P.PrinterError(P.tr(P.agent.BUSY_SHOWN) % client.address)
             raise P.PrinterError(P.tr(P.BUSY_DIRECT) % (client.address, (now["machine_state"] or now["state"]).lower()))
         script = "" if busy else P.u1.preprint_script(mapping, prefs, commands)   # never into a running print
-        if script:
+        if script and not bridged and not elsewhere:   # only Orca's direct upload lacks an action
             P.run_off_thread(lambda: client.gcode(script))
-        # marked done only once the script went; not for another printer, so a resend asks again. Through the bridge
-        # the last line names the U1 picked, and the bridge sends it there.
         delay, planned = (choice or {}).get("delay_s", 0), None
         if delay and (busy or elsewhere):   # nothing is started: a stored file gets no stale wait
             P.log("print setup: scheduled start left out of %s: it is stored, not started" % filename)
@@ -711,14 +727,23 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             lines = P.gcode.apply_schedule(lines, delay)
             P.log("print setup: %s is scheduled: it waits %dh %02dm once started" % (filename, delay // 3600, delay % 3600 // 60))
         if not ace or bridged:
-            P.gcode.write(ctx.gcode_path, lines + ([] if elsewhere or ace or busy else
-                                                   [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)])
-                        + (towerless_ops.hand_off(_handoffs()) if changed and not elsewhere else [])
-                        + ([wave7_ops.schedule_line(planned)] if planned else [])
-                        + ([P.agent.STORED_ONLY] if busy and bridged else [])
-                        + ([P.bridge.route_line(host, P.bridge_key()) if cloud is None else
-                            P.bridge.route_line(P.cloud_route(cloud), P.bridge_key(), P.CLOUD_ROUTE)]
-                           if bridged else []), newline)
+            ready = not elsewhere and not busy
+            if ready:
+                lines += [P.agent.SETUP_DONE, P.setup_sent_line(mapping, prefs, commands)]
+            if planned:
+                lines.append(wave7_ops.schedule_line(planned))
+            if bridged:
+                if busy:
+                    lines.append(P.agent.STORED_ONLY)
+                lines.append(P.bridge.route_line(host, P.bridge_key()) if cloud is None else
+                             P.bridge.route_line(P.cloud_route(cloud), P.bridge_key(), P.CLOUD_ROUTE))
+            if ready:
+                target = P.cloud_route(cloud) if cloud is not None else client.address
+                try:
+                    lines += P.agent.bind_setup(_handoffs(), lines, newline, target, now, bridged)
+                except P.agent.JobError as e:
+                    raise P.PrinterError(str(e)) from None
+            P.gcode.write(ctx.gcode_path, lines, newline)
         if elsewhere:   # OrcaSlicer only uploads to the preset's printer: U1 Control sends to the picked one itself.
             # Stored, never started: this step isn't told whether Print or Send was pressed (the bridge is).
             P.run_off_thread(lambda: towerless_ops.refuse_multiace_now(changed, client))      # writing the file took a while
@@ -753,6 +778,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             return P.tr(P.agent.BUSY_SHOWN_STORED) % (name or client.address)
         if busy:
             return P.agent.busy_stored(name or client.address, now)
+        if bridged:
+            return P.tr("U1 print setup")
         return P.tr("sent to %s: %s") % (client.address, script.replace("\n", " | "))
 
     @staticmethod
@@ -767,26 +794,8 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         return prefs
 
 
-SETUP_SENT = "; u1control: print setup sent "   # after SETUP_DONE: the toolhead map and print options it sent
-
-
-def setup_sent_line(mapping, prefs, commands):
-    return SETUP_SENT + json.dumps({"map": {str(f): t for f, t in mapping.items()},
-                                    "prefs": P.u1.clean_prefs(prefs, commands)}, sort_keys=True, separators=(",", ":"))
-
-
-def setup_sent(lines):
-    """(mapping, prefs) the print setup sent for this G-code (setup_sent_line), else None. The options go through
-    clean_prefs again and the map must name toolheads: a G-code comment gets nothing the print setup couldn't send."""
-    line = next((x for x in reversed(lines[-50:]) if x.startswith(SETUP_SENT)), "")
-    try:
-        data = json.loads(line[len(SETUP_SENT):])
-        mapping = {int(f): t for f, t in data["map"].items()}
-        prefs = P.u1.clean_prefs(data["prefs"])
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return None
-    ok = all(f >= 0 and type(t) is int and 0 <= t < P.u1.TOOLHEADS for f, t in mapping.items())
-    return (mapping, prefs) if ok else None
+setup_sent_line = P.agent.setup_sent_line
+setup_sent = P.agent.setup_sent
 
 
 class SentElsewhere(Exception):

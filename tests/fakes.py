@@ -62,6 +62,35 @@ def task_config():
     }
 
 
+def prepared_job(agent, folder, text, target, status, *, bridged=True, mapping=None, prefs=None):
+    """Write the same single-use handoff as the pipeline for this synthetic job."""
+    lines = text.split("\n") + [agent.SETUP_DONE, agent.setup_sent_line(mapping or {}, prefs or {}, False)]
+    lines += agent.bind_setup(folder, lines, "\n", target, agent.u1.summarize(status), bridged)
+    return "\n".join(lines)
+
+
+def apply_print_script(task, script):
+    """Model the next print's map and preferences as reported back by the U1."""
+    for line in script.splitlines():
+        words = line.split()
+        if not words or words[0] not in ("SET_PRINT_EXTRUDER_MAP", "SET_PRINT_PREFERENCES"):
+            continue
+        params = dict(w.split("=", 1) for w in words[1:] if "=" in w)
+        if words[0] == "SET_PRINT_EXTRUDER_MAP":
+            table = task.setdefault("extruder_map_table", [0, 1, 2, 3] + [0] * 28)
+            table[int(params["CONFIG_EXTRUDER"])] = int(params["MAP_EXTRUDER"])
+            continue
+        for key, value in params.items():
+            if key == "END_UNLOAD_FILAMENT":
+                task["end_unload_filament"] = json.loads(value)
+            elif key == "FLOW_CALIBRATE_EXTRUDERS":
+                task["flow_calib_extruders"] = [str(t) in value.split(",") for t in range(4)]
+            elif key == "FILAMENT_ENTANGLE_SEN":
+                task["filament_entangle_sen"] = value
+            else:
+                task["auto_bed_leveling" if key == "BED_LEVEL" else key.lower()] = value == "1"
+
+
 def ext_settings():
     """GET /firmware-config/api/settings as firmware-config.py answers it (release v2.0.0-paxx12-24,
     handle_get_settings), with items from its functions/*.yaml: groups -> items -> options by value."""
@@ -284,6 +313,7 @@ class FakePrinter:
                     if fake.state == "printing" and "SET_PRINT_EXTRUDER_MAP" in body.get("script", ""):
                         return self._send(400, {"error": {"message": "printing"}})
                     fake.scripts.append(body.get("script"))
+                    apply_print_script(fake.task, body.get("script") or "")
                     fake.order.append(("gcode", body.get("script")))
                     return self._send(200, {"result": "ok"})
                 if u.path == "/server/files/upload":

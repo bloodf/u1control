@@ -834,9 +834,8 @@ class JobEntryBase(PreflightBase):
         self.map_reset_takes = True
         def gcode(script):
             self.client.events.append(("gcode", script))
-            table = self.status["print_task_config"].get("extruder_map_table")
-            if self.map_reset_takes and table and "SET_PRINT_EXTRUDER_MAP" in script:   # as the firmware does
-                table[:4] = [0, 1, 2, 3]
+            if self.map_reset_takes:
+                fakes.apply_print_script(self.status["print_task_config"], script)
         self.client.gcode = gcode
         self.client.print_start = lambda name: self.client.events.append(("start", name))
         self.options = {"multiace_preflight": True, "purifier": "auto"}

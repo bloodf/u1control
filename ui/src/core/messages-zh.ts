@@ -501,6 +501,7 @@ export const zhCN: Record<MessageKey, string> = {
   'confirm.print.how': '如需更改，请选择“打印机的打印选项”。不会开始打印；在那里设置自动热床调平后，再重新开始打印该文件。',
   'confirm.print.yes': '开始打印',
   'confirm.print.map': 'U1 仍保留着之前打印设置的打印头映射 {map}，此次打印将按它进行。',
+  'confirm.print.levelChanged': '自动热床调平已更改或不可用。请在重新打印前检查。',
   'confirm.print.changed': '打印头映射已更改或不可用。请在重新打印前检查映射。',
 
   'console.title': 'G-code 控制台',

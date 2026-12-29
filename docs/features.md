@@ -61,9 +61,20 @@ is free by the time the file goes out. Through the print bridge or to another sa
 without options or a toolhead map and is never started. With multiACE head preflight enabled, this requires the
 bridge, which skips preparation for these files. With the preset pointing straight at the U1, or with the printer
 agent's **Print**, nothing is sent and you send it again. The same holds
-for a setup confirmed on an idle U1 that is busy at the check right before the send. When resending G-code that already
-carries the U1 print setup marker, U1 Control skips the window and can reapply the recorded options when idle.
-A file marked for storage only stays that way on the bridge. Slice again to run a new print setup.
+for a setup confirmed on an idle U1 that is busy at the check right before the send.
+
+Even on an idle U1, **Upload** through the bridge and forwarding to a different saved printer only store the file.
+Neither applies a toolhead map or print options to the machine. For an immediate **Print**, the ordinary bridge
+checks the printer again after uploading, applies the confirmed map and options, then checks what the U1 reports
+before starting. A change in the heads, multiACE routing, map or settings can stop the start. MultiACE head
+preflight has its own preparation and checks. For a direct upload to an idle U1, the plugin still applies the
+options before handing control to OrcaSlicer, even for **Upload**. Printer checks are separate from the commands.
+The printer can change between them or after the handoff to OrcaSlicer.
+
+The ordinary print setup is for one upload. The bridge and printer agent check prepared G-code against a local
+record of the file, printer, toolheads and choices. The record expires after ten minutes. A second attempt, a
+different destination or a missing record requires slicing again for a new print setup. A file marked for storage
+only stays that way on the bridge.
 
 **Start** chooses when this print begins: **Print now** (the default), **At date & time** or **After delay**,
 from 1 minute to 72 hours. It turns off active heaters and writes the wait at the top of the G-code as short
@@ -84,13 +95,15 @@ The print setup and the busy-U1 rules above apply only to plain G-code, which Or
 it uploads. Keep **Use 3MF instead of G-code** off in the U1 printer preset (OrcaSlicer's printer settings, Advanced
 mode); U1 Control never changes that option for you. With it on, OrcaSlicer 2.5.3 and 2.5.4 skip U1 Control for a
 send straight to the U1: the print setup does not open, the G-code is not adjusted, and nothing stops the upload or a
-start on a busy U1. U1 Control's print bridge refuses such a file and asks you to turn the option off. The printer
-agent uploads and starts the file itself, so its checks still apply.
+start request from OrcaSlicer. Whether the printer accepts it depends on the print host and firmware. U1 Control's
+print bridge refuses the archive and asks you to turn the option off. The printer agent extracts the plate's
+G-code and applies its own checks.
 
 **Print** on the Files page and **Print again** on the job card start the file with the print options the U1 holds at
 that moment. The U1 firmware turns auto bed leveling, flow calibration and time-lapse off whenever a print ends, so the
-question says what the U1 reports for **Auto bed leveling** (on, off, or not reported). To level a file sent while the
-U1 was busy:
+question says what the U1 reports for **Auto bed leveling** (on, off, or not reported). If the reading changes
+or is unavailable, U1 Control refuses to start. Check the setting and open the confirmation again. To level a
+file sent while the U1 was busy:
 
 1. Wait until the U1 is idle.
 2. Press **Print** on the Files page (or **Print again**), then **Printer print options** in the question. Nothing
@@ -99,7 +112,7 @@ U1 was busy:
 4. Press **Print** again, check the file, the printer and **The U1 reports Auto bed leveling: on.**, then press
    **Start print**.
 
-Sending the file again from OrcaSlicer while the U1 is idle also works: the print setup applies its options then.
+You can also slice again and choose **Print** from OrcaSlicer while the U1 is idle.
 
 With OrcaSlicer's
 **Use printer agents instead of print hosts** preference on, the same window opens from the printer agent

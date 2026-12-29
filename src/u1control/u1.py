@@ -239,6 +239,8 @@ def printer_options(task, detection=None):
     for key, _, _, field, _ in PREFERENCES:
         if field in task:
             v = task[field]
+            if key == "bed_level" and (type(v) not in (int, bool) or v not in (0, 1)):
+                continue
             found[key] = any(v) if isinstance(v, list) else bool(v)
     for key, _, _, section, _ in DETECTION:
         part = (detection or {}).get(section)

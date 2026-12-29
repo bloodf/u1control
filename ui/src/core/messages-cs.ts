@@ -493,6 +493,7 @@ export const cs: Record<CzechKey, string> = {
   'confirm.print.how': 'Chceš-li to změnit, zvol Volby tisku v tiskárně. Nic se nespustí; nastav tam Automatické vyrovnání podložky a pak soubor spusť znovu.',
   'confirm.print.yes': 'Spustit tisk',
   'confirm.print.map': 'U1 má stále mapu tiskových hlav {map} z dřívějšího nastavení tisku a tento tisk se jí bude řídit.',
+  'confirm.print.levelChanged': 'Automatické vyrovnání podložky se změnilo nebo není dostupné. Před dalším tiskem ho zkontroluj.',
   'confirm.print.changed': 'Mapa tiskových hlav se změnila nebo není k dispozici. Před dalším tiskem ji zkontroluj.',
   'console.title': 'G-code konzole',
   'console.placeholder': 'např. M105 nebo GET_PRINT_TASK_CONFIG',

@@ -497,6 +497,7 @@ export const pl: Record<PolishKey, string> = {
   'confirm.print.how': 'Aby to zmienić, wybierz Opcje druku w drukarce. Nic się nie uruchomi; ustaw tam Automatyczne poziomowanie stołu, a potem uruchom plik ponownie.',
   'confirm.print.yes': 'Rozpocznij druk',
   'confirm.print.map': 'U1 wciąż ma mapę głowic {map} z wcześniejszego ustawienia wydruku i ten wydruk się do niej zastosuje.',
+  'confirm.print.levelChanged': 'Automatyczne poziomowanie stołu zmieniło się lub jest niedostępne. Sprawdź je przed ponownym wydrukiem.',
   'confirm.print.changed': 'Mapa głowic zmieniła się lub jest niedostępna. Sprawdź ją przed ponownym wydrukiem.',
   'console.title': 'Konsola G-code',
   'console.placeholder': 'np. M105 lub GET_PRINT_TASK_CONFIG',

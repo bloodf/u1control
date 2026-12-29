@@ -116,6 +116,7 @@ class Printer:
 
     def gcode(self, script):
         self.calls.append("script")
+        fakes.apply_print_script(self.task, script)
         if self.on_gcode:
             self.on_gcode()
 
@@ -523,13 +524,12 @@ class RunJobRoute(Base):
         _job, error = self.run_route(first, alternative=chosen)
         self.assert_refused(error, chosen, self.after_upload(1, STD, HF), uploaded=True)
 
-    def test_after_the_read_after_the_upload_the_change_cannot_be_seen(self):
-        """The window the fix cannot close: no read follows the one after the upload, so a change made when the
-        pre-print script is sent is not observable; the print starts with the PA the file carries."""
+    def test_the_final_read_catches_a_nozzle_change_during_the_script(self):
         printer = Printer()
         printer.on_gcode = lambda: printer.set_nozzle(0, HF)
-        job, error = self.run_route(printer)
-        self.assert_started(job, error, printer, pa_heads=(0, 1))
+        _job, error = self.run_route(printer)
+        self.assertIn(self.after_upload(0, STD, HF), str(error))
+        self.assertEqual((printer.calls.count("script"), printer.calls.count("print_start")), (1, 0))
 
 
 class BridgePrinter(Printer):
@@ -551,21 +551,23 @@ class BridgeRoute(Base):
         super().setUp()
         self.P.get_store(None).update({"host": self.HOST})
 
-    def prepared(self, values=None, *, text=GCODE, pad=(), done=True, route=True, extra_after_start=()):
+    def prepared(self, values=None, *, printer=None, text=GCODE, pad=(), done=True, route=True, extra_after_start=()):
         lines = text.split("\n")
         if values:
             lines = gcode.stored_pressure_advance(lines, values)
         at = next((i for i, line in enumerate(lines) if line.startswith("PRINT_START")), 1) + 1
         lines = lines[:1] + list(pad) + lines[1:at] + list(extra_after_start) + lines[at:]
-        if done:
-            lines.append(agent.SETUP_DONE)
         if route:
             lines.append(self.P.bridge.route_line(self.HOST, self.P.bridge_key()))
-        return "\n".join(lines) + "\n"
+        text = "\n".join(lines) + "\n"
+        if done:
+            return fakes.prepared_job(agent, os.path.join(self.P._storage(), self.P.JOBS_DIR), text,
+                                      self.HOST, (printer or BridgePrinter()).raw())
+        return text
 
     def send(self, printer, text=None, *, start=True, cancelled=None):
         self.enterContext(mock.patch.object(self.P, "Moonraker", lambda host, key="", timeout=5, **kw: printer))
-        path = self.job_file(self.prepared(self.PA) if text is None else text, printer)
+        path = self.job_file(self.prepared(self.PA, printer=printer) if text is None else text, printer)
         return self.P._bridge_upload(path, "part.gcode", 1, start, cancelled)
 
     def refused(self, printer, text=None, **kw):
@@ -593,9 +595,9 @@ class BridgeRoute(Base):
         self.assertEqual(self.stale(0, STD, HF), tr(FILE_ON_U1) % (1, "Standard → High Flow"))
 
     def test_every_head_that_got_a_pa_is_checked_by_its_extruder_name(self):
-        text = self.prepared({0: 0.045, 1: 0.060, 2: 0.050, 3: 0.055})
         for head in range(4):   # extruder, extruder1, extruder2, extruder3
             with self.subTest(head=head):
+                text = self.prepared({0: 0.045, 1: 0.060, 2: 0.050, 3: 0.055})
                 printer = BridgePrinter()
                 printer.on_upload = lambda p=printer, h=head: p.set_nozzle(h, HF)
                 self.assertEqual(self.refused(printer, text), self.stale(head, STD, HF))
@@ -629,6 +631,7 @@ class BridgeRoute(Base):
     def test_a_change_on_a_head_without_a_pa_line_prints(self):
         for head in (1, 2, 3):
             with self.subTest(head=head):
+                text = self.prepared({0: 0.045, 1: 0.060, 2: 0.050, 3: 0.055})
                 printer = BridgePrinter()
                 printer.on_upload = lambda p=printer, h=head: p.set_nozzle(h, HF)
                 self.started(printer, self.prepared({0: 0.045}))
@@ -646,8 +649,8 @@ class BridgeRoute(Base):
         printer.on_upload = lambda: printer.set_nozzle(0, HF)
         self.started(printer, self.prepared(self.PA, text=NO_START))
 
-    def test_a_nozzle_that_was_already_different_at_the_first_read_is_nobodys_change(self):
-        self.started(BridgePrinter(nozzles=(HF,) * 4))   # the file's PA says nothing about the nozzle before that read
+    def test_a_nozzle_change_before_the_first_read_invalidates_the_setup(self):
+        self.assertIn("Slice the file again", self.refused(BridgePrinter(nozzles=(HF,) * 4), self.prepared(self.PA)))
 
     def test_send_only_never_reads_the_u1_again(self):
         printer = BridgePrinter()
@@ -659,7 +662,7 @@ class BridgeRoute(Base):
         ace = {"mode": "multi", "units": [], "heads": {"0": [0, 1]}}
         printer = BridgePrinter()
         printer.on_upload = lambda: printer.set_nozzle(0, HF)
-        with mock.patch.object(u1, "ace_view", side_effect=[ace, ace]):
+        with mock.patch.object(u1, "ace_view", side_effect=[ace, ace, ace]):
             self.started(printer)
 
     def test_a_pa_line_far_from_the_tail_is_found_after_a_big_thumbnail(self):
