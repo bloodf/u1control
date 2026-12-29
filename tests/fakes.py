@@ -73,9 +73,12 @@ def apply_print_script(task, script):
     """Model the next print's map and preferences as reported back by the U1."""
     for line in script.splitlines():
         words = line.split()
-        if not words or words[0] not in ("SET_PRINT_EXTRUDER_MAP", "SET_PRINT_PREFERENCES"):
+        if not words or words[0] not in ("SET_PRINT_EXTRUDER_MAP", "SET_PRINT_PREFERENCES", "SET_PRINT_USED_EXTRUDERS"):
             continue
         params = dict(w.split("=", 1) for w in words[1:] if "=" in w)
+        if words[0] == "SET_PRINT_USED_EXTRUDERS":
+            task["extruders_used"] = [str(t) in params["EXTRUDERS"].split(",") for t in range(4)]
+            continue
         if words[0] == "SET_PRINT_EXTRUDER_MAP":
             table = task.setdefault("extruder_map_table", [0, 1, 2, 3] + [0] * 28)
             table[int(params["CONFIG_EXTRUDER"])] = int(params["MAP_EXTRUDER"])

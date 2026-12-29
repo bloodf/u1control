@@ -379,6 +379,17 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertIn("multiACE", str(body))
         self.assertEqual([k for k, _ in self.u1.order], ["upload"])
 
+    def test_bridge_checks_used_extruders_after_the_script(self):
+        self.assertEqual(self.run_setup(False).status, "success")
+        apply = fakes.apply_print_script
+
+        def wrong_heads(task, script):
+            apply(task, script)
+            task["extruders_used"] = [False, False, False, True]
+        with mock.patch.object(fakes, "apply_print_script", wrong_heads):
+            self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual([k for k, _ in self.u1.order], ["upload", "gcode"])
+
     def test_level_changed_during_upload_or_ignored_by_printer(self):
         self.u1.task["auto_bed_leveling"] = True
         self.assertEqual(self.run_setup(False).status, "success")

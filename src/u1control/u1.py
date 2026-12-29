@@ -485,6 +485,7 @@ def summarize(status):
         "reprint": task.get("reprint_info") if sd.get("pl_env_valid") else None,
         "exceptions": _dict(status.get("exception_manager")).get("exceptions") or [],
         "ace": ace_view(status.get("ace")),
+        **({"used_heads": _enabled_heads(task["extruders_used"])} if "extruders_used" in task else {}),
         "extruder_map": task.get("extruder_map_table"),   # filament -> toolhead the next print follows
     }
 

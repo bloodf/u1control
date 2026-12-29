@@ -41,6 +41,14 @@ class AppliedPreferencesTests(unittest.TestCase):
         return agent.applied(u1.summarize({"print_task_config": {"extruder_map_table": [1, 0, 2, 3], **task}}),
                              {0: 1, 1: 0}, self.prefs)
 
+    def test_used_extruders_must_match_the_map_when_reported(self):
+        self.prefs = {}
+        self.assertTrue(self.applied())   # older firmware
+        for bits in ([True, True, False, False], [1, 1, 0, 0]):
+            self.assertTrue(self.applied(extruders_used=bits))
+        for bits in ([0, 0, 0, 1], [1, 1], [1, 1, 0, 2], [1, 1, 0, "0"], None):
+            self.assertFalse(self.applied(extruders_used=bits), bits)
+
     def test_unload_requires_the_exact_four_reported_heads(self):
         self.prefs = {"unload_when_done": True}
         for bits in ([True, True, False, False], [1, 1, 0, 0]):
@@ -527,6 +535,17 @@ class FakeJobTests(unittest.TestCase):
                 with self.assertRaisesRegex(agent.JobError, "multiACE"):
                     self.run_job()
         self.assertEqual([k for k, _ in self.fake.order], ["upload", "upload"])
+
+    def test_wrong_used_extruders_after_the_script_starts_nothing(self):
+        apply = fakes.apply_print_script
+
+        def wrong_heads(task, script):
+            apply(task, script)
+            task["extruders_used"] = [False, False, False, True]
+        with mock.patch.object(fakes, "apply_print_script", wrong_heads):
+            with self.assertRaisesRegex(agent.JobError, "verify this print setup"):
+                self.run_job(ams="[0, 1]")
+        self.assertEqual([k for k, _ in self.fake.order], ["upload", "gcode"])
 
     def test_wrong_level_after_the_script_starts_nothing(self):
         apply = fakes.apply_print_script

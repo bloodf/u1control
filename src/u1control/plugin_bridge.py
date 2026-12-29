@@ -115,7 +115,7 @@ def _recheck_after_upload(client, before, name, label, sent=None):
     if sent:
         if not P.agent.applied(after, *sent):
             raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
-    elif any(before[k] != after[k] for k in ("options", "tuning", "unload_heads")):
+    elif any(before.get(k) != after.get(k) for k in ("options", "tuning", "unload_heads", "used_heads")):
         raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
     if P.u1.multiace(after) and P.u1.map_left_over(after):   # multiACE routes: U1 Control sent no map
         raise P.bridge.Refused(409, P.tr("%s; the file is on the U1, nothing was started") % P.tr(P.u1.MAP_LEFT_OVER))

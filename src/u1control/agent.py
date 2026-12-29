@@ -788,7 +788,7 @@ def setup_state(target, view, bridged):
     """Bind one upload to the printer and heads. Only the bridge has yet to apply the chosen settings."""
     facts = [target, view["heads"], ace_route(view), bridged]
     if bridged:
-        facts.extend([view.get("extruder_map"), view["options"], view["tuning"], view["unload_heads"]])
+        facts.extend([view.get("extruder_map"), view["options"], view["tuning"], view["unload_heads"], view.get("used_heads")])
     return hashlib.sha256(json.dumps(facts, sort_keys=True).encode())
 
 
@@ -823,6 +823,8 @@ def applied(view, mapping, prefs):
     table = view.get("extruder_map")
     if any(not isinstance(table, list) or f >= len(table) or type(table[f]) is not int or table[f] != t
            for f, t in mapping.items()):
+        return False
+    if mapping and "used_heads" in view and view["used_heads"] != sorted(set(mapping.values())):
         return False
     live = {**view["options"], **view["tuning"]}
     for key, value in prefs.items():
