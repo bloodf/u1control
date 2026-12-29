@@ -122,16 +122,37 @@ def route_line(host, key, scope=""):
     return "%s%s #%s" % (ROUTE, text, _route_tag(text, key))
 
 
+def comment(line):
+    """Recognize setup comments across formatting changes. Never use this text to verify a signature."""
+    line = line.lstrip(" \t\ufeff")
+    return "; " + line[1:].lstrip(" \t") if line.startswith(";") else ""
+
+
+def _metadata(raw, prefixes):
+    if b"u1control" not in raw:
+        return ""
+    line = raw.decode("utf-8", "replace").rstrip("\r\n")
+    if line.startswith(prefixes):
+        return line
+    if comment(line).startswith(prefixes):
+        raise Refused(409, tr(BAD_PREFLIGHT))
+    return ""
+
+
 def metadata_lines(path, prefixes):
     """A later postprocessor can append arbitrarily many comments. Keep only bounded setup metadata."""
-    markers = tuple(p.encode() for p in prefixes)
     lines = []
     with open(path, "rb") as src:
         for raw in iter(lambda: src.readline(64 * 1024), b""):
-            if raw.startswith(markers):
-                if len(lines) >= 32 or len(raw) >= 64 * 1024:
+            line = _metadata(raw, prefixes)
+            if len(raw) == 64 * 1024:   # even the delimiter and the rest of a marker may straddle chunks
+                part = comment(raw.decode("utf-8", "replace"))
+                if line or not raw.strip() or part and any(p.startswith(part) for p in prefixes):
                     raise Refused(409, tr(BAD_PREFLIGHT))
-                lines.append(raw.decode("utf-8", "replace").rstrip("\r\n"))
+            if line:
+                if len(lines) >= 32:
+                    raise Refused(409, tr(BAD_PREFLIGHT))
+                lines.append(line)
     return lines
 
 
@@ -186,7 +207,7 @@ def preflight_copy(source, dest, key, host):
     envelope = None
     with open(source, "rb") as src, open(dest, "wb") as out:
         for line in iter(lambda: src.readline(1024 * 1024), b""):
-            text = line.decode("utf-8", "replace").strip() if line.startswith((PREFLIGHT.encode(), ROUTE.encode())) else ""
+            text = _metadata(line, (PREFLIGHT, ROUTE))
             if text.startswith(PREFLIGHT):
                 if len(line) > 16 * 1024:
                     raise Refused(409, tr(BAD_PREFLIGHT))

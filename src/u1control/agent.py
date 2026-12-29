@@ -675,6 +675,8 @@ def prepare_gcode(path, plate_index, options, view, ams_mapping, version, work_d
         mapping, heads, choice = None, None, None
         if view is not None and stored_only(lines):
             raise JobError(tr(BUSY_SHOWN) % "U1")
+        if bridge_marked(lines):   # only the bridge can verify the signed destination, even for Send
+            raise JobError(tr(SETUP_CHANGED))
         done = setup_marked(lines)
         changed = towerless_ops.rewritten(lines)
         if view is not None and changed:
@@ -841,10 +843,14 @@ def applied(view, mapping, prefs):
     return True
 
 
+def bridge_marked(lines):
+    return any(bridge.comment(line).startswith((bridge.ROUTE, bridge.PREFLIGHT)) for line in lines)
+
+
 def setup_marked(lines):
     """A partial setup must never fall back to a plain job."""
-    return setup_done(lines) or any(line.startswith((SETUP_SENT, towerless_ops.HANDOFF, wave7_ops.SCHEDULE_LINE))
-                                    for line in lines)
+    markers = (SETUP_DONE, SETUP_SENT, towerless_ops.HANDOFF, wave7_ops.SCHEDULE_LINE)
+    return any(bridge.comment(line).startswith(markers) for line in lines)
 
 
 def setup_done(lines):
@@ -858,7 +864,7 @@ STORED_ONLY = gcode.MARK + " stored only, not started"
 
 
 def stored_only(lines):
-    return any(line.strip() == STORED_ONLY for line in lines)
+    return any(bridge.comment(line).startswith(STORED_ONLY) for line in lines)
 
 
 def _busy_reason(view):

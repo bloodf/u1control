@@ -1084,6 +1084,20 @@ class BridgeEntryTests(JobEntryBase):
     def bridge_job(self, start, cancelled=lambda: False):
         return self.plugin._bridge_upload(self.path, "bridge-job.gcode", 1, start, cancelled)
 
+    def test_changed_comment_spacing_never_turns_an_envelope_into_plain_preflight(self):
+        from pathlib import Path
+        self.signed()
+        original = Path(self.path).read_bytes()
+        for marker in (self.bridge.ROUTE, self.bridge.PREFLIGHT):
+            for prefix in (b" ; ", b";\t"):
+                Path(self.path).write_bytes(original.replace(marker.encode(), prefix + marker[2:].encode()))
+                with self.assertRaises(self.bridge.Refused):
+                    self.bridge_job(True)
+                with self.assertRaises(self.bridge.Refused):
+                    self.bridge.preflight_copy(self.path, self.path + ".copy", self.key, self.picked["host"])
+                self.assertEqual(self.client.events, [])
+                self.assertEqual(self.client.calls, [])
+
     def test_bridge_send_stores_the_file_as_sliced(self):
         self.signed()
         with open(self.path, "rb") as f:

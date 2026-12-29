@@ -315,6 +315,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             try:
                 envelope = P.bridge.preflight_copy(path, tmp, P.bridge_key(), picked["host"])
                 prefs, commands = {}, False
+                if preflight and not envelope:
+                    raise P.bridge.Refused(409, P.tr(P.multiace_preflight.INVALID))
                 if envelope:
                     if envelope["selection"] != confirmed:
                         raise P.bridge.Refused(409, P.tr(P.multiace_preflight.FAILED) % P.tr(P.agent.SETUP_CHANGED))
@@ -580,7 +582,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
                 P.settings.valid_address(host) and P.host_of(P.permission_origin(host)) not in ("", P.snapcloud.HOST)
                 and (model or (not guarded and any(line.strip() for line in lines)))
                 and not any(P.is_u1_name(cfg.get(k), ctx.config_value(k)) for k in fields)
-                and not P.agent.setup_marked(lines) and not P.agent.stored_only(lines)
+                and not P.agent.setup_marked(lines) and not P.agent.stored_only(lines) and not P.agent.bridge_marked(lines)
                 and not any(P.settings.same_printer(host, addr) for addr in P._route_hosts(options))
                 and P.clean(ctx.config_value("print_host")) == preset_host
             ):
@@ -625,7 +627,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
             towerless_ops.refuse_multiace(True, view)
             raise P.PrinterError(P.tr(towerless_ops.ALREADY))
         stored = P.agent.stored_only(lines)
-        if stored or P.agent.setup_marked(lines):   # this G-code went through print setup already: no second window
+        if stored or P.agent.setup_marked(lines) or P.agent.bridge_marked(lines):   # this G-code went through print setup already: no second window
             if P.gcode.has_schedule(lines) or wave7_ops.read_schedule_line(lines):   # one-shot: an earlier wait is never sent again without asking
                 raise P.PrinterError(P.tr(SCHEDULE_USED))
             # Even storage must stay on the same destination.

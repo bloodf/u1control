@@ -251,6 +251,42 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertEqual(self.other.order, [])
         self.assertEqual(self.u1.started, [])
 
+    def test_reformatted_metadata_never_falls_back_to_either_default_on_print(self):
+        self.check_reformatted(True)
+
+    def test_reformatted_metadata_never_falls_back_to_either_default_on_send(self):
+        self.check_reformatted(False)
+
+    def check_reformatted(self, start):
+        store = self.ns["get_store"](self.cap)
+        path = Path(self.path)
+        for busy in (True, False):
+            path.write_text(SAMPLE)
+            store.update({"active_printer": self.u1.host, "host": self.u1.host})
+            self.assertEqual(self.run_setup(busy).status, "success")
+            original = path.read_bytes()
+            markers = {s.encode() for s in self.ns["agent"].tail_lines(path)}
+            self.assertTrue(markers)
+            for default in (self.u1.host, self.other.host):
+                store.update({"active_printer": default, "host": default})
+                for prefix in (b" ; ", b"\t;\t", b";  ", b";", b" ; \t"):
+                    with self.subTest(busy=busy, default=default, prefix=prefix):
+                        path.write_bytes(b"".join(prefix + line[2:] if line.rstrip(b"\r\n") in markers else line
+                                                  for line in original.splitlines(keepends=True)))
+                        self.assertEqual(self.orca_uploads(start)[0], 409)
+                        self.assertEqual((self.u1.order, self.other.order), ([], []))
+            path.write_bytes(original)
+            self.assertEqual(self.orca_uploads(True)[0], 409 if busy else 201)
+            self.assertEqual([k for k, _ in self.u1.order], ["upload"] if busy else ["upload", "gcode", "start"])
+            self.assertEqual(self.other.order, [])
+            self.u1.order.clear()
+
+    def test_plain_gcode_with_indented_comments_can_still_print(self):
+        with open(self.path, "a") as f:
+            f.write("\n \t;  a note\n;\tu1control: cover fans\nG1 X5 ; a note\n")
+        self.assertEqual(self.orca_uploads(True)[0], 201)
+        self.assertEqual([k for k, _ in self.u1.order], ["upload", "start"])
+
     def test_missing_route_on_prepared_job_never_selects_the_default(self):
         self.assertEqual(self.run_setup(False).status, "success")
         self.ns["get_store"](self.cap).update({"active_printer": self.other.host, "host": self.other.host})

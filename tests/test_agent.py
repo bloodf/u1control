@@ -470,6 +470,18 @@ class FakeJobTests(unittest.TestCase):
             self.run_job()
         self.assertEqual(self.fake.order, [])
 
+    def test_reformatted_storage_route_and_setup_cannot_be_printed_as_plain_gcode(self):
+        for marker in (agent.STORED_ONLY, agent.SETUP_DONE, agent.SETUP_SENT, agent.bridge.ROUTE, agent.bridge.PREFLIGHT):
+            for prefix in (" ; ", "\t;\t", ";  ", ";"):
+                with self.subTest(marker=marker, prefix=prefix):
+                    pathlib.Path(self.path).write_text(SAMPLE + "\n" + prefix + marker[2:] + "\n")
+                    with self.assertRaises(agent.JobError):
+                        self.run_job()
+                    if marker in (agent.bridge.ROUTE, agent.bridge.PREFLIGHT):
+                        with self.assertRaises(agent.JobError):
+                            agent.send_job(self.client, self.path, "saved", 1, OPTIONS, "dev", self.work)
+                    self.assertEqual(self.fake.order, [])
+
     def test_stored_only_job_cannot_be_started_by_the_agent(self):
         with open(self.path, "a") as f:
             f.write("\n" + agent.STORED_ONLY + "\n")
