@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "src", "u1control"), os.path.join(ROOT, "tests"), os.path.join(ROOT, "scripts")]
 
 import fakes  # noqa: E402
+from test_u1control import wait_for  # noqa: E402
 
 U1S = {"10.0.0.7": {"name": "Workshop", "serial": "SNA"}, "10.0.0.8": {"name": "Garage", "serial": "SNB"}}
 
@@ -83,7 +84,7 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.saved(), [{"name": "Garage", "host": "10.0.0.8", "api_key": "", "id": "SNB"}])
         self.assertEqual(self.store.effective()["active_printer"], "10.0.0.8")
         self.assertIn("http://10.0.0.8", self.store.effective()["network_origins"])   # asked for at the next load
-        self.assertIn({"type": "selection_changed"}, self.posted)
+        self.assertTrue(wait_for(lambda: {"type": "selection_changed"} in self.posted), self.posted)
         target = self.page._target()   # no preset address, no Settings address: the found U1
         self.assertEqual(target.host, "10.0.0.8")
 
@@ -258,7 +259,7 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.saved(), [{"name": "Workshop", "host": "10.0.0.7", "api_key": "", "id": "SNA"}])
         self.assertEqual(self.store.effective()["active_printer"], "10.0.0.7")
         self.assertEqual((self.page._target().host, self.page._target().api_key), ("10.0.0.7", ""))
-        self.assertIn({"type": "selection_changed"}, self.posted)
+        self.assertTrue(wait_for(lambda: {"type": "selection_changed"} in self.posted), self.posted)
 
     def test_same_u1_saved_twice_is_merged(self):
         # without an API key (one whose key the merge takes to a new address waits: tests/test_keyed_move_confirm.py)

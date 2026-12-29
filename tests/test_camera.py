@@ -345,6 +345,8 @@ class CameraServer:
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # Measure stream rates on the camera's timeline. Runner sleeps can exceed a frame interval.
+        self.server.frame_time = 0.0
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         test.addCleanup(self.server.server_close)
@@ -352,12 +354,16 @@ class CameraServer:
         self.host = "127.0.0.1:%d" % self.server.server_address[1]
         self.client = Moonraker(self.host)
 
+    def clock(self):
+        return self.server.frame_time
+
 
 def h264(pictures=PICTURES, step=1 / 30, loops=100, hold=0.0):
     def answer(handler):
         handler.reply(200, "video/h264; charset=binary")
         for _ in range(loops):
             for p in pictures:
+                handler.server.frame_time += step
                 handler.wfile.write(p)
                 time.sleep(step)
         time.sleep(hold)
@@ -368,6 +374,7 @@ def mjpeg(step=1 / 30, count=3000):
     def answer(handler):
         handler.reply(200, "multipart/x-mixed-replace;boundary=b")
         for n in range(count):
+            handler.server.frame_time += step
             handler.wfile.write(b"--b\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8%06d\xff\xd9\r\n" % n)
             time.sleep(step)
     return answer
@@ -382,7 +389,7 @@ class SourceTests(unittest.TestCase):
         self.events = events = []
 
         def emit(source, what, value):
-            events.append((what, value, time.monotonic()))
+            events.append((what, value, source.clock()))
             if ack and what == "frame":
                 source.ack()
         source = kind(client, emit, log=lambda m: None, **options)
@@ -397,7 +404,7 @@ class SourceTests(unittest.TestCase):
 class H264RelayTests(SourceTests):
     def test_init_then_payloads_at_half_the_picture_rate(self):
         server = CameraServer(self, h264=h264())
-        relay = self.source(camera.H264Relay, server.client)
+        relay = self.source(camera.H264Relay, server.client, clock=server.clock)
         self.assertTrue(wait_for(lambda: len(self.of("video")) >= 12))
         relay.stop()
         video = self.of("video")
@@ -514,6 +521,8 @@ class H264RelayTests(SourceTests):
             with mock.patch.object(camera, "WINDOWS", windows):
                 relay.stop()
             self.assertEqual(mine.fileno() == -1, windows)
+            if os.name == "nt" and not windows:
+                continue   # mocking the POSIX branch cannot make Winsock wake a read on shutdown
             try:   # either way the read ends at once: shut down, or no handle left at all
                 ended = held.read1(1) == b""
             except TimeoutError:
@@ -533,9 +542,8 @@ class H264RelayTests(SourceTests):
 class MjpegStreamTests(SourceTests):
     def rate(self, fps, seconds=1.5, step=1 / 30):
         server = CameraServer(self, mjpeg=mjpeg(step))
-        source = self.source(camera.MjpegStream, server.client, fps=fps)
-        self.assertTrue(wait_for(lambda: self.of("frame")))
-        time.sleep(seconds)
+        source = self.source(camera.MjpegStream, server.client, fps=fps, clock=server.clock)
+        self.assertTrue(wait_for(lambda: server.clock() >= seconds, 10))
         source.stop()
         times = [e[2] for e in self.events]
         self.assertEqual(server.hits, [camera.MJPEG_STREAM])             # one connection, the fixed address
@@ -734,14 +742,15 @@ class ServiceCamera(unittest.TestCase):
         self.assertIs(type(svc.camera.source), camera.MjpegStream)
 
     def test_the_rate_is_the_pages_not_the_print_states(self):
-        svc = self.service(CameraServer(self, mjpeg=mjpeg()))
+        server = CameraServer(self, mjpeg=mjpeg())
+        svc = self.service(server)
         svc.last_state = "standby"                                       # an idle printer streams at the full rate too
         svc.set_camera_fps(30)
         with mock.patch.object(svc, "publish", lambda m: (self.pub.append(m), svc.ack_frame())):
             self.watch(svc, mse=False)
-            self.assertTrue(wait_for(lambda: self.pub))
-            time.sleep(1)
-        self.assertGreater(len(self.pub), 15)
+            self.assertTrue(wait_for(lambda: server.clock() >= 1))
+            self.assertGreater(len(self.pub), 15)
+            self.assertEqual(svc.camera.source.fps, 30)
 
     def test_each_page_holds_its_own_camera(self):
         """A hidden U1 Control tab says "no camera" every 2 s: that must not restart the Device tab page's stream."""

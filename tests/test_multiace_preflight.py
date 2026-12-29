@@ -877,7 +877,7 @@ class JobEntryTests(JobEntryBase):
         from pathlib import Path
         self.client.address = "printer.example"
         Path(self.path).write_text(fakes.prepared_job(self.agent, self.folder.name, self.original.decode(),
-                                                      self.client.address, self.status, bridged=False))
+                                                      self.client.address, self.status, bridged=False), newline="\n")
         with self.assertRaisesRegex(self.agent.JobError, "multiACE"):
             self.run_job()
         self.assertEqual(self.client.calls, [])
