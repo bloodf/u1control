@@ -4,9 +4,9 @@
 
 ### Added
 - **Standby** on the Dashboard leaves an idle U1 online. Confirm a clear path before parking a toolhead.
-  The action switches off the heaters and chamber light, waits for motion to finish and checks motor release. Before
-  and between these steps it checks that the printer is still idle. The Dashboard shows **Parking…**, **Cooling** or
-  **Ready**, and names the step that failed: park, heaters, light, motors or state. (#304)
+  It turns off heaters and the chamber light, waits for motion after parking and before releasing enabled motors,
+  and checks the release. It checks for an idle printer at each step. The Dashboard shows **Parking…**, **Cooling**
+  or **Ready** and names any failed step (park, heaters, light, motors or state). (#304)
 
   Hardware limits: Standby has been tested with simulated printers only, not on a real U1. Parking can home the
   printer. The checks follow the Snapmaker 2.2.0 firmware source; another firmware build can report a reading
@@ -52,9 +52,11 @@
   with preflight enabled. They verify which heads will unload filament. Deselecting all heads for flow
   calibration turns it off even if the U1 remembers a previous selection.
 - The bridge keeps the confirmed destination and storage-only instruction even when later processing adds
-  comments. It refuses ambiguous routes. A file changed during multiACE setup needs a new confirmation.
-  The bridge and printer agent recheck preflight settings before starting. A partial map that swaps toolheads
-  or a reported set of active extruders that disagrees with the applied map blocks the start.
+  comments. It refuses ambiguous routes and reformatted setup markers, including changes to spaces or tabs.
+  A file changed during multiACE setup needs a new confirmation. Changes to preflight settings saved in another
+  OrcaSlicer window can also stop a print. The bridge and printer agent recheck these settings before sending
+  commands and before starting. A partial map that swaps toolheads or a reported set of active extruders that
+  disagrees with the applied map blocks the start.
 - Snapmaker Cloud on Windows: a request the U1 leaves unanswered marks it offline even when its last message arrived
   on the same reading of Windows' coarse clock as the request.
 - Camera on Windows: closing the camera of a U1 that has stopped sending pictures frees its connection at once. It

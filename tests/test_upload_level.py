@@ -401,6 +401,43 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertIn("multiACE", str(body))
         self.assertEqual([k for k, _ in self.u1.order], ["upload"])
 
+    def test_another_window_enables_preflight_during_bridge_upload(self):
+        multiace(self.u1)
+        self.assertEqual(self.run_setup(False).status, "success")
+        store = self.ns["get_store"](self.cap)
+        original = self.u1.parse_upload
+
+        def toggle(*args):
+            type(store)(store.path).update({"multiace_preflight": True, "active_printer": self.other.host})
+            return original(*args)
+        with mock.patch.object(self.u1, "parse_upload", toggle):
+            status, body = self.orca_uploads(True)
+        self.assertEqual(status, 409, body)
+        self.assertIn("multiACE", str(body))
+        self.assertEqual([k for k, _ in self.u1.order], ["upload"])
+        self.assertEqual(self.other.order, [])
+        saved = type(store)(store.path).effective()
+        self.assertTrue(saved["multiace_preflight"])
+        self.assertEqual(saved["active_printer"], self.other.host)
+        self.assertFalse(store.effective()["multiace_preflight"])
+
+    def test_another_window_enables_preflight_in_direct_dialog(self):
+        multiace(self.u1)
+        store = self.ns["get_store"](self.cap)
+
+        def toggle(*args, **kw):
+            type(store)(store.path).update({"multiace_preflight": True})
+            return dict(map={}, prefs={"bed_level": True}, purifier="auto", commands={"SET_PRINT_PREFERENCES"},
+                        multiace=True, ace_mode="head")
+        ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
+                                    config_value=lambda k: {"print_host": self.u1.host}.get(k, ""))
+        with mock.patch.dict(self.ns, open_setup=toggle):
+            result = self.cap.execute(ctx)
+        self.assertEqual(result.status, "failure")
+        self.assertIn("multiACE", result.message)
+        self.assertEqual(self.u1.order, [])
+        self.assertTrue(type(store)(store.path).effective()["multiace_preflight"])
+
     def test_ace_mode_changed_during_upload_without_preflight(self):
         multiace(self.u1)
         self.assertEqual(self.run_setup(False).status, "success")

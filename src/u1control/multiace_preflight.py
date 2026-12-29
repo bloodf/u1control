@@ -85,6 +85,10 @@ def policy(options, mode):
     return None
 
 
+def matches(options, mode, confirmed):
+    return mode not in ("head", "multi") or (options is not None and policy(options, mode) == confirmed)
+
+
 def check_options(options, choice=None):
     """The prepared file is multiACE's output: U1 Control's G-code edits (stored pressure advance, top cover mode, fan
     speeds) can't go into it, so a job that asks for them is refused rather than printed without them."""

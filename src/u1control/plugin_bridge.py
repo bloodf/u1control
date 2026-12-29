@@ -278,7 +278,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         confirmed = P.multiace_preflight.policy(options, mode)
 
         def check_policy():
-            if P.multiace_preflight.policy(P.get_store(None).effective(), mode) != confirmed:
+            current = P.settings.preflight_options(P.get_store(None))
+            if not P.multiace_preflight.matches(current, mode, confirmed):
                 raise P.bridge.Refused(409, P.tr(P.multiace_preflight.FAILED) % P.tr(P.agent.SETUP_CHANGED))
 
         # Changed by an experimental feature: never where multiACE routes, its preflight on or off. multiACE switched on
@@ -295,6 +296,8 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
             target = P.cloud_route(cloud) if cloud is not None else client.address
             sent = P.agent.verified_setup(path, tail, binding, target, view, True)
         # Send stores the file as sliced: the multiACE preparation is Print's
+        if start and not stored:
+            check_policy()
         head_preflight = start and not stored and P.multiace_preflight.enabled(options, view)
         if head_preflight and prepared:
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
@@ -329,6 +332,7 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
                             or P.u1.clean_prefs(prefs, frozenset(commands)) != prefs:
                         raise P.bridge.Refused(409, P.tr(P.multiace_preflight.INVALID))
                 receipt = P.multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=view["ace"]["mode"])
+                check_policy()
                 name = P.agent.prepared_name(name)
                 uploaded = client.upload(tmp, name, cancelled=cancelled, timeout=P.UPLOAD_TIMEOUT)
                 P.multiace_preflight.uploaded_as(uploaded, name)
@@ -681,7 +685,7 @@ class U1PrintSetup(P.orca.slicing.SlicingPipelineCapabilityBase):
         confirmed = P.multiace_preflight.policy(options, selected_mode)
 
         def check_policy():
-            if P.multiace_preflight.policy(store.effective(), selected_mode) != confirmed:
+            if not P.multiace_preflight.matches(P.settings.preflight_options(store), selected_mode, confirmed):
                 raise P.PrinterError(P.tr(P.multiace_preflight.FAILED) % P.tr(P.agent.SETUP_CHANGED))
 
         check_policy()

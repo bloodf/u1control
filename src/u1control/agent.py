@@ -994,7 +994,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
         confirmed = multiace_preflight.policy(options, expected_mode)
 
         def check_policy():
-            if current_options and multiace_preflight.policy(current_options(), expected_mode) != confirmed:
+            if current_options and not multiace_preflight.matches(current_options(), expected_mode, confirmed):
                 raise JobError(tr(multiace_preflight.FAILED) % tr(SETUP_CHANGED))
 
         check_policy()
@@ -1010,6 +1010,7 @@ def run_job(client, path, name, plate_index, ams_mapping, options, offered_prefs
                 raise JobError(tr(multiace_preflight.CHANGED))
             multiace_preflight.check_options(options, choice)
             receipt = multiace_preflight.rewrite(client, tmp, cancelled, options=options, mode=current["ace"]["mode"])
+            check_policy()
             mapping = {}   # no physical-tool map: upstream owns swaps throughout the job
         # done: the print setup sent its pre-print script already; a second one would override what it chose
         script = "" if done else u1.preprint_script(mapping, prefs, choice.get("commands", False) if choice else False)

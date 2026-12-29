@@ -1098,6 +1098,47 @@ class BridgeEntryTests(JobEntryBase):
                 self.assertEqual(self.client.events, [])
                 self.assertEqual(self.client.calls, [])
 
+    def test_changed_or_unreadable_preflight_settings_block_preparation(self):
+        from pathlib import Path
+        path = Path(self.folder.name, "settings.json")
+        store = self.plugin.settings.Store(str(path))
+        store.update(self.options)
+        store.update({"multiace_select": "auto"})
+        saved = path.read_bytes()
+        self.signed()
+        with mock.patch.object(self.plugin, "get_store", return_value=store):
+            for data in (b"{", b"[]", b'{"multiace_preflight":1}',
+                         b'{"multiace_preflight":true,"multiace_select":"bad"}',
+                         b'{"multiace_preflight":true,"multiace_tolerance":"near"}'):
+                with self.subTest(data=data):
+                    path.write_bytes(data)
+                    with self.assertRaises(self.bridge.Refused) as err:
+                        self.bridge_job(True)
+                    self.assertEqual(err.exception.status, 409)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(self.client.calls, [])
+                    self.assertEqual(self.client.events, [])
+            path.write_bytes(saved)
+            self.bridge_job(True)
+            self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
+
+    def test_another_window_changes_spool_selection_after_the_script(self):
+        store = self.plugin.settings.Store(os.path.join(self.folder.name, "settings.json"))
+        store.update(self.options)
+        self.signed()
+        apply = self.client.gcode
+
+        def change(script):
+            apply(script)
+            type(store)(store.path).update({"multiace_select": "manual"})
+        self.client.gcode = change
+        with mock.patch.object(self.plugin, "get_store", return_value=store):
+            with self.assertRaises(self.bridge.Refused) as err:
+                self.bridge_job(True)
+        self.assertEqual(err.exception.status, 409)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+        self.assertEqual(type(store)(store.path).effective()["multiace_select"], "manual")
+
     def test_bridge_send_stores_the_file_as_sliced(self):
         self.signed()
         with open(self.path, "rb") as f:

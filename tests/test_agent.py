@@ -882,6 +882,24 @@ class PluginAgentTests(unittest.TestCase):
         self.assertIn("multiACE", self.updates[-1][2])
         self.assertEqual([k for k, _ in self.fake.order], ["upload"])
 
+    def test_another_window_enables_preflight_during_agent_upload(self):
+        from test_multiace_nozzle import ace_status
+        self.fake.extra["ace"] = ace_status(mode="head")
+        self.setting(multiace_preflight=False)
+        self.answer({"map": {}, "prefs": {"bed_level": True}, "purifier": "auto"})
+        store = self.ns["get_store"](self.agent)
+        upload = self.fake.parse_upload
+
+        def toggle(*args):
+            type(store)(store.path).update({"multiace_preflight": True})
+            return upload(*args)
+        with mock.patch.object(self.fake, "parse_upload", toggle):
+            self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), self.ns["ERR_LP_PUBLISH"])
+        self.assertIn("multiACE", self.updates[-1][2])
+        self.assertEqual([k for k, _ in self.fake.order], ["upload"])
+        self.assertTrue(type(store)(store.path).effective()["multiace_preflight"])
+        self.assertFalse(store.effective()["multiace_preflight"])
+
     def test_with_multiace_a_print_setup_shown_busy_starts_nothing_either(self):
         """multiACE routing, its preflight off or on: the window showed the U1 busy, so nothing is uploaded, sent or
         started; busy again by the check after the window, the same."""
