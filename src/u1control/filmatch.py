@@ -163,7 +163,7 @@ def _name_words(text):
     return {w for w in re.split(r"[^a-z0-9+]+", str(text or "").lower()) if w}
 
 
-_FILLER_RE = re.compile(r"(?<![A-Z])(CF|GF)(?![A-Z])")
+_FILLER_RE = re.compile(r"(?<![A-Z])(CF|GF|ESD)(?![A-Z])")
 
 
 def fillers(text):
@@ -190,6 +190,7 @@ def type_score(candidate, material):
 PARENT_MARGIN = 3
 PRESET_MARGIN = 10
 FILLER_MISSING = 50
+SUPPORT_WORDS = {"support", "breakaway"}
 
 
 def parent_reasons(candidate, filament, target):
@@ -224,6 +225,8 @@ def parent_reasons(candidate, filament, target):
     for filler in sorted(fillers(material) - fillers(candidate["type"]) - fillers(base)):
         score -= FILLER_MISSING
         reasons.append(["no_filler", filler])
+    if SUPPORT_WORDS & _name_words(base) and not SUPPORT_WORDS & named:
+        score -= FILLER_MISSING
     return score, reasons
 
 
@@ -251,7 +254,10 @@ def confident(ranked, margin):
 
 
 SUB_TYPE_WORDS = {"matte", "silk", "snapspeed", "hf", "cf", "gf", "basic", "pro", "lite", "tough", "galaxy",
-                  "marble", "glow", "sparkle", "wood", "metal", "high", "speed", "rapid"}
+                  "marble", "glow", "sparkle", "wood", "metal", "high", "speed", "rapid", "translucent", "transparent",
+                  "clear", "full", "spectrum", "eco", "aero", "esd", "metallic", "neon", "satin", "starlight",
+                  "celestial", "luminous", "uv", "temp", "shift", "pure", "dynamic", "impact", "benchy", "support",
+                  "breakaway"}
 
 
 def _words(text):
@@ -290,7 +296,7 @@ def _has_material_alias(text, family):
 def _preset_scorer(head, tag, printer_hint):
     ftype = (tag.get("type") or head.get("type") or "").upper()
     family = MATERIAL_ALIASES.get(material_key(ftype)) or material_base(ftype)
-    filled = fillers(ftype)
+    filled = fillers(ftype) | fillers(tag.get("sub_type") or head.get("sub_type"))
     vendor = (tag.get("vendor") or tag.get("manufacturer") or head.get("vendor") or "").lower()
     sub = (_words(tag.get("sub_type") or head.get("sub_type")) | (_words(ftype) & SUB_TYPE_WORDS)) - {"basic"}
     hint = str(printer_hint or "").strip()
@@ -306,7 +312,9 @@ def _preset_scorer(head, tag, printer_hint):
             return None, []
         exact = re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9+])" % re.escape(ftype.replace(" ", "-")), up.replace(" ", "-"))
         s, reasons = (20, [["material", ftype]]) if exact else (5, [["variant", family]])
-        if filled - fillers(up) - fillers(base.upper()):
+        if filled != fillers(up) | fillers(base.upper()):
+            s -= FILLER_MISSING
+        if SUPPORT_WORDS & _words(base) and not SUPPORT_WORDS & sub:
             s -= FILLER_MISSING
         if vendor and vendor in n:
             s += 30
