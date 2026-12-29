@@ -21,6 +21,8 @@ export interface RunOptions {
   allowRepeat?: boolean;
   /** Errors reported by the caller itself (e.g. inline next to a form). */
   quiet?: boolean;
+  /** Keep an unknown outcome visible when a late response requires caller interpretation. */
+  keepUnknownOnLate?: boolean;
 }
 type Text = (key: 'msg.unknown' | 'msg.lateOk' | 'msg.lateError' | 'msg.failed', params: Record<string, unknown>) => string;
 
@@ -74,7 +76,7 @@ export class Tracker {
         done();
         unknownId = this.notify('unknown', this.text('msg.unknown', { action: o.label, seconds: Math.round(timeoutMs / 1000) }));
         sent.then(
-          () => { this.dismiss(unknownId); this.notify('info', this.text('msg.lateOk', { action: o.label })); },
+          () => { if (!o.keepUnknownOnLate) { this.dismiss(unknownId); this.notify('info', this.text('msg.lateOk', { action: o.label })); } },
           e => { this.dismiss(unknownId); this.notify('error', this.text('msg.lateError', { action: o.label, error: message(e) })); },
         );
         return { ok: false, reason: 'timeout' };

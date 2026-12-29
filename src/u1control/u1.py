@@ -86,7 +86,10 @@ STATUS_OBJECTS = {
     "print_stats": None,
     "display_status": None,
     "virtual_sdcard": ["progress", "file_position", "file_size", "is_active", "pl_env_valid"],
-    "machine_state_manager": ["main_state", "action_code"],
+    "machine_state_manager": ["main_state", "action_code", "maintenance_mode"],
+    "pause_resume": ["is_paused"],
+    "idle_timeout": ["state"],
+    "stepper_enable": ["steppers"],
     "exception_manager": ["exceptions"],
     "gcode_move": ["speed_factor", "extrude_factor"],
     "toolhead": ["extruder", "homed_axes", "position"],
@@ -230,12 +233,21 @@ def rfid_signature(tag):
     return tag and tuple(tag.get(k) for k in ("uid", "type", "vendor", "sub_type", "colour"))
 
 
+def _enabled_heads(bits):
+    if not isinstance(bits, list) or len(bits) != TOOLHEADS or any(
+            type(bit) not in (int, bool) or bit not in (0, 1) for bit in bits):
+        return None
+    return [i for i, on in enumerate(bits) if on]
+
+
 def printer_options(task, detection=None):
     """Print options the printer reports, as set now: {key: bool}. detection: the defect_detection object."""
     found = {}
     for key, _, _, field, _ in PREFERENCES:
         if field in task:
             v = task[field]
+            if key in ("bed_level", "flow_calibrate") and (type(v) not in (int, bool) or v not in (0, 1)):
+                continue
             found[key] = any(v) if isinstance(v, list) else bool(v)
     for key, _, _, section, _ in DETECTION:
         part = (detection or {}).get(section)
@@ -254,9 +266,9 @@ def printer_tuning(task, detection=None):
             found[key] = level
     if task.get("filament_entangle_sen") in TANGLE_LEVELS:
         found["tangle_level"] = task["filament_entangle_sen"]
-    heads = task.get("flow_calib_extruders")
-    if isinstance(heads, list):
-        found["flow_calibrate_heads"] = [i for i, on in enumerate(heads[:TOOLHEADS]) if on]
+    heads = _enabled_heads(task.get("flow_calib_extruders"))
+    if heads is not None:
+        found["flow_calibrate_heads"] = heads
     return found
 
 
@@ -449,6 +461,7 @@ def summarize(status):
         "heads": [{**h, "nozzle": norm_nozzle(_dict(status.get(EXTRUDERS[h["index"]])).get("nozzle_volume_type"))}
                   for h in describe_toolheads(task)],
         "options": printer_options(task, status.get("defect_detection")),
+        "unload_heads": _enabled_heads(task.get("end_unload_filament")),
         "tuning": printer_tuning(task, status.get("defect_detection")),
         "light": bool(led[0][3]) if isinstance(led, list) and led and isinstance(led[0], (list, tuple))
         and len(led[0]) > 3 else None,
@@ -472,6 +485,7 @@ def summarize(status):
         "reprint": task.get("reprint_info") if sd.get("pl_env_valid") else None,
         "exceptions": _dict(status.get("exception_manager")).get("exceptions") or [],
         "ace": ace_view(status.get("ace")),
+        **({"used_heads": _enabled_heads(task["extruders_used"])} if "extruders_used" in task else {}),
         "extruder_map": task.get("extruder_map_table"),   # filament -> toolhead the next print follows
     }
 
@@ -968,7 +982,7 @@ def map_left_over(view):
     print that never started. With multiACE routing U1 Control sends no map, so the job would follow that one and
     print on the wrong toolheads. Unknown (older firmware) = False."""
     table = (view or {}).get("extruder_map")
-    return isinstance(table, list) and len(table) >= 4 and list(table[:4]) != [0, 1, 2, 3]
+    return isinstance(table, list) and any(type(t) is not int or t != i for i, t in enumerate(table[:TOOLHEADS]))
 
 
 def ace_dry_command(unit, start):

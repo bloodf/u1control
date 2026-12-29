@@ -235,22 +235,15 @@ def build(lines, cfg, mode="quick", version="0"):
         raise Refused("structure", "temperature")
     away = {t: min(physical(cfg, "retract_length_toolchange", t), 12.0) for t in tools}
     normal = {t: physical(cfg, "retraction_length", t) for t in tools}
-    delta = gcode.split_list(cfg.get("standby_temperature_delta"), numeric=True)
-    cool = min(float(delta[0]), 0.0) if delta and re.fullmatch(r"-?\d+(\.\d+)?", delta[0]) else -150.0
-    if gcode.split_list(cfg.get("ooze_prevention"), numeric=True)[:1] == ["0"]:
-        cool = 0.0
+    cool = _standby_delta(cfg)
     area = (WIDTH - z) * z + math.pi * z * z / 4
     per_mm = {t: area / (math.pi * physical(cfg, "filament_diameter", t) ** 2 / 4) * physical(cfg, "filament_flow_ratio", t)
               for t in tools}
-    later = {}
-    for u in reversed(uses):       # how a tool is parked depends on its next strip
-        u["parked"] = TREATMENTS[later[u["tool"]]["treat"]] if u["tool"] in later else {}
-        later[u["tool"]] = u
+    parked_treatments = _parked_treatments(uses)
     heat = _preheats(uses)
     minutes = math.ceil(uses[-1]["end"] / 60) + 10
 
-    skip = ("EXCLUDE_OBJECT_DEFINE", MARK, SWAPLESS_MARK)
-    out = [_one_layer(l, minutes) for l in _without_thumbnails(gcode.whole_bed_mesh(_without_last_pick(head))) if not l.startswith(skip)]
+    out = [_one_layer(l, minutes) for l in _start_block(head)]
     out.append("%s v%s strip test, mode %s: %d strips; supervise it, on an empty bed" % (MARK, version, mode, len(uses)))
     out += [_one_layer(l, minutes) for l in opening]
     put = out.append
@@ -264,21 +257,17 @@ def build(lines, cfg, mode="quick", version="0"):
         if i:
             before = uses[i - 1]
             p = before["tool"]
-            pull = before["parked"].get("retract", away[p])
+            pull = parked_treatments[i - 1].get("retract", away[p])
             put(";WIPE_START")
             put("G1 X%s Y%s E-0.3 F%d" % (_fmt(before["x"] + 2), _fmt(before["y"] + (LINES - 1) * PITCH), FEED))
             put(";WIPE_END")
             put("G1 E-%s F1800" % _fmt(pull - 0.3))
             parked[p] = pull
-            standby = before["parked"].get("standby", cool)
+            standby = parked_treatments[i - 1].get("standby", cool)
             if standby:
                 put("M104 S%d T%d ; set nozzle temperature ;cooldown" % (max(temp[p] + standby, 0), p))
             put("G1 Z%s F30000" % _fmt(z + 1))
-            for line in facts["blocks"][t]:
-                if line.startswith(("M104", "M109")):
-                    line = "%s S%d T%d" % (line.split()[0], temp[t], t)
-                if not line.startswith("M106"):
-                    put(line)
+            out.extend(_change_lines(facts["blocks"][t], t, temp[t]))
         if i and not back:
             put("G1 E-%s F1800" % _fmt(normal[t]))
         put("G1 Z%s F30000" % _fmt(z + 1.5))
@@ -308,6 +297,32 @@ def build(lines, cfg, mode="quick", version="0"):
     return out, legend
 
 
+def _change_lines(block, tool, temp):
+    for line in block:
+        if line.startswith(("M104", "M109")):
+            yield "%s S%d T%d" % (line.split()[0], temp, tool)
+        elif not line.startswith("M106"):
+            yield line
+
+
+def _standby_delta(cfg):
+    delta = gcode.split_list(cfg.get("standby_temperature_delta"), numeric=True)
+    cool = min(float(delta[0]), 0.0) if delta and re.fullmatch(r"-?\d+(\.\d+)?", delta[0]) else -150.0
+    if gcode.split_list(cfg.get("ooze_prevention"), numeric=True)[:1] == ["0"]:
+        return 0.0
+    return cool
+
+
+def _parked_treatments(uses):
+    """A parked tool gets the treatment selected for its next strip."""
+    later, treatments = {}, []
+    for u in reversed(uses):
+        t = u["tool"]
+        treatments.append(later.get(t, {}))
+        later[t] = TREATMENTS[u["treat"]]
+    return treatments[::-1]
+
+
 def _preheats(uses):
     """{(strip, line): [tools to warm there]}, each its lead before the change, at the earliest right after its parking."""
     out, last = {}, {}
@@ -322,6 +337,16 @@ def _preheats(uses):
             out.setdefault((j, min(line, LINES - 1)), []).append(t)
         last[t] = i
     return out
+
+
+def _start_block(head):
+    skip = ("EXCLUDE_OBJECT_DEFINE", MARK, SWAPLESS_MARK)
+    return [l for l in _without_thumbnails(gcode.whole_bed_mesh(_without_last_pick(head))) if not l.startswith(skip)]
+
+
+def _start_commands(head):
+    """Ignore comments and values the strip test recalculates for its single layer."""
+    return [_one_layer(text, 0) for line in head if (text := command(line))]
 
 
 def _one_layer(line, minutes):
@@ -363,9 +388,25 @@ def check(new, source, cfg, uses, z):
     top, strips, there = z + 8, 0, False
     drawn, fed = [0.0] * len(uses), [0.0] * len(uses)
     extra = dict.fromkeys(tools, 0.0)
+    segments = [[] for _ in uses]
+    changes = []
+    heaters = {}
+    in_change = False
     for line in new[first:end]:
+        text = command(line)
+        if text == "G91":
+            changes.append([])
+            in_change = True
+        elif in_change and changes[-1][-1] != "G91" and text.startswith("G1 ") and _words(text).keys() & set("XYZE"):
+            # The first moving G1 is the factory lift. The next starts strip preparation.
+            in_change = False
         tool = m.tool
         kind = m.step(line)       # an unknown command, or a move off the bed, raises here
+        if in_change and text:
+            changes[-1].append(text)
+        elif text.startswith("M104 "):
+            words = _words(text)
+            heaters.setdefault((strips, len(segments[strips])), []).append((words.get("T", tool), words["S"]))
         if kind in "XEG":
             box = m.box()
             if {"X", "Y"} & set(m.word) and (m.blind or not there):
@@ -392,10 +433,13 @@ def check(new, source, cfg, uses, z):
             if m.tool != uses[strips]["tool"] or abs(m.fed.get(m.tool, 0.0) - extra[m.tool]) > 0.01:
                 raise Refused("verify", "retraction")
             long, e = m.length(), m.word["E"]
-            if long > LENGTH + 0.01 or not 0.8 * full[m.tool] * long - 1e-4 <= e <= full[m.tool] * long + 1e-4:
+            if m.curve or long > LENGTH + 0.01 or not 0.8 * full[m.tool] * long - 1e-4 <= e <= full[m.tool] * long + 1e-4:
                 raise Refused("verify", "E")
+            if m.feed != uses[strips]["feed"]:
+                raise Refused("verify", "strips")
             drawn[strips] += long
             fed[strips] += e
+            segments[strips].append((m.old[:2], (m.x, m.y)))
         elif kind == "T" and m.tool != tool:
             strips, fresh = strips + 1, True
             if strips >= len(uses):
@@ -408,3 +452,27 @@ def check(new, source, cfg, uses, z):
         raise Refused("verify", "strips")
     if any(max(mine) - min(mine) > 0.05 for t in tools if (mine := [e for e, u in zip(fed, uses, strict=True) if u["tool"] == t])):
         raise Refused("verify", "E")
+    for strip, actual in zip(uses, segments, strict=True):
+        x, y = strip["x"], strip["y"]
+        points = [(x + side * LENGTH, y + row * PITCH) for row in range(LINES)
+                  for side in (row % 2, 1 - row % 2)]
+        expected = list(zip(points, points[1:]))
+        if len(actual) != len(expected) or any(math.dist(a, c) > 1e-4 or math.dist(b, d) > 1e-4
+                                               for (a, b), (c, d) in zip(actual, expected)):
+            raise Refused("verify", "strips")
+    original_head, _, _, facts = template(source, cfg)
+    expected_changes = [[command(line) for line in _change_lines(facts["blocks"][u["tool"]], u["tool"], temp[u["tool"]])]
+                        for u in uses[1:]]
+    if changes != expected_changes:
+        raise Refused("verify", "command")
+    expected_heat = {(i, 2 * row): [(t, temp[t]) for t in warm] for (i, row), warm in _preheats(uses).items()}
+    cool = _standby_delta(cfg)
+    for i, treatment in enumerate(_parked_treatments(uses)[:-1]):
+        standby = treatment.get("standby", cool)
+        if standby:
+            t = uses[i]["tool"]
+            expected_heat[i, 2 * LINES - 1] = [(t, max(int(temp[t] + standby), 0))]
+    if heaters != expected_heat:
+        raise Refused("verify", "temperature")
+    if _start_commands(new[:first]) != _start_commands(_start_block(original_head)):
+        raise Refused("verify", "start_end")

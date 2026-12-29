@@ -69,7 +69,24 @@ HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def enabled(options, view):
-    return options.get("multiace_preflight") is True and (view.get("ace") or {}).get("mode") in ("head", "multi")
+    return policy(options, (view.get("ace") or {}).get("mode")) is not None
+
+
+def selection(options):
+    options = options or {}
+    select = options.get("multiace_select")
+    tolerance = options.get("multiace_tolerance")
+    return [select if select in SELECT_MODES else "auto", tolerance if tolerance in TOLERANCES else "exact"]
+
+
+def policy(options, mode):
+    if mode in ("head", "multi") and options.get("multiace_preflight") is True:
+        return selection(options)
+    return None
+
+
+def matches(options, mode, confirmed):
+    return mode not in ("head", "multi") or (options is not None and policy(options, mode) == confirmed)
 
 
 def check_options(options, choice=None):
@@ -762,10 +779,7 @@ def _resolve_assignment(path, report, live, options, cancelled):
     Unknown setting values mean the safe defaults: auto, exact."""
     if not re.fullmatch(r"[0-9a-f]{32}", str(report.get("token") or "")):
         raise PrinterError(tr(INVALID))
-    select_mode = (options or {}).get("multiace_select")
-    select_mode = select_mode if select_mode in SELECT_MODES else "auto"
-    tolerance = (options or {}).get("multiace_tolerance")
-    tolerance = tolerance if tolerance in TOLERANCES else "exact"
+    select_mode, tolerance = selection(options)
     nozzle_kinds, nozzles = _requirements(path, report)   # first, for every mode: a broken report never reaches the picker
     report = {**report, "nozzles": nozzles}   # per filament from here on: its extruder's nozzle, not the list position
     reason = ""

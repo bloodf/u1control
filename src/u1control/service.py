@@ -28,6 +28,7 @@ import settings
 import cloudlink
 import snapcloud
 import spoolman as sm
+import standby
 import u1
 import usage
 import wave7
@@ -228,6 +229,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         self._tl_setup(swaps_path)   # tool change times (towerless_ops), nothing unless its setting is on
         self.client_factory = client_factory
         self.lock = threading.RLock()
+        self.standby_interrupts = {}
         self._touch_lock = threading.Lock()   # one touchscreen gesture at a time
         self._op = threading.local()   # (generation, client, target, pinned) of the request this thread runs
         self.target = None
@@ -268,6 +270,9 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         self.firmware = {"kind": "unknown", "version": ""}
         self.firmware_sure = False      # the kind came from a clear answer; else checked again every FIRMWARE_RETRY
         self.firmware_retry_at = 0.0
+        self.standby_confirmation = None
+        self.standby_epoch = object()
+        self.standby_running = None
         self.gcode_cmds = frozenset()   # the printer's command list, read at connect (GET /printer/gcode/help)
         self.spoolman, self.spoolman_gen = None, None
         # How the last Spoolman connect went: "moonraker" / "direct", "none" (no URL and no Spoolman on the printer),
@@ -311,6 +316,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 raise
         with self.lock:
             if changed:
+                self.swaps.stop_monitor()
                 self.generation += 1
                 self.client = client
                 self._reset_printer_state()
@@ -331,6 +337,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         with self.lock:
             if self.target is None and self.client is None:
                 return
+            self.swaps.stop_monitor()
             self.generation += 1
             self._reset_printer_state()
             self.target, self.client = None, None
@@ -403,7 +410,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         with self.lock:
             current, client, target = self.generation, self.client, self.target
         # A file action belongs to the printer that listed the path. Between selections there is no default.
-        if (gen is not None or command in FILE_CHANGES or command == "cancel") and (type(gen) is not int or gen != current):
+        if (gen is not None or command in FILE_CHANGES or command in ("cancel", "standby")) and (type(gen) is not int or gen != current):
             self.publish({"type": "reply", "id": request_id, "error": tr(STALE)})
             return
         if command == "cancel" and isinstance(args.get("job"), dict):
@@ -412,8 +419,19 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             args = args.copy()   # keep the selected path, revision and destination while queued
             if command == "print_file" and isinstance(args.get("extruder_map"), list):
                 args["extruder_map"] = args["extruder_map"].copy()
+        if command == "standby":
+            args = args.copy()
         job = (request_id, command, args, (current, client, target))
-        if command in DEDICATED:   # E-stop, pause, cancel and downloads must not queue behind a slow command
+        if command in (*URGENT, "screen_touch", "screen_swipe"):
+            interrupt = object()
+            with self.lock:
+                if current == self.generation:
+                    self.standby_confirmation = None
+                    self.standby_epoch = object()
+                self.standby_interrupts[interrupt] = (current, client)
+            threading.Thread(target=self._run_standby_interrupt, args=(interrupt, job),
+                             name="u1control-" + str(command), daemon=True).start()
+        elif command in DEDICATED:   # downloads and independent reads must not queue behind a slow command
             threading.Thread(target=self._run, args=job, name="u1control-" + str(command), daemon=True).start()
         elif command in ("thumbnail", "timelapse_cover"):   # pictures share the thumbnail worker and its queue
             try:
@@ -423,8 +441,17 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         else:
             self.jobs.put(job)
 
+    def _run_standby_interrupt(self, interrupt, job):
+        try:
+            self._run(*job)
+        finally:
+            with self.lock:
+                self.standby_interrupts.pop(interrupt, None)
+
     def close(self):
-        self.closed = True
+        with self.lock:
+            self.closed = True
+            self.swaps.stop_monitor()
         self._closing.set()
         self.jobs.put(None)
         try:
@@ -528,6 +555,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                     screen = active and self.screen_on and getattr(self.client, "remote", False) is not True
                     gen, client, target = self.generation, self.client, self.target
                 if not active:
+                    self.swaps.stop_monitor()
                     time.sleep(0.25)
                     continue
                 if now >= next_status:
@@ -542,6 +570,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                         if not failing:
                             self.log("u1control: status read failed: %s" % e)
                         failing = True
+                        self.swaps.stop_monitor()
                         self._status_failed(gen)
                         if self._current(gen):   # kind/seen: a cloud U1 that is off is shown calmly (cloudlink.describe)
                             self.publish({"type": "offline", "error": str(e) if isinstance(e, (PrinterError, PermissionError))
@@ -564,6 +593,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                     not self.firmware_sure and time.monotonic() >= self.firmware_retry_at)
             if check:
                 self.cmd_connect()
+            with self.lock:
+                standby_epoch = self.standby_epoch
             status = client.query({**u1.STATUS_OBJECTS, **self._w7_objects()})   # {} on stock and paxx12
             if not self._current(gen):
                 return   # the target changed while we were asking: this answer is about the old printer
@@ -580,20 +611,24 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                                ("spool follow", lambda: self._spoolman_follow(view, gen)),
                                ("location mirror", lambda: self._mirror_locations(view.get("spool_ids"), gen)),
                                ("usage ledger", lambda: self._observe_jobs(target, view)),
-                               ("wave7", lambda: self._w7_poll(client, gen, status)),
-                               ("swap times", lambda: self._tl_observe(target, status, view, time.monotonic()))):
+                               ("wave7", lambda: self._w7_poll(client, gen, status))):
                 try:
                     step()
                 except Exception as e:
                     self._step_failed(name, e, gen)
             with self.lock:
-                if gen != self.generation:
+                if self.closed or gen != self.generation:
                     return
+                try:
+                    self._tl_observe(target, status, view, time.monotonic())
+                except Exception as e:
+                    self._step_failed("swap times", e, gen)
                 view["bindings"] = {str(k): v for k, v in self.bindings.items()}
                 view["firmware"] = dict(self.firmware)
                 view.update(self._wave7_view())
                 view["features"] = u1.features(self.gcode_cmds)
                 view["job_id"] = self.print_runs.observe((target.host, target.api_key), view)
+                view["standby"] = self._standby_view(status, gen, client, target, standby_epoch)
                 self.last_view, self.last_state = view, view["state"]
             self._rfid_follow(view, gen)
             if self._current(gen):
@@ -660,6 +695,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         with self.lock:
             if gen == self.generation:
                 self.firmware_sure, self.firmware_retry_at = False, 0.0
+                self.standby_confirmation = None
+                self.standby_epoch = object()
                 if self.target:
                     self.print_runs.observe((self.target.host, self.target.api_key), None)
 
@@ -1312,6 +1349,154 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             raise PrinterError(tr("T%d is not on the carriage") % (head + 1))
         return self._gcode(u1.park_command(head))
 
+    @staticmethod
+    def _standby_target(target):
+        return (target.key(), target.serial) if target is not None else None
+
+    def _standby_view(self, status, gen, client, target, epoch):
+        # Called under the service lock with the epoch captured before the poll.
+        reason, head, job = standby.eligibility(status)
+        if getattr(client, "read_only", False):
+            reason = "readonly"
+        elif self.standby_running is not None or (gen, client) in self.standby_interrupts.values():
+            reason = "busy"
+        elif epoch is not self.standby_epoch or self._standby_target(target) != self._standby_target(self.target):
+            return {"allowed": False, "head": None, "token": "", "cool": standby.cool(status), "reason": "unknown"}
+        token = ""
+        if reason:
+            self.standby_confirmation = None
+        else:
+            now = time.monotonic()
+            binding = (gen, client, self._standby_target(target), head, job)
+            saved = self.standby_confirmation
+            if saved is None or saved[1] <= now or saved[2] != binding:
+                saved = (secrets.token_urlsafe(24), now + standby.CONFIRM_SECONDS, binding)
+                self.standby_confirmation = saved
+            token = saved[0]
+        motors = standby.motors(status)
+        outputs_off = motors is not None and not any(motors.values()) and standby.heaters_off(status) and standby.light_off(status)
+        return {"allowed": not reason, "head": head if not reason else None, "token": token,
+                "cool": standby.cool(status), "outputs_off": outputs_off, "reason": reason}
+
+    def cmd_standby(self, token=None, head=..., confirmed=False, **extra):
+        if (type(token) is not str or confirmed is not True or extra
+                or (head is not None and (type(head) is not int or not 0 <= head < u1.TOOLHEADS))):
+            return standby.failure("state")
+        try:
+            gen, client, target = self._ctx()
+        except PrinterError:
+            return standby.failure("state")
+        identity = self._standby_target(target)
+        with self.lock:
+            saved = self.standby_confirmation
+            if (saved is None or saved[0] != token or saved[1] <= time.monotonic()
+                    or saved[2][:4] != (gen, client, identity, head)):
+                return standby.failure("state")
+            self.standby_confirmation = None
+            epoch = self.standby_epoch = object()
+            self.standby_running = epoch
+            job = saved[2][4]
+
+        expected_head = head
+        step = "state"
+
+        def require_current():
+            with self.lock:
+                if (self.closed or gen != self.generation or client is not self.client
+                        or identity != self._standby_target(self.target) or self.standby_epoch is not epoch
+                        or (gen, client) in self.standby_interrupts.values() or getattr(client, "read_only", False)):
+                    raise standby.Blocked("state")
+
+        def read(*, settling=False, allow_park_transition=False):
+            # Park and M84 can briefly set Klipper's idle timer to Printing. Only repeat reads, never writes.
+            deadline = time.monotonic() + 2
+            while True:
+                require_current()
+                status = client.query({**u1.STATUS_OBJECTS, "gcode": ["commands"]})
+                require_current()
+                reason, attached, current_job = standby.eligibility(status, settling=settling)
+                if current_job != job or reason not in ("", "settling"):
+                    raise standby.Blocked("state")
+                if attached != expected_head and not (allow_park_transition and attached is None):
+                    raise standby.Blocked("park" if step == "park" else "state")
+                if not reason:
+                    return status
+                if time.monotonic() >= deadline or self._closing.wait(0.25):
+                    raise standby.Blocked("state")
+
+        def send(script, timeout=30):
+            require_current()
+            client.gcode(script, timeout=timeout)
+
+        try:
+            status = read()
+            if time.monotonic() >= saved[1]:
+                return standby.failure("state")
+            if head is not None:
+                step = "park"
+                park = u1.park_command(head)
+                if not {park, "M400"} <= standby.commands(status).keys():
+                    return standby.failure(step)
+                send(park, timeout=600)
+                status = read(settling=True, allow_park_transition=True)
+                if "M400" not in standby.commands(status):
+                    return standby.failure(step)
+                send("M400", timeout=600)
+                expected_head = None
+                read()
+
+            step = "heaters"
+            send("TURN_OFF_HEATERS")
+            status = read()
+            if not standby.heaters_off(status):
+                return standby.failure(step)
+
+            step = "light"
+            send("SET_LED LED=cavity_led WHITE=0 SYNC=0")
+            status = read()
+            if not standby.light_off(status):
+                return standby.failure(step)
+
+            step = "motors"
+            before = standby.motors(status)
+            if before is None:
+                return standby.failure(step)
+            if any(before.values()):
+                if not standby.motor_release(status):
+                    return standby.failure(step)
+                send("M400", timeout=600)
+                status = read()
+                if not standby.heaters_off(status):
+                    return standby.failure("heaters")
+                if not standby.light_off(status):
+                    return standby.failure("light")
+                ready = standby.motors(status)
+                if ready is None or ready.keys() != before.keys():
+                    return standby.failure(step)
+                if any(ready.values()):
+                    release = standby.motor_release(status)
+                    if not release:
+                        return standby.failure(step)
+                    send(release)
+                    status = read(settling=True)
+                    after = standby.motors(status)
+                    if after is None or after.keys() != ready.keys() or any(after.values()):
+                        return standby.failure(step)
+            if not standby.heaters_off(status):
+                return standby.failure("heaters")
+            if not standby.light_off(status):
+                return standby.failure("light")
+            return {"ok": True, "failed": []}
+        except standby.Blocked as error:
+            return standby.failure(str(error))
+        except Exception:
+            return standby.failure(step)
+        finally:
+            with self.lock:
+                if self.standby_running is epoch:
+                    self.standby_running = None
+                    self.standby_epoch = object()
+
     def cmd_reread_rfid(self, head):
         return self._gcode("FILAMENT_DT_UPDATE CHANNEL=%d" % _head(head))
 
@@ -1369,7 +1554,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 self.screen_view_only = True
             raise PrinterError(tr("the printer's remote screen is set to view only; turn touches on in Settings > Firmware"))
 
-    def cmd_print_file(self, path, extruder_map=None, revision=None):
+    def cmd_print_file(self, path, extruder_map=None, revision=None, bed_level=None):
         """Start a file already on the U1. A toolhead map other than the U1's own (map_left_over) starts only when
         the caller confirmed exactly that map (extruder_map: the page showed it in its question, U1-039)."""
         multiace_preflight.refuse_staged_reprint(path)
@@ -1389,6 +1574,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             if (not isinstance(live, list) or len(live) < 4 or live[:4] != extruder_map
                     or any(type(h) is not int or h not in range(u1.TOOLHEADS) for h in live[:4] + extruder_map)):
                 raise PrinterError(tr("The toolhead map changed or is unavailable. Check it before printing again."))
+        if type(bed_level) is not bool or view["options"].get("bed_level") is not bed_level:
+            raise PrinterError(tr("Auto bed leveling changed or is unavailable. Check it before printing again."))
         return self._client().print_start(path[len(GCODE_ROOT) + 1:])
 
     def cmd_save_pa(self, head, *, expected_spool_id=..., expected_pa=..., expected_nozzle=...):

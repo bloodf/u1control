@@ -416,6 +416,14 @@ class PrimeTests(unittest.TestCase):
                             ("prime", new[:at + 1] + [";TYPE:Outer wall"] + [l for i, l in enumerate(new[at + 1:]) if i > 6 or "TYPE" not in l])):
             self.assertEqual(refusal(self, towerless.check_primes, bad, 3.0).detail, detail)
 
+    def test_prime_requires_a_completed_return(self):
+        new, _ = self.prime(sliced(infill_first=True))
+        at = next(i for i, line in enumerate(new) if line.endswith(towerless.PRIME_TAG))
+        orphan = [new[at], *new]
+        early = new[:at - 1] + [new[at], new[at - 1]] + new[at + 1:]
+        for damaged in (orphan, early):
+            self.assertEqual(refusal(self, towerless.check_primes, damaged, 3.0).detail, "prime")
+
     def test_preconditions(self):
         good = sliced(infill_first=True)
         for reason, lines in (
@@ -550,6 +558,32 @@ class SwapStatsTests(unittest.TestCase):
         self.assertEqual(self.logged, [])
         stats.summary("p")
         self.assertEqual(len(self.logged), 1)
+
+    def test_only_one_window_times_a_swap(self):
+        first = self.stats
+        second = towerless.SwapStats(self.path)
+        self.addCleanup(first.stop_monitor)
+        self.addCleanup(second.stop_monitor)
+        for now, tool, z in ((1, 0, 1.0), (3, 0, 2.5), (5, 1, 2.5), (7, 1, 1.0)):
+            for stats in (first, second):
+                stats.feed("p", now, True, "a.gcode", tool, [50, 50, z])
+        self.assertEqual(second.summary("p")["count"], 1)
+        first.stop_monitor()
+        self.stats = second
+        self.swap(1, 0)
+        self.assertEqual(first.summary("p")["count"], 2)
+
+    def test_reset_drops_a_swap_in_progress(self):
+        self.addCleanup(self.stats.stop_monitor)
+        self.feed(0, 50, 50, 1.0)
+        self.feed(0, 50, 50, 2.5)
+        second = towerless.SwapStats(self.path)
+        self.assertTrue(second.reset("p"))
+        self.feed(1, 50, 50, 2.5)
+        self.feed(1, 50, 50, 1.0)
+        self.assertEqual(self.stats.summary("p")["count"], 0)
+        self.swap(1, 0)
+        self.assertEqual(self.stats.summary("p")["count"], 1)
 
     def test_two_windows_add_to_the_same_file(self):
         other = towerless.SwapStats(self.path)

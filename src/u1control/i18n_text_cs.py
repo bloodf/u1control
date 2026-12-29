@@ -13,6 +13,8 @@ CS = {
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "Při externím nastavení tisku je odesílání přes U1 Control vypnuté. Použij profil s přímým připojením k síti LAN a vypni agenty tiskárny.",
     "Could not check the active print. Try again when the U1 reports its status.": "Probíhající tisk se nepodařilo ověřit. Až U1 ohlásí svůj stav, zkus to znovu.",
     "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Soubor %s se právě používá. Před změnou souboru nebo jeho složek počkej na dokončení tisku.",
+    "Auto bed leveling changed or is unavailable. Check it before printing again.": "Automatické vyrovnání podložky se změnilo nebo není dostupné. Před dalším tiskem ho zkontroluj.",
+    "Could not verify this print setup. Slice the file again and check the printer and print options.": "Nastavení tisku se nepodařilo ověřit. Znovu soubor naslicuj a zkontroluj tiskárnu a možnosti tisku.",
     "The toolhead map changed or is unavailable. Check it before printing again.": "Mapa tiskových hlav se změnila nebo není k dispozici. Před dalším tiskem ji zkontroluj.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 má mapu tiskových hlav %s z dřívějšího nastavení tisku; tiskni znovu a potvrď ji, nebo restartuj U1, aby se vymazala',
     '%s is now at %s': '%s je teď na %s',
@@ -239,7 +241,6 @@ CS = {
     "No Spoolman spool was linked to %s; that filament use was not recorded.": "K %s nebyla přiřazena žádná cívka Spoolmanu; tato spotřeba filamentu nebyla zapsána.",
     "can't tell yet whether the printer runs the Extended Firmware": "zatím nelze říct, zda tiskárna používá Extended Firmware",
     "can't tell yet whether the printer books Spoolman use itself": "zatím nelze říct, zda tiskárna sama zapisuje spotřebu do Spoolmanu",
-    "U1 print setup already done for this G-code; nothing sent again": "příprava tisku U1 už pro tento G-code proběhla; nic nebylo odesláno znovu",
     "unknown top-cover fan %r": "neznámý ventilátor horního krytu %r",
     "not supported by this firmware": "tento firmware to nepodporuje",
     "U1 Control — print setup": "U1 Control — příprava tisku",
@@ -272,7 +273,7 @@ CS = {
     "%s The start request was refused. Check this U1's status.": "%s Požadavek na spuštění tisku byl odmítnut. Zkontroluj stav této U1.",
     "%s The print start was not confirmed. Printing may already be in progress. Check this U1's status. If in doubt, do not repeat the request.": "%s Spuštění tisku nebylo potvrzeno. Tisk už možná probíhá. Zkontroluj stav této U1. V případě pochybností požadavek neopakuj.",
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nastavení nebylo uloženo: jiné okno OrcaSlicer ho právě ukládá. Zkus to znovu.",
-    '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': '%s je zaneprázdněná (%s): OrcaSlicer teď soubor posílá. Pokud jsi zvolil Tisk, tiskárna sama rozhodne, zda ho spustí; zkontroluj Soubory, až bude volná',
+    "%s is busy (%s), so nothing was sent: OrcaSlicer sends straight to it here and could start the file as soon as it is free, without this print setup. Send it again when the U1 is free. With two or more printers in Settings > Printers, Print and Send go through U1 Control's print bridge, which stores a file for a busy U1 and never starts it": "%s je zaneprázdněná (%s), takže nic nebylo odesláno: OrcaSlicer sem posílá přímo a mohl by soubor spustit, jakmile bude volná, bez tohoto nastavení tisku. Pošli ho znovu, až bude U1 volná. Se dvěma a více tiskárnami v Nastavení > Tiskárny jdou Tisk a Odeslat přes tiskový most U1 Control, který soubor pro zaneprázdněnou U1 uloží a nikdy ho nespustí",
     'another OrcaSlicer window keeps it': 'drží ho jiné okno OrcaSlicer',
     'that U1 was not among the ones found; search again': 'tahle U1 nebyla mezi nalezenými; hledej znovu',
     '%s answers at %s, not at its saved address %s. Move it there? It has an API key, so U1 Control sends the key to the new address only after you accept.': '%s odpovídá na %s, ne na uložené adrese %s. Přesunout ji tam? Má klíč API, takže U1 Control pošle klíč na novou adresu až poté, co to přijmeš.',
@@ -347,7 +348,7 @@ CS = {
     'Prepare multiACE jobs automatically (experimental)': 'Připravuj úlohy multiACE automaticky (experimentální)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Ve výchozím stavu vypnuto. Funguje v režimech head a multi. Vyžaduje multiACE 1.94+ s API, které jen vrací soubor.',
     "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied.": 'Tisk připraví a pak spustí; Odeslat nahraje soubor beze změn po slicování. multiACE připraví soubor přes API, které pouze vrací výsledek. U1 Control nespouští kód dodaný tiskárnou. Žádné úpravy G-code z U1 Control se nepoužijí.',
-    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": "%s byla během nastavení tisku zaneprázdněná, takže mapa hlav nebyla odeslána: soubor je na U1 a nic nebylo spuštěno; vytiskněte ho ze Souborů",
+    "%s was busy during the print setup, so its print options and toolhead map were not sent: the file is on the U1 and nothing was started; print it from Files": "%s byla během nastavení tisku zaneprázdněná, takže možnosti tisku ani mapa hlav nebyly odeslány: soubor je na U1 a nic nebylo spuštěno; vytiskněte ho ze Souborů",
     "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": "port %d používá jiný program, takže tiskový most U1 Control nemůže začít a Tisk a Odeslat nedosáhnou na U1; zavřete ten program a pak OrcaSlicer restartujte",
     'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'tiskárna neodpověděla včas; možná to stále provádí. Než to zkusíš znovu, zkontroluj její stav',
     'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s byl odeslán znovu, zatímco se tiskne dřívější kopie; probíhající tisk se zaúčtuje s vlastní spotřebou filamentu, nová kopie se nesleduje.',
@@ -452,6 +453,10 @@ CS.update({   # scheduled start (print setup)
         "naplánovaný start s multiACE nefunguje; zvolte Tisknout hned. Nic nebylo odesláno",
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "tento G-code už má naplánovaný start; slicujte znovu a zvolte, kdy má začít. Nic nebylo odesláno",
+    '%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to choose its toolheads and print options':
+        '%s byla zaneprázdněná, když jsi potvrdil nastavení tisku, takže se nic neposlalo; pošli to znovu, až bude volná, a vyber hlavy a volby tisku',
+    '%s was busy when you confirmed the print setup: the file is sent without print options or a toolhead map, and nothing is started; print it from Files':
+        '%s byla zaneprázdněná, když jsi potvrdil nastavení tisku: soubor se poslal bez voleb tisku a mapy hlav a nic se nespustilo; vytiskni ho ze Souborů',
 })
 
 CS.update({   # recording an unconfirmed use by hand (usage_book)

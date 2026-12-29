@@ -1,0 +1,354 @@
+"""Use simulated firmware and block socket I/O while testing Standby's safety gates."""
+
+import copy
+import socket
+import unittest
+from unittest.mock import Mock, patch
+
+from test_corrections import PrinterError, Target, mem_service, reply
+import standby
+import u1
+
+
+def sample(head=None):
+    return {
+        "webhooks": {"state": "ready"},
+        "idle_timeout": {"state": "Ready"},
+        "print_stats": {"state": "standby", "filename": "", "total_duration": 0,
+                        "print_duration": 0, "exception": {}},
+        "virtual_sdcard": {"is_active": False, "pl_env_valid": False},
+        "pause_resume": {"is_paused": False},
+        "machine_state_manager": {"main_state": 0, "action_code": 0, "maintenance_mode": 0},
+        "exception_manager": {"exceptions": []},
+        "filament_feed left": {f"extruder{i}": resting_feed() for i in (0, 1)},
+        "filament_feed right": {f"extruder{i}": resting_feed() for i in (2, 3)},
+        "heater_bed": {"temperature": 40, "target": 50},
+        "led cavity_led": {"color_data": [[0, 0, 0, 1]]},
+        "stepper_enable": {"steppers": dict.fromkeys(standby.STEPPERS, True)},
+        "gcode": {"commands": {key: {} for key in ("M84", "M400", *(u1.park_command(i) for i in range(4)))}},
+        **{name: {"state": "ACTIVATE" if i == head else "PARKED", "temperature": 40, "target": 170}
+           for i, name in enumerate(u1.EXTRUDERS)},
+    }
+
+
+def resting_feed():
+    return {"channel_state": "load_finish", "channel_action_state": "load_finish", "channel_error": "ok"}
+
+
+class Standby(unittest.TestCase):
+    def setUp(self):
+        def deny(*args, **kwargs):
+            self.fail("unexpected network I/O")
+
+        self.enterContext(patch.object(socket.socket, "connect", side_effect=deny))
+        self.enterContext(patch.object(socket.socket, "connect_ex", side_effect=deny))
+        self.svc, self.pub = mem_service(self)
+        self.svc.set_target(Target("192.0.2.91"))
+        self.client = self.svc.client
+        self.status = sample()
+        self.client.query = Mock(side_effect=self.query)
+        self.settling = False
+        self.client.gcode = Mock(side_effect=self.apply)
+        self.ignore = set()
+        self.after_command = lambda _: None
+
+    def query(self, objects):
+        status = copy.deepcopy(self.status)
+        if self.settling:
+            status["idle_timeout"]["state"] = "Printing"
+            self.settling = False
+        return status
+
+    def apply(self, script, **kwargs):
+        if script not in self.ignore:
+            if script.startswith("PARK_"):
+                for name in u1.EXTRUDERS:
+                    self.status[name]["state"] = "PARKED"
+                self.settling = True
+            elif script == "TURN_OFF_HEATERS":
+                for name in standby.HEATERS:
+                    self.status[name]["target"] = 0
+            elif script.startswith("SET_LED"):
+                self.status["led cavity_led"]["color_data"] = [[0, 0, 0, 0]]
+            elif script in ("M84", "M18"):
+                self.status["stepper_enable"]["steppers"] = dict.fromkeys(self.status["stepper_enable"]["steppers"], False)
+                self.settling = True
+        self.after_command(script)
+
+    def observe(self):
+        self.svc._push_status()
+        return self.svc.last_view["standby"]
+
+    def command(self, view):
+        return self.svc.cmd_standby(view["token"], view["head"], True)
+
+    def scripts(self):
+        return [call.args[0] for call in self.client.gcode.call_args_list]
+
+    def test_poll_token_survives_temperatures_but_expires_and_tracks_head(self):
+        with patch("service.time.monotonic", return_value=100) as now:
+            shown = self.observe()
+            self.assertTrue(shown["allowed"])
+            self.assertIsNone(shown["head"])
+            self.assertTrue(shown["cool"])
+            self.status["heater_bed"]["temperature"] = 65
+            hot = self.observe()
+            self.assertFalse(hot["cool"])
+            self.assertEqual(hot["token"], shown["token"])
+            self.status["extruder1"]["state"] = "ACTIVATE"
+            picked = self.observe()
+            self.assertEqual(picked["head"], 1)
+            self.assertNotEqual(picked["token"], shown["token"])
+            now.return_value += standby.CONFIRM_SECONDS
+            self.assertEqual(self.command(picked), standby.failure("state"))
+            self.assertNotEqual(self.observe()["token"], picked["token"])
+        self.client.gcode.assert_not_called()
+
+    def test_generation_and_arguments_are_frozen_before_dispatch(self):
+        view = self.observe()
+        args = {"token": view["token"], "head": view["head"], "confirmed": True}
+        self.svc.submit(1, "standby", args)
+        self.assertIn("error", reply(self.pub, 1))
+        with patch.object(self.svc.jobs, "put") as put:
+            self.svc.submit(2, "standby", args, gen=self.svc.generation)
+        args["confirmed"] = False
+        self.svc._run(*put.call_args.args[0])
+        self.assertTrue(reply(self.pub, 2)["result"]["ok"])
+
+    def test_strict_confirmation_and_single_use(self):
+        self.status = sample(1)
+        view = self.observe()
+        self.assertFalse(self.svc.cmd_standby(view["token"], True, True)["ok"])
+        self.assertFalse(self.svc.cmd_standby(view["token"], 1, 1)["ok"])
+        self.assertFalse(self.svc.cmd_standby(view["token"], 2, True)["ok"])
+        self.client.gcode.assert_not_called()
+        self.assertTrue(self.command(view)["ok"])
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.assertEqual(self.scripts(), [
+            "PARK_EXTRUDER1", "M400", "TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0", "M400", "M84",
+        ])
+
+    def test_unsafe_or_unknown_status_disables_and_invalidates_token(self):
+        for obj, fields, reason in (
+            ("virtual_sdcard", {"pl_env_valid": True}, "recovery"),
+            ("virtual_sdcard", {"is_active": True}, "busy"),
+            ("virtual_sdcard", {"pl_env_valid": None}, "unknown"),
+            ("pause_resume", {"is_paused": True}, "busy"),
+            ("print_stats", {"state": "printing"}, "busy"),
+            ("idle_timeout", {"state": "Printing"}, "busy"),
+            ("machine_state_manager", {"action_code": 128}, "recovery"),
+            ("machine_state_manager", {"action_code": 1}, "busy"),
+            ("machine_state_manager", {"main_state": 3}, "busy"),
+            ("machine_state_manager", {"maintenance_mode": 1}, "busy"),
+            ("machine_state_manager", {"main_state": False}, "unknown"),
+            ("exception_manager", {"exceptions": ["fault"]}, "unknown"),
+            ("webhooks", {"state": "shutdown"}, "unknown"),
+            ("filament_feed left", {"extruder1": {**resting_feed(), "channel_action_state": "load_heating"}}, "busy"),
+            ("extruder2", {"state": "UNKNOWN"}, "unknown"),
+            ("ace", {"swap_in_progress": True}, "busy"),
+        ):
+            with self.subTest(obj=obj, fields=fields):
+                self.status = sample(0)
+                original = self.observe()
+                self.status.setdefault(obj, {}).update(fields)
+                blocked = self.observe()
+                self.assertEqual((blocked["allowed"], blocked["token"], blocked["reason"]), (False, "", reason))
+                self.status = sample(0)
+                self.assertEqual(self.command(original), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_fresh_change_before_dispatch_is_rejected_and_consumes_token(self):
+        view = self.observe()
+        self.status["extruder"]["state"] = "ACTIVATE"
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.status["extruder"]["state"] = "PARKED"
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_confirmation_can_expire_during_the_last_read_before_motion(self):
+        self.status = sample(2)
+        with patch("service.time.monotonic", return_value=100) as now:
+            view = self.observe()
+
+            def slow_read(objects):
+                now.return_value += standby.CONFIRM_SECONDS
+                return self.query(objects)
+
+            self.client.query.side_effect = slow_read
+            self.assertEqual(self.command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_selection_changes_during_read(self):
+        view = self.observe()
+
+        def change(_):
+            self.svc.set_target(Target("192.0.2.92"))
+            return self.status
+
+        self.client.query.side_effect = change
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_all_parked_and_already_unpowered_skips_motion(self):
+        self.status["gcode"] = {}
+        self.status["stepper_enable"]["steppers"] = dict.fromkeys(standby.STEPPERS, False)
+        self.assertTrue(self.command(self.observe())["ok"])
+        self.assertEqual(self.scripts(), ["TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0"])
+
+    def test_ready_requires_complete_feedback_and_five_known_temperatures(self):
+        self.assertFalse(self.observe()["outputs_off"])
+        self.assertTrue(self.command(self.observe())["ok"])
+        self.assertTrue(self.observe()["outputs_off"])
+        for name in standby.HEATERS:
+            for temp, cool in ((45, True), (45.1, False), (float("nan"), None), (None, None), (True, None), (-1, None)):
+                with self.subTest(name=name, temp=temp):
+                    self.status[name]["temperature"] = temp
+                    self.assertIs(self.observe()["cool"], cool)
+            self.status[name]["temperature"] = 40
+        self.status["led cavity_led"]["color_data"].append([1, 0, 0, 0])
+        self.assertFalse(self.observe()["outputs_off"])
+        self.status["led cavity_led"]["color_data"].pop()
+        self.status["stepper_enable"]["steppers"]["stepper_z"] = True
+        self.assertFalse(self.observe()["outputs_off"])
+
+    def test_missing_motor_or_malformed_feedback_never_claims_release(self):
+        for name in ("stepper_x", "stepper_y", "stepper_z", *u1.EXTRUDERS):
+            with self.subTest(missing=name):
+                self.status = sample()
+                del self.status["stepper_enable"]["steppers"][name]
+                self.client.gcode.reset_mock()
+                self.assertEqual(self.command(self.observe()), standby.failure("motors"))
+                self.assertEqual(self.scripts(), ["TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0"])
+                self.assertFalse(self.observe()["outputs_off"])
+        self.status = sample()
+        self.status["stepper_enable"]["steppers"]["stepper_z"] = 0
+        self.assertIsNone(standby.motors(self.status))
+
+    def test_park_requires_live_park_and_motion_wait_commands(self):
+        for missing in ("M400", "PARK_EXTRUDER3"):
+            self.status = sample(3)
+            del self.status["gcode"]["commands"][missing]
+            self.assertEqual(self.command(self.observe()), standby.failure("park"))
+            self.client.gcode.assert_not_called()
+        self.status = sample()
+        del self.status["gcode"]["commands"]["M400"]
+        self.assertEqual(self.command(self.observe()), standby.failure("motors"))
+        self.assertNotIn("M84", self.scripts())
+
+    def test_motor_release_m18_only_after_wait_then_reads_until_idle(self):
+        self.status["gcode"]["commands"] = {"M18": {}, "M400": {}}
+        self.assertTrue(self.command(self.observe())["ok"])
+        self.assertEqual(self.scripts()[-2:], ["M400", "M18"])
+        self.assertFalse(self.settling)
+        self.assertTrue(self.observe()["outputs_off"])
+
+    def test_idle_timer_stays_busy_or_new_job_starts_while_docking(self):
+        for state in ("idle_timeout", "print_stats"):
+            with self.subTest(state=state):
+                self.status = sample(0)
+                self.client.gcode.reset_mock()
+                view = self.observe()
+
+                def busy(_):
+                    self.status[state]["state"] = "Printing" if state == "idle_timeout" else "printing"
+
+                self.after_command = busy
+                with patch.object(self.svc._closing, "wait", return_value=False) as wait, \
+                        patch("service.time.monotonic", side_effect=range(100, 200)):
+                    self.assertEqual(self.command(view), standby.failure("state"))
+                    self.assertEqual(wait.call_count, int(state == "idle_timeout"))
+                self.assertEqual(self.scripts(), ["PARK_EXTRUDER"])
+
+    def test_invalid_readback_stops_on_first_failure(self):
+        for command, step, head, count in (
+            ("PARK_EXTRUDER", "park", 0, 2),
+            ("TURN_OFF_HEATERS", "heaters", None, 1),
+            ("SET_LED LED=cavity_led WHITE=0 SYNC=0", "light", None, 2),
+            ("M84", "motors", None, 4),
+        ):
+            with self.subTest(step=step):
+                self.status = sample(head)
+                self.ignore = {command}
+                self.client.gcode.reset_mock()
+                view = self.observe()
+                self.assertEqual(self.command(view), standby.failure(step))
+                self.assertEqual(len(self.scripts()), count)
+                self.assertEqual(self.command(view), standby.failure("state"))
+
+    def test_motors_require_live_registration_and_readback(self):
+        for key, value in (("gcode", {}), ("stepper_enable", {})):
+            with self.subTest(key=key):
+                self.status = sample()
+                self.client.gcode.reset_mock()
+                self.status[key] = value
+                self.svc.gcode_cmds = frozenset({"M84"})
+                self.assertEqual(self.command(self.observe()), standby.failure("motors"))
+                self.assertEqual(len(self.scripts()), 2)
+
+        self.status = sample()
+        self.client.gcode.reset_mock()
+
+        def command_disappears(command):
+            if command == "M400":
+                self.status["gcode"] = {}
+
+        self.after_command = command_disappears
+        self.assertEqual(self.command(self.observe()), standby.failure("motors"))
+        self.assertEqual(self.scripts()[-1], "M400")
+
+    def test_rechecks_eligibility_after_motion_wait(self):
+        def recovery(command):
+            if command == "M400":
+                self.status["virtual_sdcard"]["pl_env_valid"] = True
+
+        self.after_command = recovery
+        self.assertEqual(self.command(self.observe()), standby.failure("state"))
+        self.assertEqual(self.scripts(), ["TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0", "M400"])
+
+    def test_transport_failure_returns_step_without_details_or_retry(self):
+        def fail(command):
+            if command == "TURN_OFF_HEATERS":
+                raise PrinterError("private details")
+
+        self.after_command = fail
+        view = self.observe()
+        self.assertEqual(self.command(view), standby.failure("heaters"))
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.assertEqual(self.scripts(), ["TURN_OFF_HEATERS"])
+
+    def test_duplicate_confirmation_during_verification_cannot_act(self):
+        view = self.observe()
+        results = []
+
+        def overlap(_):
+            results.append(self.command(view))
+            self.client.query.side_effect = lambda _: copy.deepcopy(self.status)
+            return copy.deepcopy(self.status)
+
+        self.client.query.side_effect = overlap
+        self.assertTrue(self.command(view)["ok"])
+        self.assertEqual(results, [standby.failure("state")])
+        self.assertEqual(self.scripts().count("TURN_OFF_HEATERS"), 1)
+
+    def test_offline_and_read_only_clear_confirmation(self):
+        view = self.observe()
+        self.svc._status_failed(self.svc.generation)
+        self.assertEqual(self.command(view), standby.failure("state"))
+        next_view = self.observe()
+        self.assertNotEqual(next_view["token"], view["token"])
+        self.client.read_only = True
+        self.assertEqual(self.observe()["reason"], "readonly")
+        self.assertEqual(self.command(next_view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_urgent_command_during_standby_blocks_further_writes(self):
+        view = self.observe()
+
+        def interrupt(command):
+            if command == "TURN_OFF_HEATERS":
+                self.svc.submit(3, "pause", {}, gen=self.svc.generation)
+                reply(self.pub, 3)
+
+        self.after_command = interrupt
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.assertEqual(self.scripts(), ["TURN_OFF_HEATERS"])

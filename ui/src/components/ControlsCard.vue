@@ -5,10 +5,12 @@ import InputNumber from '@orca-plugins/ui-foundation/src/ui/InputNumber.vue';
 import Select from '@orca-plugins/ui-foundation/src/ui/Select.vue';
 import ToggleSwitch from '@orca-plugins/ui-foundation/src/ui/ToggleSwitch.vue';
 import { OuiControlRow, OuiEmpty, OuiPanel } from '@orca-plugins/ui-foundation/src/components';
-import { light, speed as speedIcon, thermometer, wind } from '@orca-plugins/ui-foundation/src/icons';
+import { light, power, speed as speedIcon, thermometer, wind } from '@orca-plugins/ui-foundation/src/icons';
 import HeaterControl from './HeaterControl.vue';
 import Wave7Controls from './Wave7Controls.vue';
-import { s, run, tracker, controlsOff } from '../app/store';
+import { s, run, tracker, controlsOff, stale, printerName } from '../app/store';
+import { ask, cancelDialog, dialog } from '../core/dialog';
+import { standbyEligible, standbyResult } from '../core/standby';
 import { useSnapBack } from '../core/snapback';
 import { locale, t } from '../core/i18n';
 import { acceptDot } from '../core/decimal-input';
@@ -53,6 +55,72 @@ const lightSwitch = useSnapBack();
 async function setLight(on: boolean) {
   if (!(await run({ key: 'light', label: t('act.light'), cmd: 'light', args: { on } })).ok) lightSwitch.snap();
 }
+const standbyDialog = ref(false);
+const standbyInvalid = ref(false);
+const standbyWorking = ref(false);
+const standbyHead = ref<number | null>(null);
+const standbyOutcome = ref<'cooling' | 'ready' | 'unknownTemp' | 'unknownOutcome' | 'failed' | 'awaiting' | ''>('');
+const standbyFailures = ref<string[]>([]);
+const standbyCanRun = computed(() => standbyEligible(st.value, !!controlsOff.value || stale.value) && !standbyDialog.value &&
+  !standbyWorking.value && standbyOutcome.value !== 'awaiting' && !tracker.isBusy('standby'));
+const safetySnapshot = computed(() => JSON.stringify([s.epoch, s.info?.address, printerName.value, controlsOff.value, stale.value,
+  st.value?.state, st.value?.busy, st.value?.halted, st.value?.power_loss, st.value?.standby?.token, st.value?.standby?.head, st.value?.standby?.allowed]));
+watch(safetySnapshot, () => { if (standbyDialog.value) { standbyInvalid.value = true; if (dialog.visible && dialog.testId === 'standby-confirm') cancelDialog(); } }, { flush: 'sync' });
+watch([() => s.epoch, () => s.info?.address, controlsOff, stale], () => { standbyOutcome.value = ''; }, { flush: 'sync' });
+// Only a fresh printer report after the reply can confirm cooling or ready. A later idle state cannot revive an old result.
+watch(st, status => {
+  if (!['awaiting', 'cooling', 'ready', 'unknownTemp'].includes(standbyOutcome.value)) {
+    if (status?.busy) standbyOutcome.value = '';
+    return;
+  }
+  const report = status?.standby;
+  if (!standbyEligible(status, !!controlsOff.value || stale.value) || report?.outputs_off !== true || report.head !== null ||
+      status?.light !== false || status.bed?.target !== 0 || status.extruders?.length !== 4 || status.extruders.some(h => h.target !== 0) ||
+      (standbyOutcome.value === 'ready' && report.cool !== true)) {
+    standbyOutcome.value = '';
+    return;
+  }
+  standbyOutcome.value = report.cool === true ? 'ready' : report.cool === false ? 'cooling' : 'unknownTemp';
+}, { flush: 'sync' });
+const standbyText = computed(() => {
+  if (standbyWorking.value) return t(standbyHead.value == null ? 'standby.preparing' : 'standby.parking');
+  if (standbyOutcome.value === 'failed') return t('standby.failed', { steps: standbyFailures.value.join(', ') });
+  if (standbyOutcome.value === 'awaiting') return t('req.checking');
+  if (standbyOutcome.value) return t(`standby.${standbyOutcome.value}`);
+  const reason = st.value?.standby?.reason;
+  return reason ? t('standby.unavailable', { reason: t(`standby.reason.${reason}`) }) : '';
+});
+async function startStandby() {
+  if (!standbyCanRun.value || !st.value?.standby) return;
+  const captured = { ...st.value.standby };
+  const snapshot = safetySnapshot.value;
+  const epoch = s.epoch;
+  const address = s.info?.address;
+  standbyOutcome.value = '';
+  standbyInvalid.value = false;
+  standbyDialog.value = true;
+  const confirmed = await ask({ testId: 'standby-confirm', title: t('standby.label'),
+    text: `${t('standby.confirm', { printer: printerName.value })} ${t(captured.head === null ? 'standby.parked' : 'standby.motion', { head: captured.head === null ? '' : captured.head + 1 })} ${t('standby.effects')}`,
+    yes: t('standby.submit'), no: t('common.cancel') });
+  const invalid = standbyInvalid.value || safetySnapshot.value !== snapshot;
+  standbyDialog.value = false;
+  if (!confirmed || invalid || !standbyCanRun.value) return;
+  standbyHead.value = captured.head;
+  standbyWorking.value = true;
+  const r = await run({ key: 'standby', label: t('standby.label'), cmd: 'standby',
+    args: { token: captured.token, head: captured.head, confirmed: true }, keepUnknownOnLate: true, timeoutMs: 120_000 });
+  standbyWorking.value = false;
+  if (s.epoch !== epoch || s.info?.address !== address || controlsOff.value || stale.value) return;
+  if (!r.ok) { standbyOutcome.value = 'unknownOutcome'; return; }
+  const result = standbyResult(r.result);
+  if (!result.success) {
+    standbyFailures.value = result.failed.map(step => t(`standby.step.${step}`));
+    standbyOutcome.value = 'failed';
+    return;
+  }
+  if (st.value?.busy || !['standby', 'ready', 'complete', 'cancelled'].includes(st.value?.state ?? '')) return;
+  standbyOutcome.value = 'awaiting';
+}
 </script>
 
 <template>
@@ -81,6 +149,10 @@ async function setLight(on: boolean) {
                   :aria-label="t('purifier.label')" :disabled="!!controlsOff" :pt="{ label: { 'aria-describedby': why } }" data-test="cover-mode" @update:model-value="v => (purPick = v)" />
           <Button severity="secondary" size="small" :label="t('common.apply')" :disabled="!!controlsOff || !purChoice || purChoice === purNow" :aria-describedby="why" :loading="tracker.isBusy('purifier')"
                   data-focus-key="purifier" @click="setPurifier" />
+        </OuiControlRow>
+        <OuiControlRow :label="t('standby.label')" :icon="power" tone="cobalt">
+          <template #value><span data-test="standby-status" role="status" class="u1-row-note">{{ standbyText }}</span></template>
+          <Button severity="secondary" size="small" :label="t('standby.label')" :disabled="!standbyCanRun" :loading="standbyWorking" data-test="standby" data-focus-key="standby" @click="startStandby" />
         </OuiControlRow>
         <OuiControlRow :label="t('light.label')" :icon="light" tone="lime" for="light" :value="st.light == null ? t('common.unknown') : t(st.light ? 'mode.on' : 'mode.off')">
           <ToggleSwitch :key="lightSwitch.key.value" input-id="light" :model-value="!!st.light" :disabled="!!controlsOff || tracker.isBusy('light')" :aria-describedby="why" @update:model-value="setLight" />

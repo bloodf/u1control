@@ -69,12 +69,18 @@ class UiAssets(unittest.TestCase):
 
     def test_installed_plugin_unpacks_the_page(self):
         """The wheel imported as OrcaSlicer imports it: _asset returns the exact page and the tab icon."""
-        sys.path.insert(0, str(ROOT / "tests"))
+        sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "src" / "u1control")]
         import fakes
         fakes.install_orca()
         ns = fakes.load_wheel(self.artifact)
         self.assertEqual(ns["_asset"]("app.html"), build.page_html("app.html"))
         self.assertEqual(ns["_asset"]("icon.png"), (UI / "icon.png").read_bytes())
+        # Packing shared keys must preserve every text, including language-specific additions.
+        from i18n_text import MESSAGES
+        from i18n_text_cs import FIRMWARE
+        from u1control import i18n_text, i18n_text_cs
+        self.assertEqual(i18n_text.MESSAGES, MESSAGES)
+        self.assertEqual(i18n_text_cs.FIRMWARE, FIRMWARE)
 
     def test_no_unresolved_placeholders(self):
         self.assertNotIn("__ICONS__", self.page())

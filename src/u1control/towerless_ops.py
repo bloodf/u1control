@@ -133,8 +133,11 @@ def preview(lines, cfg, options, times=((towerless.TOWER_S, False), (towerless.S
     merged, reports = dry_run(lines, "swapless")
     out.update(reports)
     out.update(dry_run(lines, "inpart")[1])
-    if merged is not lines and "inpart" in out:      # both on: what transform() does next with SwapLess's result
-        out["inpart_after"] = dry_run(merged, "inpart")[1]["inpart"]
+    if "inpart" in out and "swapless" in reports:
+        if "why" in reports["swapless"] and "why" not in out["inpart"]:
+            out["inpart_after"] = reports["swapless"]
+        elif merged is not lines:
+            out["inpart_after"] = dry_run(merged, "inpart")[1]["inpart"]
     return out
 
 
@@ -191,7 +194,7 @@ HANDOFF = gcode.MARK + " handoff "     # in a changed file, for the one upload t
 HANDOFF_S = 600                        # seconds until an upload that never came is no longer expected
 
 
-def hand_off(folder):
+def hand_off(folder, bind=None):
     """[the line that lets a changed file be printed once] by the bridge or the printer agent, in any OrcaSlicer window:
     its number names a file in `folder` (the plugin's own), which take_handoff() removes. [] when it can't be written."""
     name = "handoff-" + os.urandom(16).hex()
@@ -201,28 +204,32 @@ def hand_off(folder):
             if old.startswith("handoff-") and time.time() - os.path.getmtime(os.path.join(folder, old)) > HANDOFF_S:
                 with contextlib.suppress(OSError):      # another window was first
                     os.remove(os.path.join(folder, old))
-        with open(os.path.join(folder, name), "w", encoding="ascii"):
-            pass
+        with open(os.path.join(folder, name), "x", encoding="ascii") as f:
+            if bind:
+                f.write(bind(HANDOFF + name))
     except OSError as e:
         _print("changed G-code not announced to the upload: %s" % e)
         return []
     return [HANDOFF + name]
 
 
-def take_handoff(lines, folder):
+def take_handoff(lines, folder, *, bound=False):
     """This changed G-code comes straight from its print setup. True once: the same file sent again is refused, whatever
     it says about a finished print setup."""
-    line = next((l for l in reversed(lines[-50:]) if l.startswith(HANDOFF)), "")
+    line = next((l for l in reversed(lines) if l.startswith(HANDOFF)), "")
     m = re.fullmatch(r"handoff-[0-9a-f]{32}", line[len(HANDOFF):].strip())
     if not m:
         return False
     path = os.path.join(folder, m[0])
     try:
         fresh = time.time() - os.path.getmtime(path) <= HANDOFF_S
+        if bound:
+            with open(path, encoding="ascii") as f:
+                binding = f.read(65)
         os.remove(path)             # only one window's remove succeeds
     except OSError:
         return False
-    return fresh
+    return (binding if fresh else "") if bound else fresh
 
 
 def rewritten_file(path):
@@ -274,6 +281,7 @@ class TowerlessMixin:
     def _tl_observe(self, target, status, view, now):
         """One status answer the monitor read anyway: a tool change is timed from it, nothing is asked."""
         if not self._tl_on():
+            self.swaps.stop_monitor()
             return
         tools = [i for i, e in enumerate(view.get("extruders") or []) if e.get("active")]
         head = status.get("toolhead") if isinstance(status, dict) else None

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src" / "u1control"))
 
 import agent  # noqa: E402
+import fakes  # noqa: E402
 import multiace_preflight  # noqa: E402
 from moonraker import Moonraker, PrinterError, UploadCancelled, UploadUnconfirmed  # noqa: E402
 
@@ -32,8 +33,9 @@ class LanUploadReceipt(unittest.TestCase):
     def client(self, answer):
         client = Moonraker("printer.invalid")
         client.base = client.candidates[0]
-        client.query = mock.Mock(return_value=STATUS)
-        client.gcode = mock.Mock()
+        task = dict(STATUS["print_task_config"])
+        client.query = mock.Mock(return_value={**STATUS, "print_task_config": task})
+        client.gcode = mock.Mock(side_effect=lambda script: fakes.apply_print_script(task, script))
         client.print_start = mock.Mock()
 
         def raw(method, path, body, headers, timeout):

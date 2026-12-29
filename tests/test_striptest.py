@@ -221,6 +221,34 @@ class CheckTests(unittest.TestCase):
     def test_the_good_one_passes(self):
         striptest.check(self.new, *self.args)
 
+    def test_start_bed_target_matches_source(self):
+        at = next(i for i, line in enumerate(self.new[:self.first]) if line.startswith(("M140 ", "M190 ")))
+        altered = re.sub(r"S[\d.]+", "S95", self.new[at])
+        self.assertEqual(self.refused(at, altered).detail, "start_end")
+
+    def test_strips_match_legend_positions(self):
+        # Translate every generated strip and connecting travel 1 mm right.
+        moved = self.new[:self.first] + [
+            re.sub(r"(?<= X)[\d.]+", lambda m: str(float(m[0]) + 1), line)
+            if line.startswith("G1 X") else line
+            for line in self.new[self.first:self.end]
+        ] + self.new[self.end:]
+        self.assertEqual(refusal(self, striptest.check, moved, *self.args).detail, "strips")
+
+    def test_factory_purge_is_preserved(self):
+        at = self.at("SM_PRINT_PREEXTRUDE_FILAMENT")
+        self.assertEqual(self.refused(at).detail, "command")
+
+    def test_strip_feed_matches_plan(self):
+        at = self.at("G1 F3000")
+        self.assertEqual(self.refused(at, "G1 F1500").detail, "strips")
+
+    def test_heater_schedule_matches_plan(self):
+        for comment in ("; preheat T", ";cooldown"):
+            at = next(i for i in range(self.first, self.end) if comment in self.new[i])
+            with self.subTest(comment=comment):
+                self.assertEqual(self.refused(at).detail, "temperature")
+
     def test_the_whole_way_in_is_checked(self):
         """From the start G-code's own line at X185 Y1 to the first strip at X12 Y22."""
         at, known = self.at("G1 X12 Y22 F"), self.new

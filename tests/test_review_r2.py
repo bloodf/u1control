@@ -266,10 +266,10 @@ class BridgeTests(PluginCase):
     def routed(self, sn):
         link = types.SimpleNamespace(sn=sn, since=12, identity=self.client.link.identity)
         target = self.ns["cloud_route"](types.SimpleNamespace(link=link, device_id="42"))
-        with open(self.path, "a", newline="") as f:
-            f.write("\n" + self.ns["agent"].SETUP_DONE + "\n"   # as print setup leaves it (U1-026)
-                    + self.ns["bridge"].route_line(target, self.ns["bridge_key"](), self.ns["CLOUD_ROUTE"])
-                    + "\n")
+        folder = os.path.join(self.ns["_storage"](), self.ns["JOBS_DIR"])
+        text = SAMPLE + "\n" + self.ns["bridge"].route_line(target, self.ns["bridge_key"](), self.ns["CLOUD_ROUTE"])
+        with open(self.path, "w", newline="") as f:
+            f.write(fakes.prepared_job(self.ns["agent"], folder, text, target, self.fake.status()))
 
     def upload(self):
         with mock.patch("u1control.cloud_client", lambda cfg: self.client):

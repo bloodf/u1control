@@ -16,7 +16,7 @@ function confirm() { close(dialog.input ? dialog.inputValue : true); }
   <Dialog :visible="dialog.visible" modal :header="dialog.title" :closable="true" :draggable="false"
           :style="{ width: 'min(440px, calc(100vw - 32px))' }" :close-button-props="{ severity: 'secondary', text: true, rounded: true, 'aria-label': t('common.close') }"
           @update:visible="onVisible" @after-hide="restoreFocus">
-    <p class="dlg-text">{{ dialog.text }}</p>
+    <p :data-test="dialog.testId" class="dlg-text">{{ dialog.text }}</p>
     <form v-if="dialog.input" class="oui-field" @submit.prevent="confirm">
       <label for="dlg-input">{{ dialog.input.label }}</label>
       <InputText id="dlg-input" v-model="dialog.inputValue" :placeholder="dialog.input.placeholder" autofocus />
@@ -27,8 +27,9 @@ function confirm() { close(dialog.input ? dialog.inputValue : true); }
       </li>
     </ul>
     <template #footer>
-      <Button :label="dialog.no ?? t('common.goBack')" severity="secondary" :autofocus="!dialog.input" data-dlg="no" @click="close(dialog.cancelValue)" />
-      <Button v-if="!dialog.choices" :label="dialog.yes ?? t('common.ok')" :severity="dialog.danger ? 'danger' : undefined" data-dlg="yes"
+      <Button v-if="dialog.extra" :label="dialog.extra" severity="secondary" data-dlg="extra" :data-test="dialog.testId ? `${dialog.testId}-extra` : undefined" @click="close('extra')" />
+      <Button :label="dialog.no ?? t('common.goBack')" severity="secondary" :autofocus="!dialog.input" data-dlg="no" :data-test="dialog.testId ? `${dialog.testId}-cancel` : undefined" @click="close(dialog.cancelValue)" />
+      <Button v-if="!dialog.choices" :label="dialog.yes ?? t('common.ok')" :severity="dialog.danger ? 'danger' : undefined" data-dlg="yes" :data-test="dialog.testId ? `${dialog.testId}-submit` : undefined"
               :disabled="!!dialog.input && !dialog.input.optional && !dialog.inputValue.trim()" @click="confirm" />
     </template>
   </Dialog>

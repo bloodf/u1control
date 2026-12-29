@@ -2,6 +2,7 @@
 // host-like CSP, with a scripted OrcaSlicer bridge. Ported from the former fake-DOM harness (tests/ui_harness.js)
 // and extended for the review findings (U01-U12, B-01..B-12, X02/X04).
 //   node tests/page/run.mjs [name-filter]          PAGE=<built page> EXT_GROUPS=<json> are set by test_ui_page.py
+//   LIST=1 node tests/page/run.mjs [name-filter]   prints the names of the scenarios that would run, starts no browser
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -177,21 +178,77 @@ test('Edit: a head type outside the 14 offered is shown and kept (U1-062)', `
 
 test('Print again: a toolhead map the U1 still holds is shown and confirmed with the print (U1-039)', `
   await connect();
-  await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
+  await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
   await click(byTest('print-again'));
   await reply(last('cmd', 'file_revision'), 'checked');
   await until(dialogOpen, 'asks first');
   assert(dialogText().includes('T1→T3, T3→T1'), 'the map shown: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', bed_level: false, extruder_map: [2, 1, 0, 3]}], 'the map it showed goes with the print');
   await reply(last('cmd', 'print_file'), true);
-  await post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, extruder_map: [0, 1, 2, 3].concat(Array(28).fill(0))})});
+  await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'part.gcode', progress: 1, extruder_map: [0, 1, 2, 3].concat(Array(28).fill(0))})});
   await click(byTest('print-again'));
   await reply(last('cmd', 'file_revision'), 'checked');
   await until(dialogOpen, 'asks again');
   assert(!dialogText().includes('→'), 'the U1 own map: nothing to say: ' + dialogText());
   await yes();
-  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode', revision: 'checked'}, 'no map sent');
+  eq(cmds('print_file')[1].args, {path: 'gcodes/part.gcode', revision: 'checked', bed_level: false}, 'no map sent');
+`);
+
+test('Print again: the U1 own Auto bed leveling is said; Printer print options starts nothing and opens it; set there, then started (Orca Cloud report 2026-12-28)', `
+  await connect();
+  const ended = options => VIEW({state: 'complete', filename: 'part.gcode', progress: 1, options});
+  await post({type: 'status', data: ended({bed_level: false, flow_calibrate: false})});
+  await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
+  await until(dialogOpen, 'asks first');
+  const first = dialogText();
+  assert(first.includes('part.gcode') && first.includes('Bench U1') && first.includes('The U1 reports Auto bed leveling: off.'), 'file, printer and the U1 own value: ' + first);
+  assert(first.includes('not your print setup choices') && first.includes('choose Printer print options'), 'what the start uses and how to change it: ' + first);
+  await answer('extra');
+  eq(cmds('print_file'), [], 'Printer print options starts nothing');
+  await until(() => q('#pref-bed_level') && q('#pref-bed_level').offsetParent, 'Settings > Printing shows Printer print options');
+  assert(!q('#pref-bed_level').disabled, 'idle: the U1 own switch can be changed');
+  await click(q('#pref-bed_level'));
+  await until(() => cmds('preferences').length, 'the existing preferences command');
+  eq(cmds('preferences').map(m => m.args), [{prefs: {bed_level: true}}], 'leveling only, turned on');
+  await reply(last('cmd', 'preferences'), true);
+  await post({type: 'status', data: ended({bed_level: true, flow_calibrate: false})});
+  await tab('dash');
+  await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
+  await until(dialogOpen, 'asks again');
+  assert(dialogText().includes('The U1 reports Auto bed leveling: on.'), 'the value the U1 now reports: ' + dialogText());
+  await yes();
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/part.gcode', revision: 'checked', bed_level: true}], 'that file, started with nothing else sent');
+  eq(cmds('preferences').length, 1, 'Start print sends no print options');
+  await reply(last('cmd', 'print_file'), true);
+  await post({type: 'status', data: ended({})});
+  await click(byTest('print-again'));
+  await reply(last('cmd', 'file_revision'), 'checked');
+  await until(dialogOpen, 'asks');
+  assert(dialogText().includes('does not report Auto bed leveling') && !/leveling: (on|off)/.test(dialogText()), 'unreported: unknown, not a default: ' + dialogText());
+  await no();
+  eq(cmds('print_file').length, 1, 'Go back starts nothing');
+  await post({type: 'status', data: VIEW({busy: true, state: 'printing', options: {bed_level: false}})});
+  await tab('settings');
+  assert(q('#pref-bed_level').disabled, 'busy: the switch is locked');
+`);
+
+test('Print again: a changed or unavailable leveling setting requires a fresh confirmation', `
+  await connect();
+  const status = options => post({type: 'status', data: VIEW({state: 'complete', filename: 'part.gcode', progress: 1, options})});
+  for (const [before, after] of [[true, false], [false, true], [true, undefined], [undefined, undefined]]) {
+    await status({bed_level: before});
+    await click(byTest('print-again'));
+    await reply(last('cmd', 'file_revision'), 'checked');
+    await until(dialogOpen);
+    await status({bed_level: after});
+    await yes();
+    eq(cmds('print_file'), [], 'no stale start');
+    eq(cmds('preferences'), [], 'no automatic corrections');
+    assert(toasts().includes('Auto bed leveling'), 'explains the refusal');
+  }
 `);
 
 test('printer screen: the remote says it needs a mouse or touch (U1-069)', `
@@ -366,6 +423,118 @@ test('park: only the head on the carriage offers Park, and it asks first', `
   eq(cmds('park')[0].args.head, 1, 'parks T2');
   await post({type: 'status', data: VIEW({busy: true, state: 'printing', extruders: [0, 1, 2, 3].map(i => ({temp: 20, target: 0, active: i === 1, picked: i === 1}))})});
   await until(() => !q('[data-park]'), 'no Park while printing');
+`);
+
+const STANDBY = `
+  await connect('stock', 7);
+  const report = (head, standby, extra) => post({type: 'status', data: VIEW({
+    extruders: [0, 1, 2, 3].map(i => ({temp: 20, target: 0, picked: i === head, active: i === head})),
+    standby: {allowed: true, head, token: 'offer-1', cool: true, outputs_off: head === null, reason: '', ...standby}, ...extra})});
+  const action = () => byTest('standby');
+  const progress = () => text(byTest('standby-status'));
+`;
+
+test('standby: missing, busy, recovery, read-only and stale readings block the action', STANDBY + `
+  await post({type: 'status', data: VIEW()});
+  assert(!action() || action().disabled, 'no standby telemetry');
+  for (const [reason, extra] of [
+    ['busy', {state: 'printing', busy: true}], ['busy', {state: 'paused', busy: true}],
+    ['busy', {machine_state: 'CALIBRATING'}], ['busy', {feed: [{state: 'loading'}]}],
+    ['recovery', {power_loss: true}], ['readonly', {read_only: 'monitor only'}], ['unknown', {}],
+  ]) {
+    await report(null, {allowed: false, reason, token: ''}, extra);
+    assert(!action() || action().disabled, 'blocked for ' + JSON.stringify(extra));
+  }
+  await report(0);
+  await click(action());
+  await post({type: 'offline', error: 'timed out'});
+  await until(() => !dialogOpen(), 'offline cancels confirmation');
+  assert(!action() || action().disabled, 'no standby offline');
+  await report(0);
+  const real = Date.now;
+  Date.now = () => real() + 20000;
+  try {
+    await until(() => byTest('stale'), 'out of date');
+    assert(action().disabled, 'no standby with stale readings');
+  } finally { Date.now = real; }
+  eq(cmds('standby'), [], 'nothing sent');
+`);
+
+test('standby: cancelled and obsolete path confirmations send nothing', STANDBY + `
+  await report(1);
+  await click(action());
+  assert(byTest('standby-confirm') && byTest('standby-confirm-cancel') && byTest('standby-confirm-submit'), 'confirmation');
+  const prompt = dialogText();
+  assert(['Bench U1', 'T2', 'path', 'clear', 'homing'].every(s => prompt.toLowerCase().includes(s.toLowerCase())), prompt);
+  await no();
+  for (const changed of [() => report(2), () => report(1, {token: 'offer-2'}),
+    () => report(1, {allowed: false, reason: 'busy'}, {state: 'paused', busy: true}),
+    () => post({type: 'selection_changed'})]) {
+    await report(1);
+    await click(action());
+    await until(dialogOpen, 'question for T2');
+    await changed();
+    await until(() => !dialogOpen(), 'obsolete question dismissed');
+  }
+  eq(cmds('standby'), [], 'no command without a current confirmation');
+  eq(cmds('park'), [], 'no separate Park command');
+`);
+
+test('standby: one confirmed command for this printer and head, then cooling and ready', STANDBY + `
+  await report(1, {cool: false});
+  await click(action());
+  eq(cmds('standby'), [], 'no action before confirmation');
+  await yes();
+  const sent = cmds('standby');
+  eq(sent.map(m => [m.gen, m.args.token, m.args.head, m.args.confirmed]), [[7, 'offer-1', 1, true]], 'bound to T2');
+  assert(action().disabled && progress().includes('Parking'), 'parking once: ' + progress());
+  await click(action());
+  assert(!dialogOpen(), 'no second confirmation while waiting');
+  await reply(sent[0], {ok: true, failed: []});
+  await report(null, {cool: false, token: 'offer-2'});
+  await until(() => progress().includes('Cooling'), 'cooling on hot readings');
+  await report(null, {cool: true, token: 'offer-2'});
+  await until(() => progress().includes('Ready'), 'ready on cool readings');
+  await report(null, {token: 'offer-2'}, {bed: {temp: 25, target: 60}});
+  assert(!progress().includes('Ready'), 'heating again clears Ready');
+  eq(cmds('standby').length, 1, 'no repeat');
+`);
+
+test('standby: ready needs a new valid report and cannot reappear after the printer changes', STANDBY + `
+  const request = async () => {
+    await report(null);
+    await click(action());
+    await yes();
+    await reply(last('cmd', 'standby'), {ok: true, failed: []});
+    assert(progress().includes('Checking') && action().disabled, 'waiting on a fresh status: ' + progress());
+  };
+  await request();
+  await report(null, {cool: null});
+  assert(progress().includes('Temperature unknown'), progress());
+  await report(null);
+  assert(progress().includes('Ready'), progress());
+  for (const change of [() => report(1), () => report(null, {}, {light: true}),
+    () => report(null, {outputs_off: false}), () => report(null, {}, {busy: true, state: 'printing'})]) {
+    await request();
+    await change();
+    await report(null);
+    assert(!progress().includes('Ready'), 'old result must stay cleared');
+  }
+  eq(cmds('standby').length, 5, 'only explicit confirmations');
+`);
+
+test('standby: already docked skips the motion warning and reports incomplete steps', STANDBY + `
+  await report(null);
+  await click(action());
+  assert(dialogText().includes('parked') && !/homing/i.test(dialogText()), dialogText());
+  await yes();
+  const request = last('cmd', 'standby');
+  eq([request.args.confirmed, request.args.head, request.gen], [true, null, 7], 'docked heads');
+  await reply(request, {ok: false, failed: ['heaters', 'motors']});
+  await report(null, {token: 'offer-2'});
+  assert(['heaters', 'motors'].every(step => progress().includes(step)) && !progress().includes('Ready'), progress());
+  eq(cmds('standby').length, 1, 'no retry after a partial result');
+  eq(cmds('park'), [], 'no separate motion');
 `);
 
 test('temperatures & fans: the chamber, only the drivers that report, and the four fans set where they are read', `
@@ -959,10 +1128,15 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await until(() => text(byTest('busy')).includes('Printing'), 'a print: its state in words');
   assert(!byTest('send').disabled && !q('.su-card').disabled, 'Send and the toolheads stay on: the file is stored for later');
   assert(q('#su-p-bed_level').disabled && q('#su-p-time_lapse_camera').disabled, 'pre-print options locked: nothing runs on a busy printer');
+  // Orca Cloud report (2026-12-28): a ticked, greyed box read as "it will level later"; the U1 takes none of them now
+  assert(!q('#su-p-bed_level').checked && !q('#su-p-flow_calibrate').checked && !q('#su-p-time_lapse_camera').checked,
+    'never shown ticked on a busy U1, saved defaults on or off');
   // GitHub #244: what goes into the stored file stays editable for a send to a busy U1
   assert(!byTest('cover-more').disabled, 'the top cover mode is written into the file: still editable');
   assert(q('#su-pa') && !q('#su-pa').disabled, 'stored pressure advance is written into the file: still editable');
-  assert(text(byTest('busy-options')).includes('when a print starts'), 'why the pre-print options are off: ' + text(byTest('busy-options')));
+  const why = text(byTest('busy-options'));
+  assert(why.includes('takes no print options') && why.includes('keeps neither them nor the toolhead mapping for a later start'), 'what the file does not keep: ' + why);
+  assert(why.includes('Settings > Printing > Printer print options') && why.includes('Auto bed leveling') && why.includes('from Files'), 'how to set it once idle: ' + why);
   assert(!q('#su-why'), 'busy is not said again above the buttons');
   eq(document.body.textContent.split('stored and not started').length - 1, 1, 'busy said once');
   eq(byTest('send').getAttribute('aria-describedby'), 'su-busy', 'Apply points at the banner for why');
@@ -972,10 +1146,53 @@ test('setup: a busy printer: Send stores the file, pre-print options locked', `
   await press('Escape'); await until(() => !q('.oui-menu'), 'menu closed');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
   assert(!byTest('busy') && !byTest('busy-options') && !byTest('send').disabled && !q('.su-card').disabled, 'unlocked when ready');
+  assert(q('#su-p-bed_level').checked && !q('#su-p-flow_calibrate').checked && q('#su-p-time_lapse_camera').checked && !q('#su-p-bed_level').disabled,
+    'idle again: the saved choices show again, none lost');
   await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: true, multiace: true, map: {}});
   await until(() => byTest('busy'), 'busy again, now with multiACE');
   assert(byTest('cover-more').disabled && q('#su-pa').disabled && !byTest('busy-options'), 'multiACE leaves the file as sliced: nothing to change on a busy U1');
 `, { mode: 'setup', data: { ...SETUP_BUSY, pa: { 0: 0.04 } } });
+
+test('setup: a busy U1 that OrcaSlicer uploads to itself gets nothing, so the window never says stored there', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  const busy = text(byTest('busy'));
+  assert(busy.includes('Nothing is sent to a busy printer from here') && busy.includes('Send it again when it’s free'), 'refused, said: ' + busy);
+  assert(!busy.includes('stored') && !byTest('busy-options'), 'no stored file to print from Files later: ' + busy);
+  await click(byTest('printer-pick')); await until(() => q('.oui-select-overlay'), 'options open');
+  await click(qa('.oui-select-overlay [role="option"]')[1]);
+  await until(() => text(byTest('busy')).includes('stored and not started'), 'another saved printer: U1 Control uploads and stores it');
+  assert(byTest('busy-options'), 'and what the stored file keeps');
+`, { mode: 'setup', data: { ...SETUP_BUSY, busy_refused: 0, printers: [{ name: '', address: '192.0.2.10' }, { name: 'Right', address: '192.0.2.20' }], printer_index: 0 } });
+
+test('setup: the printer agent refuses a busy U1 at every step: the window says nothing is sent', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(text(byTest('busy')).includes('Nothing is sent to a busy printer from here') && !byTest('busy-options'), text(byTest('busy')));
+`, { mode: 'setup', data: { ...SETUP_BUSY, busy_refused: true } });
+
+test('setup: Send to a busy U1 leaves the saved print options as they were, defaults on', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(byTest('busy') && !q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked, 'busy: shown unticked');
+  await click(q('#su-p-bed_level'));
+  assert(!q('#su-p-bed_level').checked, 'a locked box does not change');
+  await click(byTest('send'));
+  eq(__t.submits.length, 1, 'stored');
+  const p = __t.submits[0].prefs;
+  eq([p.bed_level, p.flow_calibrate, p.time_lapse_camera], [true, false, true], 'the saved choices go back unchanged (the plugin sends none to a busy U1)');
+  eq(__t.submits[0].shown_busy, true, 'says it was confirmed while shown busy: the plugin then sends and starts nothing, even if the U1 is free by then');
+`, { mode: 'setup', data: SETUP_BUSY });
+
+test('setup: a busy U1 with leveling off by default: unticked busy and idle, nothing turned on', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  assert(!q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked, 'busy: unticked');
+  await post({heads: ${JSON.stringify(SETUP_FULL.heads)}, busy: false, map: {}});
+  await until(() => !byTest('busy'), 'idle');
+  assert(!q('#su-p-bed_level').checked && !q('#su-p-time_lapse_camera').checked && !q('#su-p-bed_level').disabled, 'idle: still off, and can be ticked now');
+  await click(q('#su-p-bed_level'));
+  assert(q('#su-p-bed_level').checked, 'ticked on the idle U1');
+  await click(byTest('send'));
+  eq(__t.submits[0].prefs.bed_level, true, 'the choice made on the idle U1 is sent');
+  eq(__t.submits[0].shown_busy, false, 'confirmed while shown idle');
+`, { mode: 'setup', data: { ...SETUP_BUSY, prefs: { ...SETUP_FULL.prefs, bed_level: false, time_lapse_camera: false } } });
 
 test('setup: auto mapping, plugin settings, print preferences and the top-cover fans', `
   await until(() => sent().some(m => m.ready), 'ready posted');
@@ -2477,7 +2694,7 @@ const FILES_OPEN = `
 `;
 for (const command of ['delete','move','rename','print_file']) test(`files: preserve the listed revision for ${command}`, `
   ${FILES_OPEN.replace(JSON.stringify(ABC), JSON.stringify({ ...ABC, files: ABC.files.map(f => ({...f, revision: 'seen-' + f.name})) }))}
-  await post({type: 'status', data: VIEW()});
+  await post({type: 'status', data: VIEW({options: {bed_level: false}})});
   const cmd = '${command}';
   if (cmd === 'delete') {
     await tick(row('b')); await click(btn('Delete', bar()));
@@ -2659,7 +2876,7 @@ test('files: stop batch delete on unmount, even with the same printer selected',
 
 for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhead map invalidates the previous confirmation`, `
   ${source === 'Files' ? FILES_OPEN : 'await connect();'}
-  const show = extruder_map => post({type: 'status', data: VIEW({state: 'complete', filename: 'a.gcode', progress: 1, extruder_map})});
+  const show = extruder_map => post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'a.gcode', progress: 1, extruder_map})});
   await show([2, 1, 0, 3]);
   if ('${source}' === 'Files') await click(row('a'));
   const start = async () => {
@@ -2673,11 +2890,18 @@ for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhe
   await yes();
   eq(cmds('print_file').length, 0, 'cannot confirm a different map');
   assert(toasts().includes('toolhead map'), 'explains why printing did not start');
+  await show([1, 0]);
+  await start();
+  await until(dialogOpen);
+  assert(dialogText().includes('T1→T2, T2→T1'), 'partial swapped map shown');
+  await yes();
+  eq(cmds('print_file').length, 0, 'cannot confirm an incomplete map');
+  await show([1, 0, 2, 3]);
   await start();
   await until(dialogOpen);
   assert(dialogText().includes('T1→T2, T2→T1'), 'new map shown');
   await yes();
-  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', ...('${source}' === 'Print again' ? {revision:'checked'} : {}), extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
+  eq(cmds('print_file').map(m => [m.args, m.gen]), [[{path: 'gcodes/a.gcode', ...('${source}' === 'Print again' ? {revision:'checked'} : {}), bed_level: false, extruder_map: [1, 0, 2, 3]}, 1]], 'only the reviewed map');
 `);
 
 test('files: a tree of the printer\'s folders, several files selected, moved by the menu and by dragging onto a folder', `
@@ -3038,6 +3262,9 @@ test('files: Delete asks once, with the names; the camera folder is read only an
   await press('Enter');
   await until(dialogOpen, 'Enter prints, and asks');
   assert(dialogText().includes('c.gcode') && dialogText().includes('Bench U1'), dialogText());
+  assert(dialogText().includes('not your print setup choices') && dialogText().includes('does not report Auto bed leveling') && !dialogText().includes('stay as last set'),
+    'no promise that print options apply; an unreported value is unknown, not a default: ' + dialogText());
+  eq(text(q('[data-dlg="extra"]', dialogEl())), 'Printer print options', 'the way to change it, beside Start print and Go back');
   await no();
   eq(cmds('print_file'), [], 'Go back prints nothing');
   // A busy U1: the button, the menu item and Enter follow one rule, and nothing asks first (U1-059).
@@ -5275,7 +5502,7 @@ test('default layout: every card is as tall as its rows; the console only in Exp
 
 test('status block: a print that ended says what it took and offers Print again; a failure says why; an idle printer leads to the files', `
   await connect();
-  await post({type: 'status', data: VIEW({state: 'complete', filename: 'sub/part.gcode', progress: 1, layer: 110, total_layers: 110, total_duration: 4500, message: 'Printer is ready'})});
+  await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'sub/part.gcode', progress: 1, layer: 110, total_layers: 110, total_duration: 4500, message: 'Printer is ready'})});
   const card = byTest('job-card');
   assert(!q('[role=progressbar]', card) && !text(card).includes('100'), 'no full bar for a print that ended: ' + text(card));
   assert(/Took\\s*1 h 15 min/.test(text(card)) && /Layers\\s*110/.test(text(card)), 'how long it took and its layers: ' + text(card));
@@ -5284,7 +5511,7 @@ test('status block: a print that ended says what it took and offers Print again;
   await reply(last('cmd', 'file_revision'), 'checked');
   assert(dialogText().includes('part.gcode') && dialogText().includes('Bench U1'), 'asks first, like Print on the Files tab: ' + dialogText());
   await yes();
-  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/sub/part.gcode', revision: 'checked'}], 'the same file is printed again');
+  eq(cmds('print_file').map(m => m.args), [{path: 'gcodes/sub/part.gcode', revision: 'checked', bed_level: false}], 'the same file is printed again');
   await reply(last('cmd', 'print_file'), true);
   await post({type: 'status', data: VIEW({state: 'error', filename: 'part.gcode', message: 'Heater extruder not heating at expected rate', layer: 3, total_layers: 110, machine_state: 'ABNORMAL', busy: true})});
   const err = byTest('job-error');
@@ -5821,12 +6048,19 @@ test('shell: a failure while starting the app is shown once', `
 
 test('shell: a send that fails after its part timed out does not stop the retry', `
   await until(() => q('#app > *'), 'app mounted', 8000);
+  assert(__t.lateSendFailed, 'the expired send failed');
   assert(!q('#u1-load'), 'no error');
   await connect();
-`, { noMount: true, init: `window.__u1AssetWait = 300;
-  { const o = window.orca, post = o.postMessage; let first = true; delete window.orca;
-    o.postMessage = function (m) { if (m && m.type === '__asset' && first) { first = false; throw new Error('late send failure'); } return post.call(this, m); };
-    setTimeout(() => { window.orca = o; }, 500); }` });
+`, { noMount: true, init: `window.__u1AssetWait = 15000;
+  { const o = window.orca, post = o.postMessage; const schedule = window.setTimeout;
+    delete window.orca;
+    // Expire only the first part, then expose the bridge once its retry is waiting.
+    window.setTimeout = function (fn, ms, ...args) {
+      if (ms !== window.__u1AssetWait) return schedule(fn, ms, ...args);
+      window.setTimeout = schedule;
+      return schedule(() => { fn(); window.orca = o; }, 0);
+    };
+    o.postMessage = function (m) { if (m && m.type === '__asset' && !__t.lateSendFailed) { __t.lateSendFailed = true; throw new Error('late send failure'); } return post.call(this, m); }; }` });
 
 test('shell finds window.orca injected after it starts', `
   await until(() => q('#app > *'), 'app mounted');
@@ -6302,6 +6536,9 @@ test('setup: what does not fit this print says why and cannot be switched on', `
 const workers = workerCount();   // WORKERS: default 2, 1..4
 const filter = process.argv[2];
 const chosen = scenarios.filter(s => !filter || s.name.includes(filter));
+// LIST=1: the names that would run, as JSON, without a browser (test_ui_page.py sizes its time budget and checks that
+// every one of them ran).
+if (process.env.LIST) { console.log(JSON.stringify(chosen.map(s => s.name))); process.exit(0); }
 const page = await builtPage();
 const dir = await mkdtemp(join(tmpdir(), 'u1-page-'));
 // One browser for the run; each worker is a page in its own browser context and window (never a hidden tab).

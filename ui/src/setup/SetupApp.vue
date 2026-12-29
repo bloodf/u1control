@@ -40,6 +40,7 @@ interface Data { job: { name?: string; time?: string; weight?: number | string; 
   /** Pressure advance stored on each head's bound spool for its nozzle; stored_pa: use it (the last choice). */ pa?: Record<string, number>; stored_pa?: boolean;
   /** Saved printers to send to (Settings > Connection), the one shown first; none: no picker. Name '' = the preset's. */
   printers?: { name: string; address: string }[]; printer_index?: number;
+  busy_refused?: boolean | number | null;   // where a busy U1 gets nothing: everywhere, or the printer OrcaSlicer uploads to itself
   /** Only while Settings > Printing > Experimental has something on; its dry run follows in a message. */ experimental?: { kinds: MaterialKinds } }
 const D = boot.data as Data;
 const heads = ref<SetupHead[]>(D.heads);
@@ -73,6 +74,8 @@ const printers = (D.printers ?? []).map((p, i) => ({ id: i, name: p.name || D.pr
 const printerIndex = ref(D.printer_index ?? 0);
 const switching = ref(false);   // until the picked printer's toolheads arrive
 const offline = ref(false);     // the picked printer didn't answer
+// Sent from here, a busy printer gets nothing (the plugin refuses it): never "stored" there
+const busyRefused = computed(() => D.busy_refused === true || (typeof D.busy_refused === 'number' && (printers.length ? printerIndex.value : 0) === D.busy_refused));
 const shownPrinter = computed(() => printers[printerIndex.value] ?? (D.printer ? { name: D.printer.name, address: D.printer.address } : null));
 function pickPrinter(i: number) {
   printerIndex.value = i;
@@ -222,7 +225,9 @@ function send() {
   sent.value = true;
   const out: Record<string, Pref> = { ...prefs };
   if (recirculating.value) delete out.exhaust_fan;   // the plugin drops it too (u1.exhaust_blocked)
-  bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value,
+  // shown_busy: the options were shown off and locked; the plugin then sends none and starts nothing, even if the U1
+  // is free by the time it checks
+  bridge.submit({ map: { ...map }, prefs: out, purifier: purifier.value, acknowledged: warnings.value.map(w => w.id), remember: remember.value, shown_busy: busy.value,
     stored_pa: !!paText.value && storedPa.value, ...(delay ? { schedule: { mode: startWhen.value, delay_s: delay, ...(ownSchedule.value && preheatOn.value ? { preheat: { bed: +preheatBed.value, lead_min: +preheatLead.value } } : {}) } } : {}), ...(printers.length ? { printer: printerIndex.value } : {}),
     ...(D.experimental ? { experimental: { swapless: !multiace.value && swapless.value, inpart: !multiace.value && inpart.value } } : {}) });
 }
@@ -291,7 +296,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       </div>
     </header>
 
-    <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="busyWhat ? `${t('setup.busyTitle')}: ${busyWhat}` : t('setup.busyTitle')" data-test="busy">{{ t('setup.busyText') }}</OuiBanner>
+    <OuiBanner v-if="busy" id="su-busy" tone="warn" :title="busyWhat ? `${t('setup.busyTitle')}: ${busyWhat}` : t('setup.busyTitle')" data-test="busy">{{ busyRefused ? t('setup.busyRefused') : t('setup.busyText') }}</OuiBanner>
 
     <div v-if="multiace">
       <OuiBanner tone="info" :title="t('setup.aceTitle')" data-test="multiace">{{ t('setup.aceText') }}</OuiBanner>
@@ -355,14 +360,16 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
       <label class="su-check" for="su-ack"><Checkbox v-model="acked" input-id="su-ack" binary data-test="ack" />{{ t('setup.ack') }}</label>
     </section>
 
+    <!-- A busy U1 takes none of these, and the file keeps none of them: never shown ticked then. prefs keeps the
+         saved choice, so it shows again once the U1 is idle. -->
     <section class="su-opts" :aria-label="t('setup.options')">
-      <label v-if="has('bed_level')" class="su-check" for="su-p-bed_level"><Checkbox v-model="prefs.bed_level" input-id="su-p-bed_level" binary :disabled="busy || sent" />{{ prefLabel('bed_level') }}</label>
+      <label v-if="has('bed_level')" class="su-check" for="su-p-bed_level"><Checkbox :model-value="!busy && !!prefs.bed_level" input-id="su-p-bed_level" binary :disabled="busy || sent" @update:model-value="v => (prefs.bed_level = v)" />{{ prefLabel('bed_level') }}</label>
       <span v-if="has('flow_calibrate')" class="su-check">
-        <label class="su-check" for="su-p-flow_calibrate"><Checkbox v-model="prefs.flow_calibrate" input-id="su-p-flow_calibrate" binary :disabled="busy || sent" />{{ t('setup.flow') }}</label>
+        <label class="su-check" for="su-p-flow_calibrate"><Checkbox :model-value="!busy && !!prefs.flow_calibrate" input-id="su-p-flow_calibrate" binary :disabled="busy || sent" @update:model-value="v => (prefs.flow_calibrate = v)" />{{ t('setup.flow') }}</label>
         <Button v-if="has('flow_calibrate_heads')" size="small" text severity="secondary" :aria-label="t('setup.flowMore')" data-test="flow-more" class="su-value"
                 :disabled="busy || sent || !prefs.flow_calibrate" aria-haspopup="dialog" @click="flowPop?.toggle($event)">{{ t('setup.flowHeads') }}<OuiIcon :icon="chevronDown" :size="14" /></Button>
       </span>
-      <label v-if="has('time_lapse_camera')" class="su-check" for="su-p-time_lapse_camera"><Checkbox v-model="prefs.time_lapse_camera" input-id="su-p-time_lapse_camera" binary :disabled="busy || sent" />{{ prefLabel('time_lapse_camera') }}</label>
+      <label v-if="has('time_lapse_camera')" class="su-check" for="su-p-time_lapse_camera"><Checkbox :model-value="!busy && !!prefs.time_lapse_camera" input-id="su-p-time_lapse_camera" binary :disabled="busy || sent" @update:model-value="v => (prefs.time_lapse_camera = v)" />{{ prefLabel('time_lapse_camera') }}</label>
       <label v-if="paText" class="su-check" for="su-pa"><Checkbox v-model="storedPa" input-id="su-pa" binary :disabled="lockFile" data-test="stored-pa" />{{ t('setup.storedPa', { list: paText }) }}</label>
       <span class="oui-spacer" />
       <span class="su-check">{{ t('setup.cover') }}
@@ -370,7 +377,7 @@ onBeforeUnmount(() => { clearInterval(timer); document.removeEventListener('keyd
                 data-test="cover-more" :disabled="lockFile" aria-haspopup="dialog" @click="coverPop?.toggle($event)">{{ t(`purifier.${purifier}` as any) }}<OuiIcon :icon="chevronDown" :size="14" /></Button></span>
     </section>
     <!-- GitHub #244: these run on the U1 when a print starts; the top cover and stored PA go into the file, so they stay on -->
-    <p v-if="busy && !sent && !multiace" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
+    <p v-if="busy && !sent && !multiace && !busyRefused" class="u1-note" data-test="busy-options">{{ t('setup.busyOptions') }}</p>
 
     <ExperimentalCard v-if="showTrial && kinds" v-model:swapless="swapless" v-model:inpart="inpart" :trial="trial" :pending="trialPending"
                       :kinds="kinds" :map="map" :disabled="sent" />

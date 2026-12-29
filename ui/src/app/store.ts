@@ -2,7 +2,7 @@ import { computed, reactive, watch } from 'vue';
 import * as bridge from '../core/bridge';
 import { Tracker, message, type RunOptions } from '../core/tracker';
 import { t } from '../core/i18n';
-import { ask, cancelDialog } from '../core/dialog';
+import { ask, askOr, cancelDialog } from '../core/dialog';
 import { withLink } from '../core/logic';
 import { playable } from '../core/player';
 import { autoRefresh, cleanEvery, userBusy, REFRESH_DEFAULT_S } from '../core/autorefresh';
@@ -218,19 +218,33 @@ export async function checkRequirements(): Promise<void> {
 /** The toolhead map the U1 holds when it is not its own, as "T1→T3, T3→T1" (the next file printed follows it), else ''. */
 export const leftMap = computed(() => {
   const m = s.status?.extruder_map;
-  if (!Array.isArray(m) || m.length < 4) return '';
+  if (!Array.isArray(m)) return '';
   return m.slice(0, 4).map((v, i) => (v === i ? '' : `T${i + 1}→T${typeof v === 'number' ? v + 1 : '?'}`)).filter(Boolean).join(', ');
 });
 /** Files > Print and Print again: asked first; a left-over toolhead map is shown in the question and, once accepted,
- *  sent back so the plugin starts it only on that very map (U1-039). */
+ *  sent back so the plugin starts it only on that very map (U1-039). The start sends no print options: the U1 uses
+ *  the auto bed leveling it holds now (it turns it off after every print), so the question says what the U1 reports
+ *  and offers Settings > Printing > Printer print options instead of starting. */
 export async function printFile(label: string, name: string, path: string, revision?: string): Promise<void> {
   const epoch = s.epoch, map = leftMap.value;
   const confirmed = map ? s.status?.extruder_map?.slice(0, 4) : undefined;
-  const text = t('confirm.print.text', { name, printer: printerName.value }) + (map ? ' ' + t('confirm.print.map', { map }) : '');
-  if (!await ask({ title: label, text, yes: t('confirm.print.yes'), no: t('common.goBack') })) return;
+  const level = s.status?.options?.bed_level;
+  const text = [t('confirm.print.text', { name, printer: printerName.value }),
+    t(level === true ? 'confirm.print.levelOn' : level === false ? 'confirm.print.levelOff' : 'confirm.print.levelUnknown'),
+    t('confirm.print.how'), ...(map ? [t('confirm.print.map', { map })] : [])].join(' ');
+  const answer = await askOr({ title: label, text, yes: t('confirm.print.yes'), no: t('common.goBack'), extra: t('prefs.title'), testId: 'print-confirm' });
+  if (answer === 'extra') { if (epoch === s.epoch) openSettings('options'); return; }   // nothing starts
+  if (answer !== true) return;
   if (epoch !== s.epoch) return;
-  if (map !== leftMap.value) { tracker.notify('info', t('confirm.print.changed')); return; }
-  await run({ key: 'print', label, cmd: 'print_file', args: { path, revision, ...(confirmed ? { extruder_map: confirmed } : {}) },
+  if (map !== leftMap.value || (confirmed && (confirmed.length < 4 || (s.status?.extruder_map?.length ?? 0) < 4))) {
+    tracker.notify('info', t('confirm.print.changed'));
+    return;
+  }
+  if (typeof level !== 'boolean' || level !== s.status?.options?.bed_level) {
+    tracker.notify('info', t('confirm.print.levelChanged'));
+    return;
+  }
+  await run({ key: 'print', label, cmd: 'print_file', args: { path, revision, bed_level: level, ...(confirmed ? { extruder_map: confirmed } : {}) },
     okText: t('ok.print'), timeoutMs: 60000 });
 }
 /** Why the guided toolhead commands (Edit, Load, Unload) are off, or ''. */

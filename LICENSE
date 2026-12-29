@@ -672,3 +672,12 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+Project attribution for U1 Control (GPL-3.0-only)
+Copyright (C) 2026 Heitor Ramon Ribeiro (bloodf) for his contributions
+https://github.com/bloodf/u1control
+
+Keep the notices required by the license when distributing code, including
+AI-assisted adaptations. Mark changed versions and the dates of changes.
+For independent work inspired by this project, please credit bloodf and
+link to the source above. This request adds no license condition.

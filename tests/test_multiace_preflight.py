@@ -834,12 +834,28 @@ class JobEntryBase(PreflightBase):
         self.map_reset_takes = True
         def gcode(script):
             self.client.events.append(("gcode", script))
-            table = self.status["print_task_config"].get("extruder_map_table")
-            if self.map_reset_takes and table and "SET_PRINT_EXTRUDER_MAP" in script:   # as the firmware does
-                table[:4] = [0, 1, 2, 3]
+            if self.map_reset_takes:
+                fakes.apply_print_script(self.status["print_task_config"], script)
         self.client.gcode = gcode
         self.client.print_start = lambda name: self.client.events.append(("start", name))
         self.options = {"multiace_preflight": True, "purifier": "auto"}
+
+    def partial_reset(self):
+        apply = self.client.gcode
+
+        def gcode(script):
+            apply(script)
+            self.status["print_task_config"]["extruder_map_table"] = [1, 0]
+        self.client.gcode = gcode
+
+    def ignore_leveling(self):
+        apply = self.client.gcode
+
+        def gcode(script):
+            apply(script)
+            self.assertIn("BED_LEVEL=1", script)
+            self.status["print_task_config"]["auto_bed_leveling"] = False
+        self.client.gcode = gcode
 
     def run_job(self, client=None, choose=None):
         return self.agent.run_job(client or self.client, self.path, "print", 1, "", self.options,
@@ -848,6 +864,25 @@ class JobEntryBase(PreflightBase):
 
 
 class JobEntryTests(JobEntryBase):
+    def test_native_print_refuses_ignored_leveling(self):
+        self.ignore_leveling()
+        choice = {"map": {}, "multiace": True, "prefs": {"bed_level": True}, "purifier": "auto"}
+        with self.assertRaises(self.agent.JobError):
+            self.run_job(choose=lambda *args: choice)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+
+
+    def test_common_setup_cannot_authorize_a_new_preflight(self):
+        import fakes
+        from pathlib import Path
+        self.client.address = "printer.example"
+        Path(self.path).write_text(fakes.prepared_job(self.agent, self.folder.name, self.original.decode(),
+                                                      self.client.address, self.status, bridged=False), newline="\n")
+        with self.assertRaisesRegex(self.agent.JobError, "multiACE"):
+            self.run_job()
+        self.assertEqual(self.client.calls, [])
+        self.assertEqual(self.client.events, [])
+
     def test_native_print_prepares_uploads_then_explicit_start(self):
         result = self.run_job()
         events = self.client.events
@@ -871,6 +906,12 @@ class JobEntryTests(JobEntryBase):
         self.run_job()
         self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
         self.assertTrue(self.client.events[1][1].startswith("SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=0 MAP_EXTRUDER=0"))
+
+    def test_native_print_rejects_a_partial_swapped_map_after_reset(self):
+        self.partial_reset()
+        with self.assertRaisesRegex(self.agent.JobError, "toolhead map"):
+            self.run_job()
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
 
     def test_native_print_never_starts_when_the_map_reset_did_not_take(self):
         self.status["print_task_config"]["extruder_map_table"] = [3, 2, 1, 0] + [0] * 28
@@ -971,6 +1012,24 @@ class JobEntryTests(JobEntryBase):
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_legacy_signed_preferences_without_a_mode_require_new_setup(self):
+        import base64
+        import bridge
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder, "source"), Path(folder, "copy")
+            source.write_bytes(b"T0")
+            key, host = "local-secret", "printer.example"
+            line = bridge.preflight_line(host, key, {}, [], source, "head", selection=preflight.selection({}))
+            data = json.loads(base64.urlsafe_b64decode(line[len(bridge.PREFLIGHT):].split()[0]))
+            data.pop("mode")
+            data["v"] = 1
+            payload = base64.urlsafe_b64encode(json.dumps(data).encode()).decode()
+            source.write_text("T0\n" + bridge.PREFLIGHT + payload + " #" + bridge._route_tag(payload, key) + "\n")
+            with self.assertRaises(bridge.Refused) as refused:
+                bridge.preflight_copy(source, target, key, host)
+            self.assertEqual(refused.exception.status, 409)
+
     def test_signed_preferences_bind_to_source_bytes_and_host(self):
         import bridge
         with tempfile.TemporaryDirectory() as folder:
@@ -978,11 +1037,12 @@ class EnvelopeTests(unittest.TestCase):
             with open(source, "wb") as f:
                 f.write(b"T0\r\nG1 X2")
             key, host = "local-secret", "printer.example"
-            line = bridge.preflight_line(host, key, {"bed_level": True}, ["SET_PRINT_PREFERENCES"], source)
+            line = bridge.preflight_line(host, key, {"bed_level": True}, ["SET_PRINT_PREFERENCES"], source, "head", selection=preflight.selection({}))
             with open(source, "ab") as f:
                 f.write(("\n" + bridge.route_line(host, key) + "\n" + line + "\n").encode())
             result = bridge.preflight_copy(source, target, key, host)
             self.assertEqual(result["prefs"], {"bed_level": True})
+            self.assertEqual(result["mode"], "head")
             with open(target, "rb") as f:
                 self.assertEqual(f.read(), b"T0\r\nG1 X2")
             for bad_key, bad_host in (("wrong", host), (key, "other.example")):
@@ -1017,12 +1077,67 @@ class BridgeEntryTests(JobEntryBase):
 
     def signed(self):
         line = self.bridge.preflight_line(self.picked["host"], self.key, {"bed_level": True},
-                                          ["SET_PRINT_PREFERENCES"], self.path)
+                                          ["SET_PRINT_PREFERENCES"], self.path, "head", selection=preflight.selection(self.options))
         with open(self.path, "ab") as f:
             f.write(("\n" + self.bridge.route_line(self.picked["host"], self.key) + "\n" + line + "\n").encode())
 
     def bridge_job(self, start, cancelled=lambda: False):
         return self.plugin._bridge_upload(self.path, "bridge-job.gcode", 1, start, cancelled)
+
+    def test_changed_comment_spacing_never_turns_an_envelope_into_plain_preflight(self):
+        from pathlib import Path
+        self.signed()
+        original = Path(self.path).read_bytes()
+        for marker in (self.bridge.ROUTE, self.bridge.PREFLIGHT):
+            for prefix in (b" ; ", b";\t"):
+                Path(self.path).write_bytes(original.replace(marker.encode(), prefix + marker[2:].encode()))
+                with self.assertRaises(self.bridge.Refused):
+                    self.bridge_job(True)
+                with self.assertRaises(self.bridge.Refused):
+                    self.bridge.preflight_copy(self.path, self.path + ".copy", self.key, self.picked["host"])
+                self.assertEqual(self.client.events, [])
+                self.assertEqual(self.client.calls, [])
+
+    def test_changed_or_unreadable_preflight_settings_block_preparation(self):
+        from pathlib import Path
+        path = Path(self.folder.name, "settings.json")
+        store = self.plugin.settings.Store(str(path))
+        store.update(self.options)
+        store.update({"multiace_select": "auto"})
+        saved = path.read_bytes()
+        self.signed()
+        with mock.patch.object(self.plugin, "get_store", return_value=store):
+            for data in (b"{", b"[]", b'{"multiace_preflight":1}',
+                         b'{"multiace_preflight":true,"multiace_select":"bad"}',
+                         b'{"multiace_preflight":true,"multiace_tolerance":"near"}'):
+                with self.subTest(data=data):
+                    path.write_bytes(data)
+                    with self.assertRaises(self.bridge.Refused) as err:
+                        self.bridge_job(True)
+                    self.assertEqual(err.exception.status, 409)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(self.client.calls, [])
+                    self.assertEqual(self.client.events, [])
+            path.write_bytes(saved)
+            self.bridge_job(True)
+            self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
+
+    def test_another_window_changes_spool_selection_after_the_script(self):
+        store = self.plugin.settings.Store(os.path.join(self.folder.name, "settings.json"))
+        store.update(self.options)
+        self.signed()
+        apply = self.client.gcode
+
+        def change(script):
+            apply(script)
+            type(store)(store.path).update({"multiace_select": "manual"})
+        self.client.gcode = change
+        with mock.patch.object(self.plugin, "get_store", return_value=store):
+            with self.assertRaises(self.bridge.Refused) as err:
+                self.bridge_job(True)
+        self.assertEqual(err.exception.status, 409)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+        self.assertEqual(type(store)(store.path).effective()["multiace_select"], "manual")
 
     def test_bridge_send_stores_the_file_as_sliced(self):
         self.signed()
@@ -1048,10 +1163,33 @@ class BridgeEntryTests(JobEntryBase):
 
     def test_bridge_mode_changed_after_setup_never_uploads_raw_marked_file(self):
         self.signed()
-        self.status["ace"]["mode"] = "multi"
-        with self.assertRaises(self.bridge.Refused):
+        self.status["ace"]["mode"] = self.client.live["mode"] = "multi"
+        with self.assertRaises(self.bridge.Refused) as refused:
             self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(self.client.calls, [])
         self.assertEqual(self.client.events, [])
+
+    def test_bridge_print_refuses_ignored_leveling(self):
+        self.signed()
+        self.ignore_leveling()
+        with self.assertRaises(self.bridge.Refused) as refused:
+            self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+
+    def test_bridge_refuses_a_mode_change_during_the_script(self):
+        self.signed()
+        apply = self.client.gcode
+
+        def change(script):
+            apply(script)
+            self.status["ace"]["mode"] = "multi"
+        self.client.gcode = change
+        with self.assertRaises(self.bridge.Refused) as refused:
+            self.bridge_job(True)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
 
     def test_bridge_disconnect_after_upload_never_sends_prefs_or_starts(self):
         self.signed()
@@ -1070,6 +1208,13 @@ class BridgeEntryTests(JobEntryBase):
         self.assertEqual(lines[0], "SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=0 MAP_EXTRUDER=0")
         self.assertIn("BED_LEVEL=1", lines[-1])
 
+    def test_bridge_rejects_a_partial_swapped_map_after_reset(self):
+        self.signed()
+        self.partial_reset()
+        with self.assertRaisesRegex(self.bridge.Refused, "toolhead map"):
+            self.bridge_job(True)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
+
     def test_bridge_print_never_starts_when_the_map_reset_did_not_take(self):
         self.signed()
         self.status["print_task_config"]["extruder_map_table"] = [2, 1, 0, 3] + [0] * 28
@@ -1082,8 +1227,8 @@ class BridgeEntryTests(JobEntryBase):
     def test_bridge_deadline_during_the_spool_picker_is_a_clear_refusal(self):
         # The bridge gives an upload 240 s (cancelled() turns True), the picker waits longer: said as a 409, not a 500.
         orca = sys.modules["orca"]
-        self.signed()
         self.options["multiace_select"] = "manual"
+        self.signed()
         with self.assertRaises(self.bridge.Refused) as refused:
             off_main(lambda: self.bridge_job(True, cancelled=lambda: bool(orca.guides)))
         self.assertEqual(refused.exception.status, 409)
@@ -1100,8 +1245,8 @@ class BridgeEntryTests(JobEntryBase):
             kw["on_message"]({"action": "cancel"})
             return window
         orca.host.ui.create_window = cancel_at_once
-        self.signed()
         self.options["multiace_select"] = "manual"
+        self.signed()
         with self.assertRaises(self.bridge.Refused) as refused:
             off_main(lambda: self.bridge_job(True))
         self.assertEqual(refused.exception.status, 409)
@@ -1121,7 +1266,7 @@ class BridgeEntryTests(JobEntryBase):
         import settings
         defaults = settings.Store(load=lambda: "{}", save=lambda text: None).effective()
         self.options.update({**defaults, **self.options, "print_dialog": False, **options})
-        store = types.SimpleNamespace(effective=lambda: self.options, update=lambda d: self.options.update(d) or self.options)
+        store = types.SimpleNamespace(effective=lambda: dict(self.options), update=lambda d: self.options.update(d) or self.options)
         host = preset_host or self.bridge.address(self.bridge.DEFAULT_PORT)   # the bridge, not running in this window
         ctx = types.SimpleNamespace(step="post", gcode_path=self.path, host="OctoPrint", output_name="part.gcode",
                                     config_value=lambda k: {"print_host": host}.get(k, ""))
@@ -1129,6 +1274,52 @@ class BridgeEntryTests(JobEntryBase):
                 mock.patch.object(self.plugin, "get_store", return_value=store), \
                 mock.patch.object(self.plugin, "service", return_value=mock.Mock()):
             return self.plugin.U1PrintSetup()._postprocess(ctx)
+
+    def test_preflight_never_signs_a_replacement_seen_only_after_the_dialog(self):
+        changed = self.original.replace(b"G1 Z2.4", b"G1 Z3.4")
+        self.assertNotEqual(changed, self.original)
+
+        def swap(*args, **kw):
+            self.assertIn("G1 Z2.4", "\n".join(args[5]))
+            with open(self.path, "wb") as f:
+                f.write(changed)
+            return {"map": {}, "prefs": {}, "purifier": "auto", "commands": False,
+                    "multiace": True, "ace_mode": "head"}
+        with mock.patch.object(self.plugin, "open_setup", swap):
+            with self.assertRaisesRegex(PrinterError, "verify this print setup"):
+                self.post(print_dialog=True)
+        self.assertEqual(self.content(), changed)
+        self.assertEqual((self.client.events, self.client.calls), ([], []))
+
+    def test_enabling_preflight_in_direct_dialog_does_not_send_a_script(self):
+        def toggle(*args, **kw):
+            self.options["multiace_preflight"] = True
+            return {"map": {}, "prefs": {"bed_level": True}, "purifier": "auto", "commands": False,
+                    "multiace": True, "ace_mode": "head"}
+        with mock.patch.object(self.plugin, "open_setup", toggle):
+            with self.assertRaisesRegex(PrinterError, "multiACE"):
+                self.post(preset_host=self.picked["host"], print_dialog=True, multiace_preflight=False)
+        self.assertEqual((self.client.events, self.client.calls), ([], []))
+
+    def test_signed_job_cannot_skip_manual_choice_or_relax_tolerance(self):
+        self.post(multiace_select="manual", multiace_tolerance="exact")
+        for select, tolerance in (("auto", "exact"), ("manual", "material")):
+            self.options.update(multiace_select=select, multiace_tolerance=tolerance)
+            with self.assertRaisesRegex(self.bridge.Refused, "multiACE"):
+                self.bridge_job(True)
+            self.assertEqual((self.client.events, self.client.calls), ([], []))
+
+    def test_preflight_policy_changed_during_script_stops_before_start(self):
+        self.signed()
+        apply = self.client.gcode
+
+        def toggle(script):
+            apply(script)
+            self.options["multiace_preflight"] = False
+        self.client.gcode = toggle
+        with self.assertRaisesRegex(self.bridge.Refused, "multiACE"):
+            self.bridge_job(True)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
 
     def test_print_host_signs_the_job_and_the_bridge_prepares_and_starts_it(self):
         self.assertEqual(self.post(), self.plugin.tr(self.plugin.MULTIACE_DEFERRED))

@@ -786,6 +786,19 @@ class PrintSetupTests(Base):
         self.assertIn("T1 holds PETG", result.message)
         self.assertEqual((self.fake.scripts, self.fake.started), ([], []))
 
+    def test_destination_changes_during_the_final_read(self):
+        config = {"print_host": self.fake.host}
+        client = mock.Mock()
+
+        def query(objects):
+            config["print_host"] = "192.0.2.10"
+            return self.fake.status()
+
+        client.query.side_effect = query
+        with self.assertRaisesRegex(self.ns["PrinterError"], "printer address changed"):
+            self.ns["_still_valid"](self.ctx(config_value=config.get), self.fake.host, client, [], {})
+        client.query.assert_called_once()
+
     def test_resend_to_another_printer_while_the_presets_printer_is_busy(self):
         busy = fakes.FakePrinter(state="printing")
         self.addCleanup(busy.close)
@@ -794,10 +807,10 @@ class PrintSetupTests(Base):
         self.ns["get_store"](self.cap).update({"printers": [{"name": "B", "host": self.fake.host, "api_key": ""}],
                                                "active_printer": self.fake.host})
         result = self.cap.execute(self.ctx(config_value=lambda k: {"print_host": busy.host}.get(k, "")))
-        # A busy U1 takes uploads (Send now, print later): no refusal; U1 Control starts and runs nothing on either
-        self.assertEqual(result.status, "success", result.message)
-        self.assertIn("already done", result.message)
-        self.assertEqual((self.fake.started, busy.started, busy.scripts), ([], [], []))
+        # OrcaSlicer would upload to the busy preset, not the idle U1 whose status was read.
+        self.assertEqual(result.status, "failure", result.message)
+        self.assertIn("printer address changed", result.message)
+        self.assertEqual((self.fake.order, busy.order), ([], []))
 
     def test_a_raising_cancel_check_counts_as_not_cancelled(self):
         seen, real = [], self.ns["open_setup"]

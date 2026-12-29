@@ -1000,7 +1000,8 @@ class U1Agent(P.pa.PrinterAgentBase):
                                 lambda view: P.U1PrintSetup._offered_prefs(options, view["options"]), task, P.VERSION,
                                 self._work_dir(), self._progress(update_fn), cancel_fn, on_stage,
                                 self._chooser(options, host, name, client, cancel_fn, printers, index),
-                                switchable=bool(printers))
+                                switchable=bool(printers),
+                                current_options=lambda: P.settings.preflight_options(self._settings()))
         except P.agent.Cancelled:
             return P.ERR_CANCELED
         except Exception as e:
@@ -1049,7 +1050,8 @@ class U1Agent(P.pa.PrinterAgentBase):
             if not options["print_dialog"]:
                 return None
             return P.open_setup(self._settings(), options, view, host, client, lines, cfg, filaments, mapping, prefs,
-                              name, cancel_fn, keep_map=True, printers=printers, printer_index=index)
+                              name, cancel_fn, keep_map=True, printers=printers, printer_index=index,
+                              busy_refused=True)   # run_job refuses a busy U1 at every step
         return choose
 
     def start_local_print_with_record(self, params, update_fn, cancel_fn, wait_fn):

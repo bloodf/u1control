@@ -113,7 +113,7 @@ is offered too, first, under the printer name.
 Key `show_tab_after_print`, off by default; Automagic never turns it on. On, the U1 Control tab comes to the front once
 a print starts on a U1 after OrcaSlicer's **Print**: through U1 Control's print bridge (two or more saved printers),
 or through the printer agent (also when it prints a file already on the U1). **Send** without printing, a busy U1
-that only stores the file, and a print that fails to start leave the tabs as they are. A U1 printer preset that points straight at the printer (one U1, no printer
+that only stores the file or refuses it, and a print that fails to start leave the tabs as they are. A U1 printer preset that points straight at the printer (one U1, no printer
 agent) never switches: OrcaSlicer uploads and starts that print itself, and U1 Control isn't told whether Print or
 Send was pressed.
 
@@ -170,7 +170,9 @@ other command the plugin does not know is refused too. The new file is then read
 every printed line must be there once, unchanged, in the same order for its colour and in the same state (speed, fans,
 temperature, retraction). No move may pass closer than the clear distance to anything higher that is already printed,
 leave the 270 x 270 mm bed or go above the printer's height, lifts included. Nothing may be fed through a nozzle that
-was not waited for, and every heater and every toolhead's retraction ends as the slicer left it. A heater the slicer
+was not waited for. Each toolhead's retraction stays within the range of the original file throughout the print.
+If the starting position of a move across the bed below the top of a printed part is unknown, the check refuses it.
+Every heater and every toolhead's retraction ends as the slicer left it. A heater the slicer
 switches off in standby is switched off, not kept warm. If anything is wrong the file is sent as sliced and the U1
 Control tab says so; the in-part prime is left out too when both were on.
 
@@ -187,13 +189,15 @@ minutes, 3 mm after 5 minutes, which is also the most the setting allows. The no
 change's own de-retraction and that first line; a change with anything else there is left alone, and so is one where a
 macro leaves the nozzle's place unknown. Slice with **Print infill first** on, or few changes start inside the part.
 With SwapLess on too, it runs after SwapLess. Print setup shows the filament fed per toolhead before and after. It has
-the same needs as SwapLess.
+the same needs as SwapLess. The check reads back each prime and its feed rate change. It expects a returning
+toolhead that has just finished de-retracting and a hidden line immediately afterwards.
 
 ### Tower diagnostics
 
 While the tab is open, tool changes of multicolour prints are timed from the status it reads every 2 seconds anyway.
 Nothing extra is asked from the printer. The number of changes, median and average are kept for each printer and can be
-cleared, for every OrcaSlicer window at once. One value can be 2 seconds off either way; the average over many changes
+cleared, for every OrcaSlicer window at once. Only one window times a given printer at a time. Resetting the readings
+discards the change in progress too. One value can be 2 seconds off either way; the average over many changes
 is what counts. A visit to the tower counts only behind a change that was timed; visits kept by an earlier test version,
 which did not record that, are left out.
 
@@ -202,7 +206,10 @@ tower, for each toolhead and rest time. It copies the start, the end and the too
 uses all 4 toolheads with 0.4 mm nozzles and was sliced without a prime tower. The start, the end and the tool changes
 must be those of the U1 profiles: a print with other commands there is refused, and so is a start that feeds filament
 through a nozzle it did not wait for. No strip is printed hotter than that print's own setting for the same toolhead.
-The file is read from the U1 directly, so this is not available through Snapmaker Cloud.
+Before upload the plugin compares the start commands with the source print, allowing for the single layer and full
+bed mesh. It checks the tool changes against the template, each extrusion and feed rate against the strip layout,
+and the timing and temperatures of preheating and standby against the plan. The plugin reads the file directly
+from the U1, so the strip test needs a LAN connection.
 
 | Test | Strips compare | Time |
 |---|---|---|

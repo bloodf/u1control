@@ -163,10 +163,18 @@ class WindowTests(unittest.TestCase):   # noqa: D101
         code = self.agent.start_local_print(self.params(ams_mapping="[1, 0]"), self.update, None)   # PETG on PLA
         self.assertEqual((code, windows, self.fake.order), (self.ns["ERR_LP_PUBLISH"], [], []))
 
+    def prepare(self, mapping):
+        self.fake.task["extruder_map_table"] = [mapping[0], mapping[1], 2, 3]
+        with open(self.path, newline="") as f:
+            text = f.read()
+        folder = os.path.join(self.ns["_storage"](), self.ns["JOBS_DIR"])
+        with open(self.path, "w", newline="") as f:
+            f.write(fakes.prepared_job(self.ns["agent"], folder, text, self.fake.host, self.fake.status(),
+                                       bridged=False, mapping=mapping))
+
     def test_marked_gcode_skips_the_window_and_the_fixes(self):
         windows = self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
-        with open(self.path, "a", newline="") as f:   # "\n" as the rest of the file, on Windows too
-            f.write("\n; u1control: print setup done\n")
+        self.prepare({0: 0, 1: 1})
         with open(self.path, newline="") as f:
             before = f.read()
         self.assertEqual(self.agent.start_local_print(self.params(), self.update, None), 0)
@@ -177,8 +185,7 @@ class WindowTests(unittest.TestCase):   # noqa: D101
 
     def test_marked_gcode_is_not_refused_on_warnings_the_setup_already_showed(self):
         self.answer({"map": {}, "prefs": {}, "purifier": "auto"})
-        with open(self.path, "a", newline="") as f:
-            f.write("\n; u1control: print setup done\n")
+        self.prepare({0: 1, 1: 0})
         code = self.agent.start_local_print(self.params(ams_mapping="[1, 0]"), self.update, None)   # PETG on PLA
         self.assertEqual((code, self.fake.scripts), (0, []))
         self.assertEqual(self.fake.started, ["part.gcode"])

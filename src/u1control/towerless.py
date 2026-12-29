@@ -8,6 +8,7 @@ Nothing here talks to the printer, and only inpart_prime() returns changed G-cod
 """
 
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -67,7 +68,12 @@ def words(line):
 def flag(cfg, key):
     """A boolean of the slicer's settings; None when it is not there."""
     value = cfg.get(key)
-    return None if value is None else gcode.split_list(value, numeric=True)[:1] in (["1"], ["true"])
+    values = gcode.split_list(value, numeric=True) if value is not None else []
+    if values in (["1"], ["true"]):
+        return True
+    if values in (["0"], ["false"]):
+        return False
+    return None
 
 
 def seconds(text):
@@ -266,7 +272,7 @@ def _words(line):
     out = {}
     for word in (line.split(";", 1)[0] if ";" in line else line).split()[1:]:
         m = WORD_RE.fullmatch(word)
-        if not m:
+        if not m or m[1] in out:
             raise Refused("command", line.strip()[:40])
         out[m[1]] = float(m[2])
     if not math.isfinite(sum(out.values())):
@@ -393,7 +399,7 @@ class Machine:
         name = line.split(None, 1)[0]
         if c == "T" and line[1:2].isdigit():
             m = gcode.TOOL_RE.match(line)
-            if not m or int(m.group(1)) >= u1.TOOLHEADS:
+            if not m or name != "T" + m.group(1) or command(line) != name or int(m.group(1)) >= u1.TOOLHEADS:
                 raise Refused("tools", name[:40])
             self.tool = int(m.group(1))
             self.lost, self.purge = {"X", "Y", "Z"}, True
@@ -423,7 +429,7 @@ class Machine:
         elif name == "EXCLUDE_OBJECT_END":
             self.obj = ""
         elif name == "SM_PRINT_PREEXTRUDE_FILAMENT":
-            if not self.purge:
+            if not self.purge or command(line) != f"{name} INDEX={self.tool}":
                 raise Refused("structure", name)
             self.lost, self.purge = {"X", "Y", "Z"}, False
         elif name == "M82":
@@ -558,6 +564,11 @@ def e_balance(lines):
     return {t: round(v, 4) for t, v in sorted(out.items())}
 
 
+def _deretraction(m, before):
+    return (m.word["E"] > 0 and m.old == (m.x, m.y, m.z) and before < 0
+            and abs(before + m.word["E"]) <= 0.25 and not m.lost and m.warm(m.tool))
+
+
 def inpart_prime(lines, cfg, max_mm=3.0, version="0", swap_s=SWAP_S):
     """Feed a little extra filament after a tool change, inside the part, where infill or support hides it.
     Returns (lines, report); raises Refused and changes nothing when the file does not qualify.
@@ -613,8 +624,8 @@ def inpart_prime(lines, cfg, max_mm=3.0, version="0", swap_s=SWAP_S):
         elif what in ("E", "G") and pending:
             back = what == "E" and m.word["E"] > 0 and m.old == (m.x, m.y, m.z)
             if back or pending["at"] is not None:       # any move behind the de-retraction makes the place unknown
-                pending = {"at": len(out), "feed": m.feed, "ok": back and pending["at"] is None and before < 0
-                           and abs(before + m.word["E"]) <= 0.25 and not m.lost and m.warm(m.tool)}
+                pending = {"at": len(out), "feed": m.feed,
+                           "ok": back and pending["at"] is None and _deretraction(m, before)}
     out += lines[end:]
     limit = min(max_mm, PRIME_CAP)
     before, after = e_balance(lines), e_balance(out)
@@ -634,22 +645,45 @@ def inpart_prime(lines, cfg, max_mm=3.0, version="0", swap_s=SWAP_S):
 
 
 def check_primes(lines, limit):
-    """Read every prime back from the text: within the limit, a hot nozzle, and the very next move draws a hidden line
-    that a comment since the tool change names, with the toolhead known to be there all the time."""
+    """Verify that a prime follows a completed de-retraction on a returning tool and feeds its first hidden line."""
     first, end = body_span(lines)
-    m, fed = Machine().start(lines[:first]), False
+    m = Machine().start(lines[:first])
+    used = set()
+    returning = ready = fed = False
+    restore = None
     for line in lines[first:end]:
+        tool = m.tool
+        before, feed = m.fed.get(tool, 0.0), m.feed
         what = m.step(line)
-        if m.lost and (fed or what == "E" and line.endswith(PRIME_TAG)):
+        if line.endswith(PRIME_TAG):
+            if restore is not None:
+                if line != "G1 F%s%s" % (_fmt(restore), PRIME_TAG):
+                    raise Refused("verify", "limit" if what == "E" else "prime")
+                restore = None
+            else:
+                if (what != "E" or fed or not 0 < m.word["E"] <= limit + 1e-6
+                        or m.old != (m.x, m.y, m.z) or m.feed != PRIME_FEED or not m.warm(m.tool)):
+                    raise Refused("verify", "limit")
+                if not returning or not ready or m.lost:
+                    raise Refused("verify", "prime")
+                m.fed[tool] = before
+                fed, restore = True, feed
+            continue
+        if restore is not None or (fed and (m.lost or what in ("E", "G", "T"))):
             raise Refused("verify", "prime")
-        if what == "E" and line.endswith(PRIME_TAG):
-            if fed or not 0 < m.word["E"] <= limit + 1e-6 or m.old != (m.x, m.y, m.z) or not m.warm(m.tool):
-                raise Refused("verify", "limit")
-            fed = True
-        elif fed and what in ("X", "E", "G", "T"):
-            if what != "X" or m.kind not in HIDDEN:
+        if what == "X":
+            if fed and (m.kind not in HIDDEN or not m.warm(m.tool)):
                 raise Refused("verify", "prime")
-            fed = False
+            used.add(m.tool)
+            returning = ready = fed = False
+        elif what == "T":
+            returning, ready = m.tool != tool and m.tool in used, False
+        elif what == "E":
+            ready = _deretraction(m, before)
+        elif what == "G" or m.lost:
+            ready = False
+    if fed or any(l.endswith(PRIME_TAG) for l in (*lines[:first], *lines[end:])):
+        raise Refused("verify", "prime")
 
 
 def _fmt(value, places=5):
@@ -666,8 +700,8 @@ class SwapStats:
     be 2 s off either way; the mean over many changes is what counts.
 
     Every OrcaSlicer window writes the same file: a save reads it again under its lock and adds only its own change, and
-    a sample older than a Reset made in any window is dropped. The file is not even read before the first use.
-    ponytail: two windows that watch the same U1 each time the same changes; tell them apart if the count ever matters."""
+    a sample older than a Reset made in any window is dropped. One window at a time times tool changes on each U1.
+    The file is not even read before the first use."""
 
     KEEP, BOXES, PRINTERS = 200, 40, 20
     LIFT, GAP_S, LONGEST_S, MARGIN = 0.75, 5.0, 120.0, 1.0
@@ -676,6 +710,8 @@ class SwapStats:
         self.path, self.log = path, log
         self._lock = threading.RLock()
         self._live = {}      # printer -> the change being watched
+        self._monitor = None
+        self._monitor_printer = None
         self._data = self._stamp = None
         self._late = []      # changes another window's lock kept from the file, for the next save
 
@@ -770,6 +806,25 @@ class SwapStats:
                 _trim(data["boxes"], self.PRINTERS)
             self._change(change)
 
+    def stop_monitor(self):
+        """Drop in-progress timings when this window stops watching its printer."""
+        with self._lock:
+            self._live.clear()
+            if self._monitor is not None:
+                self._monitor.close()
+                self._monitor = self._monitor_printer = None
+
+    def _monitoring(self, printer):
+        if not self.path or self._monitor_printer == printer:
+            return True
+        self.stop_monitor()
+        key = hashlib.sha256(printer.encode()).hexdigest()
+        with contextlib.ExitStack() as lease:
+            if not lease.enter_context(locks.exclusive(f"{self.path}.{key}.monitor.lock", wait=0)):
+                return False
+            self._monitor, self._monitor_printer = lease.pop_all(), printer
+        return True
+
     def feed(self, printer, now, printing, filename, tool, position):
         """One status sample. now: a monotonic clock. Returns True when a change was timed."""
         with self._lock:
@@ -779,14 +834,20 @@ class SwapStats:
             ok = printing and tool in range(u1.TOOLHEADS) and isinstance(position, (list, tuple)) and len(position) >= 3 \
                 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in position[:3])
             if not ok:
-                self._live.pop(printer, None)
+                self.stop_monitor()
                 return False
+            if not self._monitoring(printer):
+                return False
+            data = self._now()
+            reset = (data["printers"].get(printer) or {}).get("reset", 0)
             x, y, z = position[:3]
-            if not live or now - live["at"] > self.GAP_S or now < live["at"] or live["file"] != filename:
-                self._live[printer] = {"at": now, "file": filename, "z": z, "tool": tool, "lift": None, "tower": None}
+            if (not live or now - live["at"] > self.GAP_S or now < live["at"] or live["file"] != filename
+                    or live["reset"] != reset):
+                self._live[printer] = {"at": now, "file": filename, "z": z, "tool": tool,
+                                       "lift": None, "tower": None, "reset": reset}
                 return False
             live["at"] = now
-            box = (self._now()["boxes"].get(printer) or {}).get(filename)
+            box = (data["boxes"].get(printer) or {}).get(filename)
             lifted = z > live["z"] + self.LIFT
             inside = bool(box) and box[0] - self.MARGIN <= x <= box[2] + self.MARGIN \
                 and box[1] - self.MARGIN <= y <= box[3] + self.MARGIN
@@ -795,7 +856,7 @@ class SwapStats:
                 visit = now - live["tower"]
                 live["tower"] = None
                 if visit <= self.LONGEST_S:
-                    self._add(printer, "tower", visit)
+                    self._add(printer, "tower", visit, reset)
             if lifted:
                 if live["lift"] is None:
                     live["lift"] = now
@@ -803,7 +864,7 @@ class SwapStats:
             if live["lift"] is not None:
                 took = now - live["lift"]
                 if tool != live["tool"] and took <= self.LONGEST_S:
-                    self._add(printer, "swaps", took)
+                    self._add(printer, "swaps", took, reset)
                     timed = True
                     live["tower"] = now if inside else None      # only a timed change starts a tower visit
                 live["lift"] = None
@@ -812,12 +873,12 @@ class SwapStats:
             live["z"], live["tool"] = z, tool
             return timed
 
-    def _add(self, printer, kind, value):
+    def _add(self, printer, kind, value, reset=None):
         at = time.time()
 
         def change(data):
             entry = data["printers"].setdefault(printer, _entry())
-            if at >= entry["reset"]:
+            if at >= entry["reset"] and (reset is None or reset == entry["reset"]):
                 entry[kind] = (entry[kind] + [round(value, 1)])[-self.KEEP:]
                 entry["updated"] = int(at)
             _trim(data["printers"], self.PRINTERS)

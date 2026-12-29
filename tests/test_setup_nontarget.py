@@ -155,9 +155,13 @@ class SetupTargetTests(unittest.TestCase):
         self.assertEqual(result.status, "success", result.message)
         self.p.Moonraker.assert_not_called()
         self.assertEqual(self.client.query.call_count, 2)
-        self.client.gcode.assert_called_once()
+        self.client.gcode.assert_not_called()   # deferred until Print on the bridge
+        self.assertIn(self.p.agent.SETUP_DONE, self.path.read_text())
         line = self.p.bridge.route_line(self.p.cloud_route(self.client), self.p.bridge_key(), self.p.CLOUD_ROUTE)
-        self.assertEqual(self.path.read_text().splitlines()[-1], line)
+        self.assertEqual(self.path.read_text().splitlines()[-2], line)
+        route = self.p.bridge.routed_host(self.path, self.p.bridge_key())
+        target = self.p.cloud_route(self.client)
+        self.assertEqual(self.p.bridge.resolve_route(route, self.p.bridge_key(), [target]), target)
 
     def test_export_only_prepares_u1_gcode(self):
         for data in (OTHER, SAMPLE):

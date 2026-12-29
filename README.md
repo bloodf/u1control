@@ -12,7 +12,7 @@
   <a href="https://cloud.orcaslicer.com/p/55b8c347d443"><img alt="Install from Orca Cloud" src="https://img.shields.io/badge/Orca_Cloud-Install-2b55c5?style=for-the-badge"></a>
   <a href="https://github.com/bloodf/u1control/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/bloodf/u1control?style=for-the-badge&color=2b55c5"></a>
   <img alt="OrcaSlicer 2.5+" src="https://img.shields.io/badge/OrcaSlicer-2.5%2B-555?style=for-the-badge">
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/bloodf/u1control?style=for-the-badge&color=555"></a>
+  <a href="LICENSE"><img alt="License GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-555?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -79,6 +79,7 @@ From a file:
 
 | Feature | What you get |
 |---|---|
+| [Standby](docs/features.md#standby) | Leave an idle U1 online with all four heads docked, heaters and chamber light off and motors released. Check the path before confirming. The Dashboard reports cooling and any incomplete steps. |
 | Time-lapses | The Files page lists every video the U1 recorded, newest first, with its cover picture, the print name, date and size. **Save** copies a video to `Downloads/u1control`; **Delete** asks first, then removes the video and its covers from the printer. Both work while it prints. |
 | Print options | Auto bed levelling, flow calibration and time-lapse, sent with the commands Snapmaker Orca uses. Auto-refill, tangle detection, unload when done and light off when done when the firmware offers them. |
 | G-code fixes | Seven fixes on every U1 slice: top-cover line, chamber wait, whole-bed 11×11 mesh, part fan off while probing, tool-change lift in print-by-object, real layer count and file colours. Each one can be turned off in Expert mode. |
@@ -282,8 +283,10 @@ English, Brazilian Portuguese, Spanish, German, Simplified Chinese, Polish, Czec
 | <img src="https://raw.githubusercontent.com/bloodf/spooler/main/assets/orca-cloud/spooler-tile.png" alt="Spooler icon" width="40"> | 🧵 [Spooler](https://github.com/bloodf/spooler) | Your Spoolman stock inside OrcaSlicer, with what is left on each spool. | [Install](https://cloud.orcaslicer.com/p/50c35dcbd6f3) |
 | <img src="https://raw.githubusercontent.com/bloodf/kobracontrol/main/assets/orca-cloud/kobracontrol-tile.png" alt="Kobra Control icon" width="40"> | 🟣 [Kobra Control](https://github.com/bloodf/kobracontrol) | Run your Anycubic printer from OrcaSlicer, over your LAN or Anycubic Cloud. | [Install](https://cloud.orcaslicer.com/p/59c786285255) |
 | <img src="assets/orca-cloud/u1control-tile.png" alt="U1 Control icon" width="40"> | 🔵 **U1 Control** · you are here | Run the Snapmaker U1 from OrcaSlicer: toolheads, camera, files. | |
+| <img src="https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-tile.png" alt="Flashforge Control icon" width="40"> | 🟠 [Flashforge Control](https://github.com/bloodf/flashforgecontrol) | Monitor Flashforge prints, temperatures and filament slots over LAN. | [Install](https://cloud.orcaslicer.com/p/56f58e9e5a45) |
+| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Creality Control icon" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Follow Creality prints and check CFS slots on supported firmware. | [Install](https://cloud.orcaslicer.com/p/5074c5e93708) |
 
-Each plugin works on its own; installed together they share data where it helps.
+Each plugin works independently.
 
 ## 🤝 Contributing
 
@@ -292,6 +295,8 @@ Bug reports, printer logs and pull requests are welcome: start with [CONTRIBUTIN
 ## 📄 License
 
 GPL-3.0-only. See [LICENSE](LICENSE).
+
+When distributing code, preserve the required notices. Mark and date changes and provide corresponding source when required. This also applies to AI-assisted adaptations. For independent work inspired by the project, I appreciate the optional credit “Inspired by [U1 Control](https://github.com/bloodf/u1control) by bloodf”. See [AGENTS.md](AGENTS.md).
 
 Snapmaker Cloud mode follows the protocol facts in the open source of
 [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0: its device page and local connection) and

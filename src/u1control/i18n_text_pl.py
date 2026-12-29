@@ -12,6 +12,8 @@ PL = {
     "U1 Control uploads are off for external print setup. Use a direct LAN preset with printer agents off.": "Przy zewnętrznej konfiguracji druku wysyłanie przez U1 Control jest wyłączone. Wybierz profil bezpośredniego połączenia LAN i wyłącz agentów drukarki.",
     "Could not check the active print. Try again when the U1 reports its status.": "Nie udało się sprawdzić bieżącego wydruku. Spróbuj ponownie, gdy U1 zgłosi swój stan.",
     "The file %s is in use. Wait for the print to finish before changing it or its folders.": "Plik %s jest używany. Zanim zmienisz plik lub jego foldery, poczekaj na zakończenie drukowania.",
+    "Auto bed leveling changed or is unavailable. Check it before printing again.": "Automatyczne poziomowanie stołu zmieniło się lub jest niedostępne. Sprawdź je przed ponownym wydrukiem.",
+    "Could not verify this print setup. Slice the file again and check the printer and print options.": "Nie udało się sprawdzić ustawień druku. Potnij plik ponownie i sprawdź drukarkę oraz opcje druku.",
     "The toolhead map changed or is unavailable. Check it before printing again.": "Mapa głowic zmieniła się lub jest niedostępna. Sprawdź ją przed ponownym wydrukiem.",
     'the U1 holds the toolhead map %s from an earlier print setup; print again and confirm it, or restart the U1 to clear it': 'U1 ma mapę głowic %s z wcześniejszego ustawienia wydruku; wydrukuj ponownie i ją potwierdź albo zrestartuj U1, aby ją wyczyścić',
     '%s is now at %s': '%s jest teraz pod %s',
@@ -238,7 +240,6 @@ PL = {
     "No Spoolman spool was linked to %s; that filament use was not recorded.": "Do %s nie przypisano szpuli Spoolmana; tego zużycia filamentu nie zapisano.",
     "can't tell yet whether the printer runs the Extended Firmware": "nie wiadomo jeszcze, czy drukarka ma Extended Firmware",
     "can't tell yet whether the printer books Spoolman use itself": "nie wiadomo jeszcze, czy drukarka sama zapisuje zużycie w Spoolmanie",
-    "U1 print setup already done for this G-code; nothing sent again": "ustawienia druku U1 dla tego G-code zostały już wykonane; niczego nie wysłano ponownie",
     "unknown top-cover fan %r": "nieznany wentylator górnej pokrywy %r",
     "not supported by this firmware": "nieobsługiwane przez ten firmware",
     "U1 Control — print setup": "U1 Control — ustawienia druku",
@@ -271,7 +272,7 @@ PL = {
     "%s The start request was refused. Check this U1's status.": "%s Odrzucono polecenie rozpoczęcia druku. Sprawdź stan tej U1.",
     "%s The print start was not confirmed. Printing may already be in progress. Check this U1's status. If in doubt, do not repeat the request.": "%s Nie potwierdzono rozpoczęcia druku. Drukowanie może już trwać. Sprawdź stan tej U1. W razie wątpliwości nie ponawiaj polecenia.",
     "Settings not saved: another OrcaSlicer window is saving them. Try again.": "Nie zapisano ustawień: inne okno OrcaSlicer właśnie je zapisuje. Spróbuj ponownie.",
-    '%s is busy (%s): OrcaSlicer sends the file now. If you chose Print, the printer decides whether it starts it; check Files when it is free': '%s jest zajęta (%s): OrcaSlicer wysyła plik teraz. Jeśli wybrałeś Drukuj, drukarka sama zdecyduje, czy go uruchomi; sprawdź Pliki, gdy będzie wolna',
+    "%s is busy (%s), so nothing was sent: OrcaSlicer sends straight to it here and could start the file as soon as it is free, without this print setup. Send it again when the U1 is free. With two or more printers in Settings > Printers, Print and Send go through U1 Control's print bridge, which stores a file for a busy U1 and never starts it": "%s jest zajęta (%s), więc nic nie wysłano: OrcaSlicer wysyła tu bezpośrednio do niej i mógłby uruchomić plik, gdy tylko się zwolni, bez tych ustawień druku. Wyślij go ponownie, gdy U1 będzie wolna. Z dwiema lub więcej drukarkami w Ustawienia > Drukarki Drukuj i Wyślij przechodzą przez mostek drukowania U1 Control, który zapisuje plik dla zajętej U1 i nigdy go nie uruchamia",
     'another OrcaSlicer window keeps it': 'trzyma go inne okno OrcaSlicer',
     'that U1 was not among the ones found; search again': 'tej U1 nie było wśród znalezionych; wyszukaj ponownie',
     '%s answers at %s, not at its saved address %s. Move it there? It has an API key, so U1 Control sends the key to the new address only after you accept.': '%s odpowiada pod %s, a nie pod zapisanym adresem %s. Przenieść ją tam? Ma klucz API, więc U1 Control wyśle klucz pod nowy adres dopiero, gdy to zaakceptujesz.',
@@ -346,7 +347,7 @@ PL = {
     'Prepare multiACE jobs automatically (experimental)': 'Przygotowuj zadania multiACE automatycznie (eksperymentalnie)',
     'Off by default. Supports head and multi modes. Requires multiACE 1.94+ with the return-only API.': 'Domyślnie wyłączone. Działa w trybach head i multi. Wymaga multiACE 1.94+ z API tylko zwracającym plik.',
     "Print prepares then starts; Send uploads the file as sliced. multiACE prepares the file through its return-only API. No printer-provided code runs in U1 Control. No U1 Control G-code edits are applied.": 'Drukuj przygotowuje, a potem uruchamia; Wyślij przesyła plik wprost ze slicera. multiACE przygotowuje plik przez API tylko zwracające wynik. U1 Control nie uruchamia kodu dostarczonego przez drukarkę. Żadne zmiany G-code z U1 Control nie są stosowane.',
-    "%s was busy during the print setup, so its toolhead map was not sent: the file is on the U1 and nothing was started; print it from Files": "%s była zajęta podczas ustawień druku, więc mapa głowic nie została wysłana: plik jest na U1 i nic nie uruchomiono; wydrukuj go z Plików",
+    "%s was busy during the print setup, so its print options and toolhead map were not sent: the file is on the U1 and nothing was started; print it from Files": "%s była zajęta podczas ustawień druku, więc opcje druku i mapa głowic nie zostały wysłane: plik jest na U1 i nic nie uruchomiono; wydrukuj go z Plików",
     "another program uses port %d, so U1 Control's print bridge can't start and Print and Send can't reach the U1; close that program, then restart OrcaSlicer": "inny program używa portu %d, więc mostek drukowania U1 Control nie może wystartować, a Drukuj i Wyślij nie docierają do U1; zamknij ten program, a potem uruchom ponownie OrcaSlicer",
     'no answer from the printer in time; it may still be doing it. Check its state before trying again': 'drukarka nie odpowiedziała na czas; może nadal to wykonywać. Sprawdź jej stan, zanim spróbujesz ponownie',
     'U1 Control: %s was sent again while the earlier copy prints; the running print is booked with its own filament use, the new copy is not tracked.': 'U1 Control: %s wysłano ponownie, gdy wcześniejsza kopia się drukuje; trwający wydruk jest zaksięgowany z własnym zużyciem filamentu, nowa kopia nie jest śledzona.',
@@ -362,6 +363,10 @@ PL.update({   # scheduled start (print setup)
         "zaplanowany start nie działa z multiACE; wybierz Drukuj teraz. Nic nie wysłano",
     "this G-code already holds a scheduled start; slice it again to choose when it starts. Nothing was sent":
         "ten G-code ma już zaplanowany start; potnij model ponownie, aby wybrać godzinę rozpoczęcia. Nic nie wysłano",
+    '%s was busy when you confirmed the print setup, so nothing was sent; send it again when it is free to choose its toolheads and print options':
+        '%s była zajęta, gdy potwierdziłeś ustawienia druku, więc nic nie wysłano; wyślij ponownie, gdy będzie wolna, aby wybrać głowice i opcje druku',
+    '%s was busy when you confirmed the print setup: the file is sent without print options or a toolhead map, and nothing is started; print it from Files':
+        '%s była zajęta, gdy potwierdziłeś ustawienia druku: plik wysłano bez opcji druku i mapy głowic, i nic nie uruchomiono; wydrukuj go z Plików',
 })
 
 PL.update({   # recording an unconfirmed use by hand (usage_book)

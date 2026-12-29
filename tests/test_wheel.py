@@ -9,6 +9,7 @@ import tempfile
 import tomllib
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ EXPECTED = {"u1control/%s.py" % n for n in ("__init__", "_assets") + build.MODUL
     DIST_INFO + n for n in ("METADATA", "WHEEL", "RECORD", "top_level.txt", "licenses/LICENSE", "licenses/NOTICE.md",
                             "licenses/AriaHidden.txt", "licenses/Clsx.txt", "licenses/FloatingUI.txt", "licenses/Lucide.txt", "licenses/Manrope.txt",
                             "licenses/Ohash.txt", "licenses/RekaUI.txt", "licenses/TailwindCSS.txt", "licenses/TailwindMerge.txt",
-                            "licenses/TanStackVirtual.txt", "licenses/Vue.txt", "licenses/VueUse.txt")}
+                            "licenses/TanStackVirtual.txt", "licenses/Vue.txt", "licenses/VueUse.txt", "licenses/Orca-UI-Foundation.txt")}
 # (?<![.\w]): a JS method call such as RegExp .exec( in the embedded page is not Python exec().
 FORBIDDEN = re.compile(r"(?<![.\w])exec\(|(?<![.\w])eval\(|__import__|importlib")
 DYNAMIC_BUILTINS = {"exec", "eval", "compile", "__import__"}
@@ -77,6 +78,30 @@ class WheelTests(unittest.TestCase):
                                                    "RekaUI.txt", "TailwindCSS.txt", "TailwindMerge.txt", "TanStackVirtual.txt", "Vue.txt", "VueUse.txt"})
         for f in shared:
             self.assertEqual(self.zip.read(DIST_INFO + "licenses/" + f.name), f.read_bytes())
+
+    def test_the_foundation_licence_travels_with_the_wheel(self):
+        """mesh.py, wizard.py, filmatch.py and the page's shared parts are Orca UI Foundation's (MIT): its LICENSE from the
+        pinned ui/package.json tag goes in as Orca-UI-Foundation.txt, byte for byte, and LICENSE and NOTICE.md stay."""
+        lic = self.zip.read(DIST_INFO + "licenses/Orca-UI-Foundation.txt")
+        self.assertEqual(lic, (build.FOUNDATION / "LICENSE").read_bytes())
+        self.assertTrue(lic.startswith(b"MIT License") and b"bloodf" in lic and b"Permission is hereby granted" in lic)
+        self.assertEqual(self.zip.read(DIST_INFO + "licenses/NOTICE.md"), (ROOT / "NOTICE.md").read_bytes())
+        for name in ("mesh.py", "wizard.py", "filmatch.py"):   # the build drops comments: the source names its origin
+            self.assertIn("u1control/" + name, self.zip.namelist())
+            self.assertIn("of @orca-plugins/ui-foundation", (build.SRC / name).read_text("utf-8").splitlines()[0], name)
+
+    def test_the_build_stops_without_the_foundation_licences(self):
+        with tempfile.TemporaryDirectory() as empty:
+            (Path(empty) / "licenses").mkdir()
+            with mock.patch.object(build, "FOUNDATION", Path(empty)), self.assertRaises(SystemExit) as stop:
+                build.build(out_dir=Path(empty) / "dist")
+        self.assertIn("ui-foundation licences", str(stop.exception))
+        with tempfile.TemporaryDirectory() as partial:   # the page's notices without the foundation's own LICENSE
+            (Path(partial) / "licenses").mkdir()
+            for f in (build.FOUNDATION / "licenses").glob("*.txt"):
+                (Path(partial) / "licenses" / f.name).write_bytes(f.read_bytes())
+            with mock.patch.object(build, "FOUNDATION", Path(partial)), self.assertRaises(SystemExit):
+                build.build(out_dir=Path(partial) / "dist")
 
     def test_version_matches_pyproject(self):
         self.assertIn("VERSION = %r" % PROJECT["version"], self.read("u1control/__init__.py"))

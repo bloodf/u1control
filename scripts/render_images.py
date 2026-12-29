@@ -11,8 +11,8 @@ What it does
     and pastes it inside the square's frame with the same rounded corners. Nothing else in the image changes.
   * README screenshots: the dashboard and the print setup window, light and dark, in English.
   * Writes assets/marketing/asset-manifest.json: every export with its source, operation, size, bytes and date.
-  * Inlines Spooler's full-colour icon (../spooler/assets/spooler-icon.svg) into the Spooler integration
-    SVGs and re-exports their PNGs. The other SVG diagrams are never changed.
+  * Updates U1 Control's icon in the release template and Spooler diagrams, and Spooler's icon
+    (../spooler/assets/spooler-icon.svg) in those diagrams. Re-exports their PNGs on request.
 
 Needs: Python 3 with Pillow (`pip install pillow`; only this script uses it), Node 24+ and Google Chrome (override
 with CHROME=/path/to/chrome). The Spooler repo is expected next to this one for the integration images only
@@ -20,7 +20,7 @@ with CHROME=/path/to/chrome). The Spooler repo is expected next to this one for 
 
 Run from anywhere:  python3 scripts/render_images.py [name ...]
 Names filter the outputs by substring (e.g. `hero`, `feature-03`, `screenshot`, `integration`). Without names
-everything except the integration images is redone and the manifest is rewritten. Set RENDER_OUT=/path/to/output
+everything except the integration images and release template is redone and the manifest is rewritten. Set RENDER_OUT=/path/to/output
 to keep the existing artwork unchanged.
 """
 
@@ -444,10 +444,13 @@ def artwork(src):
             "light" if "light" in stem else "dark", "pt-BR" if stem.endswith("pt-BR") else "en")
 
 
-def save(im, rel):
+def save(im, rel, original=None):
     path = OUT / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    im.save(path, "PNG", optimize=True)
+    if original is not None:
+        path.write_bytes(original.read_bytes())
+    else:
+        im.save(path, "PNG", optimize=True)
     size = path.stat().st_size
     print("%-58s %4dx%-4d %5.0f kB%s" % (rel, im.width, im.height, size / 1024, "" if size <= MAX_PNG else "  OVER 2 MB!"))
     if size > MAX_PNG:
@@ -469,16 +472,21 @@ def css_width_for(rel, screen, lang):
 def export_artwork(env, src):
     from PIL import Image
     rel, size, use, screen, theme, lang = artwork(src)
-    native = Image.open(src).convert("RGB")
-    art = native.resize(size, Image.LANCZOS)
-    op = "resized %dx%d to %dx%d (Lanczos)" % (native.size + size)
-    if screen:
+    native = Image.open(src)
+    if not screen:
+        if native.size != size or native.format != "PNG":
+            raise SystemExit("expected a %dx%d PNG tile" % size)
+        art = native
+        op = "original PNG tile"
+    else:
+        art = native.convert("RGB").resize(size, Image.LANCZOS)
+        op = "resized %dx%d to %dx%d (Lanczos)" % (native.size + size)
         box, radius = find_square(art)
         paste_rounded(art, shoot(env, screen, theme, lang, (box[2] - box[0], box[3] - box[1]),
                                  css_width_for(rel, screen, lang), clean=True), box, radius)
         op += "; mock screenshot '%s' (%s, %s) pasted inside the square at x=%d y=%d, %dx%d, corner radius %d" % (
             screen, theme, lang, box[0], box[1], box[2] - box[0], box[3] - box[1], radius)
-    return {**save(art, rel), "source": "assets/marketing/source/" + src.name, "operation": op, "use": use}
+    return {**save(art, rel, None if screen else src), "source": "assets/marketing/source/" + src.name, "operation": op, "use": use}
 
 
 def export_plain(env, name, screen, viewport, theme, lang):
@@ -501,7 +509,8 @@ def write_manifest(entries):
     path.write_text(json.dumps({
         "about": "U1 Control marketing images. Sources are the native originals, kept unchanged; exports are made by "
                  "scripts/render_images.py. The screenshots inside are mock previews of the built page with fake data, "
-                 "not captures from OrcaSlicer.",
+                 "not captures from OrcaSlicer. Entries marked frozen (the Portuguese images) are no longer "
+                 "re-rendered; their bytes and hash describe the committed files.",
         "sources": sources, "exports": sorted(merged.values(), key=lambda e: e["file"])}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
@@ -523,17 +532,31 @@ def frame_of(svg_text):
     return best
 
 
-def inline_spooler(svg_text):
-    """Put Spooler's icon into the empty logo square (rect-7); the icon's own rounded background
-    is set to the square's corner radius."""
-    g = frame_of(svg_text)
-    icon = SPOOLER_ICON.read_text(encoding="utf-8")
+def icon_parts(path):
+    icon = path.read_text(encoding="utf-8")
     inner = re.search(r"<svg[^>]*>(.*)</svg>", icon, re.S).group(1)
     inner = re.sub(r"<title.*?</title>|<desc.*?</desc>", "", inner, flags=re.S).strip()
-    inner = inner.replace('rx="56"', 'rx="%g"' % (g["rx"] * 256 / g["width"]), 1)
+    return ET.fromstring(icon).attrib["viewBox"], inner
+
+
+def inline_u1(svg_text):
+    view_box, inner = icon_parts(ASSETS / "u1control-icon.svg")
+    # Both icons define gradients and filters with the same IDs.
+    inner = inner.replace('id="', 'id="u1-').replace("url(#", "url(#u1-")
+    pattern = r'(<g id="brand-symbol-\d+"><svg [^>]*viewBox=")[^"]+">.*?</svg>'
+    text, count = re.subn(pattern, lambda m: m[1] + view_box + '">' + inner + "</svg>", svg_text, flags=re.S)
+    if count != 1:
+        raise SystemExit("expected one U1 Control symbol")
+    return text
+
+
+def inline_spooler(svg_text):
+    """Fit Spooler's original artwork into the empty logo square (rect-7)."""
+    g = frame_of(svg_text)
+    view_box, inner = icon_parts(SPOOLER_ICON)
     border = "<rect %s fill=\"none\"/>" % " ".join('%s="%s"' % (k, v) for k, v in g["attrs"].items() if k != "fill")
-    logo = ('<!--spooler-logo--><svg x="%g" y="%g" width="%g" height="%g" viewBox="0 0 256 256">%s</svg>%s<!--/spooler-logo-->'
-            % (g["x"], g["y"], g["width"], g["height"], inner, border))
+    logo = ('<!--spooler-logo--><svg x="%g" y="%g" width="%g" height="%g" viewBox="%s">%s</svg>%s<!--/spooler-logo-->'
+            % (g["x"], g["y"], g["width"], g["height"], view_box, inner, border))
     if "<!--spooler-logo-->" in svg_text:
         return re.sub(r"<!--spooler-logo-->.*?<!--/spooler-logo-->", lambda m: logo, svg_text, flags=re.S)
     pattern = r'(<g id="rect-7">)<rect [^>]*/>(</g>)'
@@ -542,8 +565,10 @@ def inline_spooler(svg_text):
     return re.sub(pattern, lambda m: m.group(1) + logo + m.group(2), svg_text, count=1)
 
 
-def export_integration(name):
-    text = inline_spooler((ASSETS / (name + ".svg")).read_text(encoding="utf-8"))
+def export_diagram(name):
+    text = inline_u1((ASSETS / (name + ".svg")).read_text(encoding="utf-8"))
+    if name.startswith("integration/"):
+        text = inline_spooler(text)
     svg, png = OUT / (name + ".svg"), OUT / (name + ".png")
     svg.parent.mkdir(parents=True, exist_ok=True)
     svg.write_text(text, encoding="utf-8")
@@ -560,7 +585,10 @@ def main(argv):
     for theme in ("dark", "light"):   # only when asked for by name: needs the Spooler repo
         name = "integration/u1control-works-with-spooler-" + theme
         if want and pick(name):
-            export_integration(name)
+            export_diagram(name)
+    name = "releases/u1control-release-template"
+    if want and pick(name):
+        export_diagram(name)
     # English only: the Portuguese images are no longer exported (README.pt-BR.md keeps the last ones made)
     sources = [p for p in sorted(SOURCE.glob("*.png")) if not p.stem.endswith("pt-BR") and pick(artwork(p)[0])]
     plain = [(n, s, v, theme, "en") for n, s, v in PLAIN for theme in ("light", "dark")

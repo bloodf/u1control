@@ -5,6 +5,7 @@ import { reactive, nextTick } from 'vue';
 // control that now stands for it after a re-render (data-focus-key), never to <body> (B-01).
 export interface ChoiceItem { value: string; label: string }
 export interface DialogRequest {
+  testId?: string;
   title: string;
   text: string;
   yes?: string;
@@ -12,6 +13,8 @@ export interface DialogRequest {
   danger?: boolean;
   input?: { label: string; value: string; placeholder?: string; /** may be left empty */ optional?: boolean };
   choices?: ChoiceItem[];
+  /** a third answer beside the two (a way to change something first): askOr resolves 'extra' for it */
+  extra?: string;
 }
 interface Open extends DialogRequest { visible: boolean; resolve: ((v: any) => void) | null; cancelValue: unknown; inputValue: string }
 
@@ -33,7 +36,7 @@ async function open<T>(req: DialogRequest, cancelValue: T): Promise<T | any> {
   await hidden;
   if (mine !== latest) return cancelValue;   // a later request came while waiting: it shows, as when one is open
   return new Promise(resolve => {
-    Object.assign(dialog, { yes: undefined, no: undefined, danger: false, input: undefined, choices: undefined },
+    Object.assign(dialog, { yes: undefined, no: undefined, danger: false, input: undefined, choices: undefined, extra: undefined, testId: undefined },
       req, { visible: true, resolve, cancelValue, inputValue: req.input?.value ?? '' });
   });
 }
@@ -61,6 +64,8 @@ export async function restoreFocus(): Promise<void> {
 
 export const ask = (req: DialogRequest): Promise<boolean> => open(req, false);
 export const prompt = (req: DialogRequest & { input: NonNullable<DialogRequest['input']> }): Promise<string | null> => open(req, null);
+/** ask with a third answer: true (yes), 'extra' or false (no, closed). */
+export const askOr = (req: DialogRequest & { extra: string }): Promise<boolean | 'extra'> => open(req, false);
 export const choose = (req: DialogRequest & { choices: ChoiceItem[] }): Promise<string | null> => open(req, null);
 /** The printer selection changed: no pending answer may apply to the next printer. */
 export const cancelDialog = (): void => { if (dialog.resolve) close(dialog.cancelValue); };

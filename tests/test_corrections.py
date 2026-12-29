@@ -712,11 +712,11 @@ class PrintSetupRecheckTests(unittest.TestCase):
         return result, fake, before == Path(path).read_text()
 
     def test_machine_busy_after_the_dialog_runs_nothing_on_it(self):
-        result, fake, untouched = self.run_setup(lambda f: with_machine(f, "BED_LEVELING"))
-        self.assertEqual(result.status, "success", result.message)   # stored for later; the U1 starts nothing
-        self.assertIn("the printer decides", result.message)   # OrcaSlicer uploads it itself: never "nothing is started"
-        self.assertEqual(fake.scripts, [])
-        self.assertFalse(untouched)
+        result, fake, _ = self.run_setup(lambda f: with_machine(f, "BED_LEVELING"))
+        # OrcaSlicer would upload it itself and might start it once the U1 is free: refused, so nothing is uploaded
+        self.assertEqual(result.status, "failure")
+        self.assertIn("(bed_leveling), so nothing was sent", result.message)
+        self.assertEqual((fake.scripts, fake.uploads, fake.started), ([], {}, []))
 
     def test_toolhead_changed_after_the_dialog_sends_nothing(self):
         def swap(f):

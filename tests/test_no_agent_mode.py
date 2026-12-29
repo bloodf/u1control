@@ -303,13 +303,15 @@ class PrintHostMode(unittest.TestCase):
         self.window(pick=1)
         result = self.run_setup()
         self.assertEqual(result.status, "success", result.message)   # no "sent elsewhere" error any more
-        self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
+        self.assertEqual(self.b.scripts, [])
         self.assertEqual((self.a.scripts, self.a.uploads, self.b.uploads), ([], {}, {}))   # OrcaSlicer uploads next
         with open(self.path) as f:
             text = f.read().rstrip()
-        self.assertTrue(text.endswith(bridge.route_line(self.b.host, self.key)))
-        self.assertNotIn("127.0.0.1", text.splitlines()[-1])   # U1-056: an opaque id, never the address
+        self.assertEqual(text.splitlines()[-2], bridge.route_line(self.b.host, self.key))
+        self.assertNotIn("127.0.0.1", text)   # U1-056: an opaque id, never the address
         self.assertEqual(self.orca_uploads()[0], 201)
+        self.assertIn("SET_PRINT_EXTRUDER_MAP", " ".join(self.b.scripts))
+        self.assertEqual([step for step, _ in self.b.order], ["upload", "gcode", "start"])
         self.assertIn("part.gcode", self.b.uploads)
         self.assertEqual(self.b.started, ["part.gcode"])
         self.assertEqual((self.a.uploads, self.a.started), ({}, []))

@@ -173,7 +173,7 @@ class FolderTests(unittest.TestCase):
         self.assertEqual(self.run_cmd("file_revision", path=args["path"])["result"], revision)
         self.fake.listing["files"].reverse()
         self.fake.listing["files"][0]["size"] = 1  # an unrelated file changed
-        self.assertIn("result", self.run_cmd("print_file", **args))
+        self.assertIn("result", self.run_cmd("print_file", bed_level=False, **args))
         self.assertEqual(self.fake.started, ["a.gcode"])
         # FakePrinter normally serves one listing for every folder. The real destination must be empty.
         directory = self.svc.client.directory

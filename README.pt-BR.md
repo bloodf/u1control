@@ -12,7 +12,7 @@
   <a href="https://cloud.orcaslicer.com/p/55b8c347d443"><img alt="Instalar pelo Orca Cloud" src="https://img.shields.io/badge/Orca_Cloud-Install-2b55c5?style=for-the-badge"></a>
   <a href="https://github.com/bloodf/u1control/releases/latest"><img alt="Última versão" src="https://img.shields.io/github/v/release/bloodf/u1control?style=for-the-badge&color=2b55c5"></a>
   <img alt="OrcaSlicer 2.5+" src="https://img.shields.io/badge/OrcaSlicer-2.5%2B-555?style=for-the-badge">
-  <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/github/license/bloodf/u1control?style=for-the-badge&color=555"></a>
+  <a href="LICENSE"><img alt="Licença GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-555?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -79,6 +79,7 @@ A partir de um arquivo:
 
 | Recurso | O que você tem |
 |---|---|
+| [Espera](docs/features.md#standby) | Deixe a U1 ociosa e conectada, com as quatro cabeças estacionadas, aquecedores e luz da câmara desligados e motores liberados. Confira se o caminho está livre antes de confirmar. O Painel mostra o resfriamento e as etapas pendentes. |
 | Timelapses | A página Arquivos lista todos os vídeos que a U1 gravou, do mais novo ao mais antigo, com a imagem de capa, o nome da impressão, a data e o tamanho. **Salvar** copia o vídeo para `Downloads/u1control`; **Excluir** pergunta antes e remove o vídeo e as capas da impressora. As duas funcionam durante a impressão. |
 | Opções de impressão | Nivelamento automático da mesa, calibração de fluxo e timelapse, enviados com os comandos que o Snapmaker Orca usa. Reabastecimento automático, detecção de emaranhado, descarregar ao terminar e apagar a luz ao terminar quando o firmware oferece. |
 | Correções de G-code | Sete correções em todo fatiamento para a U1: linha da tampa superior, espera da câmara, malha 11×11 da mesa inteira, ventilador da peça desligado na sondagem, elevação na troca de ferramenta ao imprimir por objeto, contagem real de camadas e cores do arquivo. Cada uma pode ser desligada no modo Especialista. |
@@ -269,8 +270,10 @@ Inglês, português do Brasil, espanhol, alemão, chinês simplificado, polonês
 | <img src="https://raw.githubusercontent.com/bloodf/spooler/main/assets/orca-cloud/spooler-tile.png" alt="Ícone do Spooler" width="40"> | 🧵 [Spooler](https://github.com/bloodf/spooler) | Seu estoque do Spoolman dentro do OrcaSlicer, com o que resta em cada bobina. | [Instalar](https://cloud.orcaslicer.com/p/50c35dcbd6f3) |
 | <img src="https://raw.githubusercontent.com/bloodf/kobracontrol/main/assets/orca-cloud/kobracontrol-tile.png" alt="Ícone do Kobra Control" width="40"> | 🟣 [Kobra Control](https://github.com/bloodf/kobracontrol) | Controle sua impressora Anycubic pelo OrcaSlicer, na rede local ou pela Anycubic Cloud. | [Instalar](https://cloud.orcaslicer.com/p/59c786285255) |
 | <img src="assets/orca-cloud/u1control-tile.png" alt="Ícone do U1 Control" width="40"> | 🔵 **U1 Control** · você está aqui | Controle a Snapmaker U1 pelo OrcaSlicer: cabeças, câmera, arquivos. | |
+| <img src="https://raw.githubusercontent.com/bloodf/flashforgecontrol/main/assets/orca-cloud/flashforgecontrol-tile.png" alt="Ícone do Flashforge Control" width="40"> | 🟠 [Flashforge Control](https://github.com/bloodf/flashforgecontrol) | Acompanhe impressões, temperaturas e filamentos de uma Flashforge pela rede local. | [Instalar](https://cloud.orcaslicer.com/p/56f58e9e5a45) |
+| <img src="https://raw.githubusercontent.com/bloodf/crealitycontrol/main/assets/orca-cloud/crealitycontrol-tile.png" alt="Ícone do Creality Control" width="40"> | 🟢 [Creality Control](https://github.com/bloodf/crealitycontrol) | Acompanhe impressões na Creality e confira o CFS em firmwares compatíveis. | [Instalar](https://cloud.orcaslicer.com/p/5074c5e93708) |
 
-Cada plugin funciona sozinho; instalados juntos, compartilham dados onde ajuda.
+Cada plugin funciona sozinho.
 
 ## 🤝 Contribuir
 
@@ -279,6 +282,8 @@ Relatos de problemas, logs da impressora e pull requests são bem-vindos: comece
 ## 📄 Licença
 
 GPL-3.0-only. Veja [LICENSE](LICENSE).
+
+Ao redistribuir código, preserve os avisos exigidos pela licença. Identifique e date as alterações e forneça o código-fonte correspondente quando exigido. Isso também vale para adaptações com IA. Se a ideia inspirou um trabalho independente, agradeço o crédito “Inspirado no [U1 Control](https://github.com/bloodf/u1control), de bloodf”. O crédito por inspiração é voluntário. Veja [AGENTS.md](AGENTS.md).
 
 O modo Snapmaker Cloud segue os fatos de protocolo do código aberto do [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) (AGPL-3.0: a página de dispositivo e a conexão local) e do [u1-moonraker](https://github.com/Snapmaker/u1-moonraker) (GPL-3.0: a conexão de nuvem e os objetos da impressora), e da página pública de login da Snapmaker. Obrigado à Snapmaker por publicá-los. Nenhum código deles está incluído; o código de nuvem do U1 Control é próprio. O cliente MQTT vem do [Kobra Control](https://github.com/bloodf/kobracontrol) (GPL-3.0, mesmo autor).
 
