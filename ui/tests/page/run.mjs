@@ -2890,6 +2890,13 @@ for (const source of ['Files', 'Print again']) test(`${source}: a changed toolhe
   await yes();
   eq(cmds('print_file').length, 0, 'cannot confirm a different map');
   assert(toasts().includes('toolhead map'), 'explains why printing did not start');
+  await show([1, 0]);
+  await start();
+  await until(dialogOpen);
+  assert(dialogText().includes('T1→T2, T2→T1'), 'partial swapped map shown');
+  await yes();
+  eq(cmds('print_file').length, 0, 'cannot confirm an incomplete map');
+  await show([1, 0, 2, 3]);
   await start();
   await until(dialogOpen);
   assert(dialogText().includes('T1→T2, T2→T1'), 'new map shown');

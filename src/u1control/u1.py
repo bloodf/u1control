@@ -981,7 +981,7 @@ def map_left_over(view):
     print that never started. With multiACE routing U1 Control sends no map, so the job would follow that one and
     print on the wrong toolheads. Unknown (older firmware) = False."""
     table = (view or {}).get("extruder_map")
-    return isinstance(table, list) and len(table) >= 4 and list(table[:4]) != [0, 1, 2, 3]
+    return isinstance(table, list) and any(type(t) is not int or t != i for i, t in enumerate(table[:TOOLHEADS]))
 
 
 def ace_dry_command(unit, start):

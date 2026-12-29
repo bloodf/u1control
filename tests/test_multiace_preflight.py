@@ -840,6 +840,14 @@ class JobEntryBase(PreflightBase):
         self.client.print_start = lambda name: self.client.events.append(("start", name))
         self.options = {"multiace_preflight": True, "purifier": "auto"}
 
+    def partial_reset(self):
+        apply = self.client.gcode
+
+        def gcode(script):
+            apply(script)
+            self.status["print_task_config"]["extruder_map_table"] = [1, 0]
+        self.client.gcode = gcode
+
     def ignore_leveling(self):
         apply = self.client.gcode
 
@@ -898,6 +906,12 @@ class JobEntryTests(JobEntryBase):
         self.run_job()
         self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode", "start"])
         self.assertTrue(self.client.events[1][1].startswith("SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=0 MAP_EXTRUDER=0"))
+
+    def test_native_print_rejects_a_partial_swapped_map_after_reset(self):
+        self.partial_reset()
+        with self.assertRaisesRegex(self.agent.JobError, "toolhead map"):
+            self.run_job()
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
 
     def test_native_print_never_starts_when_the_map_reset_did_not_take(self):
         self.status["print_task_config"]["extruder_map_table"] = [3, 2, 1, 0] + [0] * 28
@@ -1138,6 +1152,13 @@ class BridgeEntryTests(JobEntryBase):
         lines = self.client.events[1][1].splitlines()
         self.assertEqual(lines[0], "SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=0 MAP_EXTRUDER=0")
         self.assertIn("BED_LEVEL=1", lines[-1])
+
+    def test_bridge_rejects_a_partial_swapped_map_after_reset(self):
+        self.signed()
+        self.partial_reset()
+        with self.assertRaisesRegex(self.bridge.Refused, "toolhead map"):
+            self.bridge_job(True)
+        self.assertEqual([e[0] for e in self.client.events], ["upload", "gcode"])
 
     def test_bridge_print_never_starts_when_the_map_reset_did_not_take(self):
         self.signed()

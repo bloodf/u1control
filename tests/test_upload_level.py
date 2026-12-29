@@ -617,6 +617,15 @@ class LevelingThenFilesPrint(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any(m.get("id") == rid for m in self.replies)))
         return next(m for m in self.replies if m.get("id") == rid)
 
+    def test_files_cannot_start_with_a_partial_swapped_map(self):
+        self.fake.task["extruder_map_table"] = [1, 0]
+        args = {"path": "gcodes/b.gcode", "bed_level": False}
+        self.assertIn("toolhead map", self.run_cmd(1, "print_file", args)["error"])
+        self.assertIn("toolhead map", self.run_cmd(2, "print_file", {**args, "extruder_map": [1, 0]})["error"])
+        multiace(self.fake)
+        self.assertIn("toolhead map", self.run_cmd(3, "print_file", args)["error"])
+        self.assertEqual(self.fake.order, [])
+
     def test_missing_stale_or_non_boolean_level_cannot_start(self):
         for i, value in enumerate((None, True, 0, "false")):
             args = {"path": "gcodes/b.gcode"}

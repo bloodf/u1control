@@ -218,7 +218,7 @@ export async function checkRequirements(): Promise<void> {
 /** The toolhead map the U1 holds when it is not its own, as "T1→T3, T3→T1" (the next file printed follows it), else ''. */
 export const leftMap = computed(() => {
   const m = s.status?.extruder_map;
-  if (!Array.isArray(m) || m.length < 4) return '';
+  if (!Array.isArray(m)) return '';
   return m.slice(0, 4).map((v, i) => (v === i ? '' : `T${i + 1}→T${typeof v === 'number' ? v + 1 : '?'}`)).filter(Boolean).join(', ');
 });
 /** Files > Print and Print again: asked first; a left-over toolhead map is shown in the question and, once accepted,
@@ -236,7 +236,10 @@ export async function printFile(label: string, name: string, path: string, revis
   if (answer === 'extra') { if (epoch === s.epoch) openSettings('options'); return; }   // nothing starts
   if (answer !== true) return;
   if (epoch !== s.epoch) return;
-  if (map !== leftMap.value) { tracker.notify('info', t('confirm.print.changed')); return; }
+  if (map !== leftMap.value || (confirmed && (confirmed.length < 4 || (s.status?.extruder_map?.length ?? 0) < 4))) {
+    tracker.notify('info', t('confirm.print.changed'));
+    return;
+  }
   if (typeof level !== 'boolean' || level !== s.status?.options?.bed_level) {
     tracker.notify('info', t('confirm.print.levelChanged'));
     return;
