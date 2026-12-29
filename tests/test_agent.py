@@ -455,6 +455,13 @@ class FakeJobTests(unittest.TestCase):
                 self.run_job()
         self.assertEqual(self.fake.order, [])
 
+    def test_later_comments_do_not_hide_storage_only(self):
+        with open(self.path, "a") as f:
+            f.write("\n" + agent.STORED_ONLY + "\n" + "; later comment\n" * 250)
+        with self.assertRaisesRegex(agent.JobError, "busy"):
+            self.run_job()
+        self.assertEqual(self.fake.order, [])
+
     def test_stored_only_job_cannot_be_started_by_the_agent(self):
         with open(self.path, "a") as f:
             f.write("\n" + agent.STORED_ONLY + "\n")

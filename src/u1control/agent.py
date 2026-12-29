@@ -765,7 +765,7 @@ def setup_sent_line(mapping, prefs, commands):
 def setup_sent(lines):
     """(mapping, prefs) the print setup sent for this G-code (setup_sent_line), else None. The options go through
     clean_prefs again and the map must name toolheads: a G-code comment gets nothing the print setup couldn't send."""
-    line = next((x for x in reversed(lines[-50:]) if x.startswith(SETUP_SENT)), "")
+    line = next((x for x in reversed(lines) if x.startswith(SETUP_SENT)), "")
     try:
         data = json.loads(line[len(SETUP_SENT):])
         mapping = {int(f): t for f, t in data["map"].items()}
@@ -842,12 +842,12 @@ def applied(view, mapping, prefs):
 def setup_marked(lines):
     """A partial setup must never fall back to a plain job."""
     return setup_done(lines) or any(line.startswith((SETUP_SENT, towerless_ops.HANDOFF, wave7_ops.SCHEDULE_LINE))
-                                    for line in lines[-60:])
+                                    for line in lines)
 
 
 def setup_done(lines):
     """This file passed through setup. A marker alone never authorizes a start."""
-    return any(line.strip() == SETUP_DONE for line in lines[-50:])
+    return any(line.strip() == SETUP_DONE for line in lines)
 
 
 # Last lines of G-code the print setup sent through the print bridge while it showed the U1 busy, or found it busy: the
@@ -856,7 +856,7 @@ STORED_ONLY = gcode.MARK + " stored only, not started"
 
 
 def stored_only(lines):
-    return any(line.strip() == STORED_ONLY for line in lines[-50:])
+    return any(line.strip() == STORED_ONLY for line in lines)
 
 
 def _busy_reason(view):
@@ -883,11 +883,9 @@ def refuse_running_name(view, filename):
         raise JobError(tr("the U1 is printing %s now; send it under another name or wait") % filename)
 
 
-def tail_lines(path, tail=8192):
-    with open(path, "rb") as f:
-        f.seek(0, os.SEEK_END)
-        f.seek(max(0, f.tell() - tail))
-        return f.read().decode("utf-8", "replace").splitlines()
+def tail_lines(path):
+    return bridge.metadata_lines(path, (bridge.ROUTE, bridge.PREFLIGHT, SETUP_DONE, SETUP_SENT, STORED_ONLY,
+                                        towerless_ops.HANDOFF, wave7_ops.SCHEDULE_LINE))
 
 
 def discard_setup(path, plate_index, work_dir):
@@ -897,7 +895,7 @@ def discard_setup(path, plate_index, work_dir):
         if path.lower().endswith(".3mf"):
             tmp = _copy_job(path, plate_index, work_dir)
         towerless_ops.take_handoff(tail_lines(tmp or path), work_dir)
-    except (OSError, JobError, zipfile.BadZipFile):
+    except (OSError, JobError, zipfile.BadZipFile, bridge.Refused):
         pass   # keep the original refusal
     finally:
         if tmp:

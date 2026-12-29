@@ -285,7 +285,7 @@ def schedule_line(planned):
 
 def read_schedule_line(lines):
     """The plan of a schedule_line in the G-code's tail, else None."""
-    line = next((x for x in reversed(lines[-60:]) if x.startswith(SCHEDULE_LINE)), "")
+    line = next((x for x in reversed(lines) if x.startswith(SCHEDULE_LINE)), "")
     try:
         data = json.loads(line[len(SCHEDULE_LINE):]) if line else None
     except ValueError:

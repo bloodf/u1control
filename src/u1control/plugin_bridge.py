@@ -234,7 +234,10 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         raise P.bridge.Refused(415, P.tr("The U1 print bridge needs plain G-code. Turn off “Use 3MF instead of G-code” "
                                          "in the printer preset and send again."))
     key = P.bridge_key()
-    route = P.bridge.routed_host(path, key)
+    route = P.bridge.routed_host(path, key, tail)
+    preflight = any(line.startswith(P.bridge.PREFLIGHT) for line in tail)
+    if not route and tail:   # partial, unsigned or ambiguous metadata must never select the default
+        raise P.bridge.Refused(409, P.tr(P.agent.SETUP_CHANGED))
     set_up = bool(route)
     if route.startswith(P.CLOUD_ROUTE):
         cloud = P.cloud_client(cfg) if P.cloud_chosen(cfg) else None
@@ -287,9 +290,9 @@ def _bridge_upload(path, filename, plate_index, start, cancelled=None):
         head_preflight = start and not stored and P.multiace_preflight.enabled(options, view)
         if head_preflight and prepared:
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
-        if head_preflight and set_up and not P.bridge.has_preflight(path):
+        if head_preflight and set_up and not preflight:
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.INVALID))
-        if start and P.bridge.has_preflight(path) and not head_preflight:
+        if start and preflight and not head_preflight:
             raise P.bridge.Refused(409, P.tr(P.multiace_preflight.CHANGED))
         if head_preflight and cloud is not None:   # it reads the U1's own web server
             raise P.bridge.Refused(409, P.tr(P.cloudlink.LAN_ONLY))

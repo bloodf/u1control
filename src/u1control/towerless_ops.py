@@ -216,7 +216,7 @@ def hand_off(folder, bind=None):
 def take_handoff(lines, folder, *, bound=False):
     """This changed G-code comes straight from its print setup. True once: the same file sent again is refused, whatever
     it says about a finished print setup."""
-    line = next((l for l in reversed(lines[-50:]) if l.startswith(HANDOFF)), "")
+    line = next((l for l in reversed(lines) if l.startswith(HANDOFF)), "")
     m = re.fullmatch(r"handoff-[0-9a-f]{32}", line[len(HANDOFF):].strip())
     if not m:
         return False

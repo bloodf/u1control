@@ -122,17 +122,28 @@ def route_line(host, key, scope=""):
     return "%s%s #%s" % (ROUTE, text, _route_tag(text, key))
 
 
-def routed_host(path, key, tail=4096):
-    """What a routed G-code's route line (in its last lines, signed with this key) names, else "" (not routed: the
-    default printer): "[scope]id:<route_id>" (resolve_route turns it into an address), or the address itself in a
-    file made by an earlier version."""
-    with open(path, "rb") as f:
-        f.seek(0, os.SEEK_END)
-        f.seek(max(0, f.tell() - tail))
-        lines = f.read().decode("utf-8", "replace").splitlines()
-    line = next((line[len(ROUTE):].strip() for line in reversed(lines) if line.startswith(ROUTE)), "")
-    host, _, tag = line.rpartition(" #")
-    return host if key and host and hmac.compare_digest(tag, _route_tag(host, key)) else ""
+def metadata_lines(path, prefixes):
+    """A later postprocessor can append arbitrarily many comments. Keep only bounded setup metadata."""
+    markers = tuple(p.encode() for p in prefixes)
+    lines = []
+    with open(path, "rb") as src:
+        for raw in iter(lambda: src.readline(64 * 1024), b""):
+            if raw.startswith(markers):
+                if len(lines) >= 32 or len(raw) >= 64 * 1024:
+                    raise Refused(409, tr(BAD_PREFLIGHT))
+                lines.append(raw.decode("utf-8", "replace").rstrip("\r\n"))
+    return lines
+
+
+def routed_host(path, key, lines=None):
+    """Return the unique signed route, either an opaque id or a legacy address."""
+    if lines is None:
+        lines = metadata_lines(path, (ROUTE,))
+    routes = [line[len(ROUTE):].strip() for line in lines if line.startswith(ROUTE)]
+    if len(routes) != 1:
+        return ""
+    host, _, tag = routes[0].rpartition(" #")
+    return host if key and host and tag.isascii() and hmac.compare_digest(tag, _route_tag(host, key)) else ""
 
 
 def resolve_route(routed, key, known):
@@ -165,10 +176,7 @@ def preflight_line(host, key, prefs, commands, path, mode):
 
 
 def has_preflight(path):
-    with open(path, "rb") as src:
-        src.seek(0, os.SEEK_END)
-        src.seek(max(0, src.tell() - 16 * 1024))
-        return PREFLIGHT.encode() in src.read()
+    return bool(metadata_lines(path, (PREFLIGHT,)))
 
 
 def preflight_copy(source, dest, key, host):

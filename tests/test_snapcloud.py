@@ -696,9 +696,9 @@ class CloudPrintTests(unittest.TestCase):
         self.store.update({"printers": [{"name": "Bench", "host": self.fake.host, "api_key": ""}]})
         folder = os.path.join(self.ns["_storage"](), self.ns["JOBS_DIR"])
         with open(self.path, "w", newline="") as f:
-            f.write(fakes.prepared_job(self.ns["agent"], folder, SAMPLE, self.fake.host, self.fake.status()))
-        with mock.patch.object(self.ns["bridge"], "routed_host", lambda path, key: self.fake.host), \
-                mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
+            route = self.ns["bridge"].route_line(self.fake.host, self.ns["bridge_key"]())
+            f.write(fakes.prepared_job(self.ns["agent"], folder, SAMPLE + "\n" + route, self.fake.host, self.fake.status()))
+        with mock.patch.dict(self.ns, {"cloud_client": lambda cfg: self.fail("not the cloud")}):
             self.ns["_bridge_upload"](self.path, "part.gcode", 1, True)
         self.assertEqual(self.fake.started, ["part.gcode"])
 

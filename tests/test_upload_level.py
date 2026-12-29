@@ -189,7 +189,7 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.addCleanup(fakes.unload_page, self, self.ns)
         self.ns["bridge"].DEFAULT_PORT = 0   # a free port, never the real one
         self.cap = self.ns["U1PrintSetup"]()
-        other = fakes.FakePrinter()   # the bridge serves saved printers: two, as in PrintHostMode
+        self.other = other = fakes.FakePrinter()   # the bridge serves saved printers: two, as in PrintHostMode
         self.addCleanup(other.close)
         self.ns["get_store"](self.cap).update({"printers": [{"name": "Bench", "host": self.u1.host, "api_key": ""},
                                                             {"name": "Other", "host": other.host, "api_key": ""}],
@@ -230,6 +230,48 @@ class ConfirmedWhileBusyOnTheBridge(unittest.TestCase):
         self.assertEqual(self.u1.scripts, [])
         self.assertIn("part.gcode", self.u1.uploads)
         self.assertIs(self.ns["get_store"](self.cap).effective()["prefs"]["bed_level"], True)   # saved choice kept
+
+    def test_later_comments_cannot_hide_storage_only_or_change_the_destination(self):
+        self.assertEqual(self.run_setup(True).status, "success")
+        with open(self.path, "a") as f:
+            f.write("\n; " + "x" * 9000 + "\n" + "; comment\n" * 250)
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.ns["get_store"](self.cap).update({"active_printer": self.other.host, "host": self.other.host})
+        self.assertEqual(self.orca_uploads(False)[0], 201)
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual([k for k, _ in self.u1.order], ["upload"] * 3)
+        self.assertEqual(self.other.order, [])
+
+    def test_buried_setup_does_not_fall_back_to_the_new_default(self):
+        self.assertEqual(self.run_setup(False).status, "success")
+        with open(self.path, "a") as f:
+            f.write("\n" + "; later postprocessor comment follows\n" * 250)
+        self.ns["get_store"](self.cap).update({"active_printer": self.other.host, "host": self.other.host})
+        self.assertEqual(self.orca_uploads(True)[0], 409)
+        self.assertEqual(self.other.order, [])
+        self.assertEqual(self.u1.started, [])
+
+    def test_missing_route_on_prepared_job_never_selects_the_default(self):
+        self.assertEqual(self.run_setup(False).status, "success")
+        self.ns["get_store"](self.cap).update({"active_printer": self.other.host, "host": self.other.host})
+        path = Path(self.path)
+        path.write_text(path.read_text().replace(self.ns["bridge"].route_line(self.u1.host, self.key), ""))
+        for start in (True, False):
+            self.assertEqual(self.orca_uploads(start)[0], 409)
+        self.assertEqual((self.u1.order, self.other.order), ([], []))
+
+    def test_storage_only_needs_one_valid_route(self):
+        self.assertEqual(self.run_setup(True).status, "success")
+        body = Path(self.path).read_text()
+        bridge = self.ns["bridge"]
+        route = bridge.route_line(self.u1.host, self.key)
+        self.assertIn(route, body)
+        for replacement in ("", route + "x", route + "\n" + bridge.route_line(self.other.host, self.key)):
+            Path(self.path).write_text(body.replace(route, replacement))
+            for start in (True, False):
+                with self.subTest(route=replacement, start=start):
+                    self.assertEqual(self.orca_uploads(start)[0], 409)
+        self.assertEqual((self.u1.order, self.other.order), ([], []))
 
     def test_busy_resend_stays_stored_when_free_again(self):
         self.assertEqual(self.run_setup(shown_busy=False).status, "success")
