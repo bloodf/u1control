@@ -64,8 +64,10 @@ def eligibility(status, *, settling=False):
         return "unknown", None, None
 
     ace = status.get("ace")
-    if ace is not None and u1._dict(ace).get("swap_in_progress") is not False:
-        return "busy", None, None
+    ace_dict = u1._dict(ace) if ace is not None else None
+    if ace_dict and any(value is not None for value in ace_dict.values()):
+        if ace_dict.get("swap_in_progress") is not False:
+            return "busy", None, None
     for side, indexes in (("left", (0, 1)), ("right", (2, 3))):
         feeds = u1._dict(status.get("filament_feed " + side))
         for index in indexes:
