@@ -3,7 +3,7 @@ import * as bridge from '../core/bridge';
 import { message } from '../core/tracker';
 import { t, onClockPref, onLangPref } from '../core/i18n';
 import { onThemePref } from '../core/theme';
-import { hello, onConfig, onProjectOpened, onRfid, s, tracker } from './store';
+import { hello, onConfig, onRfid, s, tracker } from './store';
 import type { Config, Status } from './types';
 
 // Settings form: a config message from the plugin never wipes values the user is still editing; "Saved" only
@@ -18,8 +18,8 @@ let rfidAuto = false;
 let projectAuto = false;
 
 // project_auto_sync: the toolheads go to the project's filaments by themselves (as "Apply to project filaments")
-// when a project opens, when the tab first sees the toolheads and whenever what a toolhead holds changes. Changes
-// that come together (a tag read, then the spool written to the head) give one sync.
+// when the tab first sees the toolheads and whenever what a toolhead holds changes; changes that come together (a
+// tag read, then the spool written to the head) give one sync. A project's opening is the plugin's (it needs no tab).
 export const PROJECT_SYNC_DELAY_MS = 1500;
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
 /** What each toolhead holds, as the project would get it; '' before the first status. */
@@ -127,6 +127,5 @@ export function installSettings(): () => void {
     seen = key;
     if (projectAuto) scheduleProjectSync();
   }, { immediate: true });
-  const d = onProjectOpened(() => { if (projectAuto && headsKey(s.status)) scheduleProjectSync(); });
-  return () => { a(); b(); c(); d(); clearTimeout(syncTimer); };
+  return () => { a(); b(); c(); clearTimeout(syncTimer); };
 }

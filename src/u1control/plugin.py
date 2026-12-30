@@ -55,6 +55,7 @@ from service import Service, Target
 VERSION = "0.0.0-dev"
 
 _service = None
+PROJECT_SYNC_WAIT = 20   # seconds: project_auto_sync's first status of the U1 when a project opens
 _service_lock = threading.Lock()
 _mcp = None   # mcp_ops.Ops once OrcaSlicer 2.6+ took U1 Control's operations for its MCP server
 _link = None             # peers.SpoolerLink while the plugin is loaded (U1ControlPage.on_load .. on_unload)
@@ -796,35 +797,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
                 svc.submit(data.get("id"), data.get("cmd"), data.get("args") or {},
                            gen if isinstance(gen, int) and not isinstance(gen, bool) else None)
             elif kind == "sync_project":
-                rid = data.get("id")
-
-                def say(text, done=0, problems=0, tone="error"):
-                    # The header button asks with an id and waits for this answer (busy state, tone); the RFID
-                    # auto-sync posts without one and gets a notice.
-                    if rid is None:
-                        self._post({"type": "notice", "text": text})
-                    else:
-                        self._post({"type": "reply", "id": rid,
-                                           "result": {"text": text, "done": done, "problems": problems, "tone": tone}})
-                view = svc.last_view
-                if data.get("auto") and spooler_keeping_slots():
-                    say(tr("Spooler is keeping slots synced"), tone="info")
-                elif not view:
-                    say(tr("No printer status yet; try again in a moment."), problems=1)
-                else:
-                    overrides = migrated_overrides(self._settings())
-
-                    def job():
-                        try:
-                            done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc),
-                                                           **ace_arg(view))
-                            text, tone = sync_result(done, problems)
-                            say(text, len(done), len(problems), tone)
-                        except Exception as e:
-                            log("project sync failed: %r" % e)
-                            say(tr("Couldn't update the project filaments"), problems=1)
-                    if not self._background(job):
-                        say(tr("Another preset update is running; try again in a moment."), problems=1)
+                self._sync_project(svc, data.get("id"), bool(data.get("auto")))
             elif kind in ("preset_matches", "preset_pick"):   # toolhead cards: each head's preset, why, and Change
                 if browser and _queue_on_main is None:   # the presets are read on the UI thread: no way there
                     raise TabOnly()
@@ -1215,6 +1188,66 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             self._post({"type": "selection_changed"})   # the page says hello again (the new address) and gets the rest
         threading.Thread(target=job, name="u1control-accept-move", daemon=True).start()
 
+    def _sync_project(self, svc, rid=None, auto=False):
+        """Apply to project filaments: each loaded toolhead's preset and colour into the project (sync_project), on a
+        plugin thread. rid: the header button's request, answered with a reply; None (the automatic ones) gets a
+        notice."""
+        def say(text, done=0, problems=0, tone="error"):
+            if rid is None:
+                self._post({"type": "notice", "text": text})
+            else:
+                self._post({"type": "reply", "id": rid,
+                            "result": {"text": text, "done": done, "problems": problems, "tone": tone}})
+        view = svc.last_view
+        if auto and spooler_keeping_slots():
+            say(tr("Spooler is keeping slots synced"), tone="info")
+        elif not view:
+            say(tr("No printer status yet; try again in a moment."), problems=1)
+        else:
+            overrides = migrated_overrides(self._settings())
+
+            def job():
+                try:
+                    done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc),
+                                                  **ace_arg(view))
+                    text, tone = sync_result(done, problems)
+                    say(text, len(done), len(problems), tone)
+                except Exception as e:
+                    log("project sync failed: %r" % e)
+                    say(tr("Couldn't update the project filaments"), problems=1)
+            if not self._background(job):
+                say(tr("Another preset update is running; try again in a moment."), problems=1)
+
+    def _project_opened(self):
+        """project_auto_sync: a project was opened. The toolheads go to its filaments even when the tab was never
+        opened: the service is pointed at the selected U1 and read once (it reads the bound spools too), then the
+        same sync as the header button runs. With the tab open its status is already there."""
+        if not self._settings().effective().get("project_auto_sync"):
+            return
+        svc = service(self._post)
+
+        def run():
+            try:
+                if svc.last_view is None:
+                    self._select(svc)
+                    svc.touch(page="tab")
+                    svc.submit(None, "connect", {})
+                deadline = time.monotonic() + PROJECT_SYNC_WAIT
+                while svc.last_view is None and time.monotonic() < deadline:
+                    svc.touch(page="tab")   # keeps the service reading until the first status
+                    time.sleep(0.5)
+                if svc.last_view is None:
+                    log("project sync on opening: no status from the U1 in %d s" % PROJECT_SYNC_WAIT)
+                    return
+                spools_by = time.monotonic() + 5   # the bound spools (Spoolman) come just after the first status
+                while not svc.spools and svc.bindings and time.monotonic() < spools_by:
+                    time.sleep(0.5)
+                log("project sync on opening")
+                self._sync_project(svc, None, True)
+            except Exception as e:   # no U1 selected, no address: nothing to apply
+                log("project sync on opening skipped: %s" % e)
+        threading.Thread(target=run, name="u1control-project-sync", daemon=True).start()
+
     def _select(self, svc):
         """Point the service at the selected U1; when there is none, stop controlling the previous one."""
         try:
@@ -1372,7 +1405,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         if (event == orca.LifecycleEvent.PresetSelected and kind in ("print", "process", "printer")) or opened:
             self._auto_pipeline()
         if opened:
-            self._post({"type": "project_opened"})   # the tab applies its toolheads when project_auto_sync is on
+            self._project_opened()
 
     def on_load(self):
         # OrcaSlicer calls this when the plugin loads, whether or not the tab is enabled or shown.

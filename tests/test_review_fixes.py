@@ -641,16 +641,24 @@ class PluginFixTests(unittest.TestCase):
         self.assertEqual(callers[0].name, "u1control-presets")
 
 
-    def test_project_opened_reaches_the_tab(self):
-        # project_auto_sync is the tab's: the plugin only tells it a project opened (and never for a preset choice)
+    def test_project_opened_applies_the_toolheads_when_asked(self):
+        # project_auto_sync: on a project's opening the plugin itself runs the header button's sync (no tab needed)
         orca, ns = self.load()
         page = ns["U1ControlPage"]()
-        page.on_lifecycle_event(orca.LifecycleEvent.ProjectOpened, type("C", (), {"msg": ""})())
-        self.assertIn({"type": "project_opened"}, getattr(page, "posted", []))
-        page.posted = []
+        calls, done = [], threading.Event()
+        page._sync_project = lambda svc, rid=None, auto=False: (calls.append((rid, auto)), done.set())
+        svc = type("S", (), {"last_view": {"heads": []}, "spools": [], "bindings": {}})()
+        ns["service"] = lambda publish=None: svc
+        opened = orca.LifecycleEvent.ProjectOpened
+        page.on_lifecycle_event(opened, type("C", (), {"msg": ""})())
+        self.assertFalse(done.wait(0.5), "off by default: nothing")
+        page._settings().update({"mode": "expert", "project_auto_sync": True})
+        page.on_lifecycle_event(opened, type("C", (), {"msg": ""})())
+        self.assertTrue(done.wait(5))
+        self.assertEqual(calls, [(None, True)])
+        done.clear()
         page.on_lifecycle_event(orca.LifecycleEvent.PresetSelected, type("C", (), {"msg": "filament"})())
-        self.assertNotIn({"type": "project_opened"}, page.posted)
-
+        self.assertFalse(done.wait(0.5), "a preset choice is no opening")
 
 if __name__ == "__main__":
     unittest.main()
