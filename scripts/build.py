@@ -79,9 +79,9 @@ def compact_translations(sources):
                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
                     and isinstance(node.targets[0], ast.Name) and node.targets[0].id == lang)
 
-    # PL, CS and RU start with the same base texts, in different orders. PL.update adds more later.
+    # PL, CS, RU and FR start with the same base texts, in different orders. PL.update adds more later.
     keys = tuple(ast.literal_eval(catalog("i18n_text_pl", "PL").value))
-    for lang in ("CS", "RU"):
+    for lang in ("CS", "RU", "FR"):
         name = "i18n_text_" + lang.lower()
         node = catalog(name, lang)
         texts = ast.literal_eval(node.value)

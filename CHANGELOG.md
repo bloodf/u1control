@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.50.0] - 2026-12-31
+
+### Added
+- **Apply toolheads to project filaments automatically** (Settings > Mode, Expert; `project_auto_sync`). When it's
+  on, the toolheads go to the project's filaments by themselves, the same as **Apply to project filaments**: when a
+  project opens (the U1 Control tab doesn't have to be open), when the tab first sees the toolheads, and whenever what
+  a toolhead holds changes, with or without an RFID tag. Changes that come together, like a tag read followed by the
+  spool written to the head, give one sync. It overwrites the project's filament presets and colours, so it's off by
+  default, in Automagic too; the setting's help says so. From @xtronets (#310).
+
+### Changed
+- An automatic sync (this one, or **Apply RFID tags to project filaments**) only applies a complete reading of the
+  toolheads; on a project's opening, one read from the selected U1 after it opened. A status without the toolheads' filament records
+  (`print_task_config`) doesn't end the wait. After waiting for another preset update and for OrcaSlicer's answer
+  about Spooler's "Keep Slots Synced", the opening's sync checks the project, the U1, the setting and the latest
+  complete reading again. Every automatic sync checks its setting and the U1 (on an opening, the project too) once
+  more after reading the presets and the project's filaments, just before the first write; otherwise it writes
+  nothing. The tab's automatic syncs run only while their own setting is on in the plugin, so one sent with an older
+  config writes nothing. An automatic sync asks again before every write and stops as soon as the project changes (or
+  its setting, the U1 or the plugin changes), during its reads or between two filament slots. A change of project is
+  OrcaSlicer's ProjectOpened, and also its ProjectClosed and NewProject, so a new project, a silent load or a
+  published 3MF, which open no project event of their own, stop it as well. Every wait is bounded. (#310)
+- **Apply to project filaments** (the header button) also stops once the project changes during its sync: if that
+  happens before its first write it says nothing was set and to sync again, and nothing lands in the new project. Its
+  other checks, its answer and its 120-second wait are unchanged; it still needs neither the setting nor the U1 check.
+  The Plugins menu's **Sync U1 toolheads to project filaments** is unchanged. (#310)
+- Remaining risk, stated plainly: OrcaSlicer offers plugins no way to tie a preset write to one project, so a write it
+  had already been handed when the project changed (a check passed, then its UI thread replaced the project before it
+  ran the write) can still land in the new project, and with a colour or slot add still queued from an earlier call
+  (below) more than one write already handed over can land there or finish after the stop. U1 Control now asks again
+  once OrcaSlicer has answered (or raised), writes nothing more, and names the filament it stopped at and asks to
+  check all the project's filaments, starting with that one, on the page and as an OrcaSlicer notification so it is
+  seen without the tab; it names the project's change as the
+  cause only after a project event, never after the plugin unloaded (then nothing is said). Leaving an untitled
+  project with no objects sends no ProjectClosed, so a load, a silent load or a published 3MF from it can replace the
+  project with no event at all. For that, every sync of the tab or of an opening also reads the project's filaments
+  (each slot's preset and colour, and how many) again on OrcaSlicer's UI thread before and after each write: a change
+  its own writes don't make, or a read that fails (OrcaSlicer busy, for example), stops it the same way, and so does a
+  filament changed by hand during the sync. Once a write has been handed to OrcaSlicer, such a stop, between two
+  writes too, names the filament of the last write handed over: it may be partly set (its preset but not yet its
+  colour, for example) or set in the project now open, so the warning says the project's filaments changed or
+  couldn't be read again and to check all the filaments of the project now open, starting with that one, never that
+  another project opened.
+  U1 Control neither undoes that write nor tries again. Before the first write such a stop writes nothing and says
+  nothing in an automatic sync; the header button says it couldn't confirm the project's filaments, changed nothing
+  and to check them and sync again (that the project changed only after a project event). A project whose filaments
+  are the same as the first one's at that moment can't be told apart, and a change before the sync reads the project
+  is a sync of the new one. A colour or slot add OrcaSlicer answered "running" or "blocked_by_dialog" for (its reply
+  time ran out and the sync doesn't wait for the job) counts as handed over until the sync ends: if the project, the
+  setting or the U1 changes before a later call, a stop names it (the last one, if several are queued) the same way
+  (the project's change as the cause only after a project event), never "nothing was set" or silence, and the
+  filament check takes its change as the sync's own whenever it lands. A stop during a later call, or seen by the
+  filament check after one, names that later call's filament instead, while the queued one can still finish, in the
+  project now open too: the warning names one filament, not every write at risk, so it always asks to check them all.
+  There is no atomicity: writes already handed over aren't grouped, undone or tied to one project.
+  OrcaSlicer's public API has no thread-safe project identity to check instead (`project_path` is UI-thread only,
+  empty until saved and set together with ProjectOpened). (#310)
+- The French texts of the plugin ship in the wheel without a second copy of their English keys, as the Czech and
+  Russian ones already did; every text stays the same.
+
+Hardware limits: tested with simulated printers only.
+
 ## [0.49.2] - 2026-12-31
 
 ### Fixed

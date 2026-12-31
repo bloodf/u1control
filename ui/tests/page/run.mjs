@@ -4167,6 +4167,43 @@ test('requirements: no Spoolman turns stock links off with the reason', `
   assert(stockRows().every(b => !b.disabled) && !byTest('stock-why'), 'Spoolman set: links on again');
 `);
 
+test('project_auto_sync: the toolheads go to the project when the tab first sees them and when a head changes', `
+  const syncs = () => sent().filter(x => x.type === 'sync_project');
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const FULL = extra => VIEW({heads_read: true, ...extra});
+  await connect();
+  await post({type: 'config', mode: 'expert', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'expert', project_auto_sync: true, rfid_auto_sync: true}});
+  const partial = VIEW({heads_read: false}); partial.heads = partial.heads.map(h => ({...h, loaded: false}));
+  await post({type: 'status', data: partial});
+  await wait(1800);
+  eq(syncs().length, 0, 'a read without the records of the heads is no toolhead change');
+  await post({type: 'status', data: FULL()});
+  await until(() => syncs().length === 1, 'the first toolheads seen: one sync');
+  eq([syncs()[0].auto, syncs()[0].id], ['project', undefined], 'an automatic one of project_auto_sync (the plugin says the result as a notice)');
+  await post({type: 'status', data: FULL({progress: 3})});
+  await post({type: 'status', data: partial});
+  await post({type: 'status', data: FULL({progress: 4})});
+  await wait(1800);
+  eq(syncs().length, 1, 'the same toolheads again, a partial read between: nothing');
+  const changed = FULL(); changed.heads[2] = head('PETG', {index: 2});
+  await post({type: 'status', data: changed});
+  await post({type: 'rfid', heads: [2], tags: [null, null, {type: 'PETG'}, null]});
+  await until(() => syncs().length === 2, 'a head changed (and its tag read): one sync');
+  await wait(1800);
+  eq(syncs().length, 2, 'the tag read gave no second one');
+  const pending = FULL(); pending.heads[0] = head('TPU', {index: 0});
+  await post({type: 'status', data: pending});
+  await post({type: 'config', mode: 'expert', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'expert', project_auto_sync: false, rfid_auto_sync: false}});
+  await wait(1800);
+  eq(syncs().length, 2, 'turned off before the debounce ends: the pending sync is dropped');
+  const other = FULL(); other.heads[1] = head('ABS', {index: 1});
+  await post({type: 'status', data: other});
+  await wait(1800);
+  eq(syncs().length, 2, 'off: nothing by itself');
+`);
+
 test('Apply to project filaments: busy until the plugin answers, then says what it applied or why not', `
   await connect();
   await post({type: 'status', data: VIEW()});

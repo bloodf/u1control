@@ -466,4 +466,20 @@ FR = {
     'it needs 0.4 mm nozzles on every toolhead': 'il faut des buses de 0,4 mm sur toutes les têtes d’impression',
     'its layout is not one this feature knows': 'sa disposition n’est pas connue de cette fonction',
     'the result did not pass the safety check': 'le résultat n’a pas passé le contrôle de sécurité',
+    'The project changed while U1 Control was setting filament %d: check all the filaments of the project now open, starting with that one.':
+        'Le projet a changé pendant que U1 Control réglait le filament %d\xa0: vérifiez tous les filaments du projet ouvert maintenant, à commencer par celui-ci.',
+    'The project changed while U1 Control was adding a filament slot: check the filaments of the project now open.':
+        'Le projet a changé pendant que U1 Control ajoutait un emplacement de filament\xa0: vérifiez les filaments du projet ouvert maintenant.',
+    "U1 Control stopped while setting filament %d, as the setting or the U1 changed: check all the project's filaments, starting with that one.":
+        'U1 Control s’est arrêté pendant le réglage du filament %d, car le réglage ou la U1 a changé\xa0: vérifiez tous les filaments du projet, à commencer par celui-ci.',
+    "U1 Control stopped while adding a filament slot, as the setting or the U1 changed: check the project's filaments.":
+        'U1 Control s’est arrêté pendant l’ajout d’un emplacement de filament, car le réglage ou la U1 a changé\xa0: vérifiez les filaments du projet.',
+    "U1 Control stopped while setting filament %d, as the project's filaments changed or couldn't be read again: that filament may be partly set; check all the filaments of the project now open, starting with it.":
+        'U1 Control s’est arrêté pendant le réglage du filament %d, car les filaments du projet ont changé ou n’ont pas pu être relus\xa0: ce filament n’est peut-être réglé qu’en partie\xa0; vérifiez tous les filaments du projet ouvert maintenant, à commencer par celui-ci.',
+    "U1 Control stopped while adding a filament slot, as the project's filaments changed or couldn't be read again: check the filaments of the project now open.":
+        'U1 Control s’est arrêté pendant l’ajout d’un emplacement de filament, car les filaments du projet ont changé ou n’ont pas pu être relus\xa0: vérifiez les filaments du projet ouvert maintenant.',
+    'The project changed during the sync, so nothing was set in it; sync again.':
+        'Le projet a changé pendant la synchronisation, donc rien n’y a été réglé\xa0; synchronisez à nouveau.',
+    "The sync couldn't confirm the project's filaments, so it changed nothing; check them and sync again.":
+        'La synchronisation n’a pas pu confirmer les filaments du projet, donc elle n’a rien modifié\xa0; vérifiez-les et synchronisez à nouveau.',
 }
