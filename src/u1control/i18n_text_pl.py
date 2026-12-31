@@ -130,6 +130,7 @@ PL = {
     "camera returned no image": "kamera nie zwróciła obrazu",
     "no recent camera picture: start the camera first": "brak aktualnego zdjęcia z kamery: najpierw uruchom kamerę",
     "remote screen is off: turn on Remote Screen in Settings > Firmware": "zdalny ekran jest wyłączony: włącz Remote Screen w Ustawienia > Firmware",
+    "T%d now uses Spoolman spool %s. The toolhead was not written and keeps its pressure advance; pick the spool on its card to write it.": "T%d używa teraz szpuli Spoolmana %s. Głowica nie została zapisana i zachowuje pressure advance; aby ją zapisać, wybierz szpulę na jej karcie.",
     "T%d now uses Spoolman spool %s": "T%d używa teraz szpuli Spoolmana %s",
     "T%d now shows that filament, but Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman": "T%d pokazuje teraz ten filament, ale Spoolman nie zapisał szpuli %s w T%d (%s); przypisania wczytano ponownie ze Spoolmana",
     "Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman": "Spoolman nie zapisał szpuli %s w T%d (%s); przypisania wczytano ponownie ze Spoolmana",

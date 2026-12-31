@@ -442,7 +442,7 @@ class ServiceOverCloudTests(GatewayCase):
         view["heads"] = [dict(h) for h in view["heads"]]
         view["heads"][0].update(colour="#123456", type="PETG", vendor="Other", loaded=True, official=False)
         view["rfid"] = [None] * len(view["heads"])
-        view.update(state="idle", machine_state="IDLE", busy=False)
+        view.update(state="idle", machine_state="IDLE", busy=False, heads_read=True)   # read-only is what stops it
         with mock.patch.object(self.svc, "cmd_spools") as spools, mock.patch.object(self.svc, "_bind") as bind:
             self.svc._spoolman_follow(view, self.svc.generation)
         spools.assert_not_called()

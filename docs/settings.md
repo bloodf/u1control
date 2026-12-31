@@ -23,9 +23,9 @@ plugin uses the same file. Change them on the **Settings** page of the U1 Contro
 | Recolour file metadata | `recolour_metadata` | on | on / off | Shows the assigned heads' colours in the printer's file list. |
 | Remember print options | `remember_print_options` | on | on / off | Reuse the options chosen in the pop-up. |
 | Apply RFID tags to project filaments | `rfid_auto_sync` | on | on / off | When a toolhead reads a new tag. |
-| Bind a spool when a toolhead changes | `spoolman_auto` | on | on / off | Picks the closest Spoolman spool. |
+| Bind a spool when a toolhead changes | `spoolman_auto` | on | on / off | Picks the closest Spoolman spool. On stock firmware the link is made in Spoolman only and the head is not written, so it keeps its pressure advance; pick the spool on the head's card to write it. A status that misses a head's filament record, or a head whose filament presence alone changes, is not a filament change. |
 | Report filament use to Spoolman | `spoolman_report_usage` | on | on / off | Deducts each head's grams when a print finishes. |
-| Write the bound spool to the toolhead | `spoolman_write_printer` | on | on / off | Sends the spool's vendor, material and colour to the head. A coaxial multi-colour spool (2 to 5 colours) gets every colour on stock firmware unless the link is forced. The firmware resets the head's pressure advance on each write, so a manual link asks first, and a head that already shows the spool is not written again. |
+| Write the bound spool to the toolhead | `spoolman_write_printer` | on | on / off | Sends the spool's vendor, material and colour to the head. A coaxial multi-colour spool (2 to 5 colours) gets every colour on stock firmware unless the link is forced. The firmware resets the head's pressure advance on each write, so a manual link asks first, and a head that already shows the spool is not written again. Automatic links never write a stock head. |
 | Print option: auto bed leveling | `bed_level` | on | on / off | Default for the print setup. |
 | Print option: flow calibration | `flow_calibrate` | on | on / off | Default for the print setup. |
 | Print option: time-lapse | `time_lapse_camera` | off | on / off | Default for the print setup. |

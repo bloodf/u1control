@@ -87,11 +87,13 @@ function startEdit() {
 }
 async function saveEdit() {
   if (guidedWhy.value) return;
-  if (tagged.value && !await ask({ title: t('edit.title', { n }),
+  // Every filament write resets the head's pressure advance (#313); the tag question already says it resets calibration.
+  if (!await ask(tagged.value ? { title: t('edit.title', { n }),
     text: t('confirm.overwrite.text', { n, kind: head.value?.official ? t('edit.official') : t('edit.tagged') }),
-    yes: t('confirm.overwrite.yes'), no: t('common.goBack'), danger: true })) return;
+    yes: t('confirm.overwrite.yes'), no: t('common.goBack'), danger: true }
+    : { title: t('edit.title', { n }), text: t('confirm.edit.pa', { n }), yes: t('common.save'), no: t('common.goBack') })) return;
   const r = await run({ key: `edit:${i}`, label: t('act.setFilament', { n }), cmd: 'set_filament', timeoutMs: 60000,
-    args: { head: i, vendor: form.vendor, type: form.type, sub_type: form.sub, colour: form.colour, force: tagged.value }, okText: t('ok.setFilament', { n }) });
+    args: { head: i, vendor: form.vendor, type: form.type, sub_type: form.sub, colour: form.colour, force: tagged.value, reset_pa: true }, okText: t('ok.setFilament', { n }) });
   if (r.ok) editing.value = false;
 }
 
@@ -147,8 +149,8 @@ function onPick(id: number | string | null) {
   closePick();
   void choose(id == null ? null : Number(id));
 }
+// Picking the linked spool again asks to write it: an automatic link leaves the head unwritten (#313).
 async function choose(id: number | null) {
-  if (id === bound.value) return;
   const epoch = s.epoch;
   if (!id) {
     const was = bound.value;

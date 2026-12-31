@@ -158,11 +158,17 @@ test('editing a tagged head asks before FORCE', `
   eq(cmds('set_filament'), [], 'cancel writes nothing');
   await click(btn('Save', q('.hc-form')));
   await yes();
-  eq(cmds('set_filament')[0].args.force, true, 'FORCE only after confirming');
+  eq([cmds('set_filament')[0].args.force, cmds('set_filament')[0].args.reset_pa], [true, true], 'FORCE only after confirming');
   await click(q('[data-edit="2"]'));
   await click(btn('Save', qa('.hc-form').find(f => text(f).includes('T3'))));
-  assert(!dialogOpen(), 'untagged head: no question');
-  eq(cmds('set_filament')[1].args.force, false, 'untagged head: no FORCE');
+  await until(dialogOpen, 'untagged head: asks about the pressure advance reset (#313)');
+  assert(dialogText().includes('pressure advance') && !dialogText().includes('RFID'), 'the reset, no tag question: ' + dialogText());
+  await no();
+  eq(cmds('set_filament').length, 1, 'Go back writes nothing');
+  await click(btn('Save', qa('.hc-form').find(f => text(f).includes('T3'))));
+  await yes();
+  await until(() => cmds('set_filament').length === 2, 'sent after yes');
+  eq([cmds('set_filament')[1].args.force, cmds('set_filament')[1].args.reset_pa], [false, true], 'untagged head: no FORCE, the confirmed reset');
 `);
 
 test('Edit: a head type outside the 14 offered is shown and kept (U1-062)', `
@@ -172,6 +178,7 @@ test('Edit: a head type outside the 14 offered is shown and kept (U1-062)', `
   await click(q('[data-edit="0"]'));
   assert(text(q('.hc-form')).includes('PPS'), 'the head type shown: ' + text(q('.hc-form')));
   await click(btn('Save', q('.hc-form')));
+  await yes();
   await until(() => cmds('set_filament').length, 'saved');
   eq(cmds('set_filament')[0].args.type, 'PPS', 'and kept');
 `);
@@ -299,6 +306,8 @@ test('toolhead card: weight said once, pressure advance spelled out, Edit and Re
   await type(q('[data-hex="0"]'), '#12'); await settle();
   eq(q('#e0-c').value, '#abcdef', 'half a code changes nothing');
   await click(btn('Save', q('.hc-form')));
+  await yes();
+  await until(() => cmds('set_filament').length, 'saved');
   eq(cmds('set_filament')[0].args.colour, '#abcdef', 'saved as #rrggbb, as before');
 `);
 
@@ -661,6 +670,27 @@ test('spool chooser: colour first; search is fuzzy over brand and name; an ID on
   eq(cmds('bind_spool').length + cmds('unbind_spool').length, 0, 'nothing is bound or unbound while searching');
   await press('Escape'); await settle();
   assert(!panel(), 'Escape closes the picker');
+`);
+
+test('spool chooser: picking the linked spool again asks before it writes the head (#313)', `
+  await connect();
+  await post({type: 'status', data: VIEW()});
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  const SPOOL = {id: 7, name: 'Matte Black', vendor: 'Prusament', material: 'PLA', colour: '#111111', colours: [], remaining: 500, initial: 1000};
+  await reply(last('cmd', 'spools'), {spools: [SPOOL], bindings: {'0': 7}, via: 'direct'});
+  await settle();
+  await click(q('[data-pick="0"]'));
+  await until(() => q('[data-pick-panel="0"] [data-colour="#111111"]'), 'the picker opens');
+  await click(q('[data-pick-panel="0"] [data-colour="#111111"]'));   // the spool an automatic link left unwritten
+  await until(dialogOpen, 'link question for the linked spool');
+  assert(dialogText().includes('pressure advance'), 'the reset is said first: ' + dialogText());
+  await no();
+  eq(cmds('bind_spool'), [], 'Go back writes nothing');
+  await click(q('[data-pick="0"]'));
+  await until(() => q('[data-pick-panel="0"] [data-colour="#111111"]'), 'the picker opens again');
+  await click(q('[data-pick-panel="0"] [data-colour="#111111"]'));
+  await yes();
+  eq(cmds('bind_spool').map(m => m.args), [{head: 0, spool_id: 7, force: false, reset_pa: true}], 'one confirmed write of the same spool');
 `);
 
 test('spool chooser: the saved list shows before Spoolman answers; a pick shows at once and comes back when refused', `
@@ -1273,6 +1303,7 @@ test('setup: Heads settings show and keep a head type outside the 14 offered (U1
   await reply(last('cmd', 'spools'), {spools: [], bindings: {}});
   assert(text(q('[data-head="0"]')).includes('PPS'), 'shown: ' + text(q('[data-head="0"]')));
   await click(q('[data-head="0"] button[type="submit"]'));
+  await yes();
   await until(() => cmds('set_filament').length, 'saved');
   eq(cmds('set_filament')[0].args.type, 'PPS', 'kept');
 `, { mode: 'setup', data: {...SETUP_FULL, heads: SETUP_FULL.heads.map(h => (h.index === 0 ? {...h, type: 'PPS'} : h))} });
@@ -1292,9 +1323,13 @@ test('setup: Heads settings ask before overwriting a tagged spool; a set fan spe
   await yes();
   await until(() => cmds('set_filament').length, 'sent after yes');
   eq(cmds('set_filament')[0].args.force, true, 'force only after the confirmation');
-  await click(q('[data-head="0"] button[type="submit"]'));     // not tagged: no question, no force
+  await click(q('[data-head="0"] button[type="submit"]'));     // not tagged: the pressure advance question, no force
+  await until(dialogOpen, 'asks about the pressure advance reset (#313)');
+  assert(dialogText().includes('pressure advance'), 'says the reset: ' + dialogText());
+  eq(cmds('set_filament').length, 1, 'nothing sent before the answer');
+  await yes();
   await until(() => cmds('set_filament').length === 2, 'second save');
-  eq(cmds('set_filament')[1].args.force, false, 'no force');
+  eq([cmds('set_filament')[1].args.force, cmds('set_filament')[1].args.reset_pa], [false, true], 'no force, the confirmed reset');
   await click(q('[data-head="2"] button[type="submit"]'));     // an RFID tag the head read: asks too
   await until(dialogOpen, 'asks for a read tag');
   await yes();

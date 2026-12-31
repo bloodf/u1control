@@ -679,7 +679,10 @@ class BusyAndTagTests(unittest.TestCase):
         with self.assertRaises(PrinterError):
             self.svc.cmd_bind_spool(1, 7, reset_pa=True)     # confirmed as untagged, but a tag arrived since
         self.assertEqual(self.fake.scripts, [])
-        self.svc.cmd_set_filament(1, "Generic", "PLA", "#FFFFFF", force=True)
+        with self.assertRaisesRegex(PrinterError, "pressure advance"):   # the edit's reset must be confirmed too (#313)
+            self.svc.cmd_set_filament(1, "Generic", "PLA", "#FFFFFF", force=True)
+        self.assertEqual(self.fake.scripts, [])
+        self.svc.cmd_set_filament(1, "Generic", "PLA", "#FFFFFF", force=True, reset_pa=True)
         self.assertTrue(self.fake.scripts[-1].endswith("FORCE=1"))
 
     def test_unload_when_done_says_where_to_set_it(self):

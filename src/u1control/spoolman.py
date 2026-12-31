@@ -435,7 +435,8 @@ def bindings_from_locations(spools, printer_name, others=()):
 
 
 def head_changed(old, new):
-    keys = ("type", "colour", "vendor", "loaded")
+    """The head's filament record changed. filament_exist alone (it can flicker) is no change (#313)."""
+    keys = ("type", "colour", "vendor")
     return any((old or {}).get(k) != (new or {}).get(k) for k in keys)
 
 

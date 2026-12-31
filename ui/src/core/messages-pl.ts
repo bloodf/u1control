@@ -340,6 +340,7 @@ export const pl: Record<PolishKey, string> = {
   'confirm.bind.text': 'Zapisać szpulę {spool} do T{n}?',
   'confirm.bind.force': 'T{n} ma szpulę z tagiem RFID / oryginalną. Przypisanie szpuli {spool} nadpisze dane tagu i zresetuje kalibrację przepływu. Kontynuować?',
   'confirm.bind.pa': 'Jeśli T{n} nie pokazuje już tej szpuli, zapis resetuje pressure advance T{n} do domyślnej wartości firmware.',
+  'confirm.edit.pa': 'Zapisanie zapisze T{n} i zresetuje pressure advance T{n} do domyślnej wartości firmware.',
   'confirm.bind.yes': 'Przypisz do T{n}',
   'confirm.unbind.text': 'Odpiąć szpulę {spool} od T{n}?',
   'confirm.unbind.yes': 'Odepnij',

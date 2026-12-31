@@ -340,6 +340,7 @@ export const cs: Record<CzechKey, string> = {
   'confirm.bind.text': 'Zapsat cívku {spool} do T{n}?',
   'confirm.bind.force': 'T{n} obsahuje oficiální / RFID cívku. Přiřazení cívky {spool} přepíše data štítku a vynuluje kalibraci průtoku. Pokračovat?',
   'confirm.bind.pa': 'Pokud T{n} tuto cívku už neukazuje, zápis vynuluje pressure advance T{n} na výchozí hodnotu firmwaru.',
+  'confirm.edit.pa': 'Uložení zapíše T{n} a vynuluje pressure advance T{n} na výchozí hodnotu firmwaru.',
   'confirm.bind.yes': 'Přiřadit k T{n}',
   'confirm.unbind.text': 'Odpojit cívku {spool} z T{n}?',
   'confirm.unbind.yes': 'Odpojit',

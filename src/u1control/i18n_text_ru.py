@@ -117,6 +117,7 @@ RU = {
     'camera returned no image': 'камера не вернула изображение',
     'no recent camera picture: start the camera first': 'нет свежего снимка с камеры: сначала запустите камеру',
     'remote screen is off: turn on Remote Screen in Settings > Firmware': 'удалённый экран выключен: включите Remote Screen в «Настройки» > «Прошивка»',
+    'T%d now uses Spoolman spool %s. The toolhead was not written and keeps its pressure advance; pick the spool on its card to write it.': 'T%d теперь использует катушку Spoolman %s. Головка не записана и сохраняет pressure advance; чтобы записать, выберите катушку на её карточке.',
     'T%d now uses Spoolman spool %s': 'T%d теперь использует катушку Spoolman %s',
     'T%d now shows that filament, but Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman': 'T%d теперь показывает этот филамент, но Spoolman не записал катушку %s в T%d (%s); привязки перезагружены из Spoolman',
     'Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman': 'Spoolman не записал катушку %s в T%d (%s); привязки перезагружены из Spoolman',

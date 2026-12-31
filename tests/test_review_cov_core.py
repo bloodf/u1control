@@ -1134,7 +1134,8 @@ class ServiceMonitorTests(unittest.TestCase):
         svc.last_heads = [dict(head, colour="#EEEEEE")] + [dict(head) for _ in range(3)]
         svc.bindings = {0: 7}
         svc.spools = [{"id": 7, "vendor": "Generic", "name": "Black", "material": "PLA", "colour": "#111111"}]
-        return {"heads": [dict(head) for _ in range(4)], "rfid": [None] * 4, "state": "standby", "machine_state": ""}
+        return {"heads": [dict(head) for _ in range(4)], "rfid": [None] * 4, "state": "standby", "machine_state": "",
+                "heads_read": True}
 
     def test_follow_keeps_a_head_still_showing_its_bound_spool(self):
         view = self.follow_setup()
@@ -1188,7 +1189,7 @@ class ServiceMonitorTests(unittest.TestCase):
         return go
 
     def test_follow_for_an_older_printer_does_nothing(self):
-        self.svc._spoolman_follow({"heads": [1, 2, 3, 4]}, self.svc.generation - 1)
+        self.svc._spoolman_follow({"heads": [1, 2, 3, 4], "heads_read": True}, self.svc.generation - 1)
         self.assertIsNone(self.svc.last_heads)
 
     def test_set_binding_for_an_older_printer_keeps_the_links(self):
