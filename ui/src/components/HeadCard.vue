@@ -67,7 +67,8 @@ const rfid = () => run({ key: `rfid:${i}`, label: t('act.rfid', { n }), cmd: 're
 
 // ---------------------------------------------------------------- edit form (survives status refreshes)
 const editing = ref(false);
-const form = reactive({ vendor: '', type: 'PLA', sub: '', colour: '#ffffff' });
+// one: the user picked a colour, so a multi-colour head gets that one colour; untouched, the plugin keeps them all (#313).
+const form = reactive({ vendor: '', type: 'PLA', sub: '', colour: '#ffffff', one: false });
 // Colour: one swatch per colour of the Spoolman spools (named by a spool of it), then any other colour (the system picker,
 // or its hex code typed in). The value stays '#rrggbb'.
 const swatches = computed(() => groupByColour(s.spools).filter(g => g.colour && !g.colours).slice(0, 12)
@@ -77,11 +78,11 @@ watch(() => form.colour, c => { if (normHex(hexText.value) !== normHex(c)) hexTe
 function typedHex(v: string | undefined) {
   hexText.value = v ?? '';
   const c = normHex(v);
-  if (c && /^#?[0-9a-f]{6}$/i.test((v ?? '').trim())) form.colour = c;
+  if (c && /^#?[0-9a-f]{6}$/i.test((v ?? '').trim())) Object.assign(form, { colour: c, one: true });
 }
 function startEdit() {
   const h = head.value;
-  Object.assign(form, { vendor: h?.vendor || 'Generic', type: h?.type || 'PLA', sub: h?.sub_type || 'Basic', colour: h?.colour || '#ffffff' });
+  Object.assign(form, { vendor: h?.vendor || 'Generic', type: h?.type || 'PLA', sub: h?.sub_type || 'Basic', colour: h?.colour || '#ffffff', one: false });
   hexText.value = form.colour;
   editing.value = true;
 }
@@ -93,8 +94,12 @@ async function saveEdit() {
     yes: t('confirm.overwrite.yes'), no: t('common.goBack'), danger: true }
     : { title: t('edit.title', { n }), text: t('confirm.edit.pa', { n }), yes: t('common.save'), no: t('common.goBack') })) return;
   const r = await run({ key: `edit:${i}`, label: t('act.setFilament', { n }), cmd: 'set_filament', timeoutMs: 60000,
-    args: { head: i, vendor: form.vendor, type: form.type, sub_type: form.sub, colour: form.colour, force: tagged.value, reset_pa: true }, okText: t('ok.setFilament', { n }) });
-  if (r.ok) editing.value = false;
+    args: { head: i, vendor: form.vendor, type: form.type, sub_type: form.sub, colour: form.colour, force: tagged.value, reset_pa: true, one_colour: form.one } });
+  if (!r.ok) return;
+  editing.value = false;
+  // Nothing to change: the plugin wrote nothing, so the head keeps its pressure advance.
+  const note = r.result?.note;
+  tracker.notify(note ? 'info' : 'success', note ? `${t('act.setFilament', { n })}: ${note}` : t('ok.setFilament', { n }));
 }
 
 // ---------------------------------------------------------------- Spoolman spool
@@ -253,8 +258,8 @@ async function savePa() {
         <span :id="`e${i}-cl`" class="hc-label">{{ t('edit.colour') }}</span>
         <div class="hc-colours" role="group" :aria-labelledby="`e${i}-cl`">
           <button v-for="c in swatches" :key="c.hex" type="button" class="hc-sw" :aria-pressed="normHex(form.colour) === c.hex" :aria-label="c.name" :title="c.name"
-                  :data-swatch="c.hex" @click="form.colour = c.hex"><OuiSwatch :color="c.hex" :size="18" /></button>
-          <input :id="`e${i}-c`" v-model="form.colour" type="color" class="hc-colour" :aria-label="t('edit.otherColour')" :title="t('edit.otherColour')">
+                  :data-swatch="c.hex" @click="Object.assign(form, { colour: c.hex, one: true })"><OuiSwatch :color="c.hex" :size="18" /></button>
+          <input :id="`e${i}-c`" v-model="form.colour" type="color" class="hc-colour" @input="form.one = true" :aria-label="t('edit.otherColour')" :title="t('edit.otherColour')">
           <InputText :model-value="hexText" size="small" class="hc-hex oui-num" maxlength="7" spellcheck="false" :aria-label="t('edit.hex')" :data-hex="i" @update:model-value="typedHex" />
         </div>
       </div>

@@ -183,6 +183,51 @@ test('Edit: a head type outside the 14 offered is shown and kept (U1-062)', `
   eq(cmds('set_filament')[0].args.type, 'PPS', 'and kept');
 `);
 
+test('Edit: a multi-colour head keeps its colours unless a colour is picked; nothing to change writes nothing (#313)', `
+  await connect();
+  const v = VIEW(); v.heads[1] = {...v.heads[1], vendor: 'SUNLU', sub_type: 'Silk', colour: '#3065CA', colours: ['#3065CA', '#27A869', '#8546BA']};
+  await post({type: 'status', data: v});
+  const form = () => q('.hc-form');
+  await click(q('[data-edit="1"]'));
+  await click(btn('Save', form()));
+  await until(dialogOpen, 'asks about the pressure advance reset');
+  await no();
+  eq(cmds('set_filament'), [], 'Go back writes nothing');
+  await click(btn('Save', form()));
+  await yes();
+  await until(() => cmds('set_filament').length === 1, 'sent after yes');
+  const a = cmds('set_filament')[0].args;
+  eq([a.colour, a.one_colour, a.reset_pa, a.force], ['#3065CA', false, true, false], 'colour untouched: the plugin keeps every colour');
+  await reply(cmds('set_filament')[0], {written: false, note: 'nothing to change'});
+  await until(() => !form() && toasts().includes('Edit T2: nothing to change'), 'nothing written, said so: ' + toasts());
+  assert(!toasts().includes('T2 updated'), 'no "updated" for a write that did not happen');
+  await click(q('[data-edit="1"]'));
+  await type(q('#e1-v'), 'Sunlu Co');
+  await click(btn('Save', form()));
+  await yes();
+  await until(() => cmds('set_filament').length === 2, 'metadata save');
+  eq([cmds('set_filament')[1].args.vendor, cmds('set_filament')[1].args.one_colour], ['Sunlu Co', false], 'only the vendor changed: colours kept');
+  await reply(cmds('set_filament')[1], true);
+  await until(() => toasts().includes('T2 updated'), 'written: updated');
+  await click(q('[data-edit="1"]'));
+  await type(q('[data-hex="1"]'), '#3065ca');
+  await click(btn('Save', form()));
+  await yes();
+  await until(() => cmds('set_filament').length === 3, 'picked colour save');
+  eq(cmds('set_filament')[2].args.one_colour, true, 'the same colour picked by hand: one colour, as chosen');
+  await reply(cmds('set_filament')[2], true);
+  await until(() => !form(), 'closed');
+  await click(q('[data-edit="1"]'));
+  eq(q('#e1-c').value, '#3065ca', 'the main colour in the form');
+  const c = q('#e1-c'); c.value = '#445566'; c.dispatchEvent(new Event('input', {bubbles: true})); await settle();
+  await click(btn('Cancel', form()));
+  await click(q('[data-edit="1"]'));
+  await click(btn('Save', form()));
+  await yes();
+  await until(() => cmds('set_filament').length === 4, 'save after a cancelled pick');
+  eq([cmds('set_filament')[3].args.colour, cmds('set_filament')[3].args.one_colour], ['#3065CA', false], 'a cancelled edit forgets the pick');
+`);
+
 test('Print again: a toolhead map the U1 still holds is shown and confirmed with the print (U1-039)', `
   await connect();
   await post({type: 'status', data: VIEW({state: 'complete', options: {bed_level: false}, filename: 'part.gcode', progress: 1, extruder_map: [2, 1, 0, 3].concat(Array(28).fill(0))})});
@@ -1307,6 +1352,31 @@ test('setup: Heads settings show and keep a head type outside the 14 offered (U1
   await until(() => cmds('set_filament').length, 'saved');
   eq(cmds('set_filament')[0].args.type, 'PPS', 'kept');
 `, { mode: 'setup', data: {...SETUP_FULL, heads: SETUP_FULL.heads.map(h => (h.index === 0 ? {...h, type: 'PPS'} : h))} });
+
+test('setup: Heads settings keep a multi-colour head unless its colour is picked (#313)', `
+  await until(() => sent().some(m => m.ready), 'ready posted');
+  await click(byTest('heads'));
+  await until(() => last('cmd', 'spools'), 'spools asked');
+  await reply(last('cmd', 'spools'), {spools: [], bindings: {}});
+  const save = () => click(q('[data-head="0"] button[type="submit"]'));
+  await save();
+  await until(dialogOpen, 'asks about the pressure advance reset');
+  await no();
+  eq(cmds('set_filament'), [], 'Go back writes nothing');
+  await save();
+  await yes();
+  await until(() => cmds('set_filament').length === 1, 'sent after yes');
+  eq([cmds('set_filament')[0].args.colour, cmds('set_filament')[0].args.one_colour], ['#3065CA', false], 'colour untouched: colours kept');
+  await reply(cmds('set_filament')[0], {written: false, note: 'nothing to change'});
+  await until(() => text(q('[data-head="0"] .hs-status')) === 'nothing to change', 'nothing written, said so: ' + text(q('[data-head="0"]')));
+  const c = q('[data-head="0"] input[type=color]'); c.value = '#3065ca'; c.dispatchEvent(new Event('input', {bubbles: true})); await settle();
+  await save();
+  await yes();
+  await until(() => cmds('set_filament').length === 2, 'picked colour save');
+  eq(cmds('set_filament')[1].args.one_colour, true, 'a picked colour: one colour, as chosen');
+  await reply(cmds('set_filament')[1], true);
+  await until(() => text(q('[data-head="0"] .hs-status')) === 'T1 saved', 'written: saved');
+`, { mode: 'setup', data: {...SETUP_FULL, heads: SETUP_FULL.heads.map(h => (h.index === 0 ? {...h, vendor: 'SUNLU', type: 'PLA', colour: '#3065CA', colours: ['#3065CA', '#27A869', '#8546BA']} : h))} });
 
 test('setup: Heads settings ask before overwriting a tagged spool; a set fan speed of 60 % stays set', `
   await until(() => sent().some(m => m.ready), 'ready posted');

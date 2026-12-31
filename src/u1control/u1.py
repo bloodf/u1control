@@ -721,22 +721,35 @@ def stock_colours(colours):
     return list(colours)
 
 
-def filament_config_command(head, vendor, ftype, sub_type="", colour="#FFFFFF", force=False, soft=None, colours=None):
+def filament_config_command(head, vendor, ftype, sub_type="", colour="#FFFFFF", force=False, soft=None, colours=None,
+                            keep_colours=False):
     """SET_PRINT_FILAMENT_CONFIG for one toolhead. Official RFID spools need FORCE=1. colours: every colour of one
     multi-colour spool (stock_colours, the first the main one), written as COLOR_NUMS / COLORS / MULTI_MODE=0 (side
-    by side) instead of FILAMENT_COLOR_RGBA. The firmware resets the head's pressure advance on every write."""
+    by side) instead of FILAMENT_COLOR_RGBA. keep_colours: no colour parameter, so the firmware keeps the head's colour
+    record as it is (FILAMENT_COLOR_RGBA alone leaves one colour). The firmware resets the head's pressure advance on
+    every write."""
     c = norm_colour(colour) or "#FFFFFF"
     many = stock_colours(colours)
     parts = ["SET_PRINT_FILAMENT_CONFIG", "CONFIG_EXTRUDER=%d" % int(head),
              "VENDOR=%s" % _gcode_word(vendor), "FILAMENT_TYPE=%s" % _gcode_word(ftype).upper(),
              "FILAMENT_SUBTYPE=%s" % _gcode_word(sub_type or "Basic")]
-    parts += (["COLOR_NUMS=%d" % len(many), "COLORS=%s" % ",".join(x[1:] for x in many), "MULTI_MODE=0"] if many
+    parts += ([] if keep_colours else
+              ["COLOR_NUMS=%d" % len(many), "COLORS=%s" % ",".join(x[1:] for x in many), "MULTI_MODE=0"] if many
               else ["FILAMENT_COLOR_RGBA=%sFF" % c[1:]])
     if soft is not None:
         parts.append("SOFT=%d" % int(soft))
     if force:
         parts.append("FORCE=1")
     return " ".join(parts)
+
+
+def head_holds(head, vendor, ftype, sub_type, colours):
+    """The head's record already holds what filament_config_command would write: not official, same vendor, type,
+    subtype and colours (every one, in order). Writing it again would only reset its pressure advance (#313)."""
+    if not isinstance(head, dict) or head.get("official") or not head.get("loaded") or head.get("gradient"):
+        return False
+    return (head.get("vendor") == _gcode_word(vendor) and head.get("type") == _gcode_word(ftype).upper()
+            and head.get("sub_type") == _gcode_word(sub_type or "Basic") and list(head.get("colours") or []) == colours)
 
 
 # --------------------------------------------------------------------- top cover

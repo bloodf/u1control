@@ -1298,15 +1298,25 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
 
     # toolheads -----------------------------------------------------------
 
-    def cmd_set_filament(self, head, vendor, type, colour, sub_type="Basic", force=False, reset_pa=False):
+    def cmd_set_filament(self, head, vendor, type, colour, sub_type="Basic", force=False, reset_pa=False,
+                         one_colour=False):
         """force=True (FORCE=1) only after the page confirmed overwriting an official or RFID-tagged head. reset_pa=True:
-        the user confirmed that the write resets the head's pressure advance (#313)."""
+        the user confirmed that the write resets the head's pressure advance (#313). A head showing several colours keeps
+        them all when `colour` is its main colour, unless one_colour=True (the user picked a colour); another colour
+        writes that one alone. A write that would change nothing is not sent: {"written": False, "note"}."""
         head = _head(head)
-        _check_tag(self._require_idle(), head, force)
+        view = self._require_idle()
+        _check_tag(view, head, force)
         if reset_pa is not True:
             raise PrinterError(tr("Writing spool %s to T%d resets its pressure advance; confirm it first")
                                % (" ".join(str(x) for x in (vendor, type)), head + 1))
-        return self._gcode(u1.filament_config_command(head, vendor, type, sub_type, colour, force=bool(force)))
+        if not view["heads_read"]:   # a partial read hides the head's colours (#313)
+            raise PrinterError(tr("unreadable (%s)") % "print_task_config")
+        state, c = view["heads"][head], u1.norm_colour(colour) or "#FFFFFF"
+        keep = one_colour is not True and len(state["colours"]) > 1 and c == state["colour"]
+        if u1.head_holds(state, vendor, type, sub_type, state["colours"] if keep else [c]):
+            return {"written": False, "note": tr("nothing to change")}
+        return self._gcode(u1.filament_config_command(head, vendor, type, sub_type, c, bool(force), keep_colours=keep))
 
     def cmd_load(self, head):
         head = _head(head)

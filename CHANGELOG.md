@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.49.2] - 2026-12-31
+
+### Fixed
+- **Saving an edited toolhead keeps every colour of a multi-colour spool.** After a coaxial spool's colours were
+  written to a head, the Edit form on its card and the print setup's Heads settings sent only the main colour
+  (`FILAMENT_COLOR_RGBA`), and the firmware then kept that one colour, so Save silently dropped the others, even when
+  nothing or only the vendor, type or subtype changed (reproduced with a simulated printer). Now a head showing several
+  colours keeps them all unless you pick a colour: the write carries no colour parameter, so the firmware leaves the
+  colours as they are. Picking a colour, the main one included, or another colour still writes that one colour. (#313)
+- **Saving an edit that changes nothing writes nothing,** so the head keeps its pressure advance; the page says there
+  was nothing to change. An official head is still written after you confirm overwriting it, and the edit refuses
+  to write after a reading without the heads' records. (#313)
+
+Hardware limits: tested with simulated printers only.
+
 ## [0.49.1] - 2026-12-31
 
 ### Fixed
