@@ -55,7 +55,8 @@ from service import Service, Target
 VERSION = "0.0.0-dev"
 
 _service = None
-PROJECT_SYNC_WAIT = 20   # seconds: project_auto_sync's first status of the U1 when a project opens
+PROJECT_SYNC_WAIT = 20   # seconds project_auto_sync waits for a fresh status of the U1, then for another preset edit
+_project_seq = 0   # ProjectOpened events so far: a sync waiting for a status is dropped when another project opens
 _service_lock = threading.Lock()
 _mcp = None   # mcp_ops.Ops once OrcaSlicer 2.6+ took U1 Control's operations for its MCP server
 _link = None             # peers.SpoolerLink while the plugin is loaded (U1ControlPage.on_load .. on_unload)
@@ -1192,12 +1193,7 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         """Apply to project filaments: each loaded toolhead's preset and colour into the project (sync_project), on a
         plugin thread. rid: the header button's request, answered with a reply; None (the automatic ones) gets a
         notice."""
-        def say(text, done=0, problems=0, tone="error"):
-            if rid is None:
-                self._post({"type": "notice", "text": text})
-            else:
-                self._post({"type": "reply", "id": rid,
-                            "result": {"text": text, "done": done, "problems": problems, "tone": tone}})
+        say = self._sync_reply(rid)
         view = svc.last_view
         if auto and spooler_keeping_slots():
             say(tr("Spooler is keeping slots synced"), tone="info")
@@ -1205,47 +1201,88 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
             say(tr("No printer status yet; try again in a moment."), problems=1)
         else:
             overrides = migrated_overrides(self._settings())
-
-            def job():
-                try:
-                    done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc),
-                                                  **ace_arg(view))
-                    text, tone = sync_result(done, problems)
-                    say(text, len(done), len(problems), tone)
-                except Exception as e:
-                    log("project sync failed: %r" % e)
-                    say(tr("Couldn't update the project filaments"), problems=1)
-            if not self._background(job):
+            if not self._background(lambda: self._apply_heads(svc, view, overrides, say)):
                 say(tr("Another preset update is running; try again in a moment."), problems=1)
 
+    def _sync_reply(self, rid):
+        def say(text, done=0, problems=0, tone="error"):
+            if rid is None:
+                self._post({"type": "notice", "text": text})
+            else:
+                self._post({"type": "reply", "id": rid,
+                            "result": {"text": text, "done": done, "problems": problems, "tone": tone}})
+        return say
+
+    @staticmethod
+    def _apply_heads(svc, view, overrides, say):
+        """Plugin thread, with _presets_lock held: the toolheads of `view` into the project's filaments."""
+        try:
+            done, problems = sync_project(view["heads"], view["rfid"], overrides, bound=bound_spool_lookup(svc),
+                                          **ace_arg(view))
+            text, tone = sync_result(done, problems)
+            say(text, len(done), len(problems), tone)
+        except Exception as e:
+            log("project sync failed: %r" % e)
+            say(tr("Couldn't update the project filaments"), problems=1)
+
     def _project_opened(self):
-        """project_auto_sync: a project was opened. The toolheads go to its filaments even when the tab was never
-        opened: the service is pointed at the selected U1 and read once (it reads the bound spools too), then the
-        same sync as the header button runs. With the tab open its status is already there."""
+        """project_auto_sync, UI thread: a project was opened. The toolheads go to its filaments even when the tab was
+        never opened. The selected U1 is chosen here (it reads the printer presets), then a plugin thread waits for a
+        status of that U1 read after this opening and runs the header button's sync with it. A status from before
+        (a spool changed since, another U1 selected) is never applied, and the result is dropped when another project
+        opens or another U1 is selected during the wait."""
+        global _project_seq
+        _project_seq += 1
+        seq = _project_seq
         if not self._settings().effective().get("project_auto_sync"):
             return
+        say = self._sync_reply(None)
+        if spooler_keeping_slots():
+            say(tr("Spooler is keeping slots synced"), tone="info")
+            return
         svc = service(self._post)
+        try:
+            self._select(svc)
+        except Exception as e:   # no U1 selected, no address: nothing to apply
+            log("project sync on opening skipped: %s" % e)
+            return
+        with svc.lock:
+            gen, before = svc.generation, svc.last_view
+        overrides = migrated_overrides(self._settings())
+        svc.touch(page="tab")
+        svc.submit(None, "connect", {})
+
+        def current():
+            return seq == _project_seq and svc.generation == gen
 
         def run():
+            deadline = time.monotonic() + PROJECT_SYNC_WAIT
+            while current() and svc.last_view is before and time.monotonic() < deadline:
+                svc.touch(page="tab")   # keeps the service reading until a status of this U1 read after the opening
+                time.sleep(0.25)
+            view = svc.last_view
+            if not current():
+                log("project sync on opening dropped: another project or U1 since")
+                return
+            if view is None or view is before:
+                log("project sync on opening: no fresh status from the U1 in %d s" % PROJECT_SYNC_WAIT)
+                return
+            spools_by = time.monotonic() + 5   # the bound spools (Spoolman) come just after the first status
+            while not svc.spools and svc.bindings and time.monotonic() < spools_by:
+                time.sleep(0.25)
+            # The project's own event can be holding the lock (_auto_pipeline's preset edit): wait for it, never drop
+            if not _presets_lock.acquire(timeout=PROJECT_SYNC_WAIT):
+                log("project sync on opening: another preset update kept running")
+                say(tr("Another preset update is running; try again in a moment."), problems=1)
+                return
             try:
-                if svc.last_view is None:
-                    self._select(svc)
-                    svc.touch(page="tab")
-                    svc.submit(None, "connect", {})
-                deadline = time.monotonic() + PROJECT_SYNC_WAIT
-                while svc.last_view is None and time.monotonic() < deadline:
-                    svc.touch(page="tab")   # keeps the service reading until the first status
-                    time.sleep(0.5)
-                if svc.last_view is None:
-                    log("project sync on opening: no status from the U1 in %d s" % PROJECT_SYNC_WAIT)
+                if not current():
+                    log("project sync on opening dropped: another project or U1 since")
                     return
-                spools_by = time.monotonic() + 5   # the bound spools (Spoolman) come just after the first status
-                while not svc.spools and svc.bindings and time.monotonic() < spools_by:
-                    time.sleep(0.5)
                 log("project sync on opening")
-                self._sync_project(svc, None, True)
-            except Exception as e:   # no U1 selected, no address: nothing to apply
-                log("project sync on opening skipped: %s" % e)
+                self._apply_heads(svc, view, overrides, say)
+            finally:
+                _presets_lock.release()
         threading.Thread(target=run, name="u1control-project-sync", daemon=True).start()
 
     def _select(self, svc):

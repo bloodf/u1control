@@ -641,24 +641,75 @@ class PluginFixTests(unittest.TestCase):
         self.assertEqual(callers[0].name, "u1control-presets")
 
 
-    def test_project_opened_applies_the_toolheads_when_asked(self):
-        # project_auto_sync: on a project's opening the plugin itself runs the header button's sync (no tab needed)
+    def _project_sync_rig(self):
+        """project_auto_sync with the real sync path: a fake service whose status is read only after the plugin asks
+        (touch), and sync_project recording what it was given."""
         orca, ns = self.load()
         page = ns["U1ControlPage"]()
-        calls, done = [], threading.Event()
-        page._sync_project = lambda svc, rid=None, auto=False: (calls.append((rid, auto)), done.set())
-        svc = type("S", (), {"last_view": {"heads": []}, "spools": [], "bindings": {}})()
-        ns["service"] = lambda publish=None: svc
-        opened = orca.LifecycleEvent.ProjectOpened
-        page.on_lifecycle_event(opened, type("C", (), {"msg": ""})())
-        self.assertFalse(done.wait(0.5), "off by default: nothing")
         page._settings().update({"mode": "expert", "project_auto_sync": True})
-        page.on_lifecycle_event(opened, type("C", (), {"msg": ""})())
+        applied, selected, done = [], [], threading.Event()
+
+        class Svc:
+            lock = threading.RLock()
+            generation, spools, bindings = 1, [], {}
+            last_view = {"heads": ["stale"], "rfid": []}   # read before the opening: a spool changed since
+            reads = 0
+            def touch(self, page="tab"):
+                self.reads += 1
+            def submit(self, *a):
+                pass
+        svc = Svc()
+        ns["service"] = lambda publish=None: svc
+        ns["spooler_keeping_slots"] = lambda: False
+        ns["bound_spool_lookup"] = lambda svc: None
+        ns["sync_project"] = lambda heads, rfid, overrides, bound=None, **kw: (applied.append(heads), done.set(), ([], []))[2]
+        page._select = lambda s: selected.append(threading.current_thread())
+        opened = lambda: page.on_lifecycle_event(orca.LifecycleEvent.ProjectOpened, type("C", (), {"msg": ""})())
+        return ns, page, svc, applied, selected, done, opened
+
+    def test_project_opened_applies_a_fresh_status_of_the_selected_u1(self):
+        # project_auto_sync: on a project's opening the plugin runs the sync itself (no tab needed), with the U1
+        # selected on the UI thread and a status read after the opening, never the one it already had
+        ns, page, svc, applied, selected, done, opened = self._project_sync_rig()
+        page._settings().update({"project_auto_sync": False})
+        opened()
+        self.assertFalse(done.wait(0.5), "off by default: nothing")
+        self.assertEqual(selected, [])
+        page._settings().update({"project_auto_sync": True})
+        opened()
+        self.assertEqual(selected, [threading.current_thread()], "the printer presets are read on the UI thread")
+        self.assertFalse(done.wait(0.6), "the cached status is not applied")
+        self.assertTrue(svc.reads > 0, "the service is kept reading")
+        svc.last_view = {"heads": ["fresh"], "rfid": []}
         self.assertTrue(done.wait(5))
-        self.assertEqual(calls, [(None, True)])
-        done.clear()
-        page.on_lifecycle_event(orca.LifecycleEvent.PresetSelected, type("C", (), {"msg": "filament"})())
-        self.assertFalse(done.wait(0.5), "a preset choice is no opening")
+        self.assertEqual(applied, [["fresh"]])
+
+    def test_project_opened_drops_the_sync_when_the_project_or_u1_changes(self):
+        ns, page, svc, applied, selected, done, opened = self._project_sync_rig()
+        opened()
+        svc.generation += 1   # another U1 selected during the wait
+        svc.last_view = {"heads": ["other u1"], "rfid": []}
+        self.assertFalse(done.wait(1), "a status of another U1 is dropped")
+        opened()
+        opened()   # a second project opens before the status: only the last opening applies
+        svc.last_view = {"heads": ["fresh"], "rfid": []}
+        self.assertTrue(done.wait(5))
+        time.sleep(0.6)
+        self.assertEqual(applied, [["fresh"]])
+
+    def test_project_opened_waits_for_a_preset_edit_of_the_same_event(self):
+        # _auto_pipeline can hold _presets_lock for the same ProjectOpened: the sync waits for it instead of dropping
+        ns, page, svc, applied, selected, done, opened = self._project_sync_rig()
+        lock = ns["_presets_lock"]
+        self.assertTrue(lock.acquire(timeout=5))
+        try:
+            opened()
+            svc.last_view = {"heads": ["fresh"], "rfid": []}
+            self.assertFalse(done.wait(1), "waits while the other edit runs")
+        finally:
+            lock.release()
+        self.assertTrue(done.wait(5))
+        self.assertEqual(applied, [["fresh"]])
 
 if __name__ == "__main__":
     unittest.main()
