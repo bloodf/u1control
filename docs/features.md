@@ -414,6 +414,17 @@ power-loss recovery or incomplete status can block the action.
    readings at or below 45 °C for all five. Parts may still be hot. If a step fails, the sequence
    stops. Check the printer before trying again. There is no automatic retry.
 
+**Corner move (optional).** With **Settings > Printing > Standby > Offer the corner move in Standby** turned on, the
+question also offers **Standby and move to X5 Y5**, the corner the stock print end uses. The empty carriage moves
+even when all heads were already docked, so keep the path clear. Before the move the plugin reads the printer again
+and requires all four heads docked, heaters off, X and Y already homed and X5 Y5 inside the axis limits. It never
+homes for this move: if X or Y is not homed, the carriage stays where it is and the page says so. After the move it
+waits with `M400`, reads the printer again and checks the position before it releases the motors. Anything it
+cannot read stops Standby with the corner move named as the failed step.
+
+On a U1 without multiACE, Moonraker can report the ACE fields with every value empty. Standby treats that as no ACE
+only when the printer's object list is valid and does not name `ace`; otherwise it stays unavailable.
+
 See [firmware checks](firmware.md#standby). Standby has been tested with simulated printers only.
 
 ## Firmware support

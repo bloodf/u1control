@@ -108,7 +108,7 @@ class ServiceSync(unittest.TestCase):
 
     def test_link_and_unlink_here_tell_spooler(self):
         sid = self.fake.spools[0]["id"]
-        self.svc.cmd_bind_spool(1, sid)
+        self.svc.cmd_bind_spool(1, sid, reset_pa=True)
         self.assertEqual(self.svc.peers.links_changed.call_count, 1)
         self.assertEqual(next(s for s in self.fake.spools if s["id"] == sid)["location"], "Workshop U1 T2")
         self.svc.cmd_unbind_spool(1)
@@ -170,7 +170,7 @@ class ExtendedLocationMirror(unittest.TestCase):
         fake, svc = self._setup(mirror=False)
         self.set_loc(7, "Drawer")
         self.status([0, 0, 7, 0])
-        svc.cmd_bind_spool(1, 9)
+        svc.cmd_bind_spool(1, 9, reset_pa=True)
         self.assertEqual(fake.patches, [])
 
     def test_mirroring_never_moves_a_duplicate_catalogue_entry(self):
@@ -237,7 +237,7 @@ class ExtendedLocationMirror(unittest.TestCase):
 
     def test_page_bind_and_unbind_still_go_through_the_printer(self):
         fake, svc = self._setup()
-        svc.cmd_bind_spool(2, 7)
+        svc.cmd_bind_spool(2, 7, reset_pa=True)
         self.assertEqual(fake.scripts[-1], "SET_SPOOL_ID CHANNEL=2 SPOOL_ID=7")
         self.status([0, 0, 7, 0])   # what the firmware then reports
         self.assertEqual(self.loc(7), self.slot(3))
@@ -289,7 +289,7 @@ class ExtendedLocationMirror(unittest.TestCase):
         fake, svc = self._setup()
         svc.cmd_spools()
         with mock.patch.object(sm.Spoolman, "set_location", side_effect=sm.SpoolmanError("down")):
-            svc.cmd_bind_spool(2, 7)
+            svc.cmd_bind_spool(2, 7, reset_pa=True)
             self.status([0, 0, 7, 0])
         self.assertEqual(fake.scripts[-1], "SET_SPOOL_ID CHANNEL=2 SPOOL_ID=7")
         self.assertEqual(svc.bindings, {2: 7})

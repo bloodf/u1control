@@ -85,10 +85,10 @@ class PerPrinterSpoolCache(unittest.TestCase):
 
     def test_switching_back_shows_the_first_printers_links_at_once(self):
         self.use(self.a, "Workshop")
-        self.svc.cmd_bind_spool(1, 7)
+        self.svc.cmd_bind_spool(1, 7, reset_pa=True)
         self.use(self.b, "Bench")
         self.svc.cmd_spools()
-        self.svc.cmd_bind_spool(0, 9)
+        self.svc.cmd_bind_spool(0, 9, reset_pa=True)
         self.svc.set_target(Target(self.a.host, name="Workshop", spoolman_url=self.url, others=("Workshop", "Bench")))
         shown = self.svc.cached_spools()   # no Spoolman read yet
         self.assertEqual(shown["bindings"], {"1": 7})

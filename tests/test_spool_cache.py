@@ -42,7 +42,7 @@ class SpoolCache(unittest.TestCase):
 
     def test_restart_shows_the_saved_list_marked_stale_until_spoolman_answers(self):
         self.svc.cmd_spools()
-        self.svc.cmd_bind_spool(1, 7)
+        self.svc.cmd_bind_spool(1, 7, reset_pa=True)
         again = self.start()
         shown = again.cached_spools()
         self.assertEqual([s["id"] for s in shown["spools"]], [7, 9, 11])
@@ -55,24 +55,24 @@ class SpoolCache(unittest.TestCase):
         self.svc.cmd_spools()
         again = self.start()
         calls = self.reads()
-        again.cmd_bind_spool(2, 9)
+        again.cmd_bind_spool(2, 9, reset_pa=True)
         self.assertEqual(calls, [])
         self.assertEqual(again.bindings, {2: 9})
 
     def test_bind_of_a_spool_not_in_the_list_reads_it_once(self):
         calls = self.reads()
-        self.svc.cmd_bind_spool(1, 7)    # no list held yet
+        self.svc.cmd_bind_spool(1, 7, reset_pa=True)    # no list held yet
         self.assertEqual(len(calls), 1)
-        self.svc.cmd_bind_spool(2, 9)    # held now
+        self.svc.cmd_bind_spool(2, 9, reset_pa=True)    # held now
         self.assertEqual(len(calls), 1)
         with self.assertRaises(ValueError):
-            self.svc.cmd_bind_spool(2, 999)
+            self.svc.cmd_bind_spool(2, 999, reset_pa=True)
         self.assertEqual(len(calls), 2)
 
     def test_link_changes_are_saved(self):
         self.svc.cmd_spools()
-        self.svc.cmd_bind_spool(1, 7)
-        self.svc.cmd_bind_spool(2, 9)
+        self.svc.cmd_bind_spool(1, 7, reset_pa=True)
+        self.svc.cmd_bind_spool(2, 9, reset_pa=True)
         self.svc.cmd_unbind_spool(2)
         self.assertEqual(self.start().cached_spools()["bindings"], {"1": 7})
 

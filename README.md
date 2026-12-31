@@ -79,7 +79,7 @@ From a file:
 
 | Feature | What you get |
 |---|---|
-| [Standby](docs/features.md#standby) | Leave an idle U1 online with all four heads docked, heaters and chamber light off and motors released. Check the path before confirming. The Dashboard reports cooling and any incomplete steps. |
+| [Standby](docs/features.md#standby) | Leave an idle U1 online with all four heads docked, heaters and chamber light off and motors released. Check the path before confirming. Optionally move the empty carriage to X5 Y5. The Dashboard reports cooling and any incomplete steps. |
 | Time-lapses | The Files page lists every video the U1 recorded, newest first, with its cover picture, the print name, date and size. **Save** copies a video to `Downloads/u1control`; **Delete** asks first, then removes the video and its covers from the printer. Both work while it prints. |
 | Print options | Auto bed levelling, flow calibration and time-lapse, sent with the commands Snapmaker Orca uses. Auto-refill, tangle detection, unload when done and light off when done when the firmware offers them. |
 | G-code fixes | Seven fixes on every U1 slice: top-cover line, chamber wait, whole-bed 11×11 mesh, part fan off while probing, tool-change lift in print-by-object, real layer count and file colours. Each one can be turned off in Expert mode. |

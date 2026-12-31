@@ -157,6 +157,7 @@ CS = {
     "the U1 is busy (%s); changing %s restarts Klipper or reboots the printer, which would end the print. Try again once it has finished.": "U1 je zaneprázdněná (%s); změna %s restartuje Klipper nebo tiskárnu, což by tisk ukončilo. Zkus to znovu, až skončí.",
     "the U1 is busy (%s); %s would end the print. Try again once it has finished.": "U1 je zaneprázdněná (%s); %s by tisk ukončilo. Zkus to znovu, až skončí.",
     "T%d holds an RFID-tagged spool; confirm overwriting its tag data first": "T%d obsahuje cívku s RFID štítkem; nejprve potvrď přepsání dat štítku",
+    "Writing spool %s to T%d resets its pressure advance; confirm it first": "Zápis cívky %s do T%d vynuluje její pressure advance; nejprve to potvrď",
     "… (more in the printer's console)": "… (více v konzoli tiskárny)",
     "no printer address configured": "adresa tiskárny není nastavená",
     "can't read printer address %r": "adresu tiskárny nelze přečíst %r",

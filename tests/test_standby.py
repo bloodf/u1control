@@ -352,3 +352,173 @@ class Standby(unittest.TestCase):
         self.after_command = interrupt
         self.assertEqual(self.command(view), standby.failure("state"))
         self.assertEqual(self.scripts(), ["TURN_OFF_HEATERS"])
+
+
+class StandbyAceDiscovery(Standby):
+    """#311: an all-null ace answer is no ACE only when the printer's own object list proves it absent."""
+
+    LISTED = ["webhooks", "print_stats", "toolhead"]
+
+    def setUp(self):
+        super().setUp()
+        self.status["ace"] = dict.fromkeys(u1.ACE_FIELDS)
+        self.client.object_list = Mock(return_value=list(self.LISTED))
+
+    def test_placeholder_with_proven_absence_is_allowed_and_rechecked_for_the_command(self):
+        view = self.observe()
+        self.assertEqual((view["allowed"], view["reason"]), (True, ""))
+        self.observe()
+        self.assertEqual(self.client.object_list.call_count, 1)   # the Dashboard reuses the answer
+        self.assertTrue(self.command(view)["ok"])
+        self.assertGreater(self.client.object_list.call_count, 1)   # every command read asks again
+        self.assertIn("TURN_OFF_HEATERS", self.scripts())
+
+    def test_unproven_absence_keeps_standby_busy(self):
+        for answer in (["webhooks", "print_stats", "ace"], ["webhooks"], None, {"objects": self.LISTED},
+                       ["print_stats", 3], PrinterError("offline")):
+            with self.subTest(answer=answer):
+                self.svc.ace_absence = None
+                if isinstance(answer, Exception):
+                    self.client.object_list = Mock(side_effect=answer)
+                else:
+                    self.client.object_list = Mock(return_value=answer)
+                view = self.observe()
+                self.assertEqual((view["allowed"], view["token"], view["reason"]), (False, "", "busy"))
+        del self.client.object_list
+        self.svc.ace_absence = None
+        self.assertEqual(self.observe()["reason"], "busy")   # a client that cannot list objects
+        self.client.gcode.assert_not_called()
+
+    def test_ace_with_any_value_or_another_shape_stays_guarded(self):
+        for ace in ({**dict.fromkeys(u1.ACE_FIELDS), "swap_in_progress": True},
+                    {**dict.fromkeys(u1.ACE_FIELDS), "mode": "multi"}, [], "ace", 0):
+            with self.subTest(ace=ace):
+                self.svc.ace_absence = None
+                self.status["ace"] = ace
+                self.assertEqual(self.observe()["reason"], "busy")
+        self.client.gcode.assert_not_called()
+
+    def test_ace_appearing_after_the_poll_blocks_the_command(self):
+        view = self.observe()
+        self.assertTrue(view["allowed"])
+        self.client.object_list.return_value = self.LISTED + ["ace"]
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_discovery_failing_during_the_command_blocks_it(self):
+        view = self.observe()
+        self.client.object_list.side_effect = PrinterError("timeout")
+        self.assertEqual(self.command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+
+class StandbyCorner(Standby):
+    """#311: the optional move to the stock PRINT_END corner, offered by Settings and confirmed for each run."""
+
+    def setUp(self):
+        super().setUp()
+        self.svc.target.standby_corner = True
+        self.status["gcode"]["commands"].update({"G90": {}, "G0": {}})
+        self.status["toolhead"] = {"extruder": "extruder", "homed_axes": "xyz", "position": [170.52, 250.0, 10.0, 0.0],
+                                   "axis_minimum": [-0.5, -2.0, 0.0, 0.0], "axis_maximum": [270.0, 270.0, 270.0, 0.0]}
+        self.move_ignored = False
+        self.base_apply = self.apply
+        self.client.gcode.side_effect = self.apply_corner
+
+    def apply_corner(self, script, **kwargs):
+        if script == standby.CORNER_MOVE and not self.move_ignored:
+            self.status["toolhead"]["position"][:2] = [5.0, 5.0]
+            self.settling = True
+        self.base_apply(script, **kwargs)
+
+    def corner_command(self, view):
+        return self.svc.cmd_standby(view["token"], view["head"], True, corner=True)
+
+    def test_view_says_whether_settings_offer_the_move(self):
+        self.assertTrue(self.observe()["corner"])
+        self.svc.target.standby_corner = False
+        self.assertFalse(self.observe()["corner"])
+
+    def test_move_only_when_offered_and_asked(self):
+        self.svc.target.standby_corner = False
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+        self.svc.target.standby_corner = True
+        self.assertEqual(self.svc.cmd_standby(self.observe()["token"], None, True, corner=1), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+        self.assertEqual(self.command(self.observe()), {"ok": True, "failed": []})   # not asked: no move
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+
+    def test_parks_then_moves_waits_and_rechecks_before_releasing_motors(self):
+        self.status = {**sample(3), "toolhead": self.status["toolhead"], "gcode": self.status["gcode"]}
+        self.assertEqual(self.corner_command(self.observe()), {"ok": True, "failed": [], "corner": "moved"})
+        self.assertEqual(self.scripts(), [
+            "PARK_EXTRUDER3", "M400", "TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0",
+            "G90", standby.CORNER_MOVE, "M400", "M400", "M84",
+        ])
+        self.assertFalse(any(s.startswith("G28") for s in self.scripts()))
+
+    def test_all_docked_still_moves(self):
+        self.assertEqual(self.corner_command(self.observe())["corner"], "moved")
+        self.assertEqual(self.scripts()[2:5], ["G90", standby.CORNER_MOVE, "M400"])
+
+    def test_unhomed_xy_skips_the_move_and_never_homes(self):
+        for homed in ("", "z", "xz", "yz"):
+            with self.subTest(homed=homed):
+                self.client.gcode.reset_mock()
+                self.status["stepper_enable"]["steppers"] = dict.fromkeys(standby.STEPPERS, True)
+                self.status["toolhead"]["homed_axes"] = homed
+                self.assertEqual(self.corner_command(self.observe()), {"ok": True, "failed": [], "corner": "skipped"})
+                self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+                self.assertFalse(any(s.startswith("G28") for s in self.scripts()))
+                self.assertEqual(self.scripts()[-1], "M84")
+
+    def test_unknown_limits_position_or_commands_stop_before_moving(self):
+        for change in ({"axis_minimum": [6.0, -2.0, 0.0, 0.0]}, {"axis_maximum": [4.0, 270.0, 270.0, 0.0]},
+                       {"axis_minimum": None}, {"position": [float("nan"), 250.0]}, {"homed_axes": None},
+                       {"axis_maximum": [270.0, True]}, "no G0", "no toolhead"):
+            with self.subTest(change=change):
+                self.setUp()
+                if change == "no G0":
+                    del self.status["gcode"]["commands"]["G0"]
+                elif change == "no toolhead":
+                    del self.status["toolhead"]
+                else:
+                    self.status["toolhead"].update(change)
+                self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))
+                self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+                self.assertNotIn("M84", self.scripts())
+
+    def test_position_not_reached_stops_before_releasing_motors(self):
+        self.move_ignored = True
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))
+        self.assertEqual(self.scripts()[-1], "M400")
+        self.assertNotIn("M84", self.scripts())
+
+    def test_heater_on_again_or_head_picked_before_the_move_stops(self):
+        def heat(script):
+            if script.startswith("SET_LED"):
+                self.status["heater_bed"]["target"] = 60
+
+        self.after_command = heat
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("heaters"))
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+
+        self.setUp()
+
+        def pick(script):
+            if script.startswith("SET_LED"):
+                self.status["extruder2"]["state"] = "ACTIVATE"
+
+        self.after_command = pick
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("state"))
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+
+    def test_state_change_during_the_move_blocks_motor_release(self):
+        def recovery(script):
+            if script == standby.CORNER_MOVE:
+                self.status["virtual_sdcard"]["pl_env_valid"] = True
+
+        self.after_command = recovery
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("state"))
+        self.assertNotIn("M84", self.scripts())

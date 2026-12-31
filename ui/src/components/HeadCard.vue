@@ -160,10 +160,10 @@ async function choose(id: number | null) {
     return;
   }
   const force = tagged.value;
-  if (!await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(s.spools, id, t('usage.spool')) }) : t('confirm.bind.text', { n, spool: spoolName(s.spools, id, t('usage.spool')) }),
+  if (!await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(s.spools, id, t('usage.spool')) }) : `${t('confirm.bind.text', { n, spool: spoolName(s.spools, id, t('usage.spool')) })} ${t('confirm.bind.pa', { n })}`,
     yes: t('confirm.bind.yes', { n }), no: t('common.goBack'), danger: force })) return;
   if (epoch !== s.epoch) return;
-  const ok = await relink(i, id, () => run({ key: `bind:${i}`, label: t('act.bind', { n }), cmd: 'bind_spool', args: { head: i, spool_id: id, force }, timeoutMs: 60000 }));
+  const ok = await relink(i, id, () => run({ key: `bind:${i}`, label: t('act.bind', { n }), cmd: 'bind_spool', args: { head: i, spool_id: id, force, reset_pa: true }, timeoutMs: 60000 }));
   if (ok) tracker.notify('success', t('ok.bind', { n, spool: spoolName(s.spools, id, t('usage.spool')) }));
 }
 // The OrcaSlicer preset Apply to project filaments gives this head, and Change (remembered by the plugin). The card shows

@@ -73,6 +73,15 @@ prevent Standby or stop it before all steps complete.
   Klipper's [idle timer](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/klippy/extras/idle_timeout.py#L80-L105)
   may briefly report `Printing` during parking or motor release. During this transition the plugin
   only reads status. It stops if the timer stays busy or any other guard fails.
+- multiACE: an `ace` answer whose fields are all `null` (or an empty object) counts as no ACE only when
+  `GET /printer/objects/list` returns a list of names that contains `print_stats` and not `ace`. The Dashboard reuses
+  that answer for 30 seconds; every read of the Standby command asks again. Any other `ace` answer must report
+  `swap_in_progress: false`.
+- Optional corner move: only after the user chose it and while `standby_corner` is on. The plugin reads
+  `toolhead.homed_axes`, `axis_minimum`, `axis_maximum` and `position` again, requires all four heads `PARKED`, zero
+  heater targets, `x` and `y` homed and X5 Y5 inside the limits, and checks that `G90`, `G0` and `M400` are registered.
+  It sends `G90`, `G0 X5 Y5 F3000` and `M400`, then reads the printer again and requires the position within 0.05 mm
+  of X5 Y5 before motor release. Unhomed X or Y skips the move; no homing command is sent for it.
 
 ## Printer agent (u1control as OrcaSlicer's agent)
 

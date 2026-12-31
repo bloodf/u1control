@@ -138,6 +138,7 @@ FR = {
     'the U1 is busy (%s); changing %s restarts Klipper or reboots the printer, which would end the print. Try again once it has finished.': 'la U1 est occupée (%s)\xa0; modifier %s redémarre Klipper ou l’imprimante, ce qui mettrait fin à l’impression. Réessayez une fois qu’elle est terminée.',
     'the U1 is busy (%s); %s would end the print. Try again once it has finished.': 'la U1 est occupée (%s)\xa0; %s mettrait fin à l’impression. Réessayez une fois qu’elle est terminée.',
     'T%d holds an RFID-tagged spool; confirm overwriting its tag data first': 'T%d contient une bobine à étiquette RFID\xa0; confirmez d’abord l’écrasement des données de son étiquette',
+    'Writing spool %s to T%d resets its pressure advance; confirm it first': 'Écrire la bobine %s sur T%d réinitialise son avance de pression\xa0; confirmez-le d’abord',
     "… (more in the printer's console)": '… (la suite dans la console de l’imprimante)',
     'no printer address configured': 'aucune adresse d’imprimante configurée',
     "can't read printer address %r": 'impossible de lire l’adresse d’imprimante %r',

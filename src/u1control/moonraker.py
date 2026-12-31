@@ -436,6 +436,12 @@ class Moonraker:
         status = result.get("status") if isinstance(result, dict) else None
         return status if isinstance(status, dict) else {}
 
+    def object_list(self):
+        """Klipper's loaded object names (/printer/objects/list), or None for an answer without that list."""
+        result = self.request("GET", "/printer/objects/list")
+        objects = result.get("objects") if isinstance(result, dict) else None
+        return objects if isinstance(objects, list) else None
+
     def gcode_commands(self):
         """The G-code commands this printer's Klipper registers (read only), upper case."""
         return merge_gcode_commands(self.request("GET", "/printer/gcode/help"), self.query)

@@ -5,6 +5,7 @@ import math
 import u1
 
 CONFIRM_SECONDS = 60
+ACE_ABSENT_SECONDS = 30   # the Dashboard reuses an object-list answer this long; the command path always asks again
 COOL_TEMP = 45
 HEATERS = (*u1.EXTRUDERS, "heater_bed")
 STEPPERS = frozenset(("stepper_x", "stepper_y", "stepper_z", *u1.EXTRUDERS))
@@ -24,8 +25,20 @@ def cool(status):
     return all(temp <= COOL_TEMP for temp in temperatures)
 
 
-def eligibility(status, *, settling=False):
-    """Return a blocking reason, physical head, and the idle job identity."""
+def ace_placeholder(ace):
+    """An ace answer with no value at all. A U1 without multiACE can answer the requested ACE fields this way (#311)."""
+    return isinstance(ace, dict) and all(value is None for value in ace.values())
+
+
+def ace_absent(objects):
+    """True only for a valid Klipper object list (/printer/objects/list) that names print_stats and not ace."""
+    return (isinstance(objects, list) and all(isinstance(name, str) for name in objects)
+            and "print_stats" in objects and "ace" not in objects)
+
+
+def eligibility(status, *, settling=False, ace_absent=False):
+    """Return a blocking reason, physical head, and the idle job identity. ace_absent: the printer's object list
+    proved multiACE absent, so an empty ace placeholder is no ACE. Without that proof the placeholder stays busy."""
     sd = u1._dict(status.get("virtual_sdcard"))
     machine = u1._dict(status.get("machine_state_manager"))
     pause = u1._dict(status.get("pause_resume")).get("is_paused")
@@ -64,7 +77,7 @@ def eligibility(status, *, settling=False):
         return "unknown", None, None
 
     ace = status.get("ace")
-    if ace is not None and u1._dict(ace).get("swap_in_progress") is not False:
+    if ace is not None and not (ace_absent and ace_placeholder(ace)) and u1._dict(ace).get("swap_in_progress") is not False:
         return "busy", None, None
     for side, indexes in (("left", (0, 1)), ("right", (2, 3))):
         feeds = u1._dict(status.get("filament_feed " + side))
@@ -114,6 +127,39 @@ def motors(status):
     if isinstance(values, dict) and STEPPERS <= values.keys() and all(type(value) is bool for value in values.values()):
         return values
     return None
+
+
+CORNER = (5.0, 5.0)   # where the stock U1 PRINT_END macro leaves the empty carriage
+CORNER_MOVE = "G0 X5 Y5 F3000"
+CORNER_TOLERANCE = 0.05
+CORNER_COMMANDS = frozenset(("G90", "G0", "M400"))
+TOOLHEAD_FIELDS = ["extruder", "homed_axes", "position", "axis_minimum", "axis_maximum"]
+
+
+def _xy(value):
+    return isinstance(value, (list, tuple)) and len(value) >= 2 and all(number(v) for v in value[:2])
+
+
+def corner(status):
+    """The optional corner move (#311): "move" when X and Y are homed and CORNER lies inside both axes' limits,
+    "unhomed" when X or Y is not homed (Standby never homes for this move), None for anything unreadable."""
+    tool = u1._dict(status.get("toolhead"))
+    homed, low, high = tool.get("homed_axes"), tool.get("axis_minimum"), tool.get("axis_maximum")
+    if not isinstance(homed, str):
+        return None
+    if "x" not in homed.lower() or "y" not in homed.lower():
+        return "unhomed"
+    if not (_xy(low) and _xy(high) and _xy(tool.get("position"))):
+        return None
+    return "move" if all(low[i] <= CORNER[i] <= high[i] for i in (0, 1)) else None
+
+
+def at_corner(status):
+    tool = u1._dict(status.get("toolhead"))
+    position = tool.get("position")
+    homed = tool.get("homed_axes")
+    return (_xy(position) and isinstance(homed, str) and "x" in homed.lower() and "y" in homed.lower()
+            and all(abs(position[i] - CORNER[i]) <= CORNER_TOLERANCE for i in (0, 1)))
 
 
 class Blocked(Exception):

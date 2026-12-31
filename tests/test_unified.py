@@ -216,9 +216,9 @@ class StockServiceTests(unittest.TestCase):
         self.assertEqual((view["spooler"]["state"], view["stock"]["code"], view["same_spoolman"]), ("absent", "own", None))
         self.assertEqual(sorted(r["id"] for r in view["stock"]["rows"]), sorted(self.fil))
         with self.assertRaises(ValueError):   # a key from Spooler's list, with no Spooler running
-            self.svc.cmd_stock_assign(1, 7, "s1:3")
+            self.svc.cmd_stock_assign(1, 7, "s1:3", reset_pa=True)
         self.assertEqual(self.fake.scripts, [])
-        self.assertEqual(self.svc.cmd_stock_assign(1, 7, view["stock"]["key"])["bindings"], {"1": 7})
+        self.assertEqual(self.svc.cmd_stock_assign(1, 7, view["stock"]["key"], reset_pa=True)["bindings"], {"1": 7})
 
     def test_a_running_spooler_without_a_list_never_leaves_the_tab_waiting(self):
         self.root.write(peers.PRESENCE_FILE, {**spooler_presence("s1", time.time()), "spoolman": {"origin": self.url}})
@@ -232,7 +232,7 @@ class StockServiceTests(unittest.TestCase):
         self.root.write(peers.PRESENCE_FILE, {**spooler_presence("s1", time.time()), "spoolman": {"origin": self.url}})
         view = self.svc.cmd_stock()
         self.assertEqual((view["stock"]["code"], view["stock"]["key"]), ("own", "spoolman:" + peers.normalize_origin(self.url)))
-        self.assertEqual(self.svc.cmd_stock_assign(2, 11, view["stock"]["key"])["bindings"], {"2": 11})
+        self.assertEqual(self.svc.cmd_stock_assign(2, 11, view["stock"]["key"], reset_pa=True)["bindings"], {"2": 11})
 
     def test_with_no_spoolman_anywhere_the_view_says_what_to_set(self):
         self.svc.set_target(Target(self.fake.host))
@@ -261,7 +261,7 @@ class StockServiceTests(unittest.TestCase):
     def test_assign_links_through_u1controls_own_bind(self):
         self.publish()
         key = self.svc.cmd_stock()["stock"]["key"]
-        result = self.svc.cmd_stock_assign(1, 7, key)
+        result = self.svc.cmd_stock_assign(1, 7, key, reset_pa=True)
         self.assertEqual(result["bindings"], {"1": 7})
         self.assertTrue(any(s.startswith("SET_PRINT_FILAMENT_CONFIG CONFIG_EXTRUDER=1") for s in self.fake.scripts))
         self.assertEqual({s["id"]: s["location"] for s in self.fake.spools}[7], "Snapmaker U1 T2")
@@ -271,7 +271,7 @@ class StockServiceTests(unittest.TestCase):
         key = self.svc.cmd_stock()["stock"]["key"]
         self.publish(session="s2")                       # Spooler reloaded meanwhile
         with self.assertRaises(ValueError) as e:
-            self.svc.cmd_stock_assign(1, 7, key)
+            self.svc.cmd_stock_assign(1, 7, key, reset_pa=True)
         self.assertIn("changed", str(e.exception))
         self.assertEqual(self.fake.scripts, [])
 
@@ -280,7 +280,7 @@ class StockServiceTests(unittest.TestCase):
         key = self.svc.cmd_stock()["stock"]["key"]
         self.assertFalse(self.svc.cmd_stock()["same_spoolman"])
         with self.assertRaises(ValueError) as e:
-            self.svc.cmd_stock_assign(1, 7, key)
+            self.svc.cmd_stock_assign(1, 7, key, reset_pa=True)
         self.assertIn("isn't the one Spooler uses", str(e.exception))
         self.assertEqual(self.fake.scripts, [])
 
@@ -289,10 +289,10 @@ class StockServiceTests(unittest.TestCase):
                              {"id": 4242, "filament_id": 1, "name": "y", "material": "PLA"}])
         key = self.svc.cmd_stock()["stock"]["key"]
         with self.assertRaises(ValueError) as e:
-            self.svc.cmd_stock_assign(1, 7, key)
+            self.svc.cmd_stock_assign(1, 7, key, reset_pa=True)
         self.assertIn("another filament", str(e.exception))
         with self.assertRaises(ValueError) as e:
-            self.svc.cmd_stock_assign(1, 4242, key)
+            self.svc.cmd_stock_assign(1, 4242, key, reset_pa=True)
         self.assertIn("isn't in the Spoolman", str(e.exception))
         self.assertEqual(self.fake.scripts, [])
 
@@ -303,7 +303,7 @@ class StockServiceTests(unittest.TestCase):
         other = fakes.FakePrinter()
         self.addCleanup(other.close)
         self.svc.set_target(Target(other.host, spoolman_url=self.url))
-        self.svc.submit(5, "stock_assign", {"head": 1, "spool_id": 7, "key": key}, gen)
+        self.svc.submit(5, "stock_assign", {"head": 1, "spool_id": 7, "key": key, "reset_pa": True}, gen)
         self.assertEqual(reply(self.pub, 5)["error"], service_mod.STALE)
         self.assertEqual((self.fake.scripts, other.scripts), ([], []))
 
@@ -313,19 +313,19 @@ class StockServiceTests(unittest.TestCase):
         base = self.fake.status
         self.fake.status = lambda: {**base(), "machine_state_manager": {"main_state": "BED_LEVELING"}}
         with self.assertRaises(service_mod.PrinterError):
-            self.svc.cmd_stock_assign(1, 7, key)
+            self.svc.cmd_stock_assign(1, 7, key, reset_pa=True)
         self.assertEqual(self.fake.scripts, [])
 
     def test_through_the_printer_the_origin_is_unknown_and_identity_decides(self):
         self.publish()
         with mock.patch.object(self.svc, "_origin_check", return_value=None):
             key = self.svc.cmd_stock()["stock"]["key"]
-            self.assertEqual(self.svc.cmd_stock_assign(2, 11, key)["bindings"], {"2": 11})
+            self.assertEqual(self.svc.cmd_stock_assign(2, 11, key, reset_pa=True)["bindings"], {"2": 11})
 
     def test_bad_arguments(self):
         for args in ((1, 0, "k"), (1, True, "k"), (1, "7", "k"), (1, 7, ""), (1, 7, None)):
             with self.assertRaises(ValueError, msg=args):
-                self.svc.cmd_stock_assign(*args)
+                self.svc.cmd_stock_assign(*args, reset_pa=True)
 
     def test_lease_with_stock_keeps_spooler_refreshing(self):
         self.svc.touch(stock=True)

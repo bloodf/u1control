@@ -124,9 +124,9 @@ class SpoolSafetyTests(unittest.TestCase):
     def test_force_only_when_asked(self):
         svc, pub = make_service(self, self.fake, spoolman_url="http://" + self.fake.host)
         call(self, svc, pub, "connect")
-        call(self, svc, pub, "bind_spool", head=0, spool_id=9)
+        call(self, svc, pub, "bind_spool", head=0, spool_id=9, reset_pa=True)
         self.assertNotIn("FORCE", self.fake.scripts[-1])
-        call(self, svc, pub, "bind_spool", head=0, spool_id=9, force=True)
+        call(self, svc, pub, "bind_spool", head=0, spool_id=9, force=True, reset_pa=True)
         self.assertTrue(self.fake.scripts[-1].endswith("FORCE=1"))
 
     def test_head_range(self):
@@ -146,7 +146,7 @@ class UsageTests(unittest.TestCase):
         self.addCleanup(fake.close)
         svc, pub = make_service(self, fake, spoolman_url="http://" + fake.host)
         call(self, svc, pub, "connect")
-        call(self, svc, pub, "bind_spool", head=3, spool_id=7)
+        call(self, svc, pub, "bind_spool", head=3, spool_id=7, reset_pa=True)
         if remember:
             svc.remember_job(filename, {1: 3}, [{"index": 1, "weight": 2.0}])
         fake.state = "printing"

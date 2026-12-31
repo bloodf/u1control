@@ -7,7 +7,7 @@ import SelectButton from '@orca-plugins/ui-foundation/src/ui/SelectButton.vue';
 import Checkbox from '@orca-plugins/ui-foundation/src/ui/Checkbox.vue';
 import ToggleSwitch from '@orca-plugins/ui-foundation/src/ui/ToggleSwitch.vue';
 import { OuiBanner, OuiDisclosure, OuiEmpty, OuiFormRow, OuiFormSection, OuiIcon, OuiPrinterList, OuiRequirement, OuiRequirementList, OuiSettingsPages, OuiStatus, type OuiSettingsSection } from '@orca-plugins/ui-foundation/src/components';
-import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, printer, refresh, save as saveIcon, settings as settingsIcon, shieldCheck, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
+import { chart, circleCheck, clipboard, drop, external, grid, info, languages, plug, power, printer, refresh, save as saveIcon, settings as settingsIcon, shieldCheck, target, wrench, zap } from '@orca-plugins/ui-foundation/src/icons';
 import { themePref, setThemePref, type ThemePref } from '../core/theme';
 import FirmwareCard from './FirmwareCard.vue';
 import HealthCard from './HealthCard.vue';
@@ -280,6 +280,13 @@ function onEnter(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement &&
         <OuiFormRow v-if="config.can_show_page" :label="t('ps.showTab')" :hint="t('ps.showTabHelp')" for="show-tab-after-print">
           <ToggleSwitch input-id="show-tab-after-print" :model-value="valueOf('show_tab_after_print') === true" data-test="show-tab-after-print"
                         @update:model-value="setDraft('show_tab_after_print', $event)" />
+        </OuiFormRow>
+      </OuiFormSection>
+
+      <OuiFormSection v-if="config" id="standby-settings" :icon="power" :title="t('standby.label')" :aria-label="t('standby.label')">
+        <OuiFormRow :label="t('standby.cornerSetting')" :hint="t('standby.cornerSettingHelp')" for="standby-corner">
+          <ToggleSwitch input-id="standby-corner" :model-value="valueOf('standby_corner') === true" data-test="standby-corner"
+                        @update:model-value="setDraft('standby_corner', $event)" />
         </OuiFormRow>
       </OuiFormSection>
 

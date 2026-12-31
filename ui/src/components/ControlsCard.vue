@@ -9,7 +9,7 @@ import { light, power, speed as speedIcon, thermometer, wind } from '@orca-plugi
 import HeaterControl from './HeaterControl.vue';
 import Wave7Controls from './Wave7Controls.vue';
 import { s, run, tracker, controlsOff, stale, printerName } from '../app/store';
-import { ask, cancelDialog, dialog } from '../core/dialog';
+import { ask, askOr, cancelDialog, dialog } from '../core/dialog';
 import { standbyEligible, standbyResult } from '../core/standby';
 import { useSnapBack } from '../core/snapback';
 import { locale, t } from '../core/i18n';
@@ -64,7 +64,7 @@ const standbyFailures = ref<string[]>([]);
 const standbyCanRun = computed(() => standbyEligible(st.value, !!controlsOff.value || stale.value) && !standbyDialog.value &&
   !standbyWorking.value && standbyOutcome.value !== 'awaiting' && !tracker.isBusy('standby'));
 const safetySnapshot = computed(() => JSON.stringify([s.epoch, s.info?.address, printerName.value, controlsOff.value, stale.value,
-  st.value?.state, st.value?.busy, st.value?.halted, st.value?.power_loss, st.value?.standby?.token, st.value?.standby?.head, st.value?.standby?.allowed]));
+  st.value?.state, st.value?.busy, st.value?.halted, st.value?.power_loss, st.value?.standby?.token, st.value?.standby?.head, st.value?.standby?.allowed, st.value?.standby?.corner]));
 watch(safetySnapshot, () => { if (standbyDialog.value) { standbyInvalid.value = true; if (dialog.visible && dialog.testId === 'standby-confirm') cancelDialog(); } }, { flush: 'sync' });
 watch([() => s.epoch, () => s.info?.address, controlsOff, stale], () => { standbyOutcome.value = ''; }, { flush: 'sync' });
 // Only a fresh printer report after the reply can confirm cooling or ready. A later idle state cannot revive an old result.
@@ -99,16 +99,20 @@ async function startStandby() {
   standbyOutcome.value = '';
   standbyInvalid.value = false;
   standbyDialog.value = true;
-  const confirmed = await ask({ testId: 'standby-confirm', title: t('standby.label'),
-    text: `${t('standby.confirm', { printer: printerName.value })} ${t(captured.head === null ? 'standby.parked' : 'standby.motion', { head: captured.head === null ? '' : captured.head + 1 })} ${t('standby.effects')}`,
-    yes: t('standby.submit'), no: t('common.cancel') });
+  const text = `${t('standby.confirm', { printer: printerName.value })} ${t(captured.head === null ? 'standby.parked' : 'standby.motion', { head: captured.head === null ? '' : captured.head + 1 })} ${t('standby.effects')}`;
+  // The corner move (#311) is its own explicit answer, offered only while Settings allow it; closing cancels both.
+  const answer = captured.corner === true
+    ? await askOr({ testId: 'standby-confirm', title: t('standby.label'), text: `${text} ${t('standby.corner')}`,
+      yes: t('standby.submit'), extra: t('standby.submitCorner'), no: t('common.cancel') })
+    : await ask({ testId: 'standby-confirm', title: t('standby.label'), text, yes: t('standby.submit'), no: t('common.cancel') });
   const invalid = standbyInvalid.value || safetySnapshot.value !== snapshot;
   standbyDialog.value = false;
-  if (!confirmed || invalid || !standbyCanRun.value) return;
+  if (!answer || invalid || !standbyCanRun.value) return;
+  const corner = answer === 'extra';
   standbyHead.value = captured.head;
   standbyWorking.value = true;
   const r = await run({ key: 'standby', label: t('standby.label'), cmd: 'standby',
-    args: { token: captured.token, head: captured.head, confirmed: true }, keepUnknownOnLate: true, timeoutMs: 120_000 });
+    args: { token: captured.token, head: captured.head, confirmed: true, ...(corner ? { corner: true } : {}) }, keepUnknownOnLate: true, timeoutMs: 120_000 });
   standbyWorking.value = false;
   if (s.epoch !== epoch || s.info?.address !== address || controlsOff.value || stale.value) return;
   if (!r.ok) { standbyOutcome.value = 'unknownOutcome'; return; }
@@ -118,6 +122,7 @@ async function startStandby() {
     standbyOutcome.value = 'failed';
     return;
   }
+  if (corner && result.corner === 'skipped') tracker.notify('info', t('standby.cornerSkipped'));
   if (st.value?.busy || !['standby', 'ready', 'complete', 'cancelled'].includes(st.value?.state ?? '')) return;
   standbyOutcome.value = 'awaiting';
 }

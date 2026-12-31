@@ -452,7 +452,7 @@ class PrinterTests(unittest.TestCase):
         self._call(svc, pub, "connect")
         spools = self._call(svc, pub, "spools")
         self.assertEqual(len(spools["spools"]), 3)
-        self._call(svc, pub, "bind_spool", head=3, spool_id=7)
+        self._call(svc, pub, "bind_spool", head=3, spool_id=7, reset_pa=True)
         self.assertIn((7, {"location": "Snapmaker U1 T4"}), self.fake.patches)
         self.assertTrue(self.fake.scripts[-1].startswith("SET_PRINT_FILAMENT_CONFIG CONFIG_EXTRUDER=3 VENDOR=Generic "
                                                          "FILAMENT_TYPE=PLA FILAMENT_SUBTYPE=Matte_Black FILAMENT_COLOR_RGBA=111111FF"))

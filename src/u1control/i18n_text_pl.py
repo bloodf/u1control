@@ -156,6 +156,7 @@ PL = {
     "the U1 is busy (%s); changing %s restarts Klipper or reboots the printer, which would end the print. Try again once it has finished.": "U1 jest zajęta (%s); zmiana %s uruchamia ponownie Klipper lub drukarkę, co zakończyłoby wydruk. Spróbuj ponownie po jego zakończeniu.",
     "the U1 is busy (%s); %s would end the print. Try again once it has finished.": "U1 jest zajęta (%s); %s zakończyłoby wydruk. Spróbuj ponownie po jego zakończeniu.",
     "T%d holds an RFID-tagged spool; confirm overwriting its tag data first": "T%d ma szpulę z tagiem RFID; najpierw potwierdź nadpisanie danych tagu",
+    "Writing spool %s to T%d resets its pressure advance; confirm it first": "Zapis szpuli %s do T%d resetuje jej pressure advance; najpierw to potwierdź",
     "… (more in the printer's console)": "… (więcej w konsoli drukarki)",
     "no printer address configured": "nie skonfigurowano adresu drukarki",
     "can't read printer address %r": "nie można odczytać adresu drukarki %r",

@@ -486,7 +486,7 @@ class BindingTests(unittest.TestCase):
         self.addCleanup(self.svc.close)
         self.svc.set_target(Target(self.fake.host, spoolman_url="http://" + self.fake.host))
         self.svc.cmd_connect()
-        self.svc.cmd_bind_spool(1, 7)
+        self.svc.cmd_bind_spool(1, 7, reset_pa=True)
         self.assertEqual(self.svc.bindings, {1: 7})
 
     def locations(self):
@@ -495,7 +495,7 @@ class BindingTests(unittest.TestCase):
     def test_rejected_head_write_changes_nothing(self):
         self.svc.client.gcode = mock.Mock(side_effect=PrinterError("printer said: refused"))
         with self.assertRaises(PrinterError):
-            self.svc.cmd_bind_spool(1, 11)
+            self.svc.cmd_bind_spool(1, 11, reset_pa=True)
         self.assertEqual(self.svc.bindings, {1: 7})
         self.assertEqual(self.locations()[7], "Snapmaker U1 T2")
         self.assertEqual(self.locations()[11], "")
@@ -509,7 +509,7 @@ class BindingTests(unittest.TestCase):
             return real(smc, sid, loc)
         with mock.patch.object(sm.Spoolman, "set_location", fail_new):
             with self.assertRaises(sm.SpoolmanError) as e:
-                self.svc.cmd_bind_spool(1, 11)
+                self.svc.cmd_bind_spool(1, 11, reset_pa=True)
         self.assertIn("T2 now shows that filament", str(e.exception))
         self.assertEqual(self.svc.bindings, {1: 7})            # what Spoolman says, not what was intended
 
@@ -522,7 +522,7 @@ class BindingTests(unittest.TestCase):
             return real(smc, sid, loc)
         with mock.patch.object(sm.Spoolman, "set_location", fail_clear):
             with self.assertRaises(sm.SpoolmanError) as e:
-                self.svc.cmd_bind_spool(1, 11)
+                self.svc.cmd_bind_spool(1, 11, reset_pa=True)
         self.assertIn("spool Generic Matte Black still lists T2", str(e.exception))
 
     def test_empty_inventory_clears_links_and_a_failed_read_keeps_them(self):
@@ -677,7 +677,7 @@ class BusyAndTagTests(unittest.TestCase):
         with self.assertRaises(PrinterError):
             self.svc.cmd_set_filament(1, "Generic", "PLA", "#FFFFFF")
         with self.assertRaises(PrinterError):
-            self.svc.cmd_bind_spool(1, 7)     # confirmed as untagged, but a tag arrived since
+            self.svc.cmd_bind_spool(1, 7, reset_pa=True)     # confirmed as untagged, but a tag arrived since
         self.assertEqual(self.fake.scripts, [])
         self.svc.cmd_set_filament(1, "Generic", "PLA", "#FFFFFF", force=True)
         self.assertTrue(self.fake.scripts[-1].endswith("FORCE=1"))

@@ -705,13 +705,29 @@ def _gcode_word(value):
     return re.sub(r"[\s;=\"'\\#]+", "_", str(value or "").strip())[:32] or "Generic"
 
 
-def filament_config_command(head, vendor, ftype, sub_type="", colour="#FFFFFF", force=False, soft=None):
-    """SET_PRINT_FILAMENT_CONFIG for one toolhead. Official RFID spools need FORCE=1."""
+STOCK_COLOURS_MAX = 5   # FILAMENT_COLOR_NUMS_MAX of Snapmaker's print_task_config.py (u1-klipper, GPL-3.0)
+
+
+def stock_colours(colours):
+    """2 to STOCK_COLOURS_MAX colours as '#RRGGBB' for COLOR_NUMS / COLORS, or None."""
+    if not isinstance(colours, (list, tuple)) or not 2 <= len(colours) <= STOCK_COLOURS_MAX:
+        return None
+    if not all(isinstance(c, str) and re.fullmatch(r"#[0-9A-F]{6}", c) for c in colours):
+        return None
+    return list(colours)
+
+
+def filament_config_command(head, vendor, ftype, sub_type="", colour="#FFFFFF", force=False, soft=None, colours=None):
+    """SET_PRINT_FILAMENT_CONFIG for one toolhead. Official RFID spools need FORCE=1. colours: every colour of one
+    multi-colour spool (stock_colours, the first the main one), written as COLOR_NUMS / COLORS / MULTI_MODE=0 (side
+    by side) instead of FILAMENT_COLOR_RGBA. The firmware resets the head's pressure advance on every write."""
     c = norm_colour(colour) or "#FFFFFF"
+    many = stock_colours(colours)
     parts = ["SET_PRINT_FILAMENT_CONFIG", "CONFIG_EXTRUDER=%d" % int(head),
              "VENDOR=%s" % _gcode_word(vendor), "FILAMENT_TYPE=%s" % _gcode_word(ftype).upper(),
-             "FILAMENT_SUBTYPE=%s" % _gcode_word(sub_type or "Basic"),
-             "FILAMENT_COLOR_RGBA=%sFF" % c[1:]]
+             "FILAMENT_SUBTYPE=%s" % _gcode_word(sub_type or "Basic")]
+    parts += (["COLOR_NUMS=%d" % len(many), "COLORS=%s" % ",".join(x[1:] for x in many), "MULTI_MODE=0"] if many
+              else ["FILAMENT_COLOR_RGBA=%sFF" % c[1:]])
     if soft is not None:
         parts.append("SOFT=%d" % int(soft))
     if force:
