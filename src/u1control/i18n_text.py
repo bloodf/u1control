@@ -395,6 +395,14 @@ MESSAGES = {
         "la pantalla remota está apagada: active Remote Screen en Ajustes > Firmware",
         "der Remote-Bildschirm ist aus: Schalten Sie Remote Screen unter Einstellungen > Firmware ein",
         "远程屏幕已关闭：请在 设置 > 固件 中开启 Remote Screen"),
+    "T%d now uses Spoolman spool %s. The toolhead was not written and keeps its pressure advance; pick the spool on its card to write it.": _m(
+        "T%d agora usa a bobina %s do Spoolman. A cabeça não foi gravada e mantém o pressure advance; escolha a "
+        "bobina no cartão dela para gravá-la.",
+        "T%d usa ahora la bobina %s de Spoolman. El cabezal no se escribió y conserva su pressure advance; elija la "
+        "bobina en su tarjeta para escribirla.",
+        "T%d verwendet jetzt die Spoolman-Spule %s. Der Werkzeugkopf wurde nicht beschrieben und behält sein Pressure "
+        "Advance; wählen Sie die Spule auf seiner Karte, um sie zu schreiben.",
+        "T%d 现在使用 Spoolman 料盘 %s。未写入该工具头，其压力提前保持不变；在其卡片上选择该料盘即可写入。"),
     "T%d now uses Spoolman spool %s": _m(
         "T%d agora usa a bobina %s do Spoolman", "T%d usa ahora la bobina %s de Spoolman",
         "T%d verwendet jetzt die Spoolman-Spule %s", "T%d 现在使用 Spoolman 料盘 %s"),

@@ -349,6 +349,7 @@ export const zhCN: Record<MessageKey, string> = {
   'confirm.bind.text': '把料盘 {spool} 写入 T{n}？',
   'confirm.bind.force': 'T{n} 装的是官方料盘或带 RFID 标签的料盘。绑定料盘 {spool} 会覆盖其标签数据并重置其动态流量校准。继续吗？',
   'confirm.bind.pa': '除非 T{n} 已显示此料盘，否则写入会将 T{n} 的压力提前重置为固件默认值。',
+  'confirm.edit.pa': '保存会写入 T{n}，并将 T{n} 的压力提前重置为固件默认值。',
   'confirm.bind.yes': '绑定到 T{n}',
   'confirm.unbind.text': '解除料盘 {spool} 与 T{n} 的绑定？',
   'confirm.unbind.yes': '解除绑定',

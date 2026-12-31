@@ -34,15 +34,16 @@ onMounted(async () => {
   } catch (e) { say(-1, false, String((e as Error).message ?? e), true); }
 });
 
-// A tagged spool's data is only overwritten after the same confirmation as on the Dashboard
-// (HeadCard.vue): force is sent only after that yes.
+// Each save asks first, as on the Dashboard (HeadCard.vue): a tagged spool's data is overwritten (force) only after
+// that yes, and every write resets the head's pressure advance (#313).
 async function save(i: number) {
   const f = forms[i], h = props.heads[i], n = i + 1, force = tagged(i);
-  if (force && !await ask({ title: t('edit.title', { n }), text: t('confirm.overwrite.text', { n, kind: h.official ? t('edit.official') : t('edit.tagged') }),
-    yes: t('confirm.overwrite.yes'), no: t('common.goBack'), danger: true })) return;
+  if (!await ask(force ? { title: t('edit.title', { n }), text: t('confirm.overwrite.text', { n, kind: h.official ? t('edit.official') : t('edit.tagged') }),
+    yes: t('confirm.overwrite.yes'), no: t('common.goBack'), danger: true }
+    : { title: t('edit.title', { n }), text: t('confirm.edit.pa', { n }), yes: t('common.save'), no: t('common.goBack') })) return;
   say(i, true);
   try {
-    await bridge.command('set_filament', { head: i, vendor: f.vendor, type: f.type, colour: f.colour, sub_type: h.sub_type || 'Basic', force });
+    await bridge.command('set_filament', { head: i, vendor: f.vendor, type: f.type, colour: f.colour, sub_type: h.sub_type || 'Basic', force, reset_pa: true });
     say(i, false, t('setup.headSaved', { n: i + 1 }));
   } catch (e) { say(i, false, String((e as Error).message ?? e), true); }
 }

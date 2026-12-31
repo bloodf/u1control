@@ -65,6 +65,9 @@ STALE = "the selected printer changed; nothing was sent to it"
 HOTEND_MAX, BED_MAX = u1.HOTEND_MAX, u1.BED_MAX   # °C: what cmd_temperature clamps to (the page shows and validates the same)
 NO_U1 = "no U1 selected: choose a Snapmaker U1 printer with an address"
 FOLLOW_RETRY, FOLLOW_RETRY_MAX = 30.0, 300.0   # s: spool follow back-off after a failed Spoolman read (doubling)
+# The automatic follow linked a spool without writing the stock head it now shows on (#313)
+KEPT_HEAD = ("T%d now uses Spoolman spool %s. The toolhead was not written and keeps its pressure advance; pick the "
+             "spool on its card to write it.")
 SAME_SPOOL = u1.DELTA_E_NEAR / 2   # a loaded head this close to its bound spool still holds it (was 60 of redmean 120)
 MOVE_PATIENCE = 10   # Spoolman location move: tries a loaded head may not say what it holds before it is left out
 FIRMWARE_RETRY = 30.0             # s between firmware checks while the Firmware Config API gave no clear answer
@@ -789,10 +792,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         return target.spoolman_url or self.spooler_spoolman()
 
     def _spoolman_follow(self, view, gen):
-        """Keep toolhead bindings in sync when a head's filament changes on the printer."""
+        """Keep toolhead bindings in sync when a head's filament changes on the printer. Only a full read of the heads
+        is a reference (a partial one keeps the last good one), and a stock head is never written here: each write
+        resets its pressure advance and the status cannot prove a change already did (#313)."""
         heads = view["heads"]
         with self.lock:
-            if gen != self.generation:
+            if gen != self.generation or view.get("heads_read") is not True:
                 return
             target, kind = self.target, self.firmware["kind"]
             spool_link = kind == "extended" and isinstance(view.get("spool_ids"), list)
@@ -836,8 +841,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                     continue  # still the same spool
                 pick = sm.best_spool(heads[t], spools, exclude=taken, others=target.others)
                 if pick:
-                    self._bind(t, pick, state=heads[t])
-                    self._notice(tr("T%d now uses Spoolman spool %s") % (t + 1, usage.spool_name(pick)), gen)
+                    self._bind(t, pick, state=heads[t], auto=True)
+                    kept = kind != "extended" and target.spoolman_write_printer and not sm.head_shows(heads[t], pick)
+                    self._notice(tr(KEPT_HEAD if kept else "T%d now uses Spoolman spool %s")
+                                 % (t + 1, usage.spool_name(pick)), gen)
             with self.lock:
                 if gen == self.generation:
                     self.follow_wait, self.follow_retry_at = 0.0, 0.0   # works again: next failure is said again
@@ -1013,12 +1020,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         return (u1._gcode_word(state.get("vendor")).lower(), u1._gcode_word(state.get("type")).upper(),
                 u1.norm_colour(state.get("colour")))
 
-    def _bind(self, head, spool, force=False, state=None):
+    def _bind(self, head, spool, force=False, state=None, auto=False):
         """Link `spool` to `head`. Order: the printer's head first (the step it may refuse), then the new spool's
         Spoolman location, then the old spool's. bindings change only once Spoolman has the new location; a
         failure after the first step reloads the links from Spoolman and says what is left half done. state: the
         head's record as just read; a stock head that already shows the spool is not written again (each write
-        resets its pressure advance, #313)."""
+        resets its pressure advance, #313). auto: the automatic follow, which never writes a stock head."""
         smc = self._spoolman()
         gen, _, target = self._ctx()
         with self.lock:
@@ -1032,7 +1039,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             self._set_binding(gen, head, spool["id"])
             return   # spoolman_mirror_location: _mirror_locations copies it once the printer reports it
         wrote = False
-        if target.spoolman_write_printer and not sm.head_shows(state, spool, force):
+        if target.spoolman_write_printer and not auto and not sm.head_shows(state, spool, force):
             self._client().gcode(sm.filament_command_for(head, spool, False, force))
             wrote = True
             with self.lock:   # the next status shows this write; the change detector must not rebind on it
@@ -1291,10 +1298,14 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
 
     # toolheads -----------------------------------------------------------
 
-    def cmd_set_filament(self, head, vendor, type, colour, sub_type="Basic", force=False):
-        """force=True (FORCE=1) only after the page confirmed overwriting an official or RFID-tagged head."""
+    def cmd_set_filament(self, head, vendor, type, colour, sub_type="Basic", force=False, reset_pa=False):
+        """force=True (FORCE=1) only after the page confirmed overwriting an official or RFID-tagged head. reset_pa=True:
+        the user confirmed that the write resets the head's pressure advance (#313)."""
         head = _head(head)
         _check_tag(self._require_idle(), head, force)
+        if reset_pa is not True:
+            raise PrinterError(tr("Writing spool %s to T%d resets its pressure advance; confirm it first")
+                               % (" ".join(str(x) for x in (vendor, type)), head + 1))
         return self._gcode(u1.filament_config_command(head, vendor, type, sub_type, colour, force=bool(force)))
 
     def cmd_load(self, head):
@@ -1794,6 +1805,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         state = None
         if stock and self._ctx()[2].spoolman_write_printer:
             view = self._require_idle()   # re-read right before writing the head
+            if not view["heads_read"]:   # a partial read hides that the head already shows the spool (#313)
+                raise PrinterError(tr("unreadable (%s)") % "print_task_config")
             _check_tag(view, head, force)
             state = view["heads"][head]
             if reset_pa is not True and not sm.head_shows(state, spool, bool(force)):

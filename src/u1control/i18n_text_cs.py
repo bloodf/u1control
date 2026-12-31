@@ -131,6 +131,7 @@ CS = {
     "camera returned no image": "kamera nevrátila žádný obraz",
     "no recent camera picture: start the camera first": "žádný aktuální snímek z kamery: nejprve spusť kameru",
     "remote screen is off: turn on Remote Screen in Settings > Firmware": "vzdálená obrazovka je vypnutá: zapni Remote Screen v Nastavení > Firmware",
+    "T%d now uses Spoolman spool %s. The toolhead was not written and keeps its pressure advance; pick the spool on its card to write it.": "T%d nyní používá cívku Spoolmanu %s. Hlava nebyla zapsána a ponechává si pressure advance; pro zápis vyber cívku na její kartě.",
     "T%d now uses Spoolman spool %s": "T%d nyní používá cívku Spoolmanu %s",
     "T%d now shows that filament, but Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman": "T%d nyní ukazuje tento filament, ale Spoolman nezapsal cívku %s na T%d (%s); přiřazení byla znovu načtena ze Spoolmanu",
     "Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman": "Spoolman nezapsal cívku %s na T%d (%s); přiřazení byla znovu načtena ze Spoolmanu",

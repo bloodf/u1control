@@ -66,7 +66,7 @@ class SpoolIdentity(unittest.TestCase):
         svc._bind, svc._notice = mock.Mock(), mock.Mock()
         spare = dict(C, location="Rack")
         heads = [None, None, dict(loaded=True, official=False, type="PLA", colour="#C43153"), None]
-        view = dict(heads=heads, rfid=[None] * u1.TOOLHEADS, state="standby", machine_state="IDLE")
+        view = dict(heads=heads, rfid=[None] * u1.TOOLHEADS, state="standby", machine_state="IDLE", heads_read=True)
         svc.spoolman._open.return_value = io.BytesIO(json.dumps([spare, A, B]).encode())
         svc._spoolman_follow(view, svc.generation)
         svc._bind.assert_not_called()
@@ -74,7 +74,7 @@ class SpoolIdentity(unittest.TestCase):
         svc.follow_retry_at = 0
         svc.spoolman._open.return_value = io.BytesIO(json.dumps([spare]).encode())
         svc._spoolman_follow(view, svc.generation)
-        svc._bind.assert_called_once_with(2, sm.spool_view(spare), state=heads[2])
+        svc._bind.assert_called_once_with(2, sm.spool_view(spare), state=heads[2], auto=True)
 
     def test_manual_link_never_rounds_a_fraction_or_converts_a_boolean_to_an_id(self):
         self.read(dict(A, id=1))

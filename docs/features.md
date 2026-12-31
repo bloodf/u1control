@@ -351,8 +351,12 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
   - The four toolheads: filament and colour, RFID tag details (Snapmaker tags, and with the Extended
     Firmware OpenRFID, OpenSpool, NTAG and external readers), edit, load, unload and read the tag again.
   - Spoolman: one spool per toolhead, picked from a list that shows each spool's colour, brand,
-    material and grams left. Pick a spool and its filament is written to the head. Change the filament
-    on the printer and the closest spool is linked. For prints sent through the U1 print setup, each
+    material and grams left. Pick a spool and, after you confirm, its filament is written to the head. Each
+    filament write resets the head's pressure advance on the printer, so linking a spool and saving an edited
+    head both ask first, and a head that already shows the spool is not written again. Change the filament on the
+    printer and the closest spool is linked in Spoolman only: the head is not written and keeps its pressure
+    advance (the notice says so). Pick that spool on the head's card again to write it. Only complete readings of the
+    heads count as a change: a status without the filament records, or with one missing, does not. For prints sent through the U1 print setup, each
     head's estimated filament use is recorded when the print finishes (stock firmware; see
     [the Spooler contract](spooler-contract.md#filament-use) for what is and isn't covered). A print that
     finished while OrcaSlicer was closed is listed under unconfirmed filament use; **Record in Spoolman** records

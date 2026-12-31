@@ -460,6 +460,10 @@ def summarize(status):
         "extruders": temps,
         "heads": [{**h, "nozzle": norm_nozzle(_dict(status.get(EXTRUDERS[h["index"]])).get("nozzle_volume_type"))}
                   for h in describe_toolheads(task)],
+        # Every field a head's record needs, one entry per head: a partial or malformed answer describes empty heads,
+        # which is no filament change (#313). filament_color_multi is left out: it only adds colours.
+        "heads_read": all(isinstance(task.get(k), list) and len(task[k]) >= TOOLHEADS
+                          for k in TASK_FIELDS[:4] + TASK_FIELDS[5:7]),
         "options": printer_options(task, status.get("defect_detection")),
         "unload_heads": _enabled_heads(task.get("end_unload_filament")),
         "tuning": printer_tuning(task, status.get("defect_detection")),

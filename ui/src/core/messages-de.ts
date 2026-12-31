@@ -350,6 +350,7 @@ export const de: Record<MessageKey, string> = {
   'confirm.bind.text': 'Spule {spool} auf T{n} schreiben?',
   'confirm.bind.force': 'T{n} enthält eine offizielle Spule oder eine Spule mit RFID-Tag. Das Zuweisen von Spule {spool} überschreibt die Tag-Daten und setzt die dynamische Flusskalibrierung zurück. Fortfahren?',
   'confirm.bind.pa': 'Sofern T{n} diese Spule nicht schon anzeigt, setzt das Schreiben den Pressure Advance von T{n} auf den Firmware-Standard zurück.',
+  'confirm.edit.pa': 'Speichern schreibt T{n} und setzt den Pressure Advance von T{n} auf den Firmware-Standard zurück.',
   'confirm.bind.yes': 'T{n} zuweisen',
   'confirm.unbind.text': 'Zuweisung von Spule {spool} an T{n} aufheben?',
   'confirm.unbind.yes': 'Zuweisung aufheben',

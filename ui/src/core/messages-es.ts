@@ -349,6 +349,7 @@ export const es: Record<MessageKey, string> = {
   'confirm.bind.text': '¿Escribir la bobina {spool} en T{n}?',
   'confirm.bind.force': 'T{n} tiene una bobina oficial o con etiqueta RFID. Asignar la bobina {spool} sobrescribe los datos de su etiqueta y restablece su calibración de dinámica de flujo. ¿Continuar?',
   'confirm.bind.pa': 'Salvo que T{n} ya muestre esta bobina, escribirla restablece el pressure advance de T{n} al valor predeterminado del firmware.',
+  'confirm.edit.pa': 'Guardar escribe T{n} y restablece el pressure advance de T{n} al valor predeterminado del firmware.',
   'confirm.bind.yes': 'Asignar a T{n}',
   'confirm.unbind.text': '¿Desasignar la bobina {spool} de T{n}?',
   'confirm.unbind.yes': 'Desasignar',

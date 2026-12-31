@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.49.1] - 2026-12-31
+
+### Fixed
+- **Automatic spool links no longer write a stock toolhead, so they never reset its pressure advance.** In 0.49.0 a
+  status read without the toolheads' filament records (`print_task_config`) became the reference for the next one, so
+  an unchanged complete read looked like a filament change: T2 and T4 were written with `SET_PRINT_FILAMENT_CONFIG`
+  without a question, and the firmware reset their pressure advance (reproduced with a simulated printer). Now only a
+  complete reading of all four heads counts as a reference; a partial, missing or malformed one keeps the last good
+  one, and a head whose filament presence alone flickers is no change. A real change on the printer links the closest
+  Spoolman spool in Spoolman only and says that the head was not written and keeps its pressure advance. To write
+  it, pick that spool again on the head's card: the link question asks first, and a head that already shows the spool
+  is still not written. A manual link refuses to write after a reading without the heads' records, since that
+  reading cannot show that the head already holds the spool. **Bind a spool when a toolhead changes** can be turned
+  on again. Extended Firmware links (`SET_SPOOL_ID`, no filament write) are unchanged. (#313)
+- **Saving an edited toolhead asks before it resets pressure advance.** The Edit form on a toolhead card and the print
+  setup's Heads settings write the same command, so an untagged head now asks first too (a tagged one already asked),
+  and the plugin refuses an edit the page did not confirm. (#313)
+
+Hardware limits: tested with simulated printers and Spoolman only.
+
 ## [0.49.0] - 2026-12-31
 
 ### Added
@@ -18,10 +38,12 @@
 
 ### Changed
 - **Linking a spool asks before it resets pressure advance.** The firmware resets a toolhead's pressure advance on
-  every filament write, so the link question now says so, and the plugin refuses a write the page did not confirm.
-  A toolhead that already shows the spool (vendor, material, subtype and every colour) is not written again, so its
-  pressure advance stays. Automatic links after a filament change on the printer are not asked again, since that
-  change already reset it. (#313)
+  every filament write, so the link question now says so, and the plugin refuses a manual link the page did not
+  confirm. A toolhead that already shows the spool (vendor, material, subtype and every colour) is not written again,
+  so its pressure advance stays. Correction: this confirmation covers manual links only. Automatic links are not
+  asked, and they can write a toolhead and reset its pressure advance after a partial status even without a filament
+  change, so the earlier claim that such a change had already reset it was wrong. See the notice in #313
+  (https://github.com/bloodf/u1control/issues/313#issuecomment-8244301299); 0.49.1 fixes it. (#313)
 
 ### Fixed
 - **Standby is no longer "Unavailable: busy" on a U1 without multiACE.** Moonraker can answer the ACE fields with

@@ -355,6 +355,7 @@ export const ru: Record<RussianKey, string> = {
   'confirm.bind.text': 'Записать катушку {spool} в T{n}?',
   'confirm.bind.force': 'В T{n} загружена катушка с RFID-меткой или официальная. Привязка катушки {spool} перезапишет данные метки и сбросит калибровку потока. Продолжить?',
   'confirm.bind.pa': 'Если T{n} ещё не показывает эту катушку, запись сбросит pressure advance головки T{n} до значения прошивки по умолчанию.',
+  'confirm.edit.pa': 'Сохранение записывает T{n} и сбрасывает pressure advance головки T{n} до значения прошивки по умолчанию.',
   'confirm.bind.yes': 'Привязать к T{n}',
   'confirm.unbind.text': 'Отвязать катушку {spool} от T{n}?',
   'confirm.unbind.yes': 'Отвязать',

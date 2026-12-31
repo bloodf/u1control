@@ -111,6 +111,7 @@ FR = {
     'camera returned no image': 'la caméra n’a renvoyé aucune image',
     'no recent camera picture: start the camera first': 'aucune image récente de la caméra\xa0: démarrez d’abord la caméra',
     'remote screen is off: turn on Remote Screen in Settings > Firmware': 'l’écran distant est désactivé\xa0: activez Écran distant dans Paramètres > Firmware',
+    'T%d now uses Spoolman spool %s. The toolhead was not written and keeps its pressure advance; pick the spool on its card to write it.': 'T%d utilise désormais la bobine Spoolman %s. La tête n’a pas été écrite et garde son avance de pression\xa0; choisissez la bobine sur sa carte pour l’écrire.',
     'T%d now uses Spoolman spool %s': 'T%d utilise désormais la bobine Spoolman %s',
     'T%d now shows that filament, but Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman': 'T%d affiche désormais ce filament, mais Spoolman n’a pas enregistré la bobine %s sur T%d (%s)\xa0; liens rechargés depuis Spoolman',
     'Spoolman did not record spool %s on T%d (%s); links reloaded from Spoolman': 'Spoolman n’a pas enregistré la bobine %s sur T%d (%s)\xa0; liens rechargés depuis Spoolman',

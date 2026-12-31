@@ -351,6 +351,7 @@ export const fr: Record<MessageKey, string> = {
   'confirm.bind.text': 'Écrire la bobine {spool} sur T{n}\u00a0?',
   'confirm.bind.force': 'T{n} contient une bobine officielle ou avec tag RFID. Associer la bobine {spool} remplace les données de son tag et réinitialise son calibrage de débit. Continuer\u00a0?',
   'confirm.bind.pa': 'Sauf si T{n} affiche déjà cette bobine, l’écriture réinitialise l’avance de pression de T{n} à la valeur par défaut du firmware.',
+  'confirm.edit.pa': 'L’enregistrement écrit T{n} et réinitialise l’avance de pression de T{n} à la valeur par défaut du firmware.',
   'confirm.bind.yes': 'Associer à T{n}',
   'confirm.unbind.text': 'Dissocier la bobine {spool} de T{n}\u00a0?',
   'confirm.unbind.yes': 'Dissocier',
