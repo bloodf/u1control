@@ -219,7 +219,7 @@ class StockMixin:
             raise ValueError(tr("That spool is no longer in Spooler's stock list; nothing was written."))
         return spooler, row
 
-    def cmd_stock_assign(self, head, spool_id, key, force=False):
+    def cmd_stock_assign(self, head, spool_id, key, force=False, reset_pa=False):
         """Link a spool picked from Spooler's list to a toolhead of the printer this request was made for.
         Checked first: Spooler still runs with the list the page showed, both plugins use the same Spoolman,
         and U1 Control's own Spoolman read finds that spool with the same filament. Then the normal bind."""
@@ -228,7 +228,7 @@ class StockMixin:
         if key.startswith(OWN_KEY):   # from own_stock: U1 Control's own Spoolman, nothing of Spooler's to check
             if target is None or key != OWN_KEY + self._own_origin(target):
                 raise ValueError(tr(STOCK_CHANGED))
-            return self.cmd_bind_spool(head, spool_id, bool(force))
+            return self.cmd_bind_spool(head, spool_id, bool(force), reset_pa)
         spooler, row = self._current_row(key, spool_id)
         if self._origin_check(target, spooler["origin"]) is False:
             raise ValueError(tr("U1 Control's Spoolman (%s) isn't the one Spooler uses (%s); nothing was written. "
@@ -245,4 +245,4 @@ class StockMixin:
             raise ValueError(tr("Spool %s holds another filament in the Spoolman U1 Control reaches than in Spooler's "
                              "list; nothing was written. Do both plugins use the same Spoolman?") % usage.spool_name(row))
         self._current_row(key, spool_id)   # Spooler didn't restart or change source during the read
-        return self.cmd_bind_spool(head, spool_id, bool(force))
+        return self.cmd_bind_spool(head, spool_id, bool(force), reset_pa)

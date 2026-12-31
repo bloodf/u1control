@@ -15,8 +15,14 @@ test('standby eligibility fails closed for unsafe and malformed status', () => {
   }
 });
 test('standby requires a complete well-formed success and preserves partial failures', () => {
-  assert.deepEqual(standbyResult({ ok: true, failed: [] }), { success: true, failed: [] });
-  assert.deepEqual(standbyResult({ ok: false, failed: ['heaters', 'light'] }), { success: false, failed: ['heaters', 'light'] });
-  assert.deepEqual(standbyResult({ ok: true, failed: ['park'] }), { success: false, failed: ['park'] });
+  assert.deepEqual(standbyResult({ ok: true, failed: [] }), { success: true, failed: [], corner: null });
+  assert.deepEqual(standbyResult({ ok: false, failed: ['heaters', 'light'] }), { success: false, failed: ['heaters', 'light'], corner: null });
+  assert.deepEqual(standbyResult({ ok: true, failed: ['park'] }), { success: false, failed: ['park'], corner: null });
   for (const bad of [null, {}, { ok: true, failed: ['unexpected'] }]) assert.equal(standbyResult(bad).success, false);
+});
+test('standby reports the optional corner move only with a known outcome (#311)', () => {
+  assert.deepEqual(standbyResult({ ok: true, failed: [], corner: 'moved' }), { success: true, failed: [], corner: 'moved' });
+  assert.deepEqual(standbyResult({ ok: true, failed: [], corner: 'skipped' }), { success: true, failed: [], corner: 'skipped' });
+  assert.deepEqual(standbyResult({ ok: false, failed: ['corner'] }), { success: false, failed: ['corner'], corner: null });
+  for (const corner of ['MOVED', true, 1, null]) assert.equal(standbyResult({ ok: true, failed: [], corner }).corner, null);
 });

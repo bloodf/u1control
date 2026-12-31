@@ -144,6 +144,7 @@ RU = {
     'the U1 is busy (%s); changing %s restarts Klipper or reboots the printer, which would end the print. Try again once it has finished.': 'U1 занят (%s); изменение параметра %s перезапустит Klipper или перезагрузит принтер, а это прервёт печать. Повторите попытку после её завершения.',
     'the U1 is busy (%s); %s would end the print. Try again once it has finished.': 'U1 занят (%s); действие %s прервёт печать. Повторите попытку после её завершения.',
     'T%d holds an RFID-tagged spool; confirm overwriting its tag data first': 'В T%d находится катушка с RFID-меткой; сначала подтвердите перезапись данных метки',
+    'Writing spool %s to T%d resets its pressure advance; confirm it first': 'Запись катушки %s в T%d сбрасывает pressure advance этой головки; сначала подтвердите',
     "… (more in the printer's console)": '… (ещё в консоли принтера)',
     'no printer address configured': 'адрес принтера не настроен',
     "can't read printer address %r": 'не удаётся прочитать адрес принтера %r',

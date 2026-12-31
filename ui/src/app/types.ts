@@ -7,7 +7,8 @@ export interface Tag { vendor?: string; manufacturer?: string; type?: string; su
   hotend_min?: number; hotend_max?: number; bed_temp?: number; sku?: string }
 /** A stepper driver (u1.driver_states): temp and state are null while its motor is off. */
 export interface Driver { name: string; temp: number | null; state: 'ok' | 'otpw' | 'ot' | null }
-export interface StandbyStatus { allowed: boolean; head: number | null; token: string; cool: boolean | null; outputs_off?: boolean; reason: 'busy' | 'recovery' | 'unknown' | 'readonly' | '' }
+export interface StandbyStatus { allowed: boolean; head: number | null; token: string; cool: boolean | null; outputs_off?: boolean; reason: 'busy' | 'recovery' | 'unknown' | 'readonly' | '';
+  /** Settings offer the corner move (standby_corner); each run still asks */ corner?: boolean }
 export interface Status {
   standby?: StandbyStatus | null;
   /** halted: Klipper stopped (webhooks shutdown or error, u1.summarize); only a firmware restart brings it back */

@@ -556,7 +556,7 @@ class BindTests(unittest.TestCase):
             return next(m for m in pub if m.get("id") == rid)
 
         call("connect")
-        self.assertNotIn("error", call("bind_spool", head=3, spool_id=7))
+        self.assertNotIn("error", call("bind_spool", head=3, spool_id=7, reset_pa=True))
         self.assertTrue(fake.scripts[-1].startswith("SET_PRINT_FILAMENT_CONFIG CONFIG_EXTRUDER=3 VENDOR=Generic"))
         svc.touch()
         self.assertTrue(wait_for(lambda: svc.last_view is not None))
@@ -579,7 +579,7 @@ class BindTests(unittest.TestCase):
         svc = Service(pub.append, log=lambda m: None)
         self.addCleanup(svc.close)
         svc.set_target(Target(fake.host, spoolman_url="http://" + fake.host, spoolman_write_printer=False))
-        svc.submit(1, "bind_spool", {"head": 1, "spool_id": 7})
+        svc.submit(1, "bind_spool", {"head": 1, "spool_id": 7, "reset_pa": True})
         self.assertTrue(wait_for(lambda: any(m.get("id") == 1 for m in pub)))
         self.assertEqual(fake.scripts, [])
         self.assertIn((7, {"location": "Snapmaker U1 T2"}), fake.patches)

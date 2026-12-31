@@ -448,8 +448,8 @@ class Stock(stockview.StockMixin):
         if self.read is not None:
             self.spools, self.spools_fresh = list(self.read), True
 
-    def cmd_bind_spool(self, head, spool_id, force=False):
-        self.bound.append((head, spool_id, force))
+    def cmd_bind_spool(self, head, spool_id, force=False, reset_pa=False):
+        self.bound.append((head, spool_id, force, reset_pa))
         return {"bindings": {str(head): spool_id}}
 
 
@@ -545,55 +545,55 @@ class StockViewTests(unittest.TestCase):
 
     def test_assign_without_peers_is_refused(self):
         with self.assertRaisesRegex(ValueError, "Spooler"):
-            Stock(self.target).cmd_stock_assign(0, 5, "K")
+            Stock(self.target).cmd_stock_assign(0, 5, "K", reset_pa=True)
 
     def test_assign_while_spooler_is_not_active_is_refused(self):
         s = Stock(self.target)
         s.peers = FakePeers(spooler={"state": "stale", "origin": "", "text": "Spooler stopped answering."})
         with self.assertRaisesRegex(ValueError, "stopped answering"):
-            s.cmd_stock_assign(0, 5, "K")
+            s.cmd_stock_assign(0, 5, "K", reset_pa=True)
 
     def test_assign_of_a_spool_gone_from_the_list_is_refused(self):
         s = Stock(self.target)
         s.peers = FakePeers()
         with self.assertRaisesRegex(ValueError, "no longer in Spooler"):
-            s.cmd_stock_assign(0, 5, "K")
+            s.cmd_stock_assign(0, 5, "K", reset_pa=True)
 
     def test_assign_with_a_changed_key_is_refused(self):
         s = Stock(self.target)
         s.peers = FakePeers()
         with self.assertRaisesRegex(ValueError, "changed"):
-            s.cmd_stock_assign(0, 5, "OTHER")
+            s.cmd_stock_assign(0, 5, "OTHER", reset_pa=True)
 
     def test_assign_from_own_stock_with_a_stale_key_is_refused(self):
         s = Stock(self.target)
         with self.assertRaisesRegex(ValueError, "changed"):
-            s.cmd_stock_assign(0, 5, stockview.OWN_KEY + "http://elsewhere:7912")
+            s.cmd_stock_assign(0, 5, stockview.OWN_KEY + "http://elsewhere:7912", reset_pa=True)
         self.assertEqual(s.bound, [])
 
     def test_assign_from_own_stock_binds(self):
         s = Stock(self.target)
-        s.cmd_stock_assign(1, 5, stockview.OWN_KEY + "http://spool:7912", force=1)
-        self.assertEqual(s.bound, [(1, 5, True)])
+        s.cmd_stock_assign(1, 5, stockview.OWN_KEY + "http://spool:7912", force=1, reset_pa=True)
+        self.assertEqual(s.bound, [(1, 5, True, True)])
 
     def test_assign_args_are_checked(self):
         for spool in (0, True, "5", -1):
             with self.assertRaises(ValueError):
-                Stock(self.target).cmd_stock_assign(0, spool, "K")
+                Stock(self.target).cmd_stock_assign(0, spool, "K", reset_pa=True)
         with self.assertRaises(ValueError):
-            Stock(self.target).cmd_stock_assign(0, 5, "")
+            Stock(self.target).cmd_stock_assign(0, 5, "", reset_pa=True)
 
     def test_assign_refuses_another_filament_in_our_spoolman(self):
         s = Stock(self.target, spools=[{"id": 5, "filament_id": 1}], read=[{"id": 5, "filament_id": 1}])
         s.peers = FakePeers(stock={"state": "ok", "key": "K", "rows": [{"id": 5, "filament_id": 2, "name": "N"}]})
         with self.assertRaisesRegex(ValueError, "another filament"):
-            s.cmd_stock_assign(0, 5, "K")
+            s.cmd_stock_assign(0, 5, "K", reset_pa=True)
 
     def test_assign_refuses_a_different_spoolman(self):
         s = Stock(Target("10.0.0.5", spoolman_url="http://other:7912"))
         s.peers = FakePeers(stock={"state": "ok", "key": "K", "rows": [{"id": 5, "filament_id": None}]})
         with self.assertRaisesRegex(ValueError, "isn't the one Spooler uses"):
-            s.cmd_stock_assign(0, 5, "K")
+            s.cmd_stock_assign(0, 5, "K", reset_pa=True)
 
 
 # ====================================================================== moonraker

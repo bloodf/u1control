@@ -279,6 +279,23 @@ def inventory(spools, printer_name, others=()):
     return [spool_view(s) for s in by_id.values()], bindings, ambiguous
 
 
+def coaxial_colours(filament):
+    """Every colour of one coaxial multi-colour filament as a stock U1 head can hold them (#313), or []: 2 to 5 valid
+    six-digit colours in multi_color_hexes, multi_color_direction "coaxial", and color_hex empty or the first of
+    them. Anything else (longitudinal, no direction, a bad entry) keeps the single-colour write."""
+    raw = filament.get("multi_color_hexes")
+    if not isinstance(raw, str) or filament.get("multi_color_direction") != "coaxial":
+        return []
+    parts = [p.strip() for p in raw.split(",")]
+    if not all(re.fullmatch(r"#?[0-9A-Fa-f]{6}", p) for p in parts):
+        return []
+    colours = u1.stock_colours(["#" + p.lstrip("#").upper() for p in parts])
+    main = filament.get("color_hex")
+    if not colours or (main not in (None, "") and u1.norm_colour(main) != colours[0]):
+        return []
+    return colours
+
+
 def spool_view(spool):
     """Flatten a Spoolman spool for the UI and for matching."""
     f = spool.get("filament") if isinstance(spool.get("filament"), dict) else {}
@@ -292,6 +309,7 @@ def spool_view(spool):
         "material": f.get("material") or "",
         "colour": u1.norm_colour(f.get("color_hex")) or (colours[0] if colours else None),
         "colours": [c for c in colours if c],
+        "multi": coaxial_colours(f),   # what a stock head's write may hold (filament_command_for); [] = one colour
         "remaining": spool.get("remaining_weight"),
         "initial": _weight(spool.get("initial_weight")) or _weight(f.get("weight")),
         "location": spool.get("location") or "",
@@ -421,10 +439,30 @@ def head_changed(old, new):
     return any((old or {}).get(k) != (new or {}).get(k) for k in keys)
 
 
+def _written_colours(spool, force):
+    """The colours a stock write gives the head: a coaxial spool's all of them, unless forced (#313)."""
+    multi = None if force else u1.stock_colours(spool.get("multi"))
+    return multi or [u1.norm_colour(spool.get("colour")) or "#FFFFFF"]
+
+
 def filament_command_for(head_index, spool, extended, force=False):
     """Printer command that applies a spool to a toolhead. force=True (FORCE=1) overrides an official /
-    RFID-tagged head: only for a manual bind the user confirmed, never for automatic follow."""
+    RFID-tagged head: only for a manual bind the user confirmed, never for automatic follow. A stock, unforced
+    write of one coaxial multi-colour spool carries every colour (#313); forced and Extended writes are unchanged."""
     if extended:
         return "SET_SPOOL_ID CHANNEL=%d SPOOL_ID=%d" % (int(head_index), int(spool["id"]))
+    colours = _written_colours(spool, force)
     return u1.filament_config_command(head_index, spool["vendor"], spool["material"],
-                                      spool["name"] or "Basic", spool["colour"] or "#FFFFFF", force=force)
+                                      spool["name"] or "Basic", spool["colour"] or "#FFFFFF", force=force,
+                                      colours=colours if len(colours) > 1 else None)
+
+
+def head_shows(head, spool, force=False):
+    """The head's record already holds what filament_command_for would write on stock firmware: not official, same
+    vendor, type, subtype and every colour, side by side. Writing it again would only reset its pressure advance."""
+    if not isinstance(head, dict) or head.get("official") or not head.get("loaded") or head.get("gradient"):
+        return False
+    return (head.get("vendor") == u1._gcode_word(spool.get("vendor"))
+            and head.get("type") == u1._gcode_word(spool.get("material")).upper()
+            and head.get("sub_type") == u1._gcode_word(spool.get("name") or "Basic")
+            and list(head.get("colours") or []) == _written_colours(spool, force))

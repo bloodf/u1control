@@ -537,6 +537,38 @@ test('standby: already docked skips the motion warning and reports incomplete st
   eq(cmds('park'), [], 'no separate motion');
 `);
 
+test('standby: the corner move is only offered when Settings allow it and is its own explicit answer (#311)', STANDBY + `
+  await report(null);
+  await click(action());
+  assert(!byTest('standby-confirm-extra') && !dialogText().includes('X5 Y5'), 'not offered: ' + dialogText());
+  await yes();
+  eq(last('cmd', 'standby').args.corner, undefined, 'plain Standby asks for no move');
+  await reply(last('cmd', 'standby'), {ok: true, failed: []});
+  await report(null, {token: 'offer-2', corner: true});
+  await click(action());
+  assert(byTest('standby-confirm-extra') && ['X5 Y5', 'homed', 'path'].every(w => dialogText().includes(w)), 'offered with its warning: ' + dialogText());
+  await yes();
+  eq(last('cmd', 'standby').args.corner, undefined, 'Put in standby keeps the carriage where it is');
+  await reply(last('cmd', 'standby'), {ok: true, failed: []});
+  await report(null, {token: 'offer-3', corner: true});
+  await click(action());
+  await no();
+  eq(cmds('standby').length, 2, 'cancel sends nothing');
+  await report(null, {token: 'offer-4', corner: true});
+  await click(action());
+  await click(byTest('standby-confirm-extra'));
+  const moved = last('cmd', 'standby');
+  eq([moved.args.token, moved.args.head, moved.args.confirmed, moved.args.corner], ['offer-4', null, true, true], 'the move is asked for this offer');
+  await reply(moved, {ok: true, failed: [], corner: 'skipped'});
+  await until(() => toasts().includes('X and Y were not homed'), 'a skipped move is said');
+  await report(null, {token: 'offer-5', corner: true});
+  await click(action());
+  await click(byTest('standby-confirm-extra'));
+  await reply(last('cmd', 'standby'), {ok: false, failed: ['corner']});
+  await report(null, {token: 'offer-6', corner: true});
+  assert(progress().includes('corner move'), 'a failed corner move names its step: ' + progress());
+`);
+
 test('temperatures & fans: the chamber, only the drivers that report, and the four fans set where they are read', `
   await connect();
   const drivers = [['X', 45, 'ok'], ['Y', null, null], ['Z', 71, 'otpw'], ['T1', null, 'ok'], ['T2', null, 'ot'], ['T3', null, null], ['T4', null, null]]
@@ -647,8 +679,11 @@ test('spool chooser: the saved list shows before Spoolman answers; a pick shows 
   await until(() => q('[data-pick-panel="0"] [data-colour="#111111"]'), 'the picker opens');
   await click(q('[data-pick-panel="0"] [data-colour="#111111"]'));   // one black spool: picked at once
   await until(() => !q('[data-pick-panel="0"]'), 'closed');
+  await until(dialogOpen, 'link question');
+  assert(dialogText().includes('pressure advance'), 'the pressure advance reset is said before the write (#313): ' + dialogText());
   await yes();
   eq(cmds('bind_spool').length, 1, 'bind asked');
+  eq(last('cmd', 'bind_spool').args.reset_pa, true, 'the confirmed reset goes with the link');
   assert(q('.hc .oui-slot-amount'), 'the pick shows at once (the spool weight), before the plugin replied');
   await post({type: 'status', data: VIEW()});   // a status with the old links in between must not undo it
   assert(q('.hc .oui-slot-amount'), 'a status refresh keeps it');
@@ -1344,8 +1379,11 @@ test('stock: without Spooler\'s list the tab lists U1 Control\'s own Spoolman an
   assert(text(byTest('stock-meta')).startsWith('2 spools'), 'the header counts the spools: ' + text(byTest('stock-meta')));
   assert(!text(byTest('stock-about')).includes('through the printer'), 'not read through the printer');
   await click(q('[data-stock="7"]'));
+  await until(dialogOpen, 'link question');
+  assert(dialogText().includes('pressure advance'), 'the pressure advance reset is said before the write (#313): ' + dialogText());
   await yes();
   eq(cmds('stock_assign').map(m => m.args.key), ['spoolman:http://box:7912'], 'links with the own list key');
+  eq(last('cmd', 'stock_assign').args.reset_pa, true, 'the confirmed reset goes with the link');
 `);
 
 test('stock: incompatible Spooler is explained alongside the own list or its error', `
@@ -1427,7 +1465,7 @@ test('stock lists, filters and links with the list key and printer generation', 
   eq(cmds('stock_assign'), [], 'cancel sends nothing');
   await click(q('[data-stock="7"]'));
   await yes();
-  eq(cmds('stock_assign').map(m => [m.args, m.gen]), [[{head: 1, spool_id: 7, key: 's1:3', force: false}, 4]], 'one link, keyed');
+  eq(cmds('stock_assign').map(m => [m.args, m.gen]), [[{head: 1, spool_id: 7, key: 's1:3', force: false, reset_pa: true}, 4]], 'one link, keyed, with the confirmed pressure advance reset');
   await reply(last('cmd', 'stock_assign'), {bindings: {'1': 7}});
   await until(() => q('[data-linked="7"]'), 'the spool now in T2 says so instead of offering the same link');
   eq([text(q('[data-linked="7"]')), !!q('[data-stock="7"]')], ['Linked', false], 'Linked, no button');
@@ -4508,6 +4546,21 @@ test('Spoolman location mirror: its own switch in Connection & Spoolman, saved f
   await click(sw());
   await click(byTest('save'));
   eq(last('save_settings').settings.spoolman_mirror_location, true, 'saved from Automagic');
+`);
+
+test('standby: Settings > Printing offers the corner move off by default and saves it (#311)', PAGES_JS + `
+  await connect();
+  await post({type: 'config', mode: 'automagic', stored: {}, version: 't', spooler: {}, automations: [],
+    settings: {mode: 'automagic', standby_corner: false}});
+  await tab('settings');
+  await click(link('printing'));
+  const sw = () => q('#standby-corner');
+  await until(sw, 'the switch on Printing');
+  assert(!sw().checked && !sw().disabled, 'off and editable');
+  assert(text(byTest('standby-corner').closest('section') || q('#standby-settings')).includes('X5 Y5'), 'explained');
+  await click(sw());
+  await click(byTest('save'));
+  eq(last('save_settings').settings.standby_corner, true, 'saved');
 `);
 
 test('external print setup: the saved choice and the active owner are distinct until restart', PAGES_JS + `

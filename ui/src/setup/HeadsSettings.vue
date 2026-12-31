@@ -54,13 +54,13 @@ async function link(i: number, id: number) {
 }
 async function linkNow(i: number, id: number) {
   const n = i + 1, force = tagged(i);
-  if (id && !await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(spools.value, id, t('usage.spool')) }) : t('confirm.bind.text', { n, spool: spoolName(spools.value, id, t('usage.spool')) }),
+  if (id && !await ask({ title: t('act.bind', { n }), text: force ? t('confirm.bind.force', { n, spool: spoolName(spools.value, id, t('usage.spool')) }) : `${t('confirm.bind.text', { n, spool: spoolName(spools.value, id, t('usage.spool')) })} ${t('confirm.bind.pa', { n })}`,
     yes: t('confirm.bind.yes', { n }), no: t('common.goBack'), danger: force })) return;
   if (!id && bindings.value[String(i)] != null && !await ask({ title: t('act.unbind', { n }),
     text: t('confirm.unbind.text', { spool: spoolName(spools.value, bindings.value[String(i)], t('usage.spool')), n }), yes: t('confirm.unbind.yes'), no: t('common.goBack') })) return;
   say(i, true);
   try {
-    const r = id ? await bridge.command('bind_spool', { head: i, spool_id: id, force })
+    const r = id ? await bridge.command('bind_spool', { head: i, spool_id: id, force, reset_pa: true })
       : await bridge.command('unbind_spool', { head: i });
     bindings.value = r?.bindings ?? bindings.value;
     say(i, false, t('setup.headSaved', { n: i + 1 }));

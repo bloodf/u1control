@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.49.0] - 2026-12-31
+
+### Added
+- **Standby can move the empty carriage to X5 Y5**, the corner the stock U1 print end uses. It is off by default:
+  turn on **Settings > Printing > Standby > Offer the corner move in Standby**. Each Standby then offers
+  **Standby and move to X5 Y5** beside **Put in standby**, with a movement warning. After parking and turning off the
+  heaters and light, the plugin reads the printer again and moves only if all four heads are docked, the heaters are
+  off, X and Y are already homed and X5 Y5 is inside the reported axis limits. It never homes for this move: unhomed
+  X or Y skips it and says so. It waits for the move with `M400`, reads the printer again and checks the position
+  before it releases the motors. Anything else it cannot read stops Standby and names the step (corner move).
+  Thanks to @AliTavsan for the request and the hardware trace. (#311)
+- **Multi-colour spools keep every colour on a stock U1.** Linking one coaxial multi-colour Spoolman spool (2 to 5
+  colours, direction coaxial) to a toolhead writes all its colours side by side (`COLOR_NUMS`, `COLORS`,
+  `MULTI_MODE=0`), so the touchscreen shows them all. Single-colour, longitudinal, forced (RFID or official) and
+  Extended Firmware links are written as before. Thanks to @AliTavsan for the report and the tested command. (#313)
+
+### Changed
+- **Linking a spool asks before it resets pressure advance.** The firmware resets a toolhead's pressure advance on
+  every filament write, so the link question now says so, and the plugin refuses a write the page did not confirm.
+  A toolhead that already shows the spool (vendor, material, subtype and every colour) is not written again, so its
+  pressure advance stays. Automatic links after a filament change on the printer are not asked again, since that
+  change already reset it. (#313)
+
+### Fixed
+- **Standby is no longer "Unavailable: busy" on a U1 without multiACE.** Moonraker can answer the ACE fields with
+  every value empty on a printer that has no ACE. The plugin now accepts that empty answer only when the printer's own
+  object list is valid, names `print_stats` and does not name `ace`. The Dashboard reuses that answer for 30 seconds;
+  the Standby command asks again at every step. A failed or unclear list, an ACE that is listed or reports any value,
+  or an answer of another shape keeps Standby blocked. Thanks to @AliTavsan for the report and the object-list
+  check, and to @mratulsingh09 for the first fix proposal. (#311, #312)
+
+Hardware limits: the corner move, the ACE check and the multi-colour write have been tested with simulated printers
+and Spoolman only. The commands follow the Snapmaker U1 firmware source (`print_task_config.py`, `toolhead`) and the
+hardware results reported in #311 and #313.
+
 ## [0.48.0] - 2026-12-29
 
 ### Added

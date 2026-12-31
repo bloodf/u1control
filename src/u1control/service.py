@@ -175,7 +175,7 @@ class Target:
 
     def __init__(self, host, api_key="", name=settings.CONNECTION["printer_name"], spoolman_url="",
                  spoolman_auto=True, spoolman_report_usage=True, spoolman_write_printer=True, others=(), serial="",
-                 moved_to="", spoolman_mirror_location=False):
+                 moved_to="", spoolman_mirror_location=False, standby_corner=False):
         self.host, self.api_key, self.name = host, api_key, name or settings.CONNECTION["printer_name"]
         self.serial = serial   # Snapmaker Cloud: the account's U1 chosen (host is snapcloud.HOST for each of them)
         # Snapmaker Cloud U1 whose spools still sit at the printer name all cloud U1s shared (name): its own location
@@ -187,6 +187,7 @@ class Target:
         self.spoolman_report_usage = spoolman_report_usage
         self.spoolman_write_printer = spoolman_write_printer
         self.spoolman_mirror_location = spoolman_mirror_location
+        self.standby_corner = standby_corner   # Standby may offer the corner move; the page still asks each time
 
     def key(self):
         return (self.host, self.api_key, self.spoolman_url)
@@ -273,6 +274,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         self.standby_confirmation = None
         self.standby_epoch = object()
         self.standby_running = None
+        self.ace_absence = None   # (client, valid until, absent): standby.ace_absent for the Dashboard's polls
         self.gcode_cmds = frozenset()   # the printer's command list, read at connect (GET /printer/gcode/help)
         self.spoolman, self.spoolman_gen = None, None
         # How the last Spoolman connect went: "moonraker" / "direct", "none" (no URL and no Spoolman on the printer),
@@ -598,6 +600,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             status = client.query({**u1.STATUS_OBJECTS, **self._w7_objects()})   # {} on stock and paxx12
             if not self._current(gen):
                 return   # the target changed while we were asking: this answer is about the old printer
+            ace_absent = self._ace_absent(client, status)
             view = u1.with_ace_labels(u1.summarize(status), client)
             view["busy"] = u1.machine_busy(view)
             view["read_only"] = tr(snapcloud.READ_ONLY) if getattr(client, "read_only", False) else ""   # why controls are off
@@ -628,7 +631,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 view.update(self._wave7_view())
                 view["features"] = u1.features(self.gcode_cmds)
                 view["job_id"] = self.print_runs.observe((target.host, target.api_key), view)
-                view["standby"] = self._standby_view(status, gen, client, target, standby_epoch)
+                view["standby"] = self._standby_view(status, gen, client, target, standby_epoch, ace_absent)
                 self.last_view, self.last_state = view, view["state"]
             self._rfid_follow(view, gen)
             if self._current(gen):
@@ -833,7 +836,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                     continue  # still the same spool
                 pick = sm.best_spool(heads[t], spools, exclude=taken, others=target.others)
                 if pick:
-                    self._bind(t, pick)
+                    self._bind(t, pick, state=heads[t])
                     self._notice(tr("T%d now uses Spoolman spool %s") % (t + 1, usage.spool_name(pick)), gen)
             with self.lock:
                 if gen == self.generation:
@@ -1010,10 +1013,12 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         return (u1._gcode_word(state.get("vendor")).lower(), u1._gcode_word(state.get("type")).upper(),
                 u1.norm_colour(state.get("colour")))
 
-    def _bind(self, head, spool, force=False):
+    def _bind(self, head, spool, force=False, state=None):
         """Link `spool` to `head`. Order: the printer's head first (the step it may refuse), then the new spool's
         Spoolman location, then the old spool's. bindings change only once Spoolman has the new location; a
-        failure after the first step reloads the links from Spoolman and says what is left half done."""
+        failure after the first step reloads the links from Spoolman and says what is left half done. state: the
+        head's record as just read; a stock head that already shows the spool is not written again (each write
+        resets its pressure advance, #313)."""
         smc = self._spoolman()
         gen, _, target = self._ctx()
         with self.lock:
@@ -1027,7 +1032,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             self._set_binding(gen, head, spool["id"])
             return   # spoolman_mirror_location: _mirror_locations copies it once the printer reports it
         wrote = False
-        if target.spoolman_write_printer:
+        if target.spoolman_write_printer and not sm.head_shows(state, spool, force):
             self._client().gcode(sm.filament_command_for(head, spool, False, force))
             wrote = True
             with self.lock:   # the next status shows this write; the change detector must not rebind on it
@@ -1353,9 +1358,29 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
     def _standby_target(target):
         return (target.key(), target.serial) if target is not None else None
 
-    def _standby_view(self, status, gen, client, target, epoch):
+    def _ace_absent(self, client, status, fresh=False):
+        """standby.ace_absent from the printer's object list, asked only when the ace answer is an empty placeholder
+        (#311). fresh: the command path asks every time; the Dashboard reuses an answer ACE_ABSENT_SECONDS. A failed
+        or unclear answer, or a client that cannot list objects, is never absence."""
+        if not standby.ace_placeholder(status.get("ace")):
+            return False
+        now = time.monotonic()
+        with self.lock:
+            cached = self.ace_absence
+        if not fresh and cached is not None and cached[0] is client and now < cached[1]:
+            return cached[2]
+        lister = getattr(client, "object_list", None)
+        try:
+            absent = callable(lister) and standby.ace_absent(lister())
+        except Exception:
+            absent = False
+        with self.lock:
+            self.ace_absence = (client, now + standby.ACE_ABSENT_SECONDS, absent)
+        return absent
+
+    def _standby_view(self, status, gen, client, target, epoch, ace_absent=False):
         # Called under the service lock with the epoch captured before the poll.
-        reason, head, job = standby.eligibility(status)
+        reason, head, job = standby.eligibility(status, ace_absent=ace_absent)
         if getattr(client, "read_only", False):
             reason = "readonly"
         elif self.standby_running is not None or (gen, client) in self.standby_interrupts.values():
@@ -1376,16 +1401,19 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         motors = standby.motors(status)
         outputs_off = motors is not None and not any(motors.values()) and standby.heaters_off(status) and standby.light_off(status)
         return {"allowed": not reason, "head": head if not reason else None, "token": token,
-                "cool": standby.cool(status), "outputs_off": outputs_off, "reason": reason}
+                "cool": standby.cool(status), "outputs_off": outputs_off, "reason": reason,
+                "corner": bool(getattr(target, "standby_corner", False))}
 
-    def cmd_standby(self, token=None, head=..., confirmed=False, **extra):
-        if (type(token) is not str or confirmed is not True or extra
+    def cmd_standby(self, token=None, head=..., confirmed=False, corner=False, **extra):
+        if (type(token) is not str or confirmed is not True or extra or type(corner) is not bool
                 or (head is not None and (type(head) is not int or not 0 <= head < u1.TOOLHEADS))):
             return standby.failure("state")
         try:
             gen, client, target = self._ctx()
         except PrinterError:
             return standby.failure("state")
+        if corner and getattr(target, "standby_corner", False) is not True:
+            return standby.failure("state")   # the corner move runs only while Settings offers it
         identity = self._standby_target(target)
         with self.lock:
             saved = self.standby_confirmation
@@ -1412,9 +1440,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             deadline = time.monotonic() + 2
             while True:
                 require_current()
-                status = client.query({**u1.STATUS_OBJECTS, "gcode": ["commands"]})
+                status = client.query({**u1.STATUS_OBJECTS, "gcode": ["commands"], "toolhead": standby.TOOLHEAD_FIELDS})
                 require_current()
-                reason, attached, current_job = standby.eligibility(status, settling=settling)
+                absent = self._ace_absent(client, status, fresh=True)
+                require_current()
+                reason, attached, current_job = standby.eligibility(status, settling=settling, ace_absent=absent)
                 if current_job != job or reason not in ("", "settling"):
                     raise standby.Blocked("state")
                 if attached != expected_head and not (allow_park_transition and attached is None):
@@ -1457,6 +1487,33 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             if not standby.light_off(status):
                 return standby.failure(step)
 
+            moved = None
+            if corner:
+                # Opt-in (#311): every head parked (read() holds expected_head None), heaters off and X/Y homed, all
+                # read again now. Never homes for this move: unhomed skips it; anything unreadable stops Standby.
+                step = "corner"
+                status = read()
+                if not standby.heaters_off(status):
+                    return standby.failure("heaters")
+                plan = standby.corner(status)
+                if plan is None:
+                    return standby.failure(step)
+                moved = plan == "move"
+                if moved:
+                    if not standby.CORNER_COMMANDS <= standby.commands(status).keys():
+                        return standby.failure(step)
+                    send("G90")
+                    send(standby.CORNER_MOVE, timeout=600)
+                    status = read(settling=True)
+                    if "M400" not in standby.commands(status):
+                        return standby.failure(step)
+                    send("M400", timeout=600)
+                    status = read()
+                    if not standby.heaters_off(status):
+                        return standby.failure("heaters")
+                    if not standby.at_corner(status):
+                        return standby.failure(step)
+
             step = "motors"
             before = standby.motors(status)
             if before is None:
@@ -1486,7 +1543,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 return standby.failure("heaters")
             if not standby.light_off(status):
                 return standby.failure("light")
-            return {"ok": True, "failed": []}
+            return {"ok": True, "failed": [], **({"corner": "moved" if moved else "skipped"} if corner else {})}
         except standby.Blocked as error:
             return standby.failure(str(error))
         except Exception:
@@ -1717,8 +1774,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                              "pa": by_id[sid].get("pa") or {}}
                     for h, sid in self.bindings.items() if sm.valid_spool_id(sid) and sid in by_id}
 
-    def cmd_bind_spool(self, head, spool_id, force=False):
-        """force=True sends FORCE=1 (overrides an official/RFID head); only the page's confirmed manual bind sets it."""
+    def cmd_bind_spool(self, head, spool_id, force=False, reset_pa=False):
+        """force=True sends FORCE=1 (overrides an official/RFID head); only the page's confirmed manual bind sets it.
+        reset_pa=True: the user confirmed that writing the head resets its pressure advance (#313); a stock head
+        that would be written is refused without it, one that already shows the spool is not written."""
         head = _head(head)
         if isinstance(spool_id, str) and spool_id.isdecimal():
             spool_id = int(spool_id)
@@ -1732,9 +1791,15 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             stock = self.firmware["kind"] != "extended"
         if spool is None:
             raise ValueError(tr("spool not found"))
+        state = None
         if stock and self._ctx()[2].spoolman_write_printer:
-            _check_tag(self._require_idle(), head, force)   # re-read right before writing the head
-        self._bind(head, spool, bool(force))
+            view = self._require_idle()   # re-read right before writing the head
+            _check_tag(view, head, force)
+            state = view["heads"][head]
+            if reset_pa is not True and not sm.head_shows(state, spool, bool(force)):
+                raise PrinterError(tr("Writing spool %s to T%d resets its pressure advance; confirm it first")
+                                   % (usage.spool_name(spool), head + 1))
+        self._bind(head, spool, bool(force), state=state)
         with self.lock:
             return {"bindings": {str(k): v for k, v in self.bindings.items()}}
 

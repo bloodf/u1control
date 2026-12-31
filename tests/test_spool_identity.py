@@ -74,7 +74,7 @@ class SpoolIdentity(unittest.TestCase):
         svc.follow_retry_at = 0
         svc.spoolman._open.return_value = io.BytesIO(json.dumps([spare]).encode())
         svc._spoolman_follow(view, svc.generation)
-        svc._bind.assert_called_once_with(2, sm.spool_view(spare))
+        svc._bind.assert_called_once_with(2, sm.spool_view(spare), state=heads[2])
 
     def test_manual_link_never_rounds_a_fraction_or_converts_a_boolean_to_an_id(self):
         self.read(dict(A, id=1))
@@ -82,9 +82,9 @@ class SpoolIdentity(unittest.TestCase):
         self.svc._bind = mock.Mock()
         for sid in (True, 1.5, 1.0):
             with self.subTest(sid=sid), self.assertRaises(ValueError):
-                self.svc.cmd_bind_spool(1, sid)
+                self.svc.cmd_bind_spool(1, sid, reset_pa=True)
         self.svc._bind.assert_not_called()
-        self.svc.cmd_bind_spool(1, "1")
+        self.svc.cmd_bind_spool(1, "1", reset_pa=True)
         self.svc._bind.assert_called_once()
 
     def test_relabel_rejects_conflicts_before_writing_other_locations(self):

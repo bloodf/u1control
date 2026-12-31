@@ -719,7 +719,8 @@ class U1ControlPage(orca.pages.PagesPluginCapabilityBase):
         return Target(host, key, settings.printer_label(clean(name)), clean(cfg.get("spoolman_url")),
                       bool(cfg["spoolman_auto"]), bool(cfg["spoolman_report_usage"]), bool(cfg["spoolman_write_printer"]),
                       settings.other_labels(known, host_known), serial, moved_to,
-                      spoolman_mirror_location=bool(cfg["spoolman_mirror_location"]))
+                      spoolman_mirror_location=bool(cfg["spoolman_mirror_location"]),
+                      standby_corner=bool(cfg["standby_corner"]))
 
     def _post(self, message):
         to_pages(message, self.post_message)

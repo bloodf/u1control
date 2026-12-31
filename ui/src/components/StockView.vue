@@ -152,10 +152,10 @@ async function link(r: Spool) {
   const force = !!(s.status?.heads[i]?.official || s.status?.rfid?.[i]);
   const name = `${r.vendor} ${r.name}`.trim();
   if (!await ask({ title: t('act.stockLink'), text: force ? t('confirm.bind.force', { n, spool: name || spoolName([r], r.id, t('usage.spool')) })
-    : t('confirm.stockLink.text', { name: name || spoolName([r], r.id, t('usage.spool')), material: r.material, n, printer: printerName.value }),
+    : `${t('confirm.stockLink.text', { name: name || spoolName([r], r.id, t('usage.spool')), material: r.material, n, printer: printerName.value })} ${t('confirm.bind.pa', { n })}`,
     yes: t('stock.linkBtn', { n }), no: t('common.goBack'), danger: force })) return;
   if (epoch !== s.epoch) return;
-  const ok = await relink(i, r.id, () => run({ key: `bind:${i}`, label: t('act.stockLink'), cmd: 'stock_assign', args: { head: i, spool_id: r.id, key, force }, timeoutMs: 60000 }));
+  const ok = await relink(i, r.id, () => run({ key: `bind:${i}`, label: t('act.stockLink'), cmd: 'stock_assign', args: { head: i, spool_id: r.id, key, force, reset_pa: true }, timeoutMs: 60000 }));
   if (epoch !== s.epoch) return;
   if (ok) {
     tracker.notify('success', t('ok.bind', { n, spool: name || spoolName([r], r.id, t('usage.spool')) }));

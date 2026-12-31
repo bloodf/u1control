@@ -516,6 +516,11 @@ class Cloud:
         result = self.ws_call("printer.objects.query", {"objects": {k: list(v) if v else None for k, v in objects.items()}})
         return result.get("status", {}) if isinstance(result, dict) else {}
 
+    def object_list(self):
+        result = self.ws_call("printer.objects.list")
+        objects = result.get("objects") if isinstance(result, dict) else None
+        return objects if isinstance(objects, list) else None
+
     def gcode_commands(self):
         return merge_gcode_commands(self.ws_call("printer.gcode.help"), self.query)
 

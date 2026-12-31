@@ -74,6 +74,8 @@ EXTRA = {"spooler_hint_dismissed": False, "prefs": {}, "printed_before": False, 
          # Extended Firmware's spool ids copied to Spoolman locations: Settings > Connection & Spoolman, both modes;
          # a choice made in Expert before it left AUTOMATIONS is kept (U1-021)
          "spoolman_mirror_location": False,
+         # Standby's optional corner move (#311): Settings > Printing, both modes, off unless chosen; each run asks again
+         "standby_corner": False,
          "snapmaker_cloud": False,  # direct account connection, independent of Snapmaker Orca
          "snapmaker_gateway": False,  # explicit read-only fallback while signed out
          "cloud_printer": {},   # {"sn", "id", "name", "owner"} of the account's U1 the tab uses (clean_cloud_printer)

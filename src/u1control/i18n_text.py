@@ -483,6 +483,11 @@ MESSAGES = {
         "T%d tiene una bobina con etiqueta RFID; confirme antes que se sobrescriban los datos de la etiqueta",
         "T%d enthält eine Spule mit RFID-Tag; bestätigen Sie zuerst das Überschreiben der Tag-Daten",
         "T%d 装有带 RFID 标签的料盘；请先确认覆盖其标签数据"),
+    "Writing spool %s to T%d resets its pressure advance; confirm it first": _m(
+        "Gravar a bobina %s em T%d zera o pressure advance dela; confirme antes",
+        "Escribir la bobina %s en T%d restablece su pressure advance; confírmelo antes",
+        "Das Schreiben von Spule %s auf T%d setzt dessen Pressure Advance zurück; bestätigen Sie es zuerst",
+        "将料盘 %s 写入 T%d 会重置其压力提前；请先确认"),
     "… (more in the printer's console)": _m("… (mais no console da impressora)", "… (más en la consola de la impresora)",
                                             "… (mehr in der Konsole des Druckers)", "…（更多内容见打印机的控制台）"),
 

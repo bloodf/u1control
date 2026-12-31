@@ -198,7 +198,7 @@ class JointCase(unittest.TestCase):
 
     def bind(self, head, spool_id):
         before = len(self.fake.scripts)
-        result = self.svc.cmd_bind_spool(head, spool_id)
+        result = self.svc.cmd_bind_spool(head, spool_id, reset_pa=True)
         self.assertEqual(result["bindings"][str(head)], spool_id)
         apply_scripts(self.fake, self.fake.scripts[before:])
 
@@ -329,7 +329,7 @@ class ExtendedFirmwareTest(JointCase):
 
     def test_binding_on_extended_firmware_sets_the_id_not_a_location(self):
         fake, svc = self.start(extended=True)
-        svc.cmd_bind_spool(2, 11)
+        svc.cmd_bind_spool(2, 11, reset_pa=True)
         self.assertEqual(fake.scripts[-1], "SET_SPOOL_ID CHANNEL=2 SPOOL_ID=11")
         self.assertEqual(fake.patches, [])  # u1control writes no Spoolman location on this firmware
         fake.task["filament_spool_id"] = [0, 0, 11, 0]  # what the firmware then reports
@@ -590,7 +590,7 @@ class DiscoveryTest(UsageBase):
                          ("active", "ok", True, "u1control"))
         self.assertEqual(sorted(r["id"] for r in view["stock"]["rows"]), [7, 9, 11, 13])
         before = len(self.fake.scripts)
-        self.assertEqual(self.svc.cmd_stock_assign(0, 9, view["stock"]["key"])["bindings"], {"0": 9})
+        self.assertEqual(self.svc.cmd_stock_assign(0, 9, view["stock"]["key"], reset_pa=True)["bindings"], {"0": 9})
         apply_scripts(self.fake, self.fake.scripts[before:])
         trays = self.spooler_trays()            # Spooler's own printer view agrees on what is on T1
         self.assertEqual((trays[0]["spool_id"], trays[0].get("linked")), (9, "u1control"))
@@ -623,16 +623,16 @@ class DiscoveryTest(UsageBase):
             view = self.svc.cmd_stock()
             self.assertEqual((view["spooler"]["state"], view["stock"]["code"]), ("stopped", "own"))   # U1 Control's own read
             with self.assertRaises(ValueError):
-                self.svc.cmd_stock_assign(0, 9, old)
+                self.svc.cmd_stock_assign(0, 9, old, reset_pa=True)
             self.load_spooler()                                         # reloaded: a new run
             self.svc.cmd_stock()
             self.u1ns["_link"].presence.write()
             with self.assertRaises(ValueError) as e:                    # its old list is not this run's
-                self.svc.cmd_stock_assign(0, 9, old)
+                self.svc.cmd_stock_assign(0, 9, old, reset_pa=True)
             self.assertIn("changed since", str(e.exception))
             new = self.shown()["stock"]["key"]
             self.assertNotEqual(new, old)
-            self.assertEqual(self.svc.cmd_stock_assign(0, 9, new)["bindings"], {"0": 9})
+            self.assertEqual(self.svc.cmd_stock_assign(0, 9, new, reset_pa=True)["bindings"], {"0": 9})
         self.assertEqual(sum(s.startswith("SET_PRINT_FILAMENT_CONFIG") for s in self.fake.scripts), 1)
 
     def test_u1control_unload_stops_spooler_publishing(self):
@@ -660,7 +660,7 @@ class DiscoveryTest(UsageBase):
             key = self.shown()["stock"]["key"]
             for head, sid in ((0, 9), (3, 13)):
                 before = len(self.fake.scripts)
-                self.svc.cmd_stock_assign(head, sid, key)
+                self.svc.cmd_stock_assign(head, sid, key, reset_pa=True)
                 apply_scripts(self.fake, self.fake.scripts[before:])
         self.assertEqual(self.run_print(), [])                           # Spooler books nothing
         self.assertEqual(sorted((sid, body["use_weight"]) for sid, body in self.fake.uses), [(9, 3.5), (13, 1.5)])
@@ -743,7 +743,7 @@ class MeshDiscoveryTest(DiscoveryTest):
             self.load_u1control()
             self.sp.watch_peer_links()
             seen = self.sp._peer["seen"].get("u1control")
-            self.svc.cmd_bind_spool(0, 9)
+            self.svc.cmd_bind_spool(0, 9, reset_pa=True)
             self.u1ns["_link"].presence.write()   # the presence beat publishes slot_links on the mesh
             self.sp._core._spool_cache["time"] = 0.0
             self.sp.watch_peer_links()
