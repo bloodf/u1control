@@ -43,6 +43,9 @@ AUTOMATIONS = [
     ("recolour_metadata", "Recolour file metadata", "Shows the assigned heads' colours in the printer's file list.", True, "bool"),
     ("remember_print_options", "Remember print options", "Reuse the options chosen in the pop-up.", True, "bool"),
     ("rfid_auto_sync", "Apply RFID tags to project filaments", "When a toolhead reads a new tag.", True, "bool"),
+    ("project_auto_sync", "Apply toolheads to project filaments automatically",
+     "When a project opens, when the tab connects and when a toolhead's filament changes; overwrites the project's "
+     "filament presets and colours.", False, "bool"),
     ("spoolman_auto", "Bind a spool when a toolhead changes", "Picks the closest Spoolman spool.", True, "bool"),
     ("spoolman_report_usage", "Report filament use to Spoolman", "Deducts each head's grams when a print finishes.", True, "bool"),
     ("spoolman_write_printer", "Write the bound spool to the toolhead",

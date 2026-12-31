@@ -1429,6 +1429,47 @@ MESSAGES = {
     'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': _m('U1 Control: uma etapa do Spoolman ou do registro de impressões falhou (%s); o estado da impressora continua.', 'U1 Control: falló un paso de Spoolman o del registro de impresiones (%s); el estado de la impresora sigue.', 'U1 Control: ein Schritt von Spoolman oder dem Druckprotokoll ist fehlgeschlagen (%s); der Druckerstatus läuft weiter.', 'U1 Control：Spoolman 或打印记录的某个步骤失败（%s）；打印机状态继续更新。'),
     'state %r': _m('estado %r', 'estado %r', 'Zustand %r', '状态 %r'),
     'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': _m('Esta é uma cópia preparada para uma única impressão com multiACE; envie o trabalho de novo pelo OrcaSlicer', 'Esta es una copia preparada para una sola impresión con multiACE; envíe el trabajo de nuevo desde OrcaSlicer', 'Dies ist eine Kopie, die für einen einzigen multiACE-Druck vorbereitet wurde; senden Sie den Auftrag erneut aus OrcaSlicer', '这是为一次 multiACE 打印准备的副本；请从 OrcaSlicer 重新发送任务'),
+    # a sync stopped by a change of project, setting or U1 (plugin_scripts.apply_heads)
+    'The project changed while U1 Control was setting filament %d: check all the filaments of the project now open, starting with that one.': _m(
+        'O projeto mudou enquanto o U1 Control definia o filamento %d: confira todos os filamentos do projeto aberto agora, começando por esse.',
+        'El proyecto cambió mientras U1 Control configuraba el filamento %d: compruebe todos los filamentos del proyecto abierto ahora, empezando por ese.',
+        'Das Projekt hat sich geändert, während U1 Control Filament %d einstellte: Prüfen Sie alle Filamente des jetzt geöffneten Projekts, zuerst dieses.',
+        'U1 Control 正在设置耗材丝 %d 时项目已更改：请检查当前打开项目的所有耗材丝，先检查该耗材丝。'),
+    'The project changed while U1 Control was adding a filament slot: check the filaments of the project now open.': _m(
+        'O projeto mudou enquanto o U1 Control adicionava um slot de filamento: confira os filamentos do projeto aberto agora.',
+        'El proyecto cambió mientras U1 Control añadía una ranura de filamento: compruebe los filamentos del proyecto abierto ahora.',
+        'Das Projekt hat sich geändert, während U1 Control einen Filamentplatz hinzufügte: Prüfen Sie die Filamente des jetzt geöffneten Projekts.',
+        'U1 Control 正在添加耗材槽时项目已更改：请检查当前打开项目的耗材丝。'),
+    "U1 Control stopped while setting filament %d, as the setting or the U1 changed: check all the project's filaments, starting with that one.": _m(
+        'O U1 Control parou enquanto definia o filamento %d, pois a opção ou a U1 mudou: confira todos os filamentos do projeto, começando por esse.',
+        'U1 Control se detuvo mientras configuraba el filamento %d, porque cambió el ajuste o la U1: compruebe todos los filamentos del proyecto, empezando por ese.',
+        'U1 Control hat beim Einstellen von Filament %d angehalten, weil sich die Einstellung oder der U1 geändert hat: Prüfen Sie alle Filamente des Projekts, zuerst dieses.',
+        'U1 Control 在设置耗材丝 %d 时停止，因为该设置或 U1 已更改：请检查项目的所有耗材丝，先检查该耗材丝。'),
+    "U1 Control stopped while adding a filament slot, as the setting or the U1 changed: check the project's filaments.": _m(
+        'O U1 Control parou enquanto adicionava um slot de filamento, pois a opção ou a U1 mudou: confira os filamentos do projeto.',
+        'U1 Control se detuvo mientras añadía una ranura de filamento, porque cambió el ajuste o la U1: compruebe los filamentos del proyecto.',
+        'U1 Control hat beim Hinzufügen eines Filamentplatzes angehalten, weil sich die Einstellung oder der U1 geändert hat: Prüfen Sie die Filamente des Projekts.',
+        'U1 Control 在添加耗材槽时停止，因为该设置或 U1 已更改：请检查项目的耗材丝。'),
+    "U1 Control stopped while setting filament %d, as the project's filaments changed or couldn't be read again: that filament may be partly set; check all the filaments of the project now open, starting with it.": _m(
+        'O U1 Control parou enquanto definia o filamento %d, pois os filamentos do projeto mudaram ou não puderam ser lidos de novo: esse filamento pode ter ficado definido só em parte; confira todos os filamentos do projeto aberto agora, começando por ele.',
+        'U1 Control se detuvo mientras configuraba el filamento %d, porque los filamentos del proyecto cambiaron o no se pudieron volver a leer: ese filamento puede haber quedado configurado solo en parte; compruebe todos los filamentos del proyecto abierto ahora, empezando por él.',
+        'U1 Control hat beim Einstellen von Filament %d angehalten, weil sich die Filamente des Projekts geändert haben oder nicht erneut gelesen werden konnten: Dieses Filament ist möglicherweise nur teilweise eingestellt; prüfen Sie alle Filamente des jetzt geöffneten Projekts, zuerst dieses.',
+        'U1 Control 在设置耗材丝 %d 时停止，因为项目的耗材丝已更改或无法再次读取：该耗材丝可能只设置了一部分；请检查当前打开项目的所有耗材丝，先检查它。'),
+    "U1 Control stopped while adding a filament slot, as the project's filaments changed or couldn't be read again: check the filaments of the project now open.": _m(
+        'O U1 Control parou enquanto adicionava um slot de filamento, pois os filamentos do projeto mudaram ou não puderam ser lidos de novo: confira os filamentos do projeto aberto agora.',
+        'U1 Control se detuvo mientras añadía una ranura de filamento, porque los filamentos del proyecto cambiaron o no se pudieron volver a leer: compruebe los filamentos del proyecto abierto ahora.',
+        'U1 Control hat beim Hinzufügen eines Filamentplatzes angehalten, weil sich die Filamente des Projekts geändert haben oder nicht erneut gelesen werden konnten: Prüfen Sie die Filamente des jetzt geöffneten Projekts.',
+        'U1 Control 在添加耗材槽时停止，因为项目的耗材丝已更改或无法再次读取：请检查当前打开项目的耗材丝。'),
+    'The project changed during the sync, so nothing was set in it; sync again.': _m(
+        'O projeto mudou durante a sincronização, então nada foi definido nele; sincronize de novo.',
+        'El proyecto cambió durante la sincronización, así que no se configuró nada en él; sincronice de nuevo.',
+        'Das Projekt hat sich während der Synchronisierung geändert, daher wurde darin nichts eingestellt; synchronisieren Sie erneut.',
+        '同步期间项目已更改，因此未在其中设置任何内容；请重新同步。'),
+    "The sync couldn't confirm the project's filaments, so it changed nothing; check them and sync again.": _m(
+        'A sincronização não conseguiu confirmar os filamentos do projeto, então não alterou nada; confira-os e sincronize de novo.',
+        'La sincronización no pudo confirmar los filamentos del proyecto, así que no cambió nada; compruébelos y sincronice de nuevo.',
+        'Die Synchronisierung konnte die Filamente des Projekts nicht bestätigen und hat daher nichts geändert; prüfen Sie sie und synchronisieren Sie erneut.',
+        '同步无法确认项目的耗材丝，因此未做任何更改；请检查后重新同步。'),
 }
 
 MESSAGES = {key: {**langs, **({"pl": PL[key]} if key in PL else {}), **({"cs": CS[key]} if key in CS else {})}

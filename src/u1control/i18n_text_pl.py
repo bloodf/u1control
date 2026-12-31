@@ -356,6 +356,22 @@ PL = {
     'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: krok Spoolmana lub rejestru wydruków się nie powiódł (%s); stan drukarki działa dalej.',
     'state %r': 'stan %r',
     'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'To kopia przygotowana do jednego wydruku z multiACE; wyślij zadanie ponownie z OrcaSlicera',
+    'The project changed while U1 Control was setting filament %d: check all the filaments of the project now open, starting with that one.':
+        'Projekt zmienił się podczas ustawiania filamentu %d przez U1 Control: sprawdź wszystkie filamenty otwartego teraz projektu, zaczynając od tego.',
+    'The project changed while U1 Control was adding a filament slot: check the filaments of the project now open.':
+        'Projekt zmienił się podczas dodawania miejsca na filament przez U1 Control: sprawdź filamenty otwartego teraz projektu.',
+    "U1 Control stopped while setting filament %d, as the setting or the U1 changed: check all the project's filaments, starting with that one.":
+        'U1 Control przerwał ustawianie filamentu %d, bo zmieniło się ustawienie lub U1: sprawdź wszystkie filamenty projektu, zaczynając od tego.',
+    "U1 Control stopped while adding a filament slot, as the setting or the U1 changed: check the project's filaments.":
+        'U1 Control przerwał dodawanie miejsca na filament, bo zmieniło się ustawienie lub U1: sprawdź filamenty projektu.',
+    "U1 Control stopped while setting filament %d, as the project's filaments changed or couldn't be read again: that filament may be partly set; check all the filaments of the project now open, starting with it.":
+        'U1 Control przerwał ustawianie filamentu %d, bo filamenty projektu zmieniły się lub nie dało się ich ponownie odczytać: ten filament może być ustawiony tylko częściowo; sprawdź wszystkie filamenty otwartego teraz projektu, zaczynając od niego.',
+    "U1 Control stopped while adding a filament slot, as the project's filaments changed or couldn't be read again: check the filaments of the project now open.":
+        'U1 Control przerwał dodawanie miejsca na filament, bo filamenty projektu zmieniły się lub nie dało się ich ponownie odczytać: sprawdź filamenty otwartego teraz projektu.',
+    'The project changed during the sync, so nothing was set in it; sync again.':
+        'Projekt zmienił się w trakcie synchronizacji, więc nic w nim nie ustawiono; zsynchronizuj ponownie.',
+    "The sync couldn't confirm the project's filaments, so it changed nothing; check them and sync again.":
+        'Synchronizacja nie mogła potwierdzić filamentów projektu, więc niczego nie zmieniła; sprawdź je i zsynchronizuj ponownie.',
 }
 
 PL.update({   # scheduled start (print setup)

@@ -1,10 +1,10 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import * as bridge from '../core/bridge';
 import { message } from '../core/tracker';
 import { t, onClockPref, onLangPref } from '../core/i18n';
 import { onThemePref } from '../core/theme';
-import { hello, onConfig, onRfid, tracker } from './store';
-import type { Config } from './types';
+import { hello, onConfig, onRfid, s, tracker } from './store';
+import type { Config, Status } from './types';
 
 // Settings form: a config message from the plugin never wipes values the user is still editing; "Saved" only
 // once the plugin answered; on an error the typed values stay.
@@ -15,6 +15,21 @@ let submitted: typeof form | null = null;
 // The plugin posts its normalized config before the save reply. Keep edits made after the user clicked Save.
 const laterDraft = (snapshot: typeof form) => Object.fromEntries(Object.entries(form.draft).filter(([k, v]) => v !== snapshot.draft[k]));
 let rfidAuto = false;
+let projectAuto = false;
+
+// project_auto_sync: the toolheads go to the project's filaments by themselves (as "Apply to project filaments")
+// when the tab first sees the toolheads and whenever what a toolhead holds changes; changes that come together (a
+// tag read, then the spool written to the head) give one sync. A project's opening is the plugin's (it needs no tab).
+// auto: 'project' (the RFID one's is true): the plugin runs it only while project_auto_sync is on there too.
+export const PROJECT_SYNC_DELAY_MS = 1500;
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+/** What each toolhead holds, as the project would get it; '' before the first complete status (heads_read). */
+export const headsKey = (st: Status | null | undefined) => st?.heads_read === true && Array.isArray(st.heads)
+  ? JSON.stringify(st.heads.map(h => [h.loaded, h.vendor, h.type, h.sub_type, h.colour, h.colours ?? null, h.nozzle ?? ''])) : '';
+function scheduleProjectSync(): void {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => projectAuto && bridge.post({ type: 'sync_project', auto: 'project' }), PROJECT_SYNC_DELAY_MS);
+}
 
 const savedExpert = (k: string) => (config.value ? (k in config.value.stored ? config.value.stored[k] : config.value.settings[k]) : undefined);
 export const valueOf = (key: string) => (key in form.draft ? form.draft[key] : savedExpert(key));
@@ -30,6 +45,8 @@ function fill(m: Config, force = false): void {
   const keep = !force && !submitted && dirty.value;
   config.value = m;
   rfidAuto = !!m.settings.rfid_auto_sync;
+  projectAuto = !!m.settings.project_auto_sync;
+  if (!projectAuto) clearTimeout(syncTimer);   // turned off: a pending sync is dropped
   if (keep) return;
   const st = m.settings;
   const next = { mode: m.mode, host: st.host || '', apiKey: st.api_key || '', name: st.printer_name || 'Snapmaker U1', spoolman: st.spoolman_url || '' };
@@ -98,6 +115,7 @@ export function installSettings(): () => void {
   onClockPref(value => bridge.post({ type: 'ui_clock', value }));
   const a = onConfig(fill);
   const b = onRfid(m => {
+    if (projectAuto) { scheduleProjectSync(); return; }   // the heads' change gives the same sync: once
     if (rfidAuto) { bridge.post({ type: 'sync_project', auto: true }); return; }
     const names = (m.heads as number[]).map(i => {
       const g = m.tags[i] ?? {};
@@ -105,5 +123,11 @@ export function installSettings(): () => void {
     });
     tracker.notify('info', t('ok.rfidRead', { names: names.join(', ') }));
   });
-  return () => { a(); b(); };
+  let seen = '';
+  const c = watch(() => headsKey(s.status), key => {
+    if (!key || key === seen) return;
+    seen = key;
+    if (projectAuto) scheduleProjectSync();
+  }, { immediate: true });
+  return () => { a(); b(); c(); clearTimeout(syncTimer); };
 }

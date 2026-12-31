@@ -243,7 +243,7 @@ def link_notice(slot, name, presets):
 
 
 def notify(text):
-    """UI thread: an OrcaSlicer notification."""
+    """An OrcaSlicer notification: from the UI thread, or a plugin thread (OrcaSlicer shows it on its UI thread)."""
     ui = P.orca.host.ui
     ui.push_notification(ui.NotificationLevel.RegularNotificationLevel, text)
 
@@ -459,13 +459,197 @@ def ace_arg(view):
     return {"ace": view["ace"]} if view.get("ace") else {}
 
 
-def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None, ace=None):
+class _Stopped(BaseException):
+    """A sync's check said False during its writes. A BaseException, so it passes projectsync.apply's per-slot
+    `except Exception` and ends the whole batch instead of failing each remaining slot. sent: the call it stopped at
+    had already reached OrcaSlicer, so it may have changed the project; slot: that call's filament slot, None when
+    not known (filament_add); moved: the project's filaments changed in a way the sync's own writes don't, or
+    couldn't be read again (_Watch)."""
+
+    def __init__(self, sent=False, slot=None, moved=False):
+        super().__init__(sent, slot, moved)
+        self.sent, self.slot, self.moved = sent, slot, moved
+
+
+def _physical(project):
+    """The project's filaments up to the first virtual slot of a mixed colour (it has no preset or colour to set)."""
+    return project[:next((i for i, p in enumerate(project) if p.get("mixed")), len(project))]
+
+
+class _Watch:
+    """A checked sync's project filaments as last seen, read again on the UI thread around each write. OrcaSlicer can
+    replace the project with no event a plugin gets (a load from an untitled empty project, a silent load, a published
+    3MF) and gives no project identity, so the filament list is the one sign; a project with the same list can't be
+    told apart. fits(*slots): the list differs only as calls on those slots change it (None: filament_add; False: no
+    call), checked before a call with the last call's slot (a tool can answer "running" before OrcaSlicer applies
+    it) and after it with both. A call's slot may take any preset and colour (its colour follows the preset), another
+    slot only the preset a call's slot now has (the filament tab's switch writes it into the slot the tab edits),
+    filament_add only adds slots after the ones seen."""
+
+    def __init__(self, seen):
+        self.seen = seen
+
+    def fits(self, *slots):
+        try:
+            now = P.on_ui_thread(P._project_filaments)
+        except Exception as e:   # not known: never write on
+            P.log("project sync: project filaments not read again (%r)" % e)
+            now = None
+        if now is None:
+            return False
+        now, seen = _physical(now), self.seen
+        if len(now) != len(seen) and not (None in slots and len(now) > len(seen)):
+            return False
+        mine = {now[n - 1]["preset"] for n in slots if n and n <= len(now)}
+        ok = all(i + 1 in slots or a == b or a == {**b, "preset": a.get("preset")} and a.get("preset") in mine
+                 for i, (a, b) in enumerate(zip(now, seen)))
+        if ok:
+            self.seen = now
+        return ok
+
+
+class _Checked:
+    """The `orca` module as projectsync.apply sees it for a checked sync: every call into the host (filament_add,
+    begin_update, set, commit, the colour routes) first asks still(), and every call but a transaction's set() (it
+    only stages a value) asks it again once OrcaSlicer answered or raised. False before: nothing more is written
+    (_Stopped). False after: that write may have landed in the project opened meanwhile (OrcaSlicer applies it to
+    whatever project is open when its UI thread runs it, and offers no project identity to check), so
+    _Stopped(sent=True) with its slot and nothing more is written. watch (_Watch), around the same calls: the
+    project's filaments changed as no write of the sync does, or couldn't be read again, the same stop; seen before a
+    call but after an earlier one, it names that earlier call as sent (it may have left its filament half set, and a
+    tool that answered "running" may not have applied yet). A tool call answered {status: "running" |
+    "blocked_by_dialog", job} outlived its reply budget and is still queued in OrcaSlicer (projectsync doesn't wait
+    for the job): its slot stays pending for the rest of the sync, so a still() stop before a later call names it as
+    sent (it may land in the project opened meanwhile), and the watch takes its change as the sync's own."""
+
+    def __init__(self, obj, still, slot=None, watch=None, last=None):
+        self._obj, self._still, self._slot, self._watch = obj, still, slot, watch
+        # the slot of the sync's last call, and the slots of tool calls not applied yet when they answered, shared
+        self._last = last if last is not None else [False, ()]
+
+    def __getattr__(self, name):
+        value = getattr(self._obj, name)
+        wrap = lambda v, slot=self._slot: _Checked(v, self._still, slot, self._watch, self._last)
+        if not callable(value):
+            return wrap(value)
+
+        def call(*a, **kw):
+            slot = self._slot   # a transaction's commit: its begin_update's slot
+            if a and isinstance(a[0], int):   # begin_update(slot, name), set_slot_color(slot, colours)
+                slot = a[0]
+            elif len(a) > 1 and isinstance(a[1], dict):   # tools.call("filament_set_colour", {"filament_slot": n})
+                slot = a[1].get("filament_slot", slot)
+            last, pending = self._last
+            if not self._still():
+                raise _Stopped(bool(pending), pending[-1] if pending else None)
+            if name == "set":
+                return wrap(value(*a, **kw), slot)
+            if self._watch and not self._watch.fits(last, *pending):
+                raise _Stopped(last is not False, None if last is False else last, True)
+
+            def after(result=None, cause=None):
+                self._last[0] = slot
+                if isinstance(result, dict) and result.get("status") in ("running", "blocked_by_dialog"):
+                    self._last[1] += (slot,)
+                if not self._still():
+                    raise _Stopped(True, slot) from cause
+                if self._watch and not self._watch.fits(last, slot, *self._last[1]):
+                    raise _Stopped(True, slot, True) from cause
+            try:
+                result = value(*a, **kw)
+            except Exception as e:
+                after(None, e)
+                raise
+            after(result)
+            return wrap(result, slot)
+        return call
+
+
+def project_changed(event):
+    """on_lifecycle_event: True for ProjectOpened. ProjectClosed (sent before a load or a new project replaces a
+    project that had a file or objects) and NewProject count as a change too: _project_seq moves, so a sync begun
+    for the project before stops even when no ProjectOpened follows (a new project, a silent load, a published
+    3MF). An OrcaSlicer without one of these events: getattr's None, never taken for an event. UI thread."""
+    kinds = P.orca.LifecycleEvent
+    if event is not None and event in (getattr(kinds, "ProjectClosed", None), getattr(kinds, "NewProject", None)):
+        P._project_seq += 1
+    return event is not None and event == getattr(kinds, "ProjectOpened", None)
+
+
+def apply_heads(svc, view, overrides, say, still=None, seq=None, auto=True):
+    """Plugin thread, with _presets_lock held: the toolheads of `view` into the project's filaments. still: the sync's
+    check, asked after sync_project's reads and before and after each write; seq: the _project_seq it began with.
+    Stopped before a write: an automatic sync (auto) says nothing, the header button says to sync again, with the
+    project's change as the cause only on a project event (after a _Watch stop alone: filaments not confirmed). Stopped
+    after a write reached OrcaSlicer (or before a later call, with a tool call that answered "running" still queued):
+    one warning naming that filament and asking to check them all, on the page and as an OrcaSlicer notification (seen without the tab), with its
+    cause: the project's change only on a project event, the project's filaments (changed, or not read again) when
+    only _Watch saw it, else the setting or the U1. After an unload nothing is said: no host call."""
+    try:
+        try:
+            result = P.sync_project(view["heads"], view["rfid"], overrides, bound=P.bound_spool_lookup(svc),
+                                    still=still, **P.ace_arg(view))
+        except _Stopped as e:
+            if svc.closed:
+                P.log("project sync stopped by the unload during a write")
+                return
+            moved = seq is not None and seq != P._project_seq   # a project event: the one proof of a new project
+            if not e.sent:   # _Watch before the first write: nothing was written
+                P.log("project sync dropped: the project's filaments changed or weren't read again before a write")
+                if not auto:
+                    say(P.tr("The project changed during the sync, so nothing was set in it; sync again.") if moved
+                        else P.tr("The sync couldn't confirm the project's filaments, so it changed nothing; check "
+                                  "them and sync again."), problems=1, tone="warn")
+                return
+            if e.slot is None:
+                text = P.tr("The project changed while U1 Control was adding a filament slot: check the filaments of "
+                            "the project now open.") if moved else P.tr(
+                    "U1 Control stopped while adding a filament slot, as the project's filaments changed or couldn't "
+                    "be read again: check the filaments of the project now open.") if e.moved else P.tr(
+                    "U1 Control stopped while adding a filament slot, as the setting or the U1 changed: check the "
+                    "project's filaments.")
+            else:
+                # e.slot is the call it stopped at; a colour still queued may be another slot's: check them all
+                text = (P.tr("The project changed while U1 Control was setting filament %d: check all the filaments "
+                             "of the project now open, starting with that one.") if moved else P.tr(
+                    "U1 Control stopped while setting filament %d, as the project's filaments changed or couldn't be "
+                    "read again: that filament may be partly set; check all the filaments of the project now open, "
+                    "starting with it.") if e.moved else P.tr(
+                    "U1 Control stopped while setting filament %d, as the setting or the U1 changed: check all the "
+                    "project's filaments, starting with that one.")) % e.slot
+            P.log("project sync stopped during a write (filament %s, project changed: %s, filaments: %s)"
+                  % (e.slot, moved, e.moved))
+            say(text, problems=1, tone="warn")
+            try:
+                P.notify(text)
+            except Exception as err:   # an OrcaSlicer without notifications: the page still has it
+                P.log("notification failed: %r" % err)
+            return
+        if result is None:
+            P.log("project sync dropped: the setting, the U1 or the project changed before a write")
+            if not auto and not svc.closed:
+                say(P.tr("The project changed during the sync, so nothing was set in it; sync again."), problems=1,
+                    tone="warn")
+            return
+        done, problems = result
+        text, tone = P.sync_result(done, problems)
+        say(text, len(done), len(problems), tone)
+    except Exception as e:
+        P.log("project sync failed: %r" % e)
+        say(P.tr("Couldn't update the project filaments"), problems=1)
+
+
+def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None, ace=None, still=None):
     """Each loaded toolhead's preset (head_match: the bound spool's linked user preset, the one picked by hand, Spooler's,
     then the best match) and colour into project slot n+1, through the shared projectsync (the U1 prints by tool
     number, so an empty head leaves its slot alone). With multiACE (ace: u1.ace_view) the slots are its tool numbers
     instead, unit * 4 + slot, then in head mode the side-feeder toolheads. Returns (done, problems): projectsync's
     [slot, preset] and [code, value] pairs, with ["note", text] for a toolhead's linked preset that can't be used.
-    Plugin thread."""
+    still: a checked sync's check, asked after the preset and project reads (each waits on the UI thread) and before
+    and after every write (_Checked); when it says False before a write nothing more is written and None is returned,
+    after one (or before one with a tool call still running, or a _Watch stop after an earlier write)
+    _Stopped(sent=True) is raised; a _Watch stop before the first write is raised as _Stopped(moved=True), nothing
+    written. Plugin thread."""
     ctx = P._match_context(bound, preset_preference)
     notes = []
 
@@ -495,11 +679,19 @@ def sync_project(heads, tags, overrides=None, preset_preference=None, bound=None
         printer = [{"loaded": False} for _ in range(max((h["index"] + 1 for h in heads), default=0))]
         for head, tag in P._loaded_heads(heads, tags):
             printer[head["index"]] = from_head(head, tag)
-    project = P.on_ui_thread(P._project_filaments) or [{} for _ in printer]
+    read = P.on_ui_thread(P._project_filaments)
     # A mixed colour's virtual slots sit after the physical ones and have no preset or colour of their own to set: only
     # the physical prefix is planned (a toolhead past it is a missing slot, projectsync's "add slots" note), none moved.
-    project = project[:next((i for i, p in enumerate(project) if p.get("mixed")), len(project))]
-    done, problems = P.projectsync.apply(P.projectsync.plan(printer, project, keep_positions=True), P.orca, log=P.log)
+    project = _physical(read or [{} for _ in printer])
+    if still is not None and not still():
+        return None
+    host = P.orca if still is None else _Checked(P.orca, still, watch=bool(read) and _Watch(project))
+    try:
+        done, problems = P.projectsync.apply(P.projectsync.plan(printer, project, keep_positions=True), host, log=P.log)
+    except _Stopped as e:
+        if e.sent or e.moved:
+            raise
+        return None
     return done, notes + problems
 
 

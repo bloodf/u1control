@@ -365,6 +365,22 @@ RU = {
     'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: шаг Spoolman или журнала печати не удался (%s); состояние принтера обновляется дальше.',
     'state %r': 'состояние %r',
     'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'Это копия, подготовленная для одной печати с multiACE; отправьте задание снова из OrcaSlicer',
+    'The project changed while U1 Control was setting filament %d: check all the filaments of the project now open, starting with that one.':
+        'Проект сменился, пока U1 Control настраивал филамент %d: проверьте все филаменты открытого сейчас проекта, начиная с этого.',
+    'The project changed while U1 Control was adding a filament slot: check the filaments of the project now open.':
+        'Проект сменился, пока U1 Control добавлял слот для филамента: проверьте филаменты открытого сейчас проекта.',
+    "U1 Control stopped while setting filament %d, as the setting or the U1 changed: check all the project's filaments, starting with that one.":
+        'U1 Control остановился при настройке филамента %d, так как изменилась настройка или U1: проверьте все филаменты проекта, начиная с этого.',
+    "U1 Control stopped while adding a filament slot, as the setting or the U1 changed: check the project's filaments.":
+        'U1 Control остановился при добавлении слота для филамента, так как изменилась настройка или U1: проверьте филаменты проекта.',
+    "U1 Control stopped while setting filament %d, as the project's filaments changed or couldn't be read again: that filament may be partly set; check all the filaments of the project now open, starting with it.":
+        'U1 Control остановился при настройке филамента %d, так как филаменты проекта изменились или их не удалось прочитать снова: этот филамент может быть настроен лишь частично; проверьте все филаменты открытого сейчас проекта, начиная с него.',
+    "U1 Control stopped while adding a filament slot, as the project's filaments changed or couldn't be read again: check the filaments of the project now open.":
+        'U1 Control остановился при добавлении слота для филамента, так как филаменты проекта изменились или их не удалось прочитать снова: проверьте филаменты открытого сейчас проекта.',
+    'The project changed during the sync, so nothing was set in it; sync again.':
+        'Проект сменился во время синхронизации, поэтому в нём ничего не настроено; синхронизируйте снова.',
+    "The sync couldn't confirm the project's filaments, so it changed nothing; check them and sync again.":
+        'Синхронизации не удалось подтвердить филаменты проекта, поэтому она ничего не изменила; проверьте их и синхронизируйте снова.',
 }
 
 # Snapmaker Cloud (i18n_text_cloud.py)

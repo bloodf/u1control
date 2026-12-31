@@ -78,9 +78,13 @@ class UiAssets(unittest.TestCase):
         # Packing shared keys must preserve every text, including language-specific additions.
         from i18n_text import MESSAGES
         from i18n_text_cs import FIRMWARE
-        from u1control import i18n_text, i18n_text_cs
+        from i18n_text_cs import CS
+        from i18n_text_fr import FR
+        from i18n_text_ru import RU
+        from u1control import i18n_text, i18n_text_cs, i18n_text_fr, i18n_text_ru
         self.assertEqual(i18n_text.MESSAGES, MESSAGES)
         self.assertEqual(i18n_text_cs.FIRMWARE, FIRMWARE)
+        self.assertEqual((i18n_text_cs.CS, i18n_text_ru.RU, i18n_text_fr.FR), (CS, RU, FR))
 
     def test_no_unresolved_placeholders(self):
         self.assertNotIn("__ICONS__", self.page())

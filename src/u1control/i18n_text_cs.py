@@ -357,6 +357,22 @@ CS = {
     'U1 Control: a Spoolman or print ledger step failed (%s); the printer status goes on.': 'U1 Control: krok Spoolmanu nebo záznamu tisků selhal (%s); stav tiskárny běží dál.',
     'state %r': 'stav %r',
     'This is a copy prepared for one multiACE print; send the job again from OrcaSlicer': 'Toto je kopie připravená pro jeden tisk s multiACE; odešli úlohu znovu z OrcaSliceru',
+    'The project changed while U1 Control was setting filament %d: check all the filaments of the project now open, starting with that one.':
+        'Projekt se změnil během nastavování filamentu %d v U1 Control: zkontroluj všechny filamenty právě otevřeného projektu, nejdřív tento.',
+    'The project changed while U1 Control was adding a filament slot: check the filaments of the project now open.':
+        'Projekt se změnil během přidávání pozice filamentu v U1 Control: zkontroluj filamenty právě otevřeného projektu.',
+    "U1 Control stopped while setting filament %d, as the setting or the U1 changed: check all the project's filaments, starting with that one.":
+        'U1 Control přerušil nastavování filamentu %d, protože se změnilo nastavení nebo U1: zkontroluj všechny filamenty projektu, nejdřív tento.',
+    "U1 Control stopped while adding a filament slot, as the setting or the U1 changed: check the project's filaments.":
+        'U1 Control přerušil přidávání pozice filamentu, protože se změnilo nastavení nebo U1: zkontroluj filamenty projektu.',
+    "U1 Control stopped while setting filament %d, as the project's filaments changed or couldn't be read again: that filament may be partly set; check all the filaments of the project now open, starting with it.":
+        'U1 Control přerušil nastavování filamentu %d, protože se filamenty projektu změnily nebo je nešlo znovu načíst: ten filament může být nastavený jen zčásti; zkontroluj všechny filamenty právě otevřeného projektu, nejdřív tento.',
+    "U1 Control stopped while adding a filament slot, as the project's filaments changed or couldn't be read again: check the filaments of the project now open.":
+        'U1 Control přerušil přidávání pozice filamentu, protože se filamenty projektu změnily nebo je nešlo znovu načíst: zkontroluj filamenty právě otevřeného projektu.',
+    'The project changed during the sync, so nothing was set in it; sync again.':
+        'Projekt se během synchronizace změnil, takže se v něm nic nenastavilo; synchronizuj znovu.',
+    "The sync couldn't confirm the project's filaments, so it changed nothing; check them and sync again.":
+        'Synchronizace nemohla potvrdit filamenty projektu, takže nic nezměnila; zkontroluj je a synchronizuj znovu.',
 }
 
 # Extended Firmware "Firmware Config" page: the firmware sends its groups, settings and options in English; these
