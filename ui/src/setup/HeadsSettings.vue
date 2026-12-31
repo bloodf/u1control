@@ -20,7 +20,8 @@ const props = defineProps<{ heads: SetupHead[]; tags?: boolean[]; disabled: bool
 // Tagged as on the Dashboard (HeadCard.vue): an official spool or one whose RFID tag the head read.
 const tagged = (i: number) => !!(props.heads[i]?.official || props.tags?.[i]);
 
-const forms = reactive(props.heads.map(h => ({ vendor: h.vendor || 'Generic', type: h.type || 'PLA', colour: h.colour || '#ffffff' })));
+// one: the colour was picked (HeadCard.vue): a multi-colour head gets that one colour, else the plugin keeps them all (#313).
+const forms = reactive(props.heads.map(h => ({ vendor: h.vendor || 'Generic', type: h.type || 'PLA', colour: h.colour || '#ffffff', one: false })));
 const spools = ref<Spool[]>([]);
 const bindings = ref<Record<string, number>>({});
 const status = reactive<Record<number, { busy: boolean; text: string; error: boolean }>>({});
@@ -43,8 +44,8 @@ async function save(i: number) {
     : { title: t('edit.title', { n }), text: t('confirm.edit.pa', { n }), yes: t('common.save'), no: t('common.goBack') })) return;
   say(i, true);
   try {
-    await bridge.command('set_filament', { head: i, vendor: f.vendor, type: f.type, colour: f.colour, sub_type: h.sub_type || 'Basic', force, reset_pa: true });
-    say(i, false, t('setup.headSaved', { n: i + 1 }));
+    const r = await bridge.command('set_filament', { head: i, vendor: f.vendor, type: f.type, colour: f.colour, sub_type: h.sub_type || 'Basic', force, reset_pa: true, one_colour: f.one });
+    say(i, false, r?.note || t('setup.headSaved', { n: i + 1 }));
   } catch (e) { say(i, false, String((e as Error).message ?? e), true); }
 }
 const spoolPick = useSnapBack();
@@ -80,7 +81,7 @@ const spoolOptions = () => [{ id: 0, label: t('setup.noSpool') }, ...spools.valu
       <label class="oui-sr" :for="`hs-v-${i}`">{{ t('edit.vendor') }}</label>
       <InputText :id="`hs-v-${i}`" v-model="forms[i].vendor" size="small" class="hs-vendor" :placeholder="t('edit.vendor')" :disabled="disabled" />
       <Select v-model="forms[i].type" :options="typeOptions(heads[i]?.type)" size="small" :aria-label="t('edit.type') + ' T' + (i + 1)" :disabled="disabled" />
-      <input v-model="forms[i].colour" type="color" class="hs-colour" :aria-label="t('edit.colour') + ' T' + (i + 1)" :disabled="disabled">
+      <input v-model="forms[i].colour" type="color" class="hs-colour" @input="forms[i].one = true" :aria-label="t('edit.colour') + ' T' + (i + 1)" :disabled="disabled">
       <Button type="submit" size="small" severity="secondary" :label="t('common.save')" :loading="status[i]?.busy" :disabled="disabled" />
       <Select v-if="spools.length" :key="spoolPick.key.value" :model-value="bindings[String(i)] ?? 0" :options="spoolOptions()" option-label="label" option-value="id" size="small" class="hs-spool"
               :aria-label="t('setup.spoolFor', { n: i + 1 })" :disabled="disabled || status[i]?.busy" @update:model-value="v => link(i, v)">

@@ -353,7 +353,9 @@ On every U1 slice u1control also fixes the G-code. Each fix can be turned off in
   - Spoolman: one spool per toolhead, picked from a list that shows each spool's colour, brand,
     material and grams left. Pick a spool and, after you confirm, its filament is written to the head. Each
     filament write resets the head's pressure advance on the printer, so linking a spool and saving an edited
-    head both ask first, and a head that already shows the spool is not written again. Change the filament on the
+    head both ask first, and a head that already shows the spool is not written again. Saving an edit that changes
+    nothing writes nothing. A head showing several colours keeps them all when you save its edit without picking a
+    colour; picking a colour (even its main one) or another colour writes that one colour. Change the filament on the
     printer and the closest spool is linked in Spoolman only: the head is not written and keeps its pressure
     advance (the notice says so). Pick that spool on the head's card again to write it. Only complete readings of the
     heads count as a change: a status without the filament records, or with one missing, does not. For prints sent through the U1 print setup, each

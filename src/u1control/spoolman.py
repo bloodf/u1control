@@ -459,11 +459,6 @@ def filament_command_for(head_index, spool, extended, force=False):
 
 
 def head_shows(head, spool, force=False):
-    """The head's record already holds what filament_command_for would write on stock firmware: not official, same
-    vendor, type, subtype and every colour, side by side. Writing it again would only reset its pressure advance."""
-    if not isinstance(head, dict) or head.get("official") or not head.get("loaded") or head.get("gradient"):
-        return False
-    return (head.get("vendor") == u1._gcode_word(spool.get("vendor"))
-            and head.get("type") == u1._gcode_word(spool.get("material")).upper()
-            and head.get("sub_type") == u1._gcode_word(spool.get("name") or "Basic")
-            and list(head.get("colours") or []) == _written_colours(spool, force))
+    """The head's record already holds what filament_command_for would write on stock firmware (u1.head_holds)."""
+    return u1.head_holds(head, spool.get("vendor"), spool.get("material"), spool.get("name"),
+                         _written_colours(spool, force))
