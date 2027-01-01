@@ -33,7 +33,7 @@ export const es: Record<MessageKey, string> = {
   "standby.homeTitle": "¿Buscar el origen de X e Y?",
   "standby.home": "X o Y no tiene el origen buscado. Para llegar a X5 Y5, la espera primero busca el origen de X e Y (G28 X Y): el carro va a su posición de origen y luego a X5 Y5. Retire la impresión y compruebe que el recorrido está libre. Cancelar no envía nada.",
   "standby.submitHome": "Buscar origen XY y aparcar",
-  "standby.cornerSkipped": "Espera activada. Se omitió el movimiento a la esquina porque X o Y no tenía el origen buscado al confirmar.",
+  "standby.cornerSkipped": "Espera activada. Se omitió el movimiento a la esquina.",
   "standby.cornerSetting": "Ofrecer el movimiento a la esquina en la espera",
   "standby.cornerSettingHelp": "Después de aparcar, la espera también puede llevar el carro vacío a X5 Y5, como el final de impresión original. Cada espera vuelve a preguntar. Si X o Y no tienen el origen buscado, solo lo busca tras una confirmación aparte.",
   'app.brand': 'U1 Control',

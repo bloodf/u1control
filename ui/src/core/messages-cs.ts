@@ -38,7 +38,7 @@ export const cs: Record<CzechKey, string> = {
   "standby.homeTitle": "Najít počátek X a Y?",
   "standby.home": "X nebo Y nemá nalezený počátek. Aby vozík dojel na X5 Y5, pohotovost nejprve najde počátek X a Y (G28 X Y): vozík přejede do výchozí polohy a potom na X5 Y5. Odeber výtisk a zkontroluj, že je dráha volná. Zrušit nic neodešle.",
   "standby.submitHome": "Najít počátek XY a zaparkovat",
-  "standby.cornerSkipped": "Pohotovost zapnuta. Přejezd do rohu byl vynechán, protože X nebo Y v okamžiku potvrzení neměla nalezený počátek.",
+  "standby.cornerSkipped": "Pohotovost zapnuta. Přejezd do rohu byl vynechán.",
   "standby.cornerSetting": "Nabízet přejezd do rohu v pohotovosti",
   "standby.cornerSettingHelp": "Po zaparkování může pohotovost také přesunout prázdný vozík na X5 Y5, jako původní konec tisku. Každá pohotovost se zeptá znovu. Pokud X nebo Y nemá nalezený počátek, hledá ho jen po samostatném potvrzení.",
   'app.brand': 'U1 Control',

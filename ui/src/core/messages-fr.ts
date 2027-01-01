@@ -36,7 +36,7 @@ export const fr: Record<MessageKey, string> = {
   'standby.homeTitle': 'Mettre X et Y à l’origine\u00a0?',
   'standby.home': 'X ou Y n’a pas son origine. Pour atteindre X5\u00a0Y5, la veille met d’abord X et Y à l’origine (G28 X Y)\u00a0: le chariot va à sa position d’origine, puis en X5\u00a0Y5. Retirez l’impression et vérifiez que la trajectoire est dégagée. Annuler n’envoie rien.',
   'standby.submitHome': 'Mettre XY à l’origine et garer',
-  'standby.cornerSkipped': 'Veille activée. Le déplacement vers le coin a été ignoré, car X ou Y n’avait pas son origine lors de votre confirmation.',
+  'standby.cornerSkipped': 'Veille activée. Le déplacement vers le coin a été ignoré.',
   'standby.cornerSetting': 'Proposer le déplacement vers le coin en veille',
   'standby.cornerSettingHelp': 'Après le garage, la veille peut aussi amener le chariot vide en X5\u00a0Y5, comme la fin d’impression d’origine. Chaque mise en veille redemande. Si X ou Y n’a pas son origine, la mise à l’origine n’est lancée qu’après une confirmation séparée.',
   'app.brand': 'U1 Control',

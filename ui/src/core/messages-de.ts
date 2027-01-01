@@ -34,7 +34,7 @@ export const de: Record<MessageKey, string> = {
   "standby.homeTitle": "X und Y referenzieren?",
   "standby.home": "X oder Y ist nicht referenziert. Um X5 Y5 zu erreichen, referenziert die Bereitschaft zuerst X und Y (G28 X Y): Der Schlitten fährt in seine Referenzposition und dann nach X5 Y5. Entfernen Sie den Druck und prüfen Sie, ob der Weg frei ist. Abbrechen sendet nichts.",
   "standby.submitHome": "XY referenzieren und parken",
-  "standby.cornerSkipped": "Bereitschaft aktiv. Die Eckfahrt wurde übersprungen, weil X oder Y beim Bestätigen nicht referenziert war.",
+  "standby.cornerSkipped": "Bereitschaft aktiv. Die Eckfahrt wurde übersprungen.",
   "standby.cornerSetting": "Eckfahrt in der Bereitschaft anbieten",
   "standby.cornerSettingHelp": "Nach dem Parken kann die Bereitschaft den leeren Schlitten zusätzlich nach X5 Y5 fahren, wie das originale Druckende. Jede Bereitschaft fragt erneut. Sind X oder Y nicht referenziert, erfolgt die Referenzfahrt nur nach einer gesonderten Bestätigung.",
   'app.brand': 'U1 Control',
