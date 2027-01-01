@@ -53,7 +53,7 @@ jobs:
       # Node runs the UI build and the page test driver; provision it rather than rely on the runner image.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "26"
       # The page tests drive the built Vue page in headless Chrome (always --use-mock-keychain --password-store=basic).
       - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
@@ -100,7 +100,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "26"
       # Vue 3 + Reka UI from ui/ (exact versions, lockfile); the committed page must be exactly what this builds.
       - name: Build the page from ui/
         working-directory: ui

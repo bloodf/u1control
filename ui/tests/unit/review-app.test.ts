@@ -2,11 +2,14 @@
 // queues (app/thumbs.ts), against a fake OrcaSlicer host and fake timers (no browser).
 import { test, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Same stand-ins as Vite: extensionless imports, bridge.ts's parameter property, CSS and JSON imports.
+// Node's type stripping cannot rewrite a parameter property (Node 26 dropped its 'transform' mode), so the TypeScript 6
+// compiler the typecheck already uses transpiles bridge.ts.
+const ts = createRequire(import.meta.url)('@typescript/typescript6');
 registerHooks({
   resolve(spec, ctx, next) {
     try { return next(spec, ctx); } catch (e) {
@@ -20,7 +23,8 @@ registerHooks({
     if (path.endsWith('.json')) return { format: 'module', source: `export default ${readFileSync(fileURLToPath(path), 'utf8')}`, shortCircuit: true };
     if (path.endsWith('/src/core/bridge.ts')) {
       const file = fileURLToPath(path);
-      return { format: 'module', source: stripTypeScriptTypes(readFileSync(file, 'utf8'), { mode: 'transform', sourceMap: true, sourceUrl: file }), shortCircuit: true };
+      const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), { fileName: file, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, inlineSourceMap: true, inlineSources: true } });
+      return { format: 'module', source: outputText, shortCircuit: true };
     }
     return next(url, ctx);
   },
