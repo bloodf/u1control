@@ -9,7 +9,7 @@ import { light, power, speed as speedIcon, thermometer, wind } from '@orca-plugi
 import HeaterControl from './HeaterControl.vue';
 import Wave7Controls from './Wave7Controls.vue';
 import { s, run, tracker, controlsOff, stale, printerName } from '../app/store';
-import { ask, askOr, cancelDialog, dialog } from '../core/dialog';
+import { ask, askOr, cancelDialog } from '../core/dialog';
 import { standbyEligible, standbyResult } from '../core/standby';
 import { useSnapBack } from '../core/snapback';
 import { locale, t } from '../core/i18n';
@@ -64,8 +64,9 @@ const standbyFailures = ref<string[]>([]);
 const standbyCanRun = computed(() => standbyEligible(st.value, !!controlsOff.value || stale.value) && !standbyDialog.value &&
   !standbyWorking.value && standbyOutcome.value !== 'awaiting' && !tracker.isBusy('standby'));
 const safetySnapshot = computed(() => JSON.stringify([s.epoch, s.info?.address, printerName.value, controlsOff.value, stale.value,
-  st.value?.state, st.value?.busy, st.value?.halted, st.value?.power_loss, st.value?.standby?.token, st.value?.standby?.head, st.value?.standby?.allowed, st.value?.standby?.corner]));
-watch(safetySnapshot, () => { if (standbyDialog.value) { standbyInvalid.value = true; if (dialog.visible && dialog.testId === 'standby-confirm') cancelDialog(); } }, { flush: 'sync' });
+  st.value?.state, st.value?.busy, st.value?.halted, st.value?.power_loss, st.value?.standby?.token, st.value?.standby?.head, st.value?.standby?.allowed, st.value?.standby?.corner, st.value?.standby?.corner_home]));
+// Shown or still queued behind the first question's leave transition (#304): either is cancelled, nothing else.
+watch(safetySnapshot, () => { if (standbyDialog.value) { standbyInvalid.value = true; cancelDialog(['standby-confirm', 'standby-home']); } }, { flush: 'sync' });
 watch([() => s.epoch, () => s.info?.address, controlsOff, stale], () => { standbyOutcome.value = ''; }, { flush: 'sync' });
 // Only a fresh printer report after the reply can confirm cooling or ready. A later idle state cannot revive an old result.
 watch(st, status => {
@@ -105,14 +106,18 @@ async function startStandby() {
     ? await askOr({ testId: 'standby-confirm', title: t('standby.label'), text: `${text} ${t('standby.corner')}`,
       yes: t('standby.submit'), extra: t('standby.submitCorner'), no: t('common.cancel') })
     : await ask({ testId: 'standby-confirm', title: t('standby.label'), text, yes: t('standby.submit'), no: t('common.cancel') });
+  const corner = answer === 'extra';
+  // X or Y unhomed (#304): the move homes them only after this second, explicit answer; Cancel sends nothing.
+  const homing = corner && captured.corner_home === true;
+  const home = homing && !standbyInvalid.value && safetySnapshot.value === snapshot &&
+    await ask({ testId: 'standby-home', title: t('standby.homeTitle'), text: t('standby.home'), yes: t('standby.submitHome'), no: t('common.cancel') });
   const invalid = standbyInvalid.value || safetySnapshot.value !== snapshot;
   standbyDialog.value = false;
-  if (!answer || invalid || !standbyCanRun.value) return;
-  const corner = answer === 'extra';
+  if (!answer || invalid || !standbyCanRun.value || (homing && !home)) return;
   standbyHead.value = captured.head;
   standbyWorking.value = true;
   const r = await run({ key: 'standby', label: t('standby.label'), cmd: 'standby',
-    args: { token: captured.token, head: captured.head, confirmed: true, ...(corner ? { corner: true } : {}) }, keepUnknownOnLate: true, timeoutMs: 120_000 });
+    args: { token: captured.token, head: captured.head, confirmed: true, ...(corner ? { corner: true } : {}), ...(home ? { home: true } : {}) }, keepUnknownOnLate: true, timeoutMs: 120_000 });
   standbyWorking.value = false;
   if (s.epoch !== epoch || s.info?.address !== address || controlsOff.value || stale.value) return;
   if (!r.ok) { standbyOutcome.value = 'unknownOutcome'; return; }

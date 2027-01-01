@@ -614,13 +614,78 @@ test('standby: the corner move is only offered when Settings allow it and is its
   const moved = last('cmd', 'standby');
   eq([moved.args.token, moved.args.head, moved.args.confirmed, moved.args.corner], ['offer-4', null, true, true], 'the move is asked for this offer');
   await reply(moved, {ok: true, failed: [], corner: 'skipped'});
-  await until(() => toasts().includes('X and Y were not homed'), 'a skipped move is said');
+  await until(() => toasts().includes('Standby is on. The corner move was skipped.'), 'a skipped move is said');
   await report(null, {token: 'offer-5', corner: true});
   await click(action());
   await click(byTest('standby-confirm-extra'));
   await reply(last('cmd', 'standby'), {ok: false, failed: ['corner']});
   await report(null, {token: 'offer-6', corner: true});
   assert(progress().includes('corner move'), 'a failed corner move names its step: ' + progress());
+`);
+
+test('standby: an unhomed corner move homes X and Y only after its own answer (#304)', STANDBY + `
+  const homing = () => byTest('standby-home-submit');
+  const offer = token => report(null, {token, corner: true, corner_home: true});
+  const askHoming = async () => { await click(action()); await click(byTest('standby-confirm-extra')); await until(homing, 'homing asked on its own'); };
+  await offer('offer-1');
+  await click(action());
+  assert(dialogText().includes('asks separately before homing'), 'the first question says homing is asked apart: ' + dialogText());
+  await yes();
+  eq(Object.keys(last('cmd', 'standby').args).sort(), ['confirmed', 'head', 'token'], 'Put in standby neither moves nor homes');
+  await reply(last('cmd', 'standby'), {ok: true, failed: []});
+  await offer('offer-2');
+  await askHoming();
+  eq(text(homing()), 'Home XY and park', 'its answer says what it does');
+  assert(['G28 X Y', 'X5 Y5', 'path is clear', 'Cancel sends nothing'].every(w => dialogText().includes(w)), 'movement warning: ' + dialogText());
+  eq(cmds('standby').length, 1, 'nothing sent before the second answer');
+  await no();
+  eq(cmds('standby').length, 1, 'cancel sends nothing');
+  await offer('offer-3');
+  await askHoming();
+  await yes();
+  const homed = last('cmd', 'standby');
+  eq([homed.args.token, homed.args.head, homed.args.confirmed, homed.args.corner, homed.args.home], ['offer-3', null, true, true, true], 'homing is asked for this offer');
+  await reply(homed, {ok: false, failed: ['home']});
+  await offer('offer-4');
+  assert(progress().includes('homing'), 'a failed homing names its step: ' + progress());
+  for (const changed of [() => offer('offer-6'), () => report(null, {token: 'offer-5', corner: true, corner_home: false}),
+    () => post({type: 'selection_changed'})]) {
+    await offer('offer-5');
+    await askHoming();
+    await changed();
+    await until(() => !dialogOpen(), 'an obsolete homing question is dismissed');
+  }
+  eq(cmds('standby').length, 2, 'no retry');
+`);
+
+test('standby: the emergency stop asked over the homing question survives Standby\'s safety check (#304)', STANDBY + `
+  const offer = token => report(null, {token, corner: true, corner_home: true});
+  await offer('offer-1');
+  await click(action());
+  await click(byTest('standby-confirm-extra'));
+  await until(() => byTest('standby-home-submit'), 'homing asked on its own');
+  // Both calls are synchronous: the emergency stop question is still queued behind the homing one's close when
+  // Standby's safety check runs on the change.
+  byTest('estop').click();   // replaces the homing question, which answers Cancel
+  await offer('offer-2');
+  await until(() => dialogOpen() && dialogText().includes('Emergency stop'), 'the emergency stop question opens');
+  await offer('offer-3');
+  await settle();
+  assert(dialogOpen() && dialogText().includes('Emergency stop') && !byTest('standby-home-submit'), 'it stays: ' + dialogText());
+  await yes();
+  eq(cmds('emergency_stop').length, 1, 'the emergency stop is sent');
+  eq(cmds('standby').length, 0, 'nothing sent for Standby');
+  // A printer switch cancels a queued question too: nothing opens for the next printer.
+  await offer('offer-4');
+  await click(action());
+  await click(byTest('standby-confirm-extra'));
+  await until(() => byTest('standby-home-submit'), 'homing asked on its own');
+  byTest('estop').click();
+  await post({type: 'selection_changed'});
+  await sleep(700);
+  await until(() => !dialogOpen(), 'no question is left for the next printer');
+  eq(cmds('emergency_stop').length, 1, 'no second emergency stop');
+  eq(cmds('standby').length, 0, 'nothing sent for Standby');
 `);
 
 test('temperatures & fans: the chamber, only the drivers that report, and the four fans set where they are read', `

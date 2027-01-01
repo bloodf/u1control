@@ -129,37 +129,62 @@ def motors(status):
     return None
 
 
-CORNER = (5.0, 5.0)   # where the stock U1 PRINT_END macro leaves the empty carriage
+CORNER = (5.0, 5.0)   # where the stock U1 PRINT_END macro leaves the empty carriage, in G-code coordinates
 CORNER_MOVE = "G0 X5 Y5 F3000"
 CORNER_TOLERANCE = 0.05
 CORNER_COMMANDS = frozenset(("G90", "G0", "M400"))
+HOME_XY = "G28 X Y"   # only after its own confirmation (#304)
 TOOLHEAD_FIELDS = ["extruder", "homed_axes", "position", "axis_minimum", "axis_maximum"]
+GCODE_MOVE_FIELDS = [*u1.STATUS_OBJECTS["gcode_move"], "homing_origin", "gcode_position"]
 
 
 def _xy(value):
     return isinstance(value, (list, tuple)) and len(value) >= 2 and all(number(v) for v in value[:2])
 
 
+def xy_homed(status):
+    """True when toolhead.homed_axes names x and y, False when it lacks one, None when unreadable."""
+    homed = u1._dict(status.get("toolhead")).get("homed_axes")
+    return "x" in homed.lower() and "y" in homed.lower() if isinstance(homed, str) else None
+
+
+def _gcode_xy(status):
+    """gcode_move.gcode_position, only when toolhead.position minus gcode_move.homing_origin agrees with it on X and Y
+    (#304). toolhead.position is in machine coordinates and includes the G-code offset (homing_origin); Klipper's
+    gcode_position is last_position - base_position, and base_position equals homing_origin unless G92 moved it. So
+    this also proves that a G0 to X lands at X + homing_origin in machine coordinates. None for anything unreadable."""
+    position = u1._dict(status.get("toolhead")).get("position")
+    move = u1._dict(status.get("gcode_move"))
+    origin, gcode = move.get("homing_origin"), move.get("gcode_position")
+    if not (_xy(position) and _xy(origin) and _xy(gcode)):
+        return None
+    if all(abs(position[i] - origin[i] - gcode[i]) <= CORNER_TOLERANCE for i in (0, 1)):
+        return gcode
+    return None
+
+
 def corner(status):
-    """The optional corner move (#311): "move" when X and Y are homed and CORNER lies inside both axes' limits,
-    "unhomed" when X or Y is not homed (Standby never homes for this move), None for anything unreadable."""
-    tool = u1._dict(status.get("toolhead"))
-    homed, low, high = tool.get("homed_axes"), tool.get("axis_minimum"), tool.get("axis_maximum")
-    if not isinstance(homed, str):
+    """The optional corner move (#311): "move" when X and Y are homed and CORNER, shifted by the G-code offset into
+    machine coordinates, lies inside both axes' limits, "unhomed" when X or Y is not homed (Standby homes for this move
+    only after its own confirmation, #304), None for anything unreadable."""
+    homed = xy_homed(status)
+    if homed is None:
         return None
-    if "x" not in homed.lower() or "y" not in homed.lower():
+    if not homed:
         return "unhomed"
-    if not (_xy(low) and _xy(high) and _xy(tool.get("position"))):
+    tool = u1._dict(status.get("toolhead"))
+    low, high = tool.get("axis_minimum"), tool.get("axis_maximum")
+    origin = u1._dict(status.get("gcode_move")).get("homing_origin")
+    if not (_xy(low) and _xy(high) and _gcode_xy(status) is not None):
         return None
-    return "move" if all(low[i] <= CORNER[i] <= high[i] for i in (0, 1)) else None
+    return "move" if all(low[i] <= CORNER[i] + origin[i] <= high[i] for i in (0, 1)) else None
 
 
 def at_corner(status):
-    tool = u1._dict(status.get("toolhead"))
-    position = tool.get("position")
-    homed = tool.get("homed_axes")
-    return (_xy(position) and isinstance(homed, str) and "x" in homed.lower() and "y" in homed.lower()
-            and all(abs(position[i] - CORNER[i]) <= CORNER_TOLERANCE for i in (0, 1)))
+    """X and Y homed and the G-code position at CORNER, with the machine position agreeing with it (#304)."""
+    gcode = _gcode_xy(status)
+    return (xy_homed(status) is True and gcode is not None
+            and all(abs(gcode[i] - CORNER[i]) <= CORNER_TOLERANCE for i in (0, 1)))
 
 
 class Blocked(Exception):

@@ -1402,6 +1402,7 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
     def _standby_view(self, status, gen, client, target, epoch, ace_absent=False):
         # Called under the service lock with the epoch captured before the poll.
         reason, head, job = standby.eligibility(status, ace_absent=ace_absent)
+        corner = getattr(target, "standby_corner", False) is True
         if getattr(client, "read_only", False):
             reason = "readonly"
         elif self.standby_running is not None or (gen, client) in self.standby_interrupts.values():
@@ -1413,7 +1414,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             self.standby_confirmation = None
         else:
             now = time.monotonic()
-            binding = (gen, client, self._standby_target(target), head, job)
+            # With the corner move offered, X/Y homing is part of what was confirmed: homing only after its own
+            # confirmation of an unhomed printer, and any homing change before the command fails safe (#304)
+            xy = standby.xy_homed(status) if corner else None
+            binding = (gen, client, self._standby_target(target), head, job, xy)
             saved = self.standby_confirmation
             if saved is None or saved[1] <= now or saved[2] != binding:
                 saved = (secrets.token_urlsafe(24), now + standby.CONFIRM_SECONDS, binding)
@@ -1421,12 +1425,15 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             token = saved[0]
         motors = standby.motors(status)
         outputs_off = motors is not None and not any(motors.values()) and standby.heaters_off(status) and standby.light_off(status)
+        # Unknown X/Y homing (#304): the page does not offer the corner move, and cmd_standby refuses one.
+        homed = standby.xy_homed(status) if corner else None
         return {"allowed": not reason, "head": head if not reason else None, "token": token,
                 "cool": standby.cool(status), "outputs_off": outputs_off, "reason": reason,
-                "corner": bool(getattr(target, "standby_corner", False))}
+                "corner": corner and homed is not None, "corner_home": bool(token) and corner and homed is False}
 
-    def cmd_standby(self, token=None, head=..., confirmed=False, corner=False, **extra):
+    def cmd_standby(self, token=None, head=..., confirmed=False, corner=False, home=False, **extra):
         if (type(token) is not str or confirmed is not True or extra or type(corner) is not bool
+                or type(home) is not bool or (home and not corner)
                 or (head is not None and (type(head) is not int or not 0 <= head < u1.TOOLHEADS))):
             return standby.failure("state")
         try:
@@ -1439,12 +1446,14 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
         with self.lock:
             saved = self.standby_confirmation
             if (saved is None or saved[0] != token or saved[1] <= time.monotonic()
-                    or saved[2][:4] != (gen, client, identity, head)):
+                    or saved[2][:4] != (gen, client, identity, head)
+                    or (home and saved[2][5] is not False)   # home: only what an unhomed offer confirmed (#304)
+                    or (corner and saved[2][5] is None)):   # X/Y homing unknown when offered: no corner (#304)
                 return standby.failure("state")
             self.standby_confirmation = None
             epoch = self.standby_epoch = object()
             self.standby_running = epoch
-            job = saved[2][4]
+            job, xy = saved[2][4], saved[2][5]
 
         expected_head = head
         step = "state"
@@ -1461,7 +1470,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             deadline = time.monotonic() + 2
             while True:
                 require_current()
-                status = client.query({**u1.STATUS_OBJECTS, "gcode": ["commands"], "toolhead": standby.TOOLHEAD_FIELDS})
+                status = client.query({**u1.STATUS_OBJECTS, "gcode": ["commands"], "toolhead": standby.TOOLHEAD_FIELDS,
+                                       "gcode_move": standby.GCODE_MOVE_FIELDS})
                 require_current()
                 absent = self._ace_absent(client, status, fresh=True)
                 require_current()
@@ -1483,6 +1493,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             status = read()
             if time.monotonic() >= saved[1]:
                 return standby.failure("state")
+            if corner and standby.xy_homed(status) != xy:
+                return standby.failure("state")   # homed or unhomed since the question (#304)
             if head is not None:
                 step = "park"
                 park = u1.park_command(head)
@@ -1510,13 +1522,38 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
 
             moved = None
             if corner:
-                # Opt-in (#311): every head parked (read() holds expected_head None), heaters off and X/Y homed, all
-                # read again now. Never homes for this move: unhomed skips it; anything unreadable stops Standby.
+                # Opt-in (#311): every head parked (read() holds expected_head None), heaters and light off and X/Y
+                # homed, all read again now. Unhomed skips the move unless homing was confirmed on its own (#304);
+                # anything unreadable stops Standby.
                 step = "corner"
                 status = read()
                 if not standby.heaters_off(status):
                     return standby.failure("heaters")
+                if not standby.light_off(status):
+                    return standby.failure("light")
                 plan = standby.corner(status)
+                if plan == "move" and xy is False and not home:
+                    # Parking can home X/Y (the U1's PARK_EXTRUDERn does when they are unhomed): a move offered to
+                    # an unhomed printer still needs its own homing answer, so without it the move is skipped (#304).
+                    plan = "unhomed"
+                if plan == "unhomed" and home:
+                    step = "home"
+                    if not standby.CORNER_COMMANDS | {"G28"} <= standby.commands(status).keys():
+                        return standby.failure(step)
+                    send(standby.HOME_XY, timeout=600)
+                    status = read(settling=True)
+                    if "M400" not in standby.commands(status):
+                        return standby.failure(step)
+                    send("M400", timeout=600)
+                    status = read()
+                    if not standby.heaters_off(status):
+                        return standby.failure("heaters")
+                    if not standby.light_off(status):
+                        return standby.failure("light")
+                    plan = standby.corner(status)
+                    if plan != "move":
+                        return standby.failure(step)
+                    step = "corner"
                 if plan is None:
                     return standby.failure(step)
                 moved = plan == "move"

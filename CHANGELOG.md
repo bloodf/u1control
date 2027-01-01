@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.51.0] - 2027-01-01
+
+### Fixed
+- **Standby's corner move no longer fails on a printer with a G-code offset.** The U1 reports the carriage's
+  `toolhead.position` in machine coordinates, offset included, so after a correct `G0 X5 Y5` the check read, for
+  example, X5.07204 Y4.98383 and stopped with **Standby failed: corner move**, leaving the motors enabled. The check now
+  reads `gcode_move.homing_origin` and `gcode_position` as well: the G-code position must be X5 Y5 and the machine
+  position minus the offset must agree with it on X and Y, within the same 0.05 mm, with X and Y homed. A missing or
+  unreadable value still stops Standby. The axis-limit check before the move now tests the machine target, X5 Y5
+  plus the offset, and the move also needs the chamber light still off. Thanks to @AliTavsan for the readings and the
+  fix (#304).
+- **A question still waiting to open is cancelled like an open one.** While the previous question was closing, a new one
+  waited unseen, and a printer change or a changed file could not cancel it, so it could open afterwards, for the
+  wrong printer. It is now cancelled too; a page's own check cancels only its own questions, never an unrelated one
+  such as the emergency stop.
+
+### Added
+- **Home XY and park** for the corner move. If X or Y is not homed, choosing **Standby and move to X5 Y5** now asks a
+  second question, **Home X and Y?**, with a movement warning. **Home XY and park** parks any attached head, turns
+  off heaters and light, homes X and Y (`G28 X Y`), waits with `M400`, reads the printer again and checks every
+  Standby guard, the homing, the axis limits, heaters and light before the move. **Cancel** sends nothing. Without that
+  answer Standby sends no homing command and skips the corner move, even when parking a head homed X and Y on its
+  own, and **Put in standby** is unchanged. The
+  answer is tied to the one-use Standby confirmation of an unhomed printer, so an old or altered request cannot home,
+  and a printer homed or unhomed between the question and the command stops Standby before anything is sent. A failed
+  homing stops Standby with **homing** named and the motors left enabled. If the printer does not report whether X and
+  Y are homed, Standby does not offer the corner move and refuses a corner request before it parks a head or changes
+  heaters or light; **Put in standby** still works. It uses the existing **Offer the corner move
+  in Standby** setting, still off by default. Suggested and tried by @AliTavsan (#304).
+
+Hardware limits: our tests use simulated printers only. @AliTavsan tested an equivalent local change on a real U1.
+
 ## [0.50.0] - 2026-12-31
 
 ### Added
