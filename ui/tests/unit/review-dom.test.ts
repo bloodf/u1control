@@ -302,6 +302,40 @@ test('dialog: two requests while the last one leaves: the earlier is answered wi
   await restoreFocus();
 });
 
+test('dialog: a dialog queued behind a leave transition can be cancelled, by all or by its own id only (#304)', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const first = ask({ title: 'A', text: '', testId: 'standby-confirm' });
+  await flush();
+  close('extra');
+  await first;
+  // queued, not shown yet: a printer change (store reset) cancels it
+  const home = ask({ title: 'Home?', text: '', testId: 'standby-home' });
+  await flush();
+  assert.equal(dialog.visible, false);
+  cancelDialog();
+  assert.equal(await home, false);
+  mock.timers.tick(600); await flush();
+  assert.equal(dialog.visible, false, 'the cancelled question never opens');
+  // a safety watcher's own ids cancel its queued question...
+  const again = ask({ title: 'Home?', text: '', testId: 'standby-home' });
+  await flush();
+  cancelDialog(['standby-confirm', 'standby-home']);
+  assert.equal(await again, false);
+  // ...but never an unrelated one such as the emergency stop (no id), queued or shown
+  let estop: unknown = 'pending';
+  ask({ title: 'Emergency stop?', text: '', danger: true }).then(v => { estop = v; });
+  await flush();
+  cancelDialog(['standby-confirm', 'standby-home']);
+  mock.timers.tick(600); await flush();
+  assert.equal(dialog.visible, true);
+  assert.equal(dialog.title, 'Emergency stop?');
+  cancelDialog(['standby-confirm', 'standby-home']);
+  assert.equal(dialog.visible, true);
+  close(true); await flush();
+  assert.equal(estop, true);
+  await restoreFocus();
+});
+
 test('dialog: cancelDialog with nothing open does nothing', () => {
   assert.doesNotThrow(() => cancelDialog());
   assert.equal(dialog.visible, false);

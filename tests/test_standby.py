@@ -751,3 +751,88 @@ class StandbyCorner(Standby):
                 self.assertIn(standby.HOME_XY, self.scripts())
                 self.assertNotIn(standby.CORNER_MOVE, self.scripts())
                 self.assertNotIn("M84", self.scripts())
+
+    def parking_homes(self, head=2):
+        """The U1's PARK_EXTRUDERn homes X and Y when they are unhomed (u1-klipper extruder.py), carriage anywhere."""
+        self.unhomed()
+        self.status = {**sample(head), "toolhead": self.status["toolhead"], "gcode": self.status["gcode"],
+                       "gcode_move": self.status["gcode_move"]}
+
+        def park_homes(script):
+            if script.startswith("PARK_"):
+                self.status["toolhead"]["homed_axes"] = "xy"
+                self.place(135.0, 265.0)
+
+        self.after_command = park_homes
+
+    def test_parking_that_homes_never_moves_without_the_homing_answer(self):
+        self.parking_homes()
+        view = self.observe()
+        self.assertTrue(view["corner_home"])
+        self.assertEqual(self.corner_command(view), {"ok": True, "failed": [], "corner": "skipped"})
+        self.assertEqual(self.scripts(), ["PARK_EXTRUDER2", "M400", "TURN_OFF_HEATERS",
+                                          "SET_LED LED=cavity_led WHITE=0 SYNC=0", "M400", "M84"])
+        self.parking_homes()
+        self.assertEqual(self.home_command(self.observe()), {"ok": True, "failed": [], "corner": "moved"})
+        self.assertEqual(self.scripts(), ["PARK_EXTRUDER2", "M400", "TURN_OFF_HEATERS",
+                                          "SET_LED LED=cavity_led WHITE=0 SYNC=0", "G90", standby.CORNER_MOVE,
+                                          "M400", "M400", "M84"])   # already homed by parking: no second G28
+
+    def test_one_unhomed_axis_is_offered_and_homed_only_with_the_answer(self):
+        for homed in ("x", "y", "xz", "yz"):
+            with self.subTest(homed=homed):
+                self.unhomed()
+                self.status["toolhead"]["homed_axes"] = homed
+                view = self.observe()
+                self.assertTrue(view["corner_home"])
+                self.assertEqual(self.corner_command(view)["corner"], "skipped")
+                self.assertFalse(any(s.startswith("G28") for s in self.scripts()))
+                self.unhomed()
+                self.status["toolhead"]["homed_axes"] = homed
+                self.assertEqual(self.home_command(self.observe())["corner"], "moved")
+                self.assertEqual(self.scripts()[2:6], [standby.HOME_XY, "M400", "G90", standby.CORNER_MOVE])
+
+    def test_urgent_command_during_homing_or_its_wait_stops_every_later_write(self):
+        for at in (standby.HOME_XY, "M400"):
+            with self.subTest(at=at):
+                self.unhomed()
+                view = self.observe()
+
+                def interrupt(script, at=at):
+                    if script == at and (at != "M400" or standby.HOME_XY in self.scripts()):
+                        self.svc.submit(3, "pause", {}, gen=self.svc.generation)
+                        reply(self.pub, 3)
+
+                self.after_command = interrupt
+                self.assertEqual(self.home_command(view), standby.failure("state"))
+                self.assertEqual(self.scripts()[-1], at)
+                self.assertFalse({"G90", standby.CORNER_MOVE, "M84", "M18"} & set(self.scripts()))
+
+    def test_homing_needs_g90_registered(self):
+        self.unhomed()
+        del self.status["gcode"]["commands"]["G90"]
+        self.assertEqual(self.home_command(self.observe()), standby.failure("home"))
+        self.assertNotIn(standby.HOME_XY, self.scripts())
+        self.assertNotIn("M84", self.scripts())
+
+    def test_light_on_again_before_the_move_stops(self):
+        for home in (False, True):
+            with self.subTest(home=home):
+                if home:
+                    self.unhomed()
+                else:
+                    self.setUp()
+                reads = []
+
+                def light_back(objects):
+                    status = self.query(objects)
+                    if standby.light_off(status) and self.scripts()[-1:] == ["SET_LED LED=cavity_led WHITE=0 SYNC=0"]:
+                        reads.append(1)
+                        if len(reads) == 1:   # the light step's own read sees it off; it is on again right after
+                            self.status["led cavity_led"]["color_data"] = [[0, 0, 0, 1]]
+                    return status
+
+                self.client.query.side_effect = light_back
+                command = self.home_command if home else self.corner_command
+                self.assertEqual(command(self.observe()), standby.failure("light"))
+                self.assertFalse({standby.HOME_XY, "G90", standby.CORNER_MOVE, "M84"} & set(self.scripts()))

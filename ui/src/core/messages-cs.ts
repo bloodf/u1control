@@ -36,7 +36,7 @@ export const cs: Record<CzechKey, string> = {
   "standby.corner": "Volitelně: prázdný vozík může také přejet na X5 Y5, do rohu, který používá původní konec tisku, i když jsou všechny hlavy zaparkované. Pokud X nebo Y nemá nalezený počátek, pohotovost se před jeho hledáním zeptá zvlášť. Udrž dráhu volnou.",
   "standby.submitCorner": "Pohotovost a přejezd na X5 Y5",
   "standby.homeTitle": "Najít počátek X a Y?",
-  "standby.home": "X a Y nemají nalezený počátek. Aby vozík dojel na X5 Y5, pohotovost nejprve najde počátek X a Y (G28 X Y): vozík přejede do výchozí polohy a potom na X5 Y5. Odeber výtisk a zkontroluj, že je dráha volná. Zrušit nic neodešle.",
+  "standby.home": "X nebo Y nemá nalezený počátek. Aby vozík dojel na X5 Y5, pohotovost nejprve najde počátek X a Y (G28 X Y): vozík přejede do výchozí polohy a potom na X5 Y5. Odeber výtisk a zkontroluj, že je dráha volná. Zrušit nic neodešle.",
   "standby.submitHome": "Najít počátek XY a zaparkovat",
   "standby.cornerSkipped": "Pohotovost zapnuta. Vozík zůstal na místě, protože X a Y neměly nalezený počátek.",
   "standby.cornerSetting": "Nabízet přejezd do rohu v pohotovosti",

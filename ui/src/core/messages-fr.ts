@@ -34,7 +34,7 @@ export const fr: Record<MessageKey, string> = {
   'standby.corner': 'En option, le chariot vide peut aussi aller en X5\u00a0Y5, le coin utilisé par la fin d’impression d’origine, même si toutes les têtes sont garées. Si X ou Y n’a pas son origine, la veille demande à part avant de lancer la mise à l’origine. Gardez la trajectoire dégagée.',
   'standby.submitCorner': 'Mettre en veille et aller en X5\u00a0Y5',
   'standby.homeTitle': 'Mettre X et Y à l’origine\u00a0?',
-  'standby.home': 'X et Y n’ont pas leur origine. Pour atteindre X5\u00a0Y5, la veille met d’abord X et Y à l’origine (G28 X Y)\u00a0: le chariot va à sa position d’origine, puis en X5\u00a0Y5. Retirez l’impression et vérifiez que la trajectoire est dégagée. Annuler n’envoie rien.',
+  'standby.home': 'X ou Y n’a pas son origine. Pour atteindre X5\u00a0Y5, la veille met d’abord X et Y à l’origine (G28 X Y)\u00a0: le chariot va à sa position d’origine, puis en X5\u00a0Y5. Retirez l’impression et vérifiez que la trajectoire est dégagée. Annuler n’envoie rien.',
   'standby.submitHome': 'Mettre XY à l’origine et garer',
   'standby.cornerSkipped': 'Veille activée. Le chariot n’a pas bougé, car X et Y n’avaient pas leur origine.',
   'standby.cornerSetting': 'Proposer le déplacement vers le coin en veille',

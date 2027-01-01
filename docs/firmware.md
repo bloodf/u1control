@@ -93,7 +93,8 @@ prevent Standby or stop it before all steps complete.
   command's first read must find the same state. After the heads are parked, heaters and light off, and `G28`, `G90`,
   `G0` and `M400` registered, it sends `G28 X Y` and `M400`, reads again and checks every Standby guard, homing,
   limits, heaters and light before the move. Without that answer unhomed X or Y skips the move and no homing command
-  is sent for it. (#304)
+  is sent for it; an offer made with X or Y unhomed skips the move even when parking homed them (the U1's
+  `PARK_EXTRUDERn` can). (#304)
 
 ## Printer agent (u1control as OrcaSlicer's agent)
 

@@ -1529,6 +1529,10 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
                 if not standby.light_off(status):
                     return standby.failure("light")
                 plan = standby.corner(status)
+                if plan == "move" and xy is False and not home:
+                    # Parking can home X/Y (the U1's PARK_EXTRUDERn does when they are unhomed): a move offered to
+                    # an unhomed printer still needs its own homing answer, so without it the move is skipped (#304).
+                    plan = "unhomed"
                 if plan == "unhomed" and home:
                     step = "home"
                     if not standby.CORNER_COMMANDS | {"G28"} <= standby.commands(status).keys():

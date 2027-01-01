@@ -31,7 +31,7 @@ export const zhCN: Record<MessageKey, string> = {
   "standby.corner": "可选：即使所有工具头都已停靠，空滑车也可以移到 X5 Y5，即原厂打印结束时使用的角落。如果 X 或 Y 未归零，待机会先单独询问再归零。请保持路径畅通。",
   "standby.submitCorner": "进入待机并移到 X5 Y5",
   "standby.homeTitle": "归零 X 和 Y？",
-  "standby.home": "X 和 Y 未归零。为了到达 X5 Y5，待机会先归零 X 和 Y（G28 X Y）：滑车会移到归零位置，然后移到 X5 Y5。请取走打印件并确认路径畅通。取消不会发送任何命令。",
+  "standby.home": "X 或 Y 未归零。为了到达 X5 Y5，待机会先归零 X 和 Y（G28 X Y）：滑车会移到归零位置，然后移到 X5 Y5。请取走打印件并确认路径畅通。取消不会发送任何命令。",
   "standby.submitHome": "归零 XY 并停靠",
   "standby.cornerSkipped": "待机完成。由于 X 和 Y 未归零，滑车未移动。",
   "standby.cornerSetting": "在待机中提供移到角落",

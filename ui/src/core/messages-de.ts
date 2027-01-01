@@ -32,7 +32,7 @@ export const de: Record<MessageKey, string> = {
   "standby.corner": "Optional: Der leere Schlitten kann zusätzlich nach X5 Y5 fahren, in die Ecke, die das originale Druckende nutzt, auch wenn alle Köpfe geparkt sind. Sind X oder Y nicht referenziert, fragt die Bereitschaft vor der Referenzfahrt gesondert nach. Halten Sie den Weg frei.",
   "standby.submitCorner": "Bereitschaft und nach X5 Y5 fahren",
   "standby.homeTitle": "X und Y referenzieren?",
-  "standby.home": "X und Y sind nicht referenziert. Um X5 Y5 zu erreichen, referenziert die Bereitschaft zuerst X und Y (G28 X Y): Der Schlitten fährt in seine Referenzposition und dann nach X5 Y5. Entfernen Sie den Druck und prüfen Sie, ob der Weg frei ist. Abbrechen sendet nichts.",
+  "standby.home": "X oder Y ist nicht referenziert. Um X5 Y5 zu erreichen, referenziert die Bereitschaft zuerst X und Y (G28 X Y): Der Schlitten fährt in seine Referenzposition und dann nach X5 Y5. Entfernen Sie den Druck und prüfen Sie, ob der Weg frei ist. Abbrechen sendet nichts.",
   "standby.submitHome": "XY referenzieren und parken",
   "standby.cornerSkipped": "Bereitschaft aktiv. Der Schlitten blieb stehen, weil X und Y nicht referenziert waren.",
   "standby.cornerSetting": "Eckfahrt in der Bereitschaft anbieten",

@@ -207,7 +207,7 @@ watch(() => files.folders, folders => {
 });
 watch(versions, (rows, before) => {
   const gone = (id: string) => before.has(id) && before.get(id) !== rows.get(id);
-  if (printing && gone(printing)) { cancelDialog(); keepFocus(); }
+  if (printing && gone(printing)) { cancelDialog(['print-confirm']); keepFocus(); }
   const pressed = wrap.value?.querySelector<HTMLElement>('[data-file]:active')?.dataset.file;
   if (files.selected.some(gone) || (pressed && gone(pressed))) {
     files.selected = files.selected.filter(id => !gone(id));
@@ -255,7 +255,7 @@ watch([() => files.files, () => files.loading, filter], () => void nextTick(watc
 const onView = () => void nextTick(watchRows);
 onBeforeUnmount(() => {
   mounted = false;
-  if (printing) cancelDialog();
+  if (printing) cancelDialog(['print-confirm']);
   keepFocus();
   unwatch.forEach(stop => stop());
 });

@@ -36,7 +36,7 @@ export const pl: Record<PolishKey, string> = {
   "standby.corner": "Opcjonalnie: pusty wózek może też przejechać do X5 Y5, narożnika używanego przez oryginalne zakończenie wydruku, nawet gdy wszystkie głowice są zaparkowane. Jeśli X lub Y nie są zbazowane, czuwanie osobno zapyta przed bazowaniem. Zostaw wolną drogę.",
   "standby.submitCorner": "Włącz czuwanie i jedź do X5 Y5",
   "standby.homeTitle": "Zbazować X i Y?",
-  "standby.home": "X i Y nie są zbazowane. Aby dojechać do X5 Y5, czuwanie najpierw bazuje X i Y (G28 X Y): wózek jedzie do pozycji bazowej, a potem do X5 Y5. Zdejmij wydruk i sprawdź, czy droga jest wolna. Anuluj nic nie wysyła.",
+  "standby.home": "Oś X lub Y nie jest zbazowana. Aby dojechać do X5 Y5, czuwanie najpierw bazuje X i Y (G28 X Y): wózek jedzie do pozycji bazowej, a potem do X5 Y5. Zdejmij wydruk i sprawdź, czy droga jest wolna. Anuluj nic nie wysyła.",
   "standby.submitHome": "Zbazuj XY i zaparkuj",
   "standby.cornerSkipped": "Czuwanie włączone. Wózek został na miejscu, bo X i Y nie były zbazowane.",
   "standby.cornerSetting": "Proponuj ruch do narożnika w czuwaniu",

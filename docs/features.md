@@ -431,7 +431,8 @@ must agree with it within 0.05 mm. Anything it cannot read stops Standby with th
 If X or Y is not homed, choosing **Standby and move to X5 Y5** asks a second question, **Home X and Y?**, with a
 movement warning. **Home XY and park** homes X and Y (`G28 X Y`) after parking, heaters and light, waits with `M400`,
 reads the printer again and checks the heads, homing, axis limits, heaters and light before it moves to X5 Y5.
-**Cancel** sends nothing. Standby never homes without that answer, and **Put in standby** never homes for the corner.
+**Cancel** sends nothing. Without that answer Standby sends no homing command and skips the move, even when parking
+a head homed X and Y on its own, and **Put in standby** never homes for the corner.
 If the printer is homed or unhomed between the question and the command, Standby stops before it changes anything.
 
 On a U1 without multiACE, Moonraker can report the ACE fields with every value empty. Standby treats that as no ACE

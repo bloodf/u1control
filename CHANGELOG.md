@@ -11,13 +11,18 @@
   unreadable value still stops Standby. The axis-limit check before the move now tests the machine target, X5 Y5
   plus the offset, and the move also needs the chamber light still off. Thanks to @AliTavsan for the readings and the
   fix (#304).
+- **A question still waiting to open is cancelled like an open one.** A question asked while the previous one was
+  closing waited up to 600 ms unseen, and a printer change or a changed file could not cancel it, so it could open
+  afterwards, for the wrong printer. It is now cancelled too; a page's own check cancels only its own questions, never
+  an unrelated one such as the emergency stop.
 
 ### Added
 - **Home XY and park** for the corner move. If X or Y is not homed, choosing **Standby and move to X5 Y5** now asks a
   second question, **Home X and Y?**, with a movement warning. **Home XY and park** parks any attached head, turns
   off heaters and light, homes X and Y (`G28 X Y`), waits with `M400`, reads the printer again and checks every
   Standby guard, the homing, the axis limits, heaters and light before the move. **Cancel** sends nothing. Without that
-  answer nothing changes: the corner move is skipped and Standby never homes, and **Put in standby** is unchanged. The
+  answer Standby sends no homing command and skips the corner move, even when parking a head homed X and Y on its
+  own, and **Put in standby** is unchanged. The
   answer is tied to the one-use Standby confirmation of an unhomed printer, so an old or altered request cannot home,
   and a printer homed or unhomed between the question and the command stops Standby before anything is sent. A failed
   homing stops Standby with **homing** named and the motors left enabled. It uses the existing **Offer the corner move

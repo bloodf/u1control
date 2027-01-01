@@ -658,6 +658,36 @@ test('standby: an unhomed corner move homes X and Y only after its own answer (#
   eq(cmds('standby').length, 2, 'no retry');
 `);
 
+test('standby: the emergency stop asked over the homing question survives Standby\'s safety check (#304)', STANDBY + `
+  const offer = token => report(null, {token, corner: true, corner_home: true});
+  await offer('offer-1');
+  await click(action());
+  await click(byTest('standby-confirm-extra'));
+  await until(() => byTest('standby-home-submit'), 'homing asked on its own');
+  // Both calls are synchronous: the emergency stop question is still queued behind the homing one's close when
+  // Standby's safety check runs on the change.
+  byTest('estop').click();   // replaces the homing question, which answers Cancel
+  await offer('offer-2');
+  await until(() => dialogOpen() && dialogText().includes('Emergency stop'), 'the emergency stop question opens');
+  await offer('offer-3');
+  await settle();
+  assert(dialogOpen() && dialogText().includes('Emergency stop') && !byTest('standby-home-submit'), 'it stays: ' + dialogText());
+  await yes();
+  eq(cmds('emergency_stop').length, 1, 'the emergency stop is sent');
+  eq(cmds('standby').length, 0, 'nothing sent for Standby');
+  // A printer switch cancels a queued question too: nothing opens for the next printer.
+  await offer('offer-4');
+  await click(action());
+  await click(byTest('standby-confirm-extra'));
+  await until(() => byTest('standby-home-submit'), 'homing asked on its own');
+  byTest('estop').click();
+  await post({type: 'selection_changed'});
+  await sleep(700);
+  await until(() => !dialogOpen(), 'no question is left for the next printer');
+  eq(cmds('emergency_stop').length, 1, 'no second emergency stop');
+  eq(cmds('standby').length, 0, 'nothing sent for Standby');
+`);
+
 test('temperatures & fans: the chamber, only the drivers that report, and the four fans set where they are read', `
   await connect();
   const drivers = [['X', 45, 'ok'], ['Y', null, null], ['Z', 71, 'otpw'], ['T1', null, 'ok'], ['T2', null, 'ot'], ['T3', null, null], ['T4', null, null]]

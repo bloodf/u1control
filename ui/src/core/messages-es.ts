@@ -31,7 +31,7 @@ export const es: Record<MessageKey, string> = {
   "standby.corner": "Opcional: el carro vacío también puede ir a X5 Y5, la esquina que usa el final de impresión original, aunque todos los cabezales estén aparcados. Si X o Y no tienen el origen buscado, la espera pregunta aparte antes de buscarlo. Mantenga el recorrido libre.",
   "standby.submitCorner": "Poner en espera e ir a X5 Y5",
   "standby.homeTitle": "¿Buscar el origen de X e Y?",
-  "standby.home": "X e Y no tienen el origen buscado. Para llegar a X5 Y5, la espera primero busca el origen de X e Y (G28 X Y): el carro va a su posición de origen y luego a X5 Y5. Retire la impresión y compruebe que el recorrido está libre. Cancelar no envía nada.",
+  "standby.home": "X o Y no tiene el origen buscado. Para llegar a X5 Y5, la espera primero busca el origen de X e Y (G28 X Y): el carro va a su posición de origen y luego a X5 Y5. Retire la impresión y compruebe que el recorrido está libre. Cancelar no envía nada.",
   "standby.submitHome": "Buscar origen XY y aparcar",
   "standby.cornerSkipped": "Espera completada. El carro no se movió porque X e Y no tenían el origen buscado.",
   "standby.cornerSetting": "Ofrecer el movimiento a la esquina en la espera",
