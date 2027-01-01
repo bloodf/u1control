@@ -1,6 +1,6 @@
 import type { Status } from '../app/types';
-export type StandbyStep = 'park' | 'heaters' | 'light' | 'corner' | 'motors' | 'state';
-const steps: StandbyStep[] = ['park', 'heaters', 'light', 'corner', 'motors', 'state'];
+export type StandbyStep = 'park' | 'heaters' | 'light' | 'home' | 'corner' | 'motors' | 'state';
+const steps: StandbyStep[] = ['park', 'heaters', 'light', 'home', 'corner', 'motors', 'state'];
 export function standbyEligible(status: Status | null | undefined, blocked: boolean): boolean {
   const v = status?.standby;
   return !blocked && !!status && !status.busy && !status.halted && !status.power_loss &&

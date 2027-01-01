@@ -26,3 +26,7 @@ test('standby reports the optional corner move only with a known outcome (#311)'
   assert.deepEqual(standbyResult({ ok: false, failed: ['corner'] }), { success: false, failed: ['corner'], corner: null });
   for (const corner of ['MOVED', true, 1, null]) assert.equal(standbyResult({ ok: true, failed: [], corner }).corner, null);
 });
+test('standby names a failed homing step (#304)', () => {
+  assert.deepEqual(standbyResult({ ok: false, failed: ['home'] }), { success: false, failed: ['home'], corner: null });
+  assert.deepEqual(standbyResult({ ok: true, failed: [], corner: 'moved' }), { success: true, failed: [], corner: 'moved' });
+});

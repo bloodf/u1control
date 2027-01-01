@@ -78,10 +78,22 @@ prevent Standby or stop it before all steps complete.
   that answer for 30 seconds; every read of the Standby command asks again. Any other `ace` answer must report
   `swap_in_progress: false`.
 - Optional corner move: only after the user chose it and while `standby_corner` is on. The plugin reads
-  `toolhead.homed_axes`, `axis_minimum`, `axis_maximum` and `position` again, requires all four heads `PARKED`, zero
-  heater targets, `x` and `y` homed and X5 Y5 inside the limits, and checks that `G90`, `G0` and `M400` are registered.
-  It sends `G90`, `G0 X5 Y5 F3000` and `M400`, then reads the printer again and requires the position within 0.05 mm
-  of X5 Y5 before motor release. Unhomed X or Y skips the move; no homing command is sent for it.
+  `toolhead.homed_axes`, `axis_minimum`, `axis_maximum` and `position` and `gcode_move.homing_origin` and
+  `gcode_position` again, requires all four heads `PARKED`, zero heater targets, the chamber light off, `x` and `y`
+  homed, and checks that `G90`, `G0` and `M400` are registered. `toolhead.position` is in machine coordinates and
+  includes the G-code offset (`homing_origin`, set by `SET_GCODE_OFFSET`); Klipper's `gcode_position` is
+  `position - base_position`, where `base_position` equals `homing_origin` unless `G92` moved it. So before the move
+  `toolhead.position - homing_origin` must agree with `gcode_position` on X and Y within 0.05 mm, and the machine
+  target, X5 Y5 plus `homing_origin`, must lie inside `axis_minimum` and `axis_maximum`. It sends `G90`,
+  `G0 X5 Y5 F3000` and `M400`, then reads the printer again and requires `gcode_position` within 0.05 mm of X5 Y5 and
+  `toolhead.position - homing_origin` within 0.05 mm of `gcode_position`, before motor release. Any value missing,
+  non-numeric or non-finite stops Standby. (#304)
+- Homing for the corner move: only when the Dashboard's offer saw X or Y unhomed and the user confirmed
+  **Home XY and park** in a second question; the one-use confirmation token is bound to that homing state, and the
+  command's first read must find the same state. After the heads are parked, heaters and light off, and `G28`, `G90`,
+  `G0` and `M400` registered, it sends `G28 X Y` and `M400`, reads again and checks every Standby guard, homing,
+  limits, heaters and light before the move. Without that answer unhomed X or Y skips the move and no homing command
+  is sent for it. (#304)
 
 ## Printer agent (u1control as OrcaSlicer's agent)
 

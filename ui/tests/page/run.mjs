@@ -623,6 +623,41 @@ test('standby: the corner move is only offered when Settings allow it and is its
   assert(progress().includes('corner move'), 'a failed corner move names its step: ' + progress());
 `);
 
+test('standby: an unhomed corner move homes X and Y only after its own answer (#304)', STANDBY + `
+  const homing = () => byTest('standby-home-submit');
+  const offer = token => report(null, {token, corner: true, corner_home: true});
+  const askHoming = async () => { await click(action()); await click(byTest('standby-confirm-extra')); await until(homing, 'homing asked on its own'); };
+  await offer('offer-1');
+  await click(action());
+  assert(dialogText().includes('asks separately before homing'), 'the first question says homing is asked apart: ' + dialogText());
+  await yes();
+  eq(Object.keys(last('cmd', 'standby').args).sort(), ['confirmed', 'head', 'token'], 'Put in standby neither moves nor homes');
+  await reply(last('cmd', 'standby'), {ok: true, failed: []});
+  await offer('offer-2');
+  await askHoming();
+  eq(text(homing()), 'Home XY and park', 'its answer says what it does');
+  assert(['G28 X Y', 'X5 Y5', 'path is clear', 'Cancel sends nothing'].every(w => dialogText().includes(w)), 'movement warning: ' + dialogText());
+  eq(cmds('standby').length, 1, 'nothing sent before the second answer');
+  await no();
+  eq(cmds('standby').length, 1, 'cancel sends nothing');
+  await offer('offer-3');
+  await askHoming();
+  await yes();
+  const homed = last('cmd', 'standby');
+  eq([homed.args.token, homed.args.head, homed.args.confirmed, homed.args.corner, homed.args.home], ['offer-3', null, true, true, true], 'homing is asked for this offer');
+  await reply(homed, {ok: false, failed: ['home']});
+  await offer('offer-4');
+  assert(progress().includes('homing'), 'a failed homing names its step: ' + progress());
+  for (const changed of [() => offer('offer-6'), () => report(null, {token: 'offer-5', corner: true, corner_home: false}),
+    () => post({type: 'selection_changed'})]) {
+    await offer('offer-5');
+    await askHoming();
+    await changed();
+    await until(() => !dialogOpen(), 'an obsolete homing question is dismissed');
+  }
+  eq(cmds('standby').length, 2, 'no retry');
+`);
+
 test('temperatures & fans: the chamber, only the drivers that report, and the four fans set where they are read', `
   await connect();
   const drivers = [['X', 45, 'ok'], ['Y', null, null], ['Z', 71, 'otpw'], ['T1', null, 'ok'], ['T2', null, 'ot'], ['T3', null, null], ['T4', null, null]]

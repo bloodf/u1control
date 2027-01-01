@@ -418,16 +418,30 @@ class StandbyCorner(Standby):
     def setUp(self):
         super().setUp()
         self.svc.target.standby_corner = True
-        self.status["gcode"]["commands"].update({"G90": {}, "G0": {}})
+        self.status["gcode"]["commands"].update({"G90": {}, "G0": {}, "G28": {}})
         self.status["toolhead"] = {"extruder": "extruder", "homed_axes": "xyz", "position": [170.52, 250.0, 10.0, 0.0],
                                    "axis_minimum": [-0.5, -2.0, 0.0, 0.0], "axis_maximum": [270.0, 270.0, 270.0, 0.0]}
+        self.status["gcode_move"] = {"speed_factor": 1.0, "extrude_factor": 1.0, "homing_origin": [0.0, 0.0, 0.0, 0.0],
+                                     "gcode_position": [170.52, 250.0, 10.0, 0.0]}
         self.move_ignored = False
+        self.homing_fails = False
         self.base_apply = self.apply
         self.client.gcode.side_effect = self.apply_corner
 
+    def place(self, x, y):
+        """Klipper's readback after a move to G-code X/Y: toolhead.position is machine coordinates, so it carries
+        gcode_move.homing_origin (the G-code offset); gcode_position does not."""
+        origin = self.status["gcode_move"]["homing_origin"]
+        self.status["gcode_move"]["gcode_position"][:2] = [x, y]
+        self.status["toolhead"]["position"][:2] = [x + origin[0], y + origin[1]]
+
     def apply_corner(self, script, **kwargs):
         if script == standby.CORNER_MOVE and not self.move_ignored:
-            self.status["toolhead"]["position"][:2] = [5.0, 5.0]
+            self.place(5.0, 5.0)
+            self.settling = True
+        elif script == standby.HOME_XY and not self.homing_fails:
+            self.status["toolhead"]["homed_axes"] = "xy" + ("z" if "z" in self.status["toolhead"]["homed_axes"] else "")
+            self.place(135.0, 265.0)
             self.settling = True
         self.base_apply(script, **kwargs)
 
@@ -450,7 +464,8 @@ class StandbyCorner(Standby):
         self.assertNotIn(standby.CORNER_MOVE, self.scripts())
 
     def test_parks_then_moves_waits_and_rechecks_before_releasing_motors(self):
-        self.status = {**sample(3), "toolhead": self.status["toolhead"], "gcode": self.status["gcode"]}
+        self.status = {**sample(3), "toolhead": self.status["toolhead"], "gcode": self.status["gcode"],
+                       "gcode_move": self.status["gcode_move"]}
         self.assertEqual(self.corner_command(self.observe()), {"ok": True, "failed": [], "corner": "moved"})
         self.assertEqual(self.scripts(), [
             "PARK_EXTRUDER3", "M400", "TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0",
@@ -476,13 +491,19 @@ class StandbyCorner(Standby):
     def test_unknown_limits_position_or_commands_stop_before_moving(self):
         for change in ({"axis_minimum": [6.0, -2.0, 0.0, 0.0]}, {"axis_maximum": [4.0, 270.0, 270.0, 0.0]},
                        {"axis_minimum": None}, {"position": [float("nan"), 250.0]}, {"homed_axes": None},
-                       {"axis_maximum": [270.0, True]}, "no G0", "no toolhead"):
+                       {"axis_maximum": [270.0, True]}, "no G0", "no toolhead", "no gcode_move",
+                       {"homing_origin": None}, {"homing_origin": [float("inf"), 0.0]}, {"gcode_position": None},
+                       {"gcode_position": [170.52, "250"]}, {"gcode_position": [170.0, 250.0, 10.0, 0.0]}):
             with self.subTest(change=change):
                 self.setUp()
                 if change == "no G0":
                     del self.status["gcode"]["commands"]["G0"]
                 elif change == "no toolhead":
                     del self.status["toolhead"]
+                elif change == "no gcode_move":
+                    del self.status["gcode_move"]
+                elif "homing_origin" in change or "gcode_position" in change:
+                    self.status["gcode_move"].update(change)
                 else:
                     self.status["toolhead"].update(change)
                 self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))
@@ -522,3 +543,211 @@ class StandbyCorner(Standby):
         self.after_command = recovery
         self.assertEqual(self.corner_command(self.observe()), standby.failure("state"))
         self.assertNotIn("M84", self.scripts())
+
+    # #304: the U1 reports toolhead.position in machine coordinates, G-code offset included. AliTavsan's two
+    # physical readings after G0 X5 Y5: gcode_position (5, 5) both times.
+    READINGS = (((5.07204, 4.98383), (0.07204, -0.01617)), ((5.350811, 4.995569), (0.350811, -0.004431)))
+
+    def reading(self, position, origin, gcode=(5.0, 5.0)):
+        return {"toolhead": {"homed_axes": "xyz", "position": [*position, 10.0, 0.0],
+                             "axis_minimum": [-0.5, -2.0, 0.0, 0.0], "axis_maximum": [270.0, 270.0, 270.0, 0.0]},
+                "gcode_move": {"homing_origin": [*origin, 0.0, 0.0], "gcode_position": [*gcode, 10.0, 0.0]}}
+
+    def test_physical_readings_with_a_gcode_offset_are_at_the_corner(self):
+        for position, origin in self.READINGS:
+            with self.subTest(position=position):
+                self.assertTrue(standby.at_corner(self.reading(position, origin)))
+                self.assertFalse(standby.at_corner(self.reading(position, (0.0, 0.0))), "offset ignored")
+                self.assertFalse(standby.at_corner(self.reading(position, origin, (5.0, 5.2))), "G-code position off")
+                self.assertFalse(standby.at_corner({"toolhead": self.reading(position, origin)["toolhead"]}))
+
+    def test_offset_corner_move_completes_and_releases_motors(self):
+        for _, origin in self.READINGS:
+            with self.subTest(origin=origin):
+                self.setUp()
+                self.status["gcode_move"]["homing_origin"][:2] = origin
+                self.place(170.52, 250.0)
+                self.assertEqual(self.corner_command(self.observe()), {"ok": True, "failed": [], "corner": "moved"})
+                self.assertEqual(self.scripts()[-4:], [standby.CORNER_MOVE, "M400", "M400", "M84"])
+                self.assertEqual(self.status["toolhead"]["position"][:2], [5.0 + origin[0], 5.0 + origin[1]])
+
+    def test_wrong_real_position_stops_before_releasing_motors(self):
+        def drift(script):
+            if script == standby.CORNER_MOVE:
+                self.status["toolhead"]["position"][0] += 0.2   # G-code says X5, the machine is elsewhere
+
+        self.after_command = drift
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))
+        self.assertNotIn("M84", self.scripts())
+
+    def test_missing_offset_fields_after_the_move_stop_before_releasing_motors(self):
+        for field in ("homing_origin", "gcode_position", None):
+            with self.subTest(field=field):
+                self.setUp()
+
+                def lose(script, field=field):
+                    if script == standby.CORNER_MOVE:
+                        if field:
+                            del self.status["gcode_move"][field]
+                        else:
+                            del self.status["gcode_move"]
+
+                self.after_command = lose
+                self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))
+                self.assertIn(standby.CORNER_MOVE, self.scripts())
+                self.assertNotIn("M84", self.scripts())
+
+    def test_axis_limits_are_checked_at_the_machine_target(self):
+        self.status["toolhead"]["axis_minimum"][0] = 5.2
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))   # machine X5 < 5.2
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+        self.setUp()
+        self.status["toolhead"]["axis_minimum"][0] = 5.2
+        self.status["gcode_move"]["homing_origin"][0] = 0.350811
+        self.place(170.52, 250.0)
+        self.assertEqual(self.corner_command(self.observe())["corner"], "moved")   # machine X5.350811
+        self.setUp()
+        self.status["toolhead"]["axis_maximum"][1] = 5.0
+        self.status["gcode_move"]["homing_origin"][1] = 0.1
+        self.place(170.52, 4.0)
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))   # machine Y5.1 > 5
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+
+    def test_g92_shifted_position_stops_before_moving(self):
+        self.status["gcode_move"]["gcode_position"][:2] = [0.0, 0.0]   # G92 X0 Y0: base_position is not the origin
+        self.assertEqual(self.corner_command(self.observe()), standby.failure("corner"))
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+
+    # #304: with X or Y unhomed, the corner move homes only after its own confirmation of that offer.
+    def unhomed(self):
+        self.setUp()
+        self.status["toolhead"]["homed_axes"] = ""
+
+    def home_command(self, view, **kwargs):
+        return self.svc.cmd_standby(view["token"], view["head"], True, **{"corner": True, "home": True, **kwargs})
+
+    def test_view_offers_homing_only_for_an_unhomed_corner_offer(self):
+        self.unhomed()
+        self.assertTrue(self.observe()["corner_home"])
+        self.status["toolhead"]["homed_axes"] = "xyz"
+        self.assertFalse(self.observe()["corner_home"])
+        self.status["toolhead"]["homed_axes"] = None
+        self.assertFalse(self.observe()["corner_home"])
+        self.status["toolhead"]["homed_axes"] = ""
+        self.svc.target.standby_corner = False
+        self.assertFalse(self.observe()["corner_home"])
+        self.svc.target.standby_corner = True
+        self.status["pause_resume"]["is_paused"] = True
+        self.assertFalse(self.observe()["corner_home"])
+
+    def test_confirmed_homing_homes_waits_rechecks_then_moves(self):
+        self.unhomed()
+        self.assertEqual(self.home_command(self.observe()), {"ok": True, "failed": [], "corner": "moved"})
+        self.assertEqual(self.scripts(), [
+            "TURN_OFF_HEATERS", "SET_LED LED=cavity_led WHITE=0 SYNC=0", standby.HOME_XY, "M400",
+            "G90", standby.CORNER_MOVE, "M400", "M400", "M84",
+        ])
+
+    def test_parks_an_attached_head_before_homing(self):
+        self.unhomed()
+        self.status = {**sample(2), "toolhead": self.status["toolhead"], "gcode": self.status["gcode"],
+                       "gcode_move": self.status["gcode_move"]}
+        self.assertEqual(self.home_command(self.observe())["corner"], "moved")
+        self.assertEqual(self.scripts()[:6], ["PARK_EXTRUDER2", "M400", "TURN_OFF_HEATERS",
+                                              "SET_LED LED=cavity_led WHITE=0 SYNC=0", standby.HOME_XY, "M400"])
+
+    def test_without_the_homing_answer_nothing_homes(self):
+        self.unhomed()
+        self.assertEqual(self.corner_command(self.observe()), {"ok": True, "failed": [], "corner": "skipped"})
+        self.assertNotIn(standby.HOME_XY, self.scripts())
+        self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+        self.client.gcode.reset_mock()
+        self.assertEqual(self.command(self.observe()), {"ok": True, "failed": []})   # plain Standby
+        self.assertFalse(any(s.startswith("G28") for s in self.scripts()))
+
+    def test_malformed_or_unoffered_homing_requests_send_nothing(self):
+        self.unhomed()
+        view = self.observe()
+        for kwargs in ({"home": 1}, {"home": "true"}, {"corner": False}):
+            with self.subTest(kwargs=kwargs):
+                self.assertEqual(self.home_command(view, **kwargs), standby.failure("state"))
+        self.svc.target.standby_corner = False
+        self.assertEqual(self.home_command(self.observe()), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_forged_homing_on_a_homed_offer_sends_nothing_and_keeps_the_token(self):
+        self.unhomed()
+        self.status["toolhead"]["homed_axes"] = "xyz"
+        view = self.observe()
+        self.assertFalse(view["corner_home"])
+        self.assertEqual(self.home_command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+        self.assertEqual(self.corner_command(view)["corner"], "moved")
+
+    def test_stale_or_reused_consent_never_homes(self):
+        self.unhomed()
+        with patch("service.time.monotonic", return_value=100) as now:
+            view = self.observe()
+            now.return_value += standby.CONFIRM_SECONDS
+            self.assertEqual(self.home_command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+        view = self.observe()
+        self.assertEqual(self.home_command(view)["corner"], "moved")
+        self.client.gcode.reset_mock()
+        self.status["toolhead"]["homed_axes"] = ""
+        self.assertEqual(self.home_command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_homing_state_change_between_question_and_command_fails_safe(self):
+        self.unhomed()
+        view = self.observe()
+        self.status["toolhead"]["homed_axes"] = "xyz"   # homed meanwhile
+        self.assertEqual(self.home_command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+        self.status["toolhead"]["homed_axes"] = "xyz"
+        view = self.observe()
+        self.status["toolhead"]["homed_axes"] = ""   # unhomed meanwhile: no move, no skip either
+        self.assertEqual(self.corner_command(view), standby.failure("state"))
+        self.status["toolhead"]["homed_axes"] = None
+        view = self.observe()
+        self.status["toolhead"]["homed_axes"] = ""
+        self.assertEqual(self.home_command(view), standby.failure("state"))
+        self.client.gcode.assert_not_called()
+
+    def test_failed_homing_never_moves_or_releases_motors(self):
+        self.unhomed()
+        self.homing_fails = True   # G28 returns but X/Y stay unhomed
+        self.assertEqual(self.home_command(self.observe()), standby.failure("home"))
+        self.assertEqual(self.scripts()[-2:], [standby.HOME_XY, "M400"])
+
+        self.unhomed()
+
+        def refuse(script):
+            if script == standby.HOME_XY:
+                raise PrinterError("Homing failed")
+
+        self.after_command = refuse
+        self.assertEqual(self.home_command(self.observe()), standby.failure("home"))
+        self.assertEqual(self.scripts()[-1], standby.HOME_XY)
+        for missing in ("G28", "G0", "M400"):
+            with self.subTest(missing=missing):
+                self.unhomed()
+                del self.status["gcode"]["commands"][missing]
+                self.assertEqual(self.home_command(self.observe()), standby.failure("home"))
+                self.assertNotIn(standby.HOME_XY, self.scripts())
+                self.assertNotIn("M84", self.scripts())
+
+    def test_rechecks_after_homing_stop_before_moving(self):
+        self.unhomed()
+        for change, step in ((lambda: self.status["heater_bed"].update(target=60), "heaters"),
+                             (lambda: self.status["led cavity_led"].update(color_data=[[0, 0, 0, 1]]), "light"),
+                             (lambda: self.status["toolhead"].update(axis_maximum=[4.0, 270.0, 270.0, 0.0]), "home"),
+                             (lambda: self.status["gcode_move"].update(homing_origin=None), "home"),
+                             (lambda: self.status["extruder1"].update(state="ACTIVATE"), "state")):
+            with self.subTest(step=step):
+                self.unhomed()
+                self.after_command = lambda script, change=change: script == standby.HOME_XY and change()
+                self.assertEqual(self.home_command(self.observe()), standby.failure(step))
+                self.assertIn(standby.HOME_XY, self.scripts())
+                self.assertNotIn(standby.CORNER_MOVE, self.scripts())
+                self.assertNotIn("M84", self.scripts())

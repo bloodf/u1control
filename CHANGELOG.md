@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.51.0] - 2027-01-01
+
+### Fixed
+- **Standby's corner move no longer fails on a printer with a G-code offset.** The U1 reports the carriage's
+  `toolhead.position` in machine coordinates, offset included, so after a correct `G0 X5 Y5` the check read, for
+  example, X5.07204 Y4.98383 and stopped with **Standby failed: corner move**, leaving the motors enabled. The check now
+  reads `gcode_move.homing_origin` and `gcode_position` as well: the G-code position must be X5 Y5 and the machine
+  position minus the offset must agree with it on X and Y, within the same 0.05 mm, with X and Y homed. A missing or
+  unreadable value still stops Standby. The axis-limit check before the move now tests the machine target, X5 Y5
+  plus the offset, and the move also needs the chamber light still off. Thanks to @AliTavsan for the readings and the
+  fix (#304).
+
+### Added
+- **Home XY and park** for the corner move. If X or Y is not homed, choosing **Standby and move to X5 Y5** now asks a
+  second question, **Home X and Y?**, with a movement warning. **Home XY and park** parks any attached head, turns
+  off heaters and light, homes X and Y (`G28 X Y`), waits with `M400`, reads the printer again and checks every
+  Standby guard, the homing, the axis limits, heaters and light before the move. **Cancel** sends nothing. Without that
+  answer nothing changes: the corner move is skipped and Standby never homes, and **Put in standby** is unchanged. The
+  answer is tied to the one-use Standby confirmation of an unhomed printer, so an old or altered request cannot home,
+  and a printer homed or unhomed between the question and the command stops Standby before anything is sent. A failed
+  homing stops Standby with **homing** named and the motors left enabled. It uses the existing **Offer the corner move
+  in Standby** setting, still off by default. Suggested and tried by @AliTavsan (#304).
+
+Hardware limits: our tests use simulated printers only. @AliTavsan tested an equivalent local change on a real U1.
+
 ## [0.50.0] - 2026-12-31
 
 ### Added
