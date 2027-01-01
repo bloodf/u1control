@@ -38,7 +38,7 @@ export const pl: Record<PolishKey, string> = {
   "standby.homeTitle": "Zbazować X i Y?",
   "standby.home": "Oś X lub Y nie jest zbazowana. Aby dojechać do X5 Y5, czuwanie najpierw bazuje X i Y (G28 X Y): wózek jedzie do pozycji bazowej, a potem do X5 Y5. Zdejmij wydruk i sprawdź, czy droga jest wolna. Anuluj nic nie wysyła.",
   "standby.submitHome": "Zbazuj XY i zaparkuj",
-  "standby.cornerSkipped": "Czuwanie włączone. Wózek został na miejscu, bo X i Y nie były zbazowane.",
+  "standby.cornerSkipped": "Czuwanie włączone. Ruch do narożnika pominięto, bo oś X lub Y nie była zbazowana w chwili potwierdzenia.",
   "standby.cornerSetting": "Proponuj ruch do narożnika w czuwaniu",
   "standby.cornerSettingHelp": "Po zaparkowaniu czuwanie może też przesunąć pusty wózek do X5 Y5, jak oryginalne zakończenie wydruku. Każde czuwanie pyta ponownie. Jeśli X lub Y nie są zbazowane, bazuje je tylko po osobnym potwierdzeniu.",
   'app.brand': 'U1 Control',

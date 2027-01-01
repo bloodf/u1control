@@ -94,7 +94,9 @@ prevent Standby or stop it before all steps complete.
   `G0` and `M400` registered, it sends `G28 X Y` and `M400`, reads again and checks every Standby guard, homing,
   limits, heaters and light before the move. Without that answer unhomed X or Y skips the move and no homing command
   is sent for it; an offer made with X or Y unhomed skips the move even when parking homed them (the U1's
-  `PARK_EXTRUDERn` can). (#304)
+  `PARK_EXTRUDERn` can). An offer made while `toolhead.homed_axes` is missing or not a string does not offer the
+  corner move, and a corner request bound to it fails with `state` before the first write; plain Standby still runs.
+  (#304)
 
 ## Printer agent (u1control as OrcaSlicer's agent)
 

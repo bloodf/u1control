@@ -432,8 +432,11 @@ If X or Y is not homed, choosing **Standby and move to X5 Y5** asks a second que
 movement warning. **Home XY and park** homes X and Y (`G28 X Y`) after parking, heaters and light, waits with `M400`,
 reads the printer again and checks the heads, homing, axis limits, heaters and light before it moves to X5 Y5.
 **Cancel** sends nothing. Without that answer Standby sends no homing command and skips the move, even when parking
-a head homed X and Y on its own, and **Put in standby** never homes for the corner.
+a head homed X and Y on its own, and **Put in standby** never homes for the corner. When the move is skipped, the
+page says that Standby is on and that the corner move was skipped because X or Y was not homed when you confirmed.
 If the printer is homed or unhomed between the question and the command, Standby stops before it changes anything.
+If the printer does not report whether X and Y are homed, the question does not offer the corner move, and a corner
+request stops Standby before it parks a head or changes heaters or light. **Put in standby** still works.
 
 On a U1 without multiACE, Moonraker can report the ACE fields with every value empty. Standby treats that as no ACE
 only when the printer's object list is valid and does not name `ace`; otherwise it stays unavailable.

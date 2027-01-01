@@ -490,16 +490,14 @@ class StandbyCorner(Standby):
 
     def test_unknown_limits_position_or_commands_stop_before_moving(self):
         for change in ({"axis_minimum": [6.0, -2.0, 0.0, 0.0]}, {"axis_maximum": [4.0, 270.0, 270.0, 0.0]},
-                       {"axis_minimum": None}, {"position": [float("nan"), 250.0]}, {"homed_axes": None},
-                       {"axis_maximum": [270.0, True]}, "no G0", "no toolhead", "no gcode_move",
+                       {"axis_minimum": None}, {"position": [float("nan"), 250.0]},
+                       {"axis_maximum": [270.0, True]}, "no G0", "no gcode_move",
                        {"homing_origin": None}, {"homing_origin": [float("inf"), 0.0]}, {"gcode_position": None},
                        {"gcode_position": [170.52, "250"]}, {"gcode_position": [170.0, 250.0, 10.0, 0.0]}):
             with self.subTest(change=change):
                 self.setUp()
                 if change == "no G0":
                     del self.status["gcode"]["commands"]["G0"]
-                elif change == "no toolhead":
-                    del self.status["toolhead"]
                 elif change == "no gcode_move":
                     del self.status["gcode_move"]
                 elif "homing_origin" in change or "gcode_position" in change:
@@ -791,6 +789,52 @@ class StandbyCorner(Standby):
                 self.status["toolhead"]["homed_axes"] = homed
                 self.assertEqual(self.home_command(self.observe())["corner"], "moved")
                 self.assertEqual(self.scripts()[2:6], [standby.HOME_XY, "M400", "G90", standby.CORNER_MOVE])
+
+    def homing(self, xy, head):
+        """X/Y homed (True), unhomed (False) or unreadable (None) when offered; parking an attached head homes X/Y."""
+        self.parking_homes(head) if head is not None else self.unhomed()
+        if xy is None:
+            self.status["toolhead"]["homed_axes"] = None
+        elif xy:
+            self.status["toolhead"]["homed_axes"] = "xyz"
+
+    def test_unknown_homing_refuses_the_corner_before_any_write(self):
+        for head in (None, 2):
+            for unknown in ("missing", "null"):
+                with self.subTest(head=head, unknown=unknown):
+                    self.homing(None, head)
+                    if unknown == "missing":
+                        del self.status["toolhead"]["homed_axes"]
+                    view = self.observe()
+                    self.assertTrue(view["allowed"])
+                    self.assertFalse(view["corner"])   # the page does not offer the move
+                    self.assertFalse(view["corner_home"])
+                    self.assertEqual(self.corner_command(view), standby.failure("state"))
+                    self.assertEqual(self.home_command(view), standby.failure("state"))
+                    self.client.gcode.assert_not_called()   # no parking, heaters or light either
+                    self.assertEqual(self.command(view), {"ok": True, "failed": []})   # plain Standby still runs
+                    self.assertFalse({"G90", standby.CORNER_MOVE, standby.HOME_XY} & set(self.scripts()))
+                    self.assertEqual(self.scripts()[-1], "M84")
+
+    def test_every_homing_offer_reaches_the_corner_only_when_homed_or_homing_was_confirmed(self):
+        for xy in (True, False, None):
+            for head in (None, 2):
+                for home in (False, True):
+                    with self.subTest(xy=xy, head=head, home=home):
+                        self.homing(xy, head)
+                        result = self.home_command(self.observe(), home=home)
+                        moved = standby.CORNER_MOVE in self.scripts()
+                        self.assertEqual(moved, (xy is True and not home) or (xy is False and home))
+                        if moved:
+                            self.assertTrue(xy is True or home)
+                            self.assertEqual(result, {"ok": True, "failed": [], "corner": "moved"})
+                            self.assertTrue(standby.at_corner(self.status))
+                        elif xy is False:
+                            self.assertEqual(result, {"ok": True, "failed": [], "corner": "skipped"})
+                        else:   # forged homing on a homed offer, or homing unknown: nothing sent
+                            self.assertEqual(result, standby.failure("state"))
+                            self.client.gcode.assert_not_called()
+                        self.assertEqual(standby.HOME_XY in self.scripts(), xy is False and home and head is None)
 
     def test_urgent_command_during_homing_or_its_wait_stops_every_later_write(self):
         for at in (standby.HOME_XY, "M400"):

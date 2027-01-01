@@ -614,7 +614,7 @@ test('standby: the corner move is only offered when Settings allow it and is its
   const moved = last('cmd', 'standby');
   eq([moved.args.token, moved.args.head, moved.args.confirmed, moved.args.corner], ['offer-4', null, true, true], 'the move is asked for this offer');
   await reply(moved, {ok: true, failed: [], corner: 'skipped'});
-  await until(() => toasts().includes('X and Y were not homed'), 'a skipped move is said');
+  await until(() => toasts().includes('Standby is on. The corner move was skipped because X or Y was not homed when you confirmed'), 'a skipped move is said');
   await report(null, {token: 'offer-5', corner: true});
   await click(action());
   await click(byTest('standby-confirm-extra'));

@@ -1425,9 +1425,11 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             token = saved[0]
         motors = standby.motors(status)
         outputs_off = motors is not None and not any(motors.values()) and standby.heaters_off(status) and standby.light_off(status)
+        # Unknown X/Y homing (#304): the page does not offer the corner move, and cmd_standby refuses one.
+        homed = standby.xy_homed(status) if corner else None
         return {"allowed": not reason, "head": head if not reason else None, "token": token,
                 "cool": standby.cool(status), "outputs_off": outputs_off, "reason": reason,
-                "corner": corner, "corner_home": bool(token) and corner and standby.xy_homed(status) is False}
+                "corner": corner and homed is not None, "corner_home": bool(token) and corner and homed is False}
 
     def cmd_standby(self, token=None, head=..., confirmed=False, corner=False, home=False, **extra):
         if (type(token) is not str or confirmed is not True or extra or type(corner) is not bool
@@ -1445,7 +1447,8 @@ class Service(FilesMixin, usage.UsageMixin, StockMixin, Wave7Mixin, TowerlessMix
             saved = self.standby_confirmation
             if (saved is None or saved[0] != token or saved[1] <= time.monotonic()
                     or saved[2][:4] != (gen, client, identity, head)
-                    or (home and saved[2][5] is not False)):   # home: only what an unhomed offer confirmed (#304)
+                    or (home and saved[2][5] is not False)   # home: only what an unhomed offer confirmed (#304)
+                    or (corner and saved[2][5] is None)):   # X/Y homing unknown when offered: no corner (#304)
                 return standby.failure("state")
             self.standby_confirmation = None
             epoch = self.standby_epoch = object()

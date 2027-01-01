@@ -11,10 +11,10 @@
   unreadable value still stops Standby. The axis-limit check before the move now tests the machine target, X5 Y5
   plus the offset, and the move also needs the chamber light still off. Thanks to @AliTavsan for the readings and the
   fix (#304).
-- **A question still waiting to open is cancelled like an open one.** A question asked while the previous one was
-  closing waited up to 600 ms unseen, and a printer change or a changed file could not cancel it, so it could open
-  afterwards, for the wrong printer. It is now cancelled too; a page's own check cancels only its own questions, never
-  an unrelated one such as the emergency stop.
+- **A question still waiting to open is cancelled like an open one.** While the previous question was closing, a new one
+  waited unseen, and a printer change or a changed file could not cancel it, so it could open afterwards, for the
+  wrong printer. It is now cancelled too; a page's own check cancels only its own questions, never an unrelated one
+  such as the emergency stop.
 
 ### Added
 - **Home XY and park** for the corner move. If X or Y is not homed, choosing **Standby and move to X5 Y5** now asks a
@@ -25,7 +25,9 @@
   own, and **Put in standby** is unchanged. The
   answer is tied to the one-use Standby confirmation of an unhomed printer, so an old or altered request cannot home,
   and a printer homed or unhomed between the question and the command stops Standby before anything is sent. A failed
-  homing stops Standby with **homing** named and the motors left enabled. It uses the existing **Offer the corner move
+  homing stops Standby with **homing** named and the motors left enabled. If the printer does not report whether X and
+  Y are homed, Standby does not offer the corner move and refuses a corner request before it parks a head or changes
+  heaters or light; **Put in standby** still works. It uses the existing **Offer the corner move
   in Standby** setting, still off by default. Suggested and tried by @AliTavsan (#304).
 
 Hardware limits: our tests use simulated printers only. @AliTavsan tested an equivalent local change on a real U1.

@@ -8,7 +8,7 @@ export interface Tag { vendor?: string; manufacturer?: string; type?: string; su
 /** A stepper driver (u1.driver_states): temp and state are null while its motor is off. */
 export interface Driver { name: string; temp: number | null; state: 'ok' | 'otpw' | 'ot' | null }
 export interface StandbyStatus { allowed: boolean; head: number | null; token: string; cool: boolean | null; outputs_off?: boolean; reason: 'busy' | 'recovery' | 'unknown' | 'readonly' | '';
-  /** Settings offer the corner move (standby_corner); each run still asks */ corner?: boolean;
+  /** Settings offer the corner move (standby_corner) and X/Y homing is readable; each run still asks */ corner?: boolean;
   /** X or Y is not homed: the corner move can home them after its own confirmation (#304) */ corner_home?: boolean }
 export interface Status {
   standby?: StandbyStatus | null;

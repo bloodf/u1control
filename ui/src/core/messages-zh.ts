@@ -33,7 +33,7 @@ export const zhCN: Record<MessageKey, string> = {
   "standby.homeTitle": "归零 X 和 Y？",
   "standby.home": "X 或 Y 未归零。为了到达 X5 Y5，待机会先归零 X 和 Y（G28 X Y）：滑车会移到归零位置，然后移到 X5 Y5。请取走打印件并确认路径畅通。取消不会发送任何命令。",
   "standby.submitHome": "归零 XY 并停靠",
-  "standby.cornerSkipped": "待机完成。由于 X 和 Y 未归零，滑车未移动。",
+  "standby.cornerSkipped": "待机已开启。由于确认时 X 或 Y 未归零，已跳过移到角落。",
   "standby.cornerSetting": "在待机中提供移到角落",
   "standby.cornerSettingHelp": "停靠后，待机还可以把空滑车移到 X5 Y5，与原厂打印结束相同。每次待机都会再次询问。如果 X 或 Y 未归零，只有在单独确认后才会归零。",
   'app.brand': 'U1 Control',
